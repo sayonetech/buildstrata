@@ -26,34 +26,47 @@ jobs:
       issues: write
       id-token: write
     steps:
+      # Check out the trusted base commit, never the PR's files: the PR could change .claude/settings.json
+      # or hooks, and Claude Code would run them in this job, which holds the Claude token.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0       # the reviewer diffs from the merge base
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
           persist-credentials: false
 
-      # Gather everything the reviewer needs here, in a step that holds no Claude secret,
-      # so the model never runs shell commands. Untrusted PR text only reaches it as file data.
+      # Superpowers from a fixed, reviewed commit (the one claude-plugins-official pins), outside the
+      # workspace. Bump SUPERPOWERS_SHA through a reviewed PR.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: obra/superpowers
+          ref: 22f0b463e7a5e579904dd6211a520321035526f7
+          path: .superpowers-plugin
+          persist-credentials: false
+
+      # Gather everything the reviewer needs in a step that holds no Claude secret. The PR head is
+      # fetched as git objects only; its files are never written to disk.
       - name: Prepare review inputs
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          mkdir -p .claude-review
-          base_sha=$(git merge-base "origin/$BASE_REF" HEAD)
-          head_sha=$(git rev-parse HEAD)
-          printf 'BASE_SHA=%s\nHEAD_SHA=%s\n' "$base_sha" "$head_sha" > .claude-review/shas.txt
-          git diff --stat "$base_sha" "$head_sha" > .claude-review/diffstat.txt
-          git diff "$base_sha" "$head_sha" > .claude-review/diff.patch
-          git log --format='%h %s' "$base_sha..$head_sha" > .claude-review/commits.txt
+          mv .superpowers-plugin "$RUNNER_TEMP/superpowers"
+          rm -rf -- .claude-review && mkdir .claude-review
+          git fetch --quiet origin "+refs/pull/$PR/head:refs/remotes/pr/head"
+          test "$(git rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"
+          merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          printf 'BASE_SHA=%s\nHEAD_SHA=%s\n' "$merge_base" "$HEAD_SHA" > .claude-review/shas.txt
+          git diff --stat "$merge_base" "$HEAD_SHA" > .claude-review/diffstat.txt
+          git diff "$merge_base" "$HEAD_SHA" > .claude-review/diff.patch
+          git log --format='%h %s' "$merge_base..$HEAD_SHA" > .claude-review/commits.txt
           gh pr view "$PR" --json title,body,author,authorAssociation > .claude-review/pr.json
 
       - name: Review with superpowers:requesting-code-review
         uses: anthropics/claude-code-action@e64b670fe3349ddab6c8e02eb5d8fa3abfa981ae # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git
-          plugins: superpowers@claude-plugins-official
           track_progress: true
           prompt: |
             Review pull request ${{ github.repository }}#${{ github.event.pull_request.number }} using the
@@ -69,6 +82,7 @@ jobs:
               question ids and copy option text from data/questionnaire.yaml; defaults live only in
               defaults/house-defaults.yaml; nothing private; never vendor third-party skills).
 
+            The checkout is the base branch: the PR's version of a file is the base file plus diff.patch.
             Read only files inside this checkout. Then post the result and stop:
             1. One inline comment per Critical or Important issue, on the line it concerns, with
                mcp__github_inline_comment__create_inline_comment (confirmed: true).
@@ -77,5 +91,6 @@ jobs:
                was found, say so in one line.
             Do not approve, request changes or push. The review is advice for the human reviewer.
           claude_args: |
+            --plugin-dir ${{ runner.temp }}/superpowers
             --allowedTools "Skill,Task,Read,Grep,Glob,mcp__github_inline_comment__create_inline_comment,mcp__github_comment__update_claude_comment"
-            --disallowedTools "Bash,Edit,Write,WebFetch,WebSearch,Read(//proc/**),Read(//home/runner/**),Read(//tmp/**),Read(//etc/**)"
+            --disallowedTools "Bash,Edit,Write,WebFetch,WebSearch,Read(//proc/**),Read(//home/runner/.*/**),Read(//tmp/**),Read(//etc/**)"
