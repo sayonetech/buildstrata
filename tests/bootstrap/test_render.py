@@ -1,0 +1,106 @@
+"""Tests for render.py: the template renderer used by generation."""
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "skills" / "bootstrap" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import render  # noqa: E402
+
+
+def ans(*pairs, **extra):
+    """ans("C1", "Yes", ...) -> profile with user answers and a project."""
+    answers = {pairs[i]: {"value": pairs[i + 1], "source": "user"} for i in range(0, len(pairs), 2)}
+    answers.update(extra)
+    return {"project": {"name": "Demo App", "slug": "demo-app"}, "answers": answers}
+
+
+class RenderTest(unittest.TestCase):
+    def test_placeholder_prints_value(self):
+        self.assertEqual(
+            render.render("db={{D2}} for {{project.name}} ({{project.slug}})", ans("D2", "Postgres")), "db=Postgres for Demo App (demo-app)"
+        )
+
+    def test_multi_joined_with_comma_space(self):
+        self.assertEqual(render.render("{{D3}}", ans("D3", ["A", "B", "C"])), "A, B, C")
+
+    def test_other_prints_typed_text(self):
+        p = ans("D2", {"x": 1})
+        p["answers"]["D2"] = {"value": "Other", "other": "Cockroach", "source": "user"}
+        self.assertEqual(render.render("{{D2}}", p), "Cockroach")
+        p["answers"]["D2"] = {"value": ["A", "Other"], "other": "Z", "source": "user"}
+        self.assertEqual(render.render("{{D2}}", p), "A, Z")
+
+    def test_if_true_false_and_else(self):
+        t = "{{#if C1 = Yes}}web{{else}}none{{/if}}"
+        self.assertEqual(render.render(t, ans("C1", "Yes")), "web")
+        self.assertEqual(render.render(t, ans("C1", "No")), "none")
+        self.assertEqual(render.render("{{#if C1 = Yes}}web{{/if}}", ans("C1", "No")), "")
+
+    def test_nested_if(self):
+        t = "{{#if C1 = Yes}}a{{#if C2 = Yes}}b{{else}}c{{/if}}d{{else}}e{{/if}}"
+        self.assertEqual(render.render(t, ans("C1", "Yes", "C2", "Yes")), "abd")
+        self.assertEqual(render.render(t, ans("C1", "Yes", "C2", "No")), "acd")
+        self.assertEqual(render.render(t, ans("C1", "No", "C2", "Yes")), "e")
+
+    def test_tag_only_lines_leave_no_blank_line(self):
+        t = "one\n{{#if C1 = Yes}}\ntwo\n{{else}}\nthree\n{{/if}}\nfour\n"
+        self.assertEqual(render.render(t, ans("C1", "Yes")), "one\ntwo\nfour\n")
+        self.assertEqual(render.render(t, ans("C1", "No")), "one\nthree\nfour\n")
+        self.assertEqual(render.render("  {{#if C1 = Yes}}  \nx\n  {{/if}}", ans("C1", "Yes")), "x\n")
+
+    def test_unanswered_placeholder_raises_with_template_and_id(self):
+        with self.assertRaises(render.RenderError) as cm:
+            render.render("{{ZZ9}}", ans(), name="README.md")
+        self.assertIn("README.md", str(cm.exception))
+        self.assertIn("ZZ9", str(cm.exception))
+
+    def test_unconfirmed_prefill_counts_as_unanswered(self):
+        p = ans()
+        p["answers"]["R1"] = {"value": "x", "source": "prd"}
+        with self.assertRaises(render.RenderError):
+            render.render("{{R1}}", p)
+
+    def test_placeholders_lists_ids_in_text_and_conditions(self):
+        t = "{{D2}} {{project.slug}}\n{{#if C1 = Yes and D3 includes x}}\n{{E1}}\n{{/if}}"
+        self.assertEqual(render.placeholders(t), {"D2", "project.slug", "C1", "D3", "E1"})
+
+    def test_unbalanced_and_unknown_tags_raise(self):
+        for bad in ("{{#if C1 = Yes}}x", "x{{/if}}", "{{else}}", "{{#if C1 = Yes}}{{else}}{{else}}{{/if}}", "{{foo bar}}"):
+            with self.assertRaises(render.RenderError, msg=bad):
+                render.render(bad, ans("C1", "Yes"))
+
+    def test_blank_result_is_empty_string_for_skip(self):
+        self.assertEqual(render.render("{{#if C1 = Yes}}\nx\n{{/if}}\n", ans("C1", "No")).strip(), "")
+
+
+class CheckTemplatesTest(unittest.TestCase):
+    def test_template_naming_unknown_id_fails_check(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import check
+
+        check.errors.clear()
+        with tempfile.TemporaryDirectory() as d:
+            tdir = Path(d)
+            (tdir / "bad.md").write_text("{{ZZ9}}\n")
+            (tdir / "good.md").write_text("{{project.name}} {{#if C1 = Yes}}{{D2}}{{/if}}\n")
+            check.check_templates(tdir)
+        self.assertEqual(len(check.errors), 1)
+        self.assertIn("ZZ9", check.errors[0])
+        check.errors.clear()
+
+    def test_missing_templates_folder_passes(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import check
+
+        check.errors.clear()
+        check.check_templates(Path("/nonexistent-templates-dir"))
+        self.assertEqual(check.errors, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

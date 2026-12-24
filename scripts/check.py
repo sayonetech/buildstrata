@@ -7,6 +7,7 @@ Checks
   links       relative file references in skills/agents exist
   ids         question ids cited in skills/defaults exist in data/questionnaire.yaml
   defaults    defaults/house-defaults.yaml values are real options
+  templates   files under templates/ parse and use only known placeholder ids
   privacy     no private terms, internal links, personal emails or secrets in tracked files
 
 Private terms (team names, client names) live in internal/private-terms.txt, which is
@@ -239,6 +240,29 @@ def check_install_set() -> None:
         err("skills/install/install-set.json", "out of date; run scripts/build_install_set.py")
 
 
+def check_templates(templates: Path | None = None) -> None:
+    """Every template under templates/ parses, uses only known ids, and has valid `{{#if}}` expressions."""
+    templates = templates or ROOT / "templates"
+    if not templates.is_dir():
+        return
+    qs = questionnaire()
+    if qs is None:
+        return
+    sys.path.insert(0, str(ROOT / "skills/bootstrap/scripts"))
+    import render
+
+    known = set(qs) | {"project.name", "project.slug"}
+    for f in sorted(p for p in templates.rglob("*") if p.is_file()):
+        label = f"{templates.name}/{f.relative_to(templates)}"
+        try:
+            used = render.placeholders(f.read_text())
+        except (render.RenderError, UnicodeDecodeError) as e:
+            err(label, f"template: {e}")
+            continue
+        for qid in sorted(used - known):
+            err(label, f"template: unknown placeholder {qid}")
+
+
 def main(argv: list[str]) -> int:
     files = [ROOT / a for a in argv if not a.startswith("--")] or tracked_files()
     check_privacy([f for f in files if f.exists()])
@@ -248,6 +272,7 @@ def main(argv: list[str]) -> int:
         check_ids_and_defaults()
         check_ask_if()
         check_install_set()
+        check_templates()
     if errors:
         print("\n".join(f"✗ {e}" for e in errors), file=sys.stderr)
         print(f"\n{len(errors)} problem(s).", file=sys.stderr)
