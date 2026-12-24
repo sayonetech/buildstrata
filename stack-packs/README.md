@@ -48,7 +48,9 @@ values. The shared templates of a `kind: apps` repo see none of these, however m
 they see only `pack.parts`, which lists those apps (`apps/backend (FastAPI), ...`).
 
 - **argv** is a list of strings, never a shell line. Each element matches `^[A-Za-z0-9_./:=@+,%-]+$`.
-- **`{name}`** is the project name. It is allowed only in `create.run`, and only as a whole element.
+- **`{name}`** is the repo folder name (for an app of a `kind: apps` repo, the part kind such as `backend`),
+  lower-cased, with every character outside `a-z0-9-` replaced by `-`. It is allowed only in `create.run`, and only as
+  a whole element. The generator must write its project into a folder of that name.
 - **Floor.** A found version passes if an entry has the same major and the found version is that entry or
   higher. It also passes if its major is higher than every entry's major.
 - **Drop.** A generator pack must list `AGENTS.md`, `.github/**`, `.claude/**`, `node_modules/**` and

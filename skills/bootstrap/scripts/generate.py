@@ -244,6 +244,16 @@ def packs_of(repo: dict, profile: dict, packs: dict) -> list[tuple[dict, str]]:
     return found
 
 
+def load_stack_packs(root: Path) -> dict:
+    """The plugin's stack packs, with `matches` checked against the D2 and C2 options."""
+    questions = load_questions(root / "data" / "questionnaire.yaml")
+    options = {o for q in questions if q["id"] in STACK_QUESTION.values() for o in q["options"]}
+    try:
+        return load_packs(root / "stack-packs", options)
+    except PackError as e:
+        raise GenerateError(e.problems) from e
+
+
 def plan_repo(
     repo: dict,
     profile: dict,
@@ -582,12 +592,7 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
     adrs, adr_skipped = adr_files(adr_dir)
     # Render everything first, so a bad template stops the run before any repo is touched.
     agents = plan_agents(profile, templates.parent / "agents" / "catalog.yaml")
-    questions = load_questions(root / "data" / "questionnaire.yaml")
-    try:
-        options = {o for q in questions if q["id"] in STACK_QUESTION.values() for o in q["options"]}
-        packs = load_packs(root / "stack-packs", options)
-    except PackError as e:
-        raise GenerateError(e.problems) from e
+    packs = load_stack_packs(root)
     plans = [
         (repo, *plan_repo(repo, profile, templates, profile_text, skeletons=not adrs, agents=agents, packs=packs))
         for repo in profile["repos"]

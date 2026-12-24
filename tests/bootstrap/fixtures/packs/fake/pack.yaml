@@ -1,0 +1,21 @@
+# Test double for test_stackpack.py. Offline: fake_gen.py stands in for a real generator. It serves Django only so
+# that it never collides with the fastapi and nextjs fixture packs beside it.
+id: fake
+matches: ["Django"]
+toolchain:
+  name: python-uv
+  floor: ["3.0"]
+  check: [python3, --version]
+create:
+  kind: generator
+  run:
+    # test_stackpack.py replaces fake_gen.py with its absolute path; fake-gen==1.0 is the required pin.
+    - [python3, -I, fake_gen.py, fake-gen==1.0, "{name}"]
+  after:
+    - [python3, -I, -c, pass]
+  drop: [AGENTS.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "__pycache__/**"]
+commands:
+  test: [python3, -m, unittest]
+health:
+  path: /health
+  port: 8000
