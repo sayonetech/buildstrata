@@ -36,7 +36,13 @@ Settings → Code security:
 - [ ] Dependabot alerts and security updates: on (version updates come from `.github/dependabot.yml`).
 - [ ] Secret scanning and **push protection**: on.
 
-## 5. Community
+## 5. Claude review on pull requests
+
+- [ ] Run `claude setup-token` on a maintainer's machine (Claude Pro or Max plan) and save the token as the repository secret **`CLAUDE_CODE_OAUTH_TOKEN`** (Settings → Secrets and variables → Actions). Without it `claude-review.yml` fails and posts nothing.
+- [ ] Install the Claude GitHub App on the repository (https://github.com/apps/claude) so the review can comment.
+- [ ] Fork PRs are not reviewed automatically (no secrets on fork runs); review those by hand.
+
+## 6. Community
 
 - [ ] Discussions categories: Q&A, Ideas, Show and tell, Announcements.
 - [ ] Labels used by the issue forms: `bug`, `enhancement`, `documentation`, `install-set`, `stack-pack`, `needs-triage`, plus `good first issue` and `help wanted`.
