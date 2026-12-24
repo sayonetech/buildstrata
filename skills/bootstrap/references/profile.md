@@ -39,11 +39,11 @@ repos:                           # derived at approval (below), shown in the sum
 ## Pre-fills (R3 = "Yes, pre-fill and I confirm")
 
 1. Claude reads the PRD and, for each question the PRD settles, writes `{value, source: prd, quote, confirmed: false}`. The quote is the PRD's own sentence, copied. For R7 and R8 the quote is the estimate's own line, followed by its file and section, for example `"Phase 1: booking, 320 h" (docs/estimation/estimate.md, Phases)`. Unconfirmed pre-fills do not drive any `ask_if`, so they cannot open or close sections by themselves.
-2. The engine returns the question with `prefill` and `quote` on its normal screen. Confirmed: set `confirmed: true`. Another option chosen: write it as `source: user` and drop `quote` and `confirmed`.
-3. When `buildstrata:architect` runs, bootstrap tells it that `confirmed: false` answers are PRD evidence to weigh, not fixed answers, and that a quoted PRD value it departs from goes into the Consequences of that choice's ADR. After B10 = "Accept", bootstrap rewrites each unconfirmed pre-fill whose id the proposal covers as `{value: <the proposal's value>, source: architect, quote: <kept>}`. Pre-fills the proposal does not cover wait for step 4.
+2. The engine returns the question with `prefill` and `quote` on its normal screen; show the pre-fill first, marked "(From the PRD)" with the quote, never "(Recommended)". Confirmed: set `confirmed: true`. Another option chosen: write it as `source: user` and drop `quote` and `confirmed`.
+3. When `buildstrata:architect` runs in a bootstrap run, its Step 1 rule for `confirmed: false` answers applies. After B10 = "Accept", bootstrap rewrites each unconfirmed pre-fill whose id the proposal covers as `{value: <the proposal's value>, source: architect, quote: <kept>}`. Pre-fills the proposal does not cover wait for step 4.
 4. After the loop and before the summary (SKILL.md Step 7.1), for each pre-fill still unconfirmed:
    - its `ask_if` is false on the confirmed answers: delete it. It can never be asked; this is the only deletion case.
-   - its `ask_if` is true but the question is not due (skipped by an accepted architecture, or covered by B11): ask the question itself, at most 4 per screen, with its full options exactly as in the questionnaire, the PRD value marked recommended and its quote shown. Whatever the person picks is the answer: the PRD value keeps `source: prd` with `confirmed: true`; anything else, Other included, is written with `source: user`, dropping `quote` and `confirmed`. Every id is treated the same way.
+   - its `ask_if` is true but the question is not due (skipped by an accepted architecture, or covered by B11): ask the question itself, at most 4 per screen, with its full options exactly as in the questionnaire, the PRD value first, marked "(From the PRD)" with its quote. Whatever the person picks is the answer: the PRD value keeps `source: prd` with `confirmed: true`; anything else, Other included, is written with `source: user`, dropping `quote` and `confirmed`. Every id is treated the same way.
    - If a change at the summary alters a gate, run this step again on the affected pre-fills before showing the summary again.
 
 Pre-fill only questions whose `prefill` field in the questionnaire is "Yes" or "Partly" (R7 and R8 included). Never a question marked "No (always ask)" (A18, B7-B12, H8, I4, I5 and others).
@@ -58,7 +58,7 @@ A person's answer that contradicts the PRD stays as given; add a follow-up (or a
 
 ## House defaults (B11 = "Yes, use the defaults")
 
-Write once `next` returns `{"done": true}`, because the fitting rules need answers from later sections. In a bootstrap run only bootstrap writes this block; the architect asks B11 but does not write it.
+Write once `next` returns `{"done": true}`, because the fitting rules need answers from later sections. In a bootstrap run only bootstrap writes this block; the architect asks B11, saves that answer with `source: user`, and does not write the block (its Step 8).
 
 For every key in the `b11` block of `../../defaults/house-defaults.yaml` whose question's `ask_if` is true on the confirmed answers:
 
