@@ -6,6 +6,8 @@ Buildstrata reuses [Superpowers](https://github.com/obra/superpowers) skills for
 
 **Default rule:** every step ends by suggesting the next step and the exact command (`buildstrata:next`).
 
+**After setup:** when step 0 finishes (bootstrap's last step), show the developer how to build a feature: the Superpowers skills in workflow order (`brainstorming`, `writing-plans`, `subagent-driven-development` with `test-driven-development`, `verification-before-completion`, `requesting-code-review`, `finishing-a-development-branch`), each with one line on what it is for and how to start it, and which Buildstrata skills join each step (table below). The same guide goes into each generated repo's README and the `build-feature` project skill, so it is there after the session ends.
+
 ## Steps
 
 | # | Base step | Buildstrata adds | Skill / agents | Output | Gate |

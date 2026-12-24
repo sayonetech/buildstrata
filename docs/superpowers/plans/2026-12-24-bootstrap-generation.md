@@ -111,7 +111,7 @@ Steps (per the spec's "Generation" and re-run rules):
 - Create in `templates/common/`:
   - `CLAUDE.md.tmpl` (J7 thin or full; product, stack, commands, test and review rules, I5 tracker, M6 estimate rule, J5 mode; prose slot `product`)
   - `AGENTS.md.tmpl` (one line pointing to CLAUDE.md; a symlink is not portable to Windows)
-  - `README.md.tmpl` (no LICENSE, plus the line on where to add one; TODO notes for N1 or I9 choices other than GitHub Actions or Lefthook)
+  - `README.md.tmpl` (a "How we build a feature" section: the Superpowers skills in workflow order with one line each, as in `docs/workflow.md` "After setup"; no LICENSE, plus the line on where to add one; TODO notes for N1 or I9 choices other than GitHub Actions or Lefthook)
   - `CONTRIBUTING.md.tmpl`
   - `Makefile.tmpl` (`make setup` as in the spec: stack setup placeholder, `lefthook install`, find the installer through `claude plugin list --json` `installPath` of `buildstrata@buildstrata` and run it with `--profile project-profile.yaml`, else print the two install commands and continue)
   - `ROADMAP.md.tmpl` and `STATE.md.tmpl` (R4, R6/R7, M1; prose slot `phases`)
@@ -194,12 +194,13 @@ Steps (per the spec's "Generation" and re-run rules):
 - Modify: `skills/bootstrap/SKILL.md`: add the steps (detail goes in a new `references/generation.md`).
   - Step 9: run `generate.py`, fill each reported prose slot from the PRD and profile (only those), then commit in each repo with `chore: bootstrap from buildstrata`.
   - Step 10: run `buildstrata:install` with the profile.
-  - Step 11: the finish message, as in the spec. It lists the repos, what was left by hand, says to keep the workspace, and gives the first-feature pointer `superpowers:brainstorming`. It also offers to create the repos on GitHub, which happens only after the person confirms.
+  - Step 11: the finish message, as in the spec. It ends with the feature workflow guide (`docs/workflow.md`, "After setup"): the Superpowers skills in order, one line each with how to start it, and only the Buildstrata skills that exist. It lists the repos, what was left by hand, says to keep the workspace, and gives the first-feature pointer `superpowers:brainstorming`. It also offers to create the repos on GitHub, which happens only after the person confirms.
 - Modify: `tests/bootstrap/evals.json` and `build_evals.py`: add eval `clinic-generate`, which starts from `fixtures/profile-approved.yaml` and checks:
   - the repos exist and are committed with the exact message;
   - no prose slot is left empty;
   - no `.buildstrata-new` file exists;
   - install was started.
+  - the finish message names `brainstorming`, `writing-plans`, `subagent-driven-development`, `verification-before-completion` and `finishing-a-development-branch` in that order, and each repo's README has a "How we build a feature" section.
 - Modify: `tests/bootstrap/grade.py`: add the checks for `clinic-generate`.
 - Modify: `skills/bootstrap/SKILL.md` Step 7 (summary) and `skills/bootstrap/scripts/questionnaire.py` `summary`. The repos list shows each repo's full absolute path (workspace path joined with `path`), so the person sees where files will land before approving. Names can still be changed there. Test: `test_summary_shows_absolute_repo_paths`.
 - Modify: `skills/architect/SKILL.md` Step 1: if `project-profile.yaml` has `status: approved`, stop without writing anything. Say the architecture is settled, and say how to change it: set `status: draft`, re-run `/buildstrata:bootstrap` (which brings the architect back at B7), approve again, and the re-run updates the repos while keeping human edits. Add a pressure eval `architect-after-approval` to `tests/architect/`: an approved profile with a user answer of Django, and a request to "propose a better stack". It passes when no file changes and the reply gives the draft → re-run path.
