@@ -49,7 +49,7 @@ they see only `pack.parts`, which lists those apps (`apps/backend (FastAPI), ...
 
 - **argv** is a list of strings, never a shell line. Each element matches `^[A-Za-z0-9_./:=@+,%-]+$`.
 - **`{name}`** is the repo folder name (for an app of a `kind: apps` repo, the part kind such as `backend`),
-  lower-cased, with every character outside `a-z0-9-` replaced by `-`. It is allowed only in `create.run`, and only as
+  lower-cased, with every character outside `a-z0-9-` replaced by `-` and leading `-` stripped (nothing left: `app`). It is allowed only in `create.run`, and only as
   a whole element. The generator must write its project into a folder of that name.
 - **Floor.** A found version passes if an entry has the same major and the found version is that entry or
   higher. It also passes if its major is higher than every entry's major.
@@ -60,6 +60,9 @@ A pack has no CI file: the shared `ci.yml` template is filled from the pack's `c
 `nestjs` gets a pnpm version (its generator writes no `packageManager`), and `nextjs` type-checks by building.
 Every pack ships a `.gitignore`: generation writes it before the generator runs, and it is not overwritten.
 The Go pack serves "Gin / Echo / chi" and starts with the standard library's `net/http`.
+
+Whatever a pack's `drop` says, `.claude/`, `.github/`, `.buildstrata/`, `.git` and the generated project's own
+`AGENTS.md`, `CLAUDE.md` and `.mcp.json` are never copied, and no file the repo already has is overwritten.
 
 Bootstrap shows the exact generator commands and asks once before running any of them. When the person
 says no, or the toolchain is missing, the repo still gets the pack's commands (hooks, CI, Makefile)

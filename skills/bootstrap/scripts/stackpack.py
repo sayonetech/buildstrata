@@ -9,8 +9,9 @@
 and `commands`, the exact commands `run` would start.
 
 `run` runs the generator of every `ready` part of one repo in a fresh temp folder, then copies the result into the
-repo. A file the repo already has is never overwritten; files matched by `create.drop`, symlinks, `.git` and
-`.buildstrata` are never copied. It writes `<prefix>.buildstrata/stack.json`, so a part is only generated once, and
+repo. A file the repo already has is never overwritten. Never copied: symlinks, `.git`, what `create.drop` matches,
+and, whatever the pack says, `.claude/`, `.github/`, `.buildstrata/` and the project's own AGENTS.md, CLAUDE.md and
+.mcp.json. A part that fails leaves the repo as it was. It writes `<prefix>.buildstrata/stack.json`, so a part is only generated once, and
 prints `{"repo": NAME, "parts": [{"prefix": ..., <the marker>}]}`.
 
 Exit codes: 0 done; 1 a generator failed (that part copies nothing); 2 refused before running anything (no `--yes`,
@@ -20,12 +21,14 @@ toolchain missing, profile or repo not usable); 3 already done.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -53,6 +56,9 @@ from questionnaire import load_yaml_file  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
 TIMEOUT = 900
+# never taken from a generator, whatever the pack's `drop` says: the agent setup and CI are our layer
+ROOT_DROP = ("agents.md", "claude.md", ".mcp.json")  # at the project root
+FOLDER_DROP = (".github/**", ".claude/**", ".buildstrata/**")  # at any depth
 DOTTED = re.compile(r"\d+(?:\.\d+)+")
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 
@@ -154,7 +160,7 @@ def load(profile_path: Path, root: Path) -> tuple[dict, dict]:
 def plan(profile: dict, packs: dict, out: Path) -> list[dict]:
     entries = []
     for repo in profile["repos"]:
-        served = {prefix: pack for pack, prefix in packs_of(repo, profile, packs)}
+        served = {prefix: pack for pack, prefix in _served(repo, profile, packs, out)}
         entries += [entry(repo, out, prefix, served.get(prefix)) for _, prefix in parts_of(repo, profile)]
     return entries
 
@@ -162,26 +168,50 @@ def plan(profile: dict, packs: dict, out: Path) -> list[dict]:
 # ---- run --------------------------------------------------------------------------------------------------
 
 
+def _kill(proc: subprocess.Popen) -> None:
+    """Kill the command and what it started: npx, uvx and pnpm leave the work to child processes."""
+    if hasattr(os, "killpg"):  # POSIX: the command leads its own process group
+        with contextlib.suppress(OSError):
+            os.killpg(proc.pid, signal.SIGKILL)
+    proc.kill()
+    proc.wait()
+
+
 def execute(argv: list[str], cwd: Path) -> None:
     shown = shlex.join(argv)
     try:
         # the generator's own output goes to stderr: stdout is our JSON
-        done = subprocess.run(argv, cwd=cwd, check=False, timeout=TIMEOUT, stdin=subprocess.DEVNULL, stdout=sys.stderr)
-    except subprocess.TimeoutExpired as e:
-        raise GeneratorFailed(f"`{shown}` did not finish within {TIMEOUT} seconds") from e
+        proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=sys.stderr, start_new_session=True)
     except OSError as e:
         raise GeneratorFailed(f"`{shown}` could not start: {e}") from e
-    if done.returncode != 0:
-        raise GeneratorFailed(f"`{shown}` failed with exit code {done.returncode}")
+    try:
+        proc.communicate(timeout=TIMEOUT)
+    except subprocess.TimeoutExpired as e:
+        _kill(proc)
+        raise GeneratorFailed(f"`{shown}` did not finish within {TIMEOUT} seconds") from e
+    except BaseException:  # Ctrl-C or SIGTERM: in its own session the command would not get them
+        _kill(proc)
+        raise
+    if proc.returncode != 0:
+        raise GeneratorFailed(f"`{shown}` failed with exit code {proc.returncode}")
+
+
+def _folder_dropped(parts: list[str], pattern: str) -> bool:
+    """True when the folder `parts`, or one above it, is what the `x/**` pattern names."""
+    folder = pattern[: -len("/**")]
+    n = folder.count("/") + 1
+    return any(fnmatchcase("/".join(parts[i : i + n]), folder) for i in range(len(parts) - n + 1))
 
 
 def dropped_by(rel: str, patterns: list[str]) -> bool:
+    """True when the file `rel` is not to be copied: the built-in list, then the pack's `patterns`."""
     parts = rel.split("/")
+    folded = [p.casefold() for p in parts]  # claude.md is CLAUDE.md on a case-insensitive disk
+    if (len(parts) == 1 and folded[0] in ROOT_DROP) or any(_folder_dropped(folded[:-1], p) for p in FOLDER_DROP):
+        return True
     for pattern in patterns:
         if pattern.endswith("/**"):  # that folder, at any depth
-            folder = pattern[: -len("/**")]
-            n = folder.count("/") + 1
-            if any(fnmatchcase("/".join(parts[i : i + n]), folder) for i in range(len(parts) - n)):
+            if _folder_dropped(parts[:-1], pattern):
                 return True
         elif fnmatchcase(rel, pattern) or ("/" not in pattern and fnmatchcase(parts[-1], pattern)):
             return True
@@ -199,14 +229,39 @@ def _blocked(base: Path, rel: str) -> bool:
     return os.path.lexists(cur / last)
 
 
-def copy_project(project: Path, dest: Path, drop: list[str]) -> tuple[list[str], list[str]]:
-    """Copy what the generator made into `dest` without overwriting anything. Returns (copied, dropped) relpaths."""
+def _create(path: Path, data, mode: int, made: list[Path]) -> None:
+    """`_write`, noting in `made` the folders and the file it adds, so that `_undo` can take them back."""
+    missing = []
+    for parent in path.parents:
+        if parent.exists():
+            break
+        missing.append(parent)
+    made += reversed(missing)
+    _write(path, data, mode)
+    made.append(path)
+
+
+def _undo(made: list[Path]) -> None:
+    for path in reversed(made):
+        with contextlib.suppress(OSError):  # a folder that someone else put a file in stays
+            path.rmdir() if path.is_dir() else path.unlink()
+
+
+def copy_project(project: Path, dest: Path, drop: list[str], made: list[Path]) -> tuple[list[str], list[str]]:
+    """Copy what the generator made into `dest` without overwriting anything. Returns (copied, dropped) relpaths;
+    a folder dropped whole is listed once, ending in `/`."""
     copied, dropped = [], []
+    folder_drops = [p for p in drop if p.endswith("/**")]
     for folder, dirs, files in os.walk(project):  # never follows a symlinked folder
         here = Path(folder)
         for d in list(dirs):
             rel = (here / d).relative_to(project).as_posix()
-            if d.rstrip(" .").casefold() in UNSAFE_PARTS:  # a generator must never reach the repo's git hooks
+            parts = rel.split("/")
+            if (
+                d.rstrip(" .").casefold() in UNSAFE_PARTS  # a generator must never reach the repo's git hooks
+                or any(_folder_dropped([p.casefold() for p in parts], p) for p in FOLDER_DROP)
+                or any(_folder_dropped(parts, p) for p in folder_drops)
+            ):
                 dirs.remove(d)
                 dropped.append(rel + "/")
             elif (here / d).is_symlink():
@@ -215,43 +270,57 @@ def copy_project(project: Path, dest: Path, drop: list[str]) -> tuple[list[str],
         for name in files:
             src = here / name
             rel = src.relative_to(project).as_posix()
-            if (
-                src.is_symlink()
-                or not src.is_file()
-                or name.casefold() in UNSAFE_PARTS
-                or ".buildstrata" in rel.casefold().split("/")
-                or dropped_by(rel, drop)
-                or _blocked(dest, rel)
-            ):
+            if src.is_symlink() or not src.is_file() or name.casefold() in UNSAFE_PARTS or dropped_by(rel, drop) or _blocked(dest, rel):
                 dropped.append(rel)
                 continue
             data = src.read_bytes()
             executable = data.startswith(b"#!") or src.stat().st_mode & 0o111
-            _write(dest / rel, data, 0o755 if executable else 0o644)
+            _create(dest / rel, data, 0o755 if executable else 0o644, made)
             copied.append(rel)
     return sorted(copied), sorted(dropped)
 
 
 def run_part(repo: dict, dest: Path, prefix: str, pack: dict) -> dict:
-    """Generate one part and write its marker. Raises GeneratorFailed before anything is copied."""
+    """Generate one part and write its marker. On any failure the repo is left as it was."""
     name = project_name(repo, prefix)
     run, after = commands_of(pack, name)
     tmp = Path(tempfile.mkdtemp())
+    project = tmp / name
+
+    def check_project():
+        if project.is_symlink() or not project.is_dir():
+            raise GeneratorFailed(f"`{shlex.join(run[-1])}` left no real folder named {name}")
+
     try:
         for argv in run:
             execute(argv, tmp)
-        project = tmp / name
-        if project.is_symlink() or not project.is_dir():
-            raise GeneratorFailed(f"`{shlex.join(run[-1])}` made no folder named {name}")
+        check_project()
         for argv in after:
             execute(argv, project)
-        copied, dropped = copy_project(project, dest, pack["create"].get("drop", []))
+        check_project()  # an `after` command could have swapped it for a link
+        made: list[Path] = []
+        try:
+            copied, dropped = copy_project(project, dest, pack["create"].get("drop", []), made)
+            marker = {"pack": pack["id"], "run": run, "after": after, "copied": copied, "dropped": dropped}
+            marker["date"] = datetime.date.today().isoformat()
+            _create(dest / MARKER, json.dumps(marker, indent=2) + "\n", 0o644, made)
+        except BaseException as e:
+            _undo(made)
+            if isinstance(e, Exception):
+                raise GeneratorFailed(f"copying into the repo failed, nothing was kept: {e}") from e
+            raise
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    marker = {"pack": pack["id"], "run": run, "after": after, "copied": copied, "dropped": dropped}
-    marker["date"] = datetime.date.today().isoformat()
-    _write(dest / MARKER, json.dumps(marker, indent=2) + "\n", 0o644)
     return marker
+
+
+def _served(repo: dict, profile: dict, packs: dict, out: Path) -> list[tuple[dict, str]]:
+    """The repo's parts that have a pack. Refuses a marker that cannot be trusted (a symlink, a folder in the way),
+    so that `plan` and `run` agree on what is done."""
+    served = packs_of(repo, profile, packs)
+    if problems := preflight(out, out / repo["path"], [prefix + MARKER for _, prefix in served]):
+        raise GenerateError(problems)
+    return served
 
 
 def run_repo(profile: dict, packs: dict, out: Path, name: str) -> int:
@@ -261,9 +330,7 @@ def run_repo(profile: dict, packs: dict, out: Path, name: str) -> int:
     repo_dir = out / repo["path"]
     if not (repo_dir / MANIFEST).is_file():
         raise GenerateError(f"{repo_dir}: not generated yet; run generate.py first")
-    served = [(pack, prefix) for pack, prefix in packs_of(repo, profile, packs) if pack["create"]["kind"] == "generator"]
-    if problems := preflight(out, repo_dir, [prefix + MARKER for _, prefix in served]):
-        raise GenerateError(problems)
+    served = [(pack, prefix) for pack, prefix in _served(repo, profile, packs, out) if pack["create"]["kind"] == "generator"]
     pending = [(pack, prefix) for pack, prefix in served if not (repo_dir / prefix / MARKER).is_file()]
     if served and not pending:
         print(f"{name}: already generated ({MARKER} is there)", file=sys.stderr)
@@ -275,11 +342,11 @@ def run_repo(profile: dict, packs: dict, out: Path, name: str) -> int:
     for pack, prefix in pending:
         try:
             parts.append({"prefix": prefix, **run_part(repo, repo_dir / prefix, prefix, pack)})
-        except (GeneratorFailed, GenerateError, OSError) as e:
+        except (GeneratorFailed, GenerateError, OSError, ValueError) as e:
             print(f"{name}: {pack['id']}: {e}", file=sys.stderr)
             status = 1
             break
-    print(json.dumps({"repo": name, "parts": parts}, ensure_ascii=False, indent=2))
+    print(json.dumps({"repo": name, "parts": parts}, indent=2))  # ASCII: no locale can fail it
     return status
 
 
@@ -295,6 +362,8 @@ def main(argv=None) -> int:
             cmd.add_argument("--repo", required=True, help="the repo's name in the profile")
             cmd.add_argument("--yes", action="store_true", help="the person has seen the commands and agreed")
     args = ap.parse_args(argv)
+    if argv is None:  # as a script: end on SIGTERM through the clean-up, not past it
+        signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))
     if args.action == "run" and not args.yes:
         print("run needs --yes: show the commands from `plan` and ask the person first", file=sys.stderr)
         return 2

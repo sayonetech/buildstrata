@@ -1,14 +1,19 @@
 """Tests for stackpack.py: the plan, and running a pack's generator only after consent. All offline."""
 
+import contextlib
 import datetime
+import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -19,8 +24,25 @@ SCRIPT = SCRIPTS / "stackpack.py"
 sys.path.insert(0, str(SCRIPTS))
 
 import generate  # noqa: E402
+import stackpack  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
+
+
+def entries(base: Path) -> set:
+    """Every file and folder, so a leftover empty folder shows."""
+    return {p.relative_to(base).as_posix() for p in base.rglob("*") if ".git" not in p.relative_to(base).parts}
+
+
+def gone(pid: int) -> bool:
+    for _ in range(100):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    os.kill(pid, signal.SIGKILL)  # do not leave it behind
+    return False
 
 
 def tree(base: Path) -> dict:
@@ -172,19 +194,18 @@ class StackPackTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual((repo / "README.md").read_bytes(), readme)
         self.assertEqual((repo / "src/app.py").read_text(), "generated src/app.py\n")
-        for gone in ("AGENTS.md", "node_modules", "app/__pycache__", "link", "linked_dir", ".git/hooks/pre-commit"):
-            self.assertFalse(os.path.lexists(repo / gone), gone)
+        absent = ("AGENTS.md", "node_modules", "app", "link", "linked_dir", ".git/hooks/pre-commit", "CLAUDE.md")
+        for rel in (*absent, ".mcp.json", ".github", ".claude", "docs/.claude"):
+            self.assertFalse(os.path.lexists(repo / rel), rel)
         marker = json.loads((repo / MARKER).read_text())
         self.assertEqual(set(marker), {"pack", "run", "after", "copied", "dropped", "date"})
         self.assertEqual(marker["pack"], "fake")
         self.assertEqual(marker["date"], datetime.date.today().isoformat())
         self.assertEqual(marker["run"][0][-1], "slotwise-api")
-        self.assertEqual(marker["copied"], ["gradlew", "src/app.py"])
-        self.assertEqual(
-            sorted(marker["dropped"]),
-            [".buildstrata/stack.json", ".git/", "AGENTS.md", "README.md", "app/__pycache__/x.pyc", "link", "linked_dir",
-             "node_modules/x"],
-        )  # fmt: skip
+        self.assertEqual(marker["copied"], ["docs/CLAUDE.md", "gradlew", "src/app.py"])  # CLAUDE.md: the root one only
+        folders = [".buildstrata/", ".claude/", ".git/", ".github/", "app/__pycache__/", "docs/.claude/", "node_modules/"]
+        files = [".mcp.json", "AGENTS.md", "CLAUDE.md", "README.md", "link", "linked_dir"]
+        self.assertEqual(marker["dropped"], sorted(folders + files))
         self.assertTrue(os.access(repo / "gradlew", os.X_OK))
         self.assertEqual(json.loads(done.stdout), {"repo": "slotwise-api", "parts": [{"prefix": "", **marker}]})
 
@@ -208,6 +229,127 @@ class StackPackTest(unittest.TestCase):
         self.assertEqual(done.returncode, 2, done.stderr)
         self.assertEqual(list(outside.iterdir()), [])
         self.assertFalse((repo / "src").exists())
+
+    def test_plan_and_run_agree_on_a_symlinked_marker(self):
+        repo = self.generate()
+        real = self.ws / "elsewhere.json"
+        real.write_text("{}")
+        (repo / MARKER).symlink_to(real)
+        for done in (self.cli("plan"), self.run_repo()):
+            self.assertEqual(done.returncode, 2, done.stdout)
+            self.assertIn("symlink", done.stderr)
+        self.assertEqual(real.read_text(), "{}")
+
+    # robustness
+    def two_parts(self):
+        """An apps repo whose backend and web parts both have a pack."""
+        web = self.root / "stack-packs" / "fake2"
+        shutil.copytree(self.pack_dir, web)
+        data = yaml.safe_load((web / "pack.yaml").read_text())
+        data.update(id="fake2", matches=["Next.js (React)"])
+        data["create"]["run"][0][2] = str(web / "fake_gen.py")
+        (web / "pack.yaml").write_text(yaml.safe_dump(data, sort_keys=False))
+        stack = "Django + Next.js (React) + Flutter"
+        self.generate([{"name": "slotwise", "kind": "apps", "stack": stack, "path": "slotwise"}])
+        return self.ws / "slotwise", web
+
+    def test_a_failing_second_part_keeps_the_first_then_only_it_is_pending(self):
+        repo, web = self.two_parts()
+        web_before = entries(repo / "apps/web")
+        (web / "mode").write_text("fail")
+        done = self.run_repo("slotwise")
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertEqual([p["prefix"] for p in json.loads(done.stdout)["parts"]], ["apps/backend/"])
+        self.assertTrue((repo / "apps/backend" / MARKER).is_file())
+        self.assertEqual(entries(repo / "apps/web"), web_before)
+        plan = self.plan()
+        self.assertEqual(plan["slotwise", "apps/backend/"]["status"], "done")
+        self.assertEqual(plan["slotwise", "apps/web/"]["status"], "ready")
+        (web / "mode").write_text("")
+        self.mode("fail")  # the done part must not run again
+        done = self.run_repo("slotwise")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([p["prefix"] for p in json.loads(done.stdout)["parts"]], ["apps/web/"])
+        self.assertTrue((repo / "apps/web/src/app.py").is_file())
+
+    def in_process(self, *patches):
+        """main(run) in this process, so that patches apply. Returns (exit code, stderr)."""
+        argv = ["run", "--profile", str(self.profile), "--out", str(self.ws), "--root", str(self.root)]
+        argv += ["--repo", "slotwise-api", "--yes"]
+        with (self.tmpdir.parent / "stderr").open("w+") as err, contextlib.ExitStack() as stack:
+            for patch in (mock.patch.object(tempfile, "tempdir", str(self.tmpdir)), *patches):
+                stack.enter_context(patch)
+            stack.enter_context(contextlib.redirect_stderr(err))  # a real file: the generator writes to it too
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            code = stackpack.main(argv)
+            err.seek(0)
+            return code, err.read()
+
+    def test_timeout_kills_the_grandchild_too(self):
+        repo = self.generate()
+        before = entries(repo)
+        self.mode("hang")
+        code, err = self.in_process(mock.patch.object(stackpack, "TIMEOUT", 3))
+        self.assertEqual(code, 1, err)
+        self.assertIn("did not finish", err)
+        self.assertTrue(gone(int((self.pack_dir / "pid").read_text())), "the grandchild is still running")
+        self.assertEqual(list(self.tmpdir.iterdir()), [])
+        self.assertEqual(entries(repo), before)
+
+    def test_sigterm_kills_the_generator(self):
+        self.generate()
+        self.mode("hang")
+        argv = [sys.executable, "-I", str(SCRIPT), "run", "--profile", str(self.profile), "--out", str(self.ws)]
+        argv += ["--root", str(self.root), "--repo", "slotwise-api", "--yes"]
+        env = {**os.environ, "TMPDIR": str(self.tmpdir)}
+        proc = subprocess.Popen(argv, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(proc.kill)
+        pid_file = self.pack_dir / "pid"
+        for _ in range(200):
+            if pid_file.is_file():
+                break
+            time.sleep(0.05)
+        proc.terminate()
+        proc.wait(timeout=20)
+        self.assertTrue(gone(int(pid_file.read_text())), "the grandchild is still running")
+        self.assertEqual(list(self.tmpdir.iterdir()), [])
+
+    def test_a_failed_copy_is_rolled_back(self):
+        repo = self.generate()
+        before, contents = entries(repo), tree(repo)
+        real = stackpack._write
+        for failing in ("app.py", "stack.json"):  # mid-copy, and the marker after every file is in
+            for error in (OSError, ValueError):
+                with self.subTest(failing=failing, error=error):
+
+                    def write(path, data, mode, failing=failing, error=error):
+                        if path.name == failing:
+                            raise error("disk trouble")
+                        real(path, data, mode)
+
+                    code, err = self.in_process(mock.patch.object(stackpack, "_write", write))
+                    self.assertEqual(code, 1, err)
+                    self.assertIn("disk trouble", err)
+                    self.assertEqual(entries(repo), before)
+                    self.assertEqual(tree(repo), contents)
+
+    def test_project_swapped_for_a_symlink_by_an_after_command(self):
+        repo = self.generate()
+        before = entries(repo)
+        swap = self.pack_dir / "swap.py"
+        swap.write_text(
+            "import os\nhere = os.getcwd()\nos.chdir('..')\nos.rename(here, here + '.moved')\nos.symlink(here + '.moved', here)\n"
+        )
+        self.edit_pack(lambda p: p["create"].update(after=[["python3", "-I", str(swap)]]))
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertEqual(entries(repo), before)
+
+    def test_built_in_drop_list_needs_no_pack_entry(self):
+        for rel in ("AGENTS.md", "CLAUDE.md", "claude.md", ".mcp.json", ".github/a", "a/.claude/b", ".buildstrata/stack.json"):
+            self.assertTrue(stackpack.dropped_by(rel, []), rel)
+        for rel in ("docs/AGENTS.md", "docs/CLAUDE.md", "a/.mcp.json", "src/app.py", "github/a"):
+            self.assertFalse(stackpack.dropped_by(rel, []), rel)
 
     def test_second_run_is_noop(self):
         repo = self.generate()
