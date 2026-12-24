@@ -21,7 +21,7 @@ Template layout under `templates/`:
     stack-packs/<id>/files/**  (beside `templates/`, not in it) with our layer, for a backend or web part whose stack
                            has a pack: the repo root, or `apps/<kind>/`. The stack is the repo's `stack`, or for an apps
                            repo D2 (backend part) and C2 (web part). A pack's own files see its `{{pack.<name>}}` values;
-                           the other templates see them only when exactly one part of the repo has a pack.
+                           the other templates see them in a backend or web repo, never in a `kind: apps` repo.
     a file name ending in `.tmpl` loses the suffix; a template with text that renders empty is skipped;
     a template that is empty to begin with (a `.gitkeep`) is written as an empty file.
     Generated files get mode 0o755 when they start with `#!` and 0o644 otherwise, whatever the template's mode.
@@ -263,11 +263,12 @@ def plan_repo(
     if skeletons:
         folders.append((templates / "adr", "docs/adr/"))
     served = packs_of(repo, profile, packs or {})
-    repo_values = pack_values(served[0][0]) if len(served) == 1 else None  # with two packs `pack.*` would be ambiguous
+    # Root templates of an apps repo get no `pack.*`: they run from the repo root, a pack's project is in apps/<kind>/.
+    repo_values = pack_values(served[0][0]) if served and repo["kind"] != "apps" else None
     folders = [(base, prefix, templates, "", repo_values) for base, prefix in folders]
     # A pack's files are our layer too, so they share the collision check below: the same path from a pack and
     # from a template is a bug in one of the two, and neither may silently win.
-    folders += [(p["dir"] / "files", prefix, p["dir"], f"stack-packs/{p['id']}/", pack_values(p)) for p, prefix in served]
+    folders += [(p.folder / "files", prefix, p.folder, f"stack-packs/{p['id']}/", pack_values(p)) for p, prefix in served]
     for base, prefix, top, label, values in folders:
         if not base.is_dir():
             continue

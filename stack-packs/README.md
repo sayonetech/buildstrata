@@ -43,7 +43,7 @@ All six top keys are required. An unknown key is a problem.
 
 Templates read a pack as `{{pack.<name>}}` and `{{#if pack.<name> set}}`: `id`, `toolchain` (the toolchain
 name), `health_path`, `health_port` and one per command the pack sets (`{{pack.test}}`). A pack's own `files/` always see its
-values. The shared templates of a repo where two parts have a pack (`kind: apps`) see no `pack.*` value.
+values. The shared templates of a `kind: apps` repo see no `pack.*` value, however many of its parts have a pack.
 
 - **argv** is a list of strings, never a shell line. Each element matches `^[A-Za-z0-9_./:=@+,%-]+$`.
 - **`{name}`** is the project name. It is allowed only in `create.run`, and only as a whole element.

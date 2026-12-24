@@ -995,11 +995,15 @@ class PackFilesTest(unittest.TestCase):
         self.assertIn("# test: uv run pytest\n# lint: uv run ruff check\n", files["apps/backend/Dockerfile"])
         self.assertIn("# test: pnpm exec vitest run\n", files["apps/web/Dockerfile"])
         self.assertNotIn("# lint:", files["apps/web/Dockerfile"])
-        self.assertEqual(self.plan(self.apps(), self.probe_templates())["probe.txt"], "none\n")  # two packs: no values
+        self.assertEqual(self.plan(self.apps(), self.probe_templates())["probe.txt"], "none\n")  # apps: no root values
 
-    def test_monorepo_with_one_pack_gets_its_values(self):
+    def test_monorepo_with_one_pack_keeps_the_root_without_values(self):
+        # root commands run from the repo root, the pack's project lives in apps/backend/
         only = {"fastapi": self.packs["fastapi"]}
-        self.assertEqual(self.plan(self.apps(), self.probe_templates(), only)["probe.txt"], "uv run pytest\n")
+        files = self.plan(self.apps(), packs=only)
+        self.assertIn('TEST_CMD=""', files[".claude/hooks/commands.sh"])
+        self.assertIn("# test: uv run pytest\n", files["apps/backend/Dockerfile"])
+        self.assertEqual(self.plan(self.apps(), self.probe_templates(), only)["probe.txt"], "none\n")
 
     def test_pack_file_colliding_with_a_template_is_refused(self):
         templates = self.probe_templates()

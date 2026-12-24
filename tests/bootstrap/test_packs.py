@@ -143,6 +143,12 @@ class LoadTest(unittest.TestCase):
         (self.root / "README.md").write_text("not a pack\n")
         self.assertEqual(list(packs.load_packs(self.root)), ["demo"])
 
+    def test_a_loaded_pack_is_still_a_valid_pack(self):
+        self.write("demo", fixture())
+        pack = packs.load_packs(self.root)["demo"]
+        self.assertEqual(packs.pack_problems(pack, OPTIONS), [])
+        self.assertEqual(pack.folder, self.root / "demo")
+
     def test_every_problem_is_listed(self):
         bad = fixture()
         bad["health"]["port"] = "x"

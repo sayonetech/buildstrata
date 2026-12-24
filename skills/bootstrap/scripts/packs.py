@@ -34,6 +34,15 @@ class PackError(Exception):
         self.problems = problems
 
 
+class Pack(dict):
+    """A loaded pack.yaml. `folder` is where it was read from (generation finds `files/` there); it is an
+    attribute, not a key, so the mapping stays exactly what the file says."""
+
+    def __init__(self, data: dict, folder: Path):
+        super().__init__(data)
+        self.folder = folder
+
+
 def _keys(value, where: str, required: tuple, optional: tuple, out: list[str]) -> bool:
     """True when `value` is a mapping; reports missing and unknown keys."""
     if not isinstance(value, dict):
@@ -137,7 +146,7 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
 def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:
     """Every pack under `root`, the folder that holds the pack folders (the repo's `stack-packs/`).
 
-    Returns id to pack; each pack also gets `dir`, its folder, where generation finds `files/`.
+    Returns id to Pack.
     Pass `options` (D2 and C2 option texts) to check `matches` against them.
     Raises PackError listing every problem in every pack.
     """
@@ -167,7 +176,7 @@ def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:
             if match in served:
                 problems.append(f"{where}: {match!r} is already served by {served[match]}")
             served[match] = folder.name
-        found[folder.name] = {**pack, "dir": folder}
+        found[folder.name] = Pack(pack, folder)
     if problems:
         raise PackError(problems)
     return found
