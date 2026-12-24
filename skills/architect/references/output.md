@@ -24,13 +24,19 @@ Data (D3, D5, D6, D10, D13)
 Hosting (F1, F2, F3, F7)
 Load testing (H7)
 Mobile (E2, E7) and AI (AI3, AI5, AI13), when they apply
+Trust and data (G2, A5, F2/F3 against F9, F7; with AI1 not None: model boundary, fallback, spend cap, access before retrieval)
 
+Failure modes
+| Part (one row per diagram box) | Realistic failure | What the design does | What the person sees |
+Beyond the starting points: <part>: simpler alternative rejected because <fact> (one line each, or "none")
+
+Coverage: <N> of <M>; not covered: <items, or "none">
 Load: <each value> (confirmed by you | from the PRD | assumed, not confirmed)
-Facts I assumed: <any Step 2 fact not given, or "none">
-Risks: <2-4, most serious first>
+Facts I assumed: <any Step 2 fact not given, and each needed number marked "needs clarification", or "none">
+Risks: <2-4, most serious first; a failure nobody sees and nothing handles comes first>
 Would change this: <the number or event that should trigger a review>
 Project skeleton: <backend, frontend, mobile, infra: official generator <cmd> | template | by hand>
-Checks: stack facts <...>; estimate <...>; cost <...>; second opinion <...>
+Checks: stack facts <...>; estimate <...>; cost <...>; second opinion <stack ranking, if run; challenge: what it found, what changed>
 ```
 
 ## project-profile.yaml (Step 7)
@@ -64,13 +70,27 @@ scaffold:                # information only, never a reason for a choice
 
 ## docs/architecture.md
 
-The accepted proposal with its stack comparison, and the diagram in Mermaid. If `docs/architecture.md` exists and this skill did not write it, write `docs/architecture-proposal.md` and say so.
+The accepted proposal with its stack comparison, then these sections. If `docs/architecture.md` exists and this skill did not write it, write `docs/architecture-proposal.md` and say so.
+
+- **Context**: a Mermaid `C4Context` diagram: the people (roles from the PRD) and every external system the PRD names (payment gateway, email or SMS provider, devices, identity provider, model API).
+- **Containers**: a Mermaid `C4Container` diagram of the parts in the proposal (apps, API, workers, database, queue, file storage) with the external systems they call.
+- **Main flows**: one Mermaid `sequenceDiagram` for each of the 1-2 flows behind the weight-3 needs.
+- **Failure modes**: the proposal's table, one row per container and external system in the container diagram (people need none). Name each part as its diagram label.
+- **Coverage**: `| PRD item | Met by (part or id) | Note |`, one row per numbered feature and per NFR with a number. Quote the item ("Reset links expire after 15 minutes"); name the id that meets it (a timed job is D8, kept files D10); an unmet item says `not covered: <why>`.
+- **Trust and data**: the proposal's rows, each citing its ids.
+- **Beyond the starting points**: the `simpler alternative rejected because` lines.
 
 ## ADRs in docs/adr/
 
 Number after the highest existing ADR. Write one each for: architecture style, stack, database, hosting, plus one for every other choice that left its starting point and is not covered by those four. The stack ADR holds the comparison, the runner-up and why it lost.
 
-Use the `engineering:architecture` ADR format when that skill is installed, leaving out rows with no facts. Otherwise: Status, Context, Decision, Options considered, Consequences.
+Use the `engineering:architecture` ADR format when that skill is installed, leaving out rows with no facts. Otherwise: Status, Context, Decision, Options considered, Consequences. Either way, add:
 
+- **Rule**, at the end of Decision: `- Rule: <one line a feature spec can obey>`, such as "Every query on tenant data goes through the tenant-scoped repository". Feature specs cite it as "ADR-0003 rule".
+- **Reversibility**, at the end of Consequences: `- Reversibility: cheap | costly`. For the database (D3) and hosting (F2) ADRs add the exit cost: `- Reversibility: cheap | costly; exit cost: <what leaving it takes>`.
 - Status is `Proposed` until the tech lead approves the profile.
 - The first ADR states the load. If it was skipped: **"Load: assumed, not confirmed"**, and the number that should trigger a review.
+
+### docs/adr/README.md
+
+An index: `| ADR | Title | Rule |`, one row per ADR file in `docs/adr/`, each linked by file name. No status column: the ADR files hold their status. Add any ADR that is already there.

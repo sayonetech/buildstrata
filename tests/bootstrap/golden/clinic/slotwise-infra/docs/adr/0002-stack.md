@@ -13,6 +13,7 @@
 - Backend: FastAPI on Python
 - Web: Next.js (React), TypeScript, shadcn/ui + Tailwind
 - Mobile: Flutter, iOS + Android, state with Riverpod
+- Rule: Add the one-line rule that feature specs cite for this ADR.
 
 ## Options considered
 
@@ -22,3 +23,4 @@
 ## Consequences
 
 - Add what becomes easier and what becomes harder.
+- Reversibility: Add cheap or costly.

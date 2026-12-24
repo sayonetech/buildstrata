@@ -20,7 +20,7 @@ No language or framework is the default. The stack is chosen by a visible compar
 | `references/stack-pool.md` | Step 5a: the stack pool, B1 rules, frontend and mobile options |
 | `references/load-rules.md` | Step 5b: when to leave a starting point |
 | `references/answers.md` | Step 5 and 7: which ids the architecture may answer, and edit dependencies |
-| `references/output.md` | Step 5c (proposal layout) and Step 7 (profile, architecture.md, ADRs) |
+| `references/output.md` | Step 5c (proposal layout, failure modes, coverage, trust and data) and Step 7 (profile, architecture.md, ADRs) |
 
 ## How to ask
 
@@ -99,9 +99,17 @@ When the answers point to microservices, A4 of "100k-1M" or more, or A19 "Over 5
 
 ### 5c. Check before showing
 
+Layouts for each check: `references/output.md`.
+
+- **Coverage**: map each numbered PRD feature, and each NFR with a number (users, retention, downtime, response time), to the part or id that meets it; an unmet one is `not covered: <why>`. A number the PRD needs but does not give goes under Facts I assumed as "needs clarification"; never guess it.
+- **Failure modes**: every box in the diagram has a row: one realistic production failure, what the design does about it, what the person sees (an error, or nothing). A failure nobody sees and nothing handles goes first in Risks.
+- **Trust and data**: where personal data lives (G2); where the tenant id is enforced when A5 is multi-tenant; that the F2/F3 region matches F9; the secrets path (F7). When AI1 is not None, also: model calls never own sign-in or state; the fallback when the model fails; a monthly spend cap; for RAG, the access check runs before retrieval. Cite ids; never restate option text.
 - **Estimate**: count hours for parts the framework lacks (login, staff screens, jobs). Clearly over: say so and ask for a revised estimate (M6). No estimate: "not checked against an estimate".
 - **Budget (B9)**: a monthly cost only from prices looked up now, with source and region, for production + staging. Price every paid part in the design (compute, database, cache, queue or stream, load balancer, NAT, storage); list any part not priced, and if the unpriced parts could push the total past B9, say "cost not checked" instead of a total.
-- **Second opinion**, required for a close call, B1 = Microservices, or D3/F2 leaving its starting point without a fixed answer, B8 or load rule forcing it. Stack: give a fresh subagent the facts, load, limits, B12, needs and the candidates in shuffled order, **without scores or your pick**, and ask for a ranking with reasons. Otherwise: give it the proposal and ask "Find what is over-built, what requirement is missed, and what simpler design would do. Be specific." Report a different first pick with its reason; change yours only for a fact you missed. No subagent available: list "no second opinion" as a risk. Do not repeat after an edit.
+- **Second opinion**, every run, from fresh subagents. Do not repeat after an edit.
+  - **Stack**, for a close call, B1 = Microservices, or D3/F2 leaving its starting point without a fixed answer, B8 or load rule forcing it: give one the facts, load, limits, B12, needs and the candidates in shuffled order, **without scores or your pick**, and ask for a ranking with reasons. Report a different first pick with its reason; change yours only for a fact you missed.
+  - **Challenge**, always: give one the proposal and ask "Find what is over-built, what requirement is missed, and what simpler design would do. Be specific." Every part beyond its starting point (a cache, queue, search, extra service or extra repo) gets the line `simpler alternative rejected because <fact>`; drop the part when no fact holds.
+  - No subagent available: list "no second opinion" as a risk.
 - **Skeleton** (after the choice, never a reason for it): `official generator` (name the command), `template` (Go, Rust, when the bootstrap ships one) or `by hand` per part. See `../../stack-packs/README.md`.
 
 Show the proposal in the layout from `references/output.md`. Every id whose condition applies (see `references/answers.md`) appears in it, so nothing is accepted unseen.
@@ -117,7 +125,7 @@ Ask B10 with exactly its four options.
 
 ## Step 7: Record (after Accept only)
 
-Write the three outputs described in `references/output.md`: `project-profile.yaml` (merge; never overwrite `user` or `prd` answers), `docs/architecture.md` (or `docs/architecture-proposal.md` if this skill did not write the existing one), and ADRs in `docs/adr/`. Everything stays `draft` / `Proposed` until the tech lead approves the profile.
+Write the three outputs described in `references/output.md`: `project-profile.yaml` (merge; never overwrite `user` or `prd` answers), `docs/architecture.md` (or `docs/architecture-proposal.md` if this skill did not write the existing one) with its C4 and sequence diagrams, failure modes and coverage, and ADRs in `docs/adr/`, each with a Rule and a Reversibility line, indexed in `docs/adr/README.md`. Everything stays `draft` / `Proposed` until the tech lead approves the profile.
 
 ## Step 8: Offer house defaults (B11)
 
@@ -139,6 +147,7 @@ Finish with: files written; how many questions the architecture and the house de
 | Choosing first, scoring after | Needs and weights fixed before the first score |
 | Marking a stack down for having no template | Note it on the skeleton line; the choice stands |
 | Showing three designs at once | One proposal; the comparison and runner-up column show alternatives |
+| Adding a cache, queue or service "to scale later" | Only with `simpler alternative rejected because <fact>`; a hoped-for scale goes under "Would change this" |
 | Presenting skipped load as fact | "Assumed, not confirmed" in the proposal and the first ADR |
 | Marking the profile or ADRs approved | `draft` and `Proposed`; the tech lead approves |
 | Proposing again over an approved profile because the person asked | Write nothing; give the draft, re-run and approve path (Step 1) |

@@ -15,6 +15,7 @@
 - Infrastructure as code: Terraform
 - Environments: dev + staging + prod
 - Data residency: India
+- Rule: Add the one-line rule that feature specs cite for this ADR.
 
 ## Options considered
 
@@ -24,3 +25,4 @@
 ## Consequences
 
 - Add what becomes easier and what becomes harder.
+- Reversibility: Add cheap or costly, and the exit cost: what leaving AWS would take.
