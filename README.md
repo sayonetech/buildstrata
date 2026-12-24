@@ -13,6 +13,8 @@ Start every new project the same way, in about an hour instead of days.
 
 Buildstrata is a plugin for [Claude Code](https://code.claude.com). You give it your requirements and your estimate. It asks the technical questions they leave open, proposes an architecture, and generates your repositories with everything set up: the Claude Code configuration, CI, Docker, docs, decision records and a roadmap. After that, every feature follows the same spec-driven workflow.
 
+It works with Claude Code today. Support for other coding agents is planned after v1 ([roadmap](docs/roadmap.md#platforms)).
+
 > **Early development.** Version 0.x. The architecture assistant works today; machine setup, the full questionnaire and the generator are being built. See the [roadmap](docs/roadmap.md).
 
 ## Install
