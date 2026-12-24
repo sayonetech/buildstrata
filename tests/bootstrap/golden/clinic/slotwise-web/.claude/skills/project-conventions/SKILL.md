@@ -17,7 +17,7 @@ This repo holds the Next.js (React) part of SlotWise. `CLAUDE.md` has the whole 
 - Requirements and their status: skill `requirements-lifecycle`. Decisions: skill `new-adr`.
 - Each feature's spec, plan, research and verification: `docs/superpowers/{specs,plans,research,verification}/YYYY-MM-DD-<topic>.md`.
 - How the system works now: `docs/system/`.
-- Source and test folders: no stack pack sets them yet. Follow the layout already in the repo; the first feature that sets one records it here.
+- Source and test folders, the health check and the stack's commands: `docs/stack-conventions.md`.
 - Never commit secrets, real personal data or files that can be rebuilt.
 
 ## Naming

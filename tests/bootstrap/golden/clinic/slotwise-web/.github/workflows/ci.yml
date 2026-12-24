@@ -24,12 +24,16 @@ jobs:
       - name: Claude and generator JSON files parse
         run: |
           git ls-files -z '.claude/*.json' '.buildstrata/*.json' | xargs -0 -r -n1 python3 -m json.tool > /dev/null
-      - name: Format and lint
-        env:
-          MESSAGE: "set this up: no stack pack for Next.js (React) yet"
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.22.3"
+      - name: Install
         run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1
+          pnpm install
+      - name: Lint
+        run: |
+          pnpm run lint
   typecheck:
     name: Type check
     runs-on: ubuntu-latest
@@ -38,12 +42,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Set this up
-        env:
-          MESSAGE: "set this up: no stack pack for Next.js (React) yet"
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.22.3"
+      - name: Install
         run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1
+          pnpm install
+      - name: Type check (next build checks the types)
+        run: |
+          pnpm run build
   unit-tests:
     name: Unit tests and coverage gate
     runs-on: ubuntu-latest
@@ -52,12 +60,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Set this up
-        env:
-          MESSAGE: "set this up: no stack pack for Next.js (React) yet"
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.22.3"
+      - name: Install
         run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1
+          pnpm install
+      - name: Unit tests
+        run: |
+          pnpm exec vitest run
   security:
     name: Security scan
     runs-on: ubuntu-latest
@@ -73,7 +85,7 @@ jobs:
         run: git ls-files -z | xargs -0 -r python3 -I .claude/hooks/block-secrets.py --
       - name: Dependency scan and SAST
         env:
-          MESSAGE: "set this up: no stack pack for Next.js (React) yet"
+          MESSAGE: "not set for this stack: the nextjs pack has no command for this job, add one here"
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1

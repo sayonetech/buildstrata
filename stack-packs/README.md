@@ -17,8 +17,9 @@ stack-packs/<stack>/
   pack.yaml          # matches (D2 / C2 option), toolchain floor, create (pinned generator argv,
                      # our template, or none), commands (install, dev, build, test, lint, format,
                      # typecheck, migrate), health (path, port)
-  files/             # rendered by render.py: Dockerfile, health route and first test where the
-                     # generator has none, conventions.md for the project-conventions skill
+  files/             # rendered by render.py: Dockerfile and .dockerignore (only when F11 asks for one per
+                     # app), .gitignore, health route and first test where the generator has none,
+                     # docs/stack-conventions.md for the project-conventions skill
 ```
 
 ## `pack.yaml` fields
@@ -52,7 +53,9 @@ values. The shared templates of a `kind: apps` repo see no `pack.*` value, howev
 - **Drop.** A generator pack must list `AGENTS.md`, `.github/**`, `.claude/**`, `node_modules/**` and
   `.venv/**`, spelled like that.
 
-A pack has no CI file: the shared `ci.yml` template is filled from the pack's `commands`.
+A pack has no CI file: the shared `ci.yml` template is filled from the pack's `commands`. It names two packs:
+`nestjs` gets a pnpm version (its generator writes no `packageManager`), and `nextjs` type-checks by building.
+Every pack ships a `.gitignore`: generation writes it before the generator runs, and it is not overwritten.
 The Go pack serves "Gin / Echo / chi" and starts with the standard library's `net/http`.
 
 Bootstrap shows the exact generator commands and asks once before running any of them. When the person

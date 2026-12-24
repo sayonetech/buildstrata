@@ -10,6 +10,18 @@
 
 Run `make setup` once after cloning. It installs this repo's tools{{#if I9 = Lefthook}} and git hooks{{/if}}, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the two commands that install them and carries on.
 
+{{#if pack.id set}}
+## Start the app
+
+`make setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}. `make test` runs the first test.
+
+{{#if pack.toolchain = python-uv}}
+No `pyproject.toml` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
+{{else}}
+No `package.json` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
+{{/if}}
+
+{{/if}}
 ## How we build a feature
 
 Every feature follows the same steps. Each step is a Superpowers skill; start it by describing the work to Claude, or type `/` and its name. The Buildstrata skills named under a step join it when they are installed.
@@ -47,10 +59,18 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 ## Licence
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
+{{#if pack.id set}}
+{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None}}
+
+## Not generated yet
+
+{{/if}}
+{{else}}
 {{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or J1 = Standard}}
 
 ## Not generated yet
 
+{{/if}}
 {{/if}}
 {{#if N1 != GitHub Actions}}
 - TODO: CI for {{N1}} is not generated. Add a pipeline by hand that runs lint, tests and the build{{#if N4 set}}, and deploys as agreed ({{N4}}){{/if}}.
@@ -58,6 +78,9 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 {{#if I9 != Lefthook and I9 != None}}
 - TODO: git hooks for {{I9}} are not generated. Add format, lint and secret-scan hooks by hand.
 {{/if}}
+{{#if pack.id set}}
+{{else}}
 {{#if J1 = Standard}}
 - The Standard allowlist in `.claude/settings.json` is empty for now: a stack pack adds `make test` and `make lint` targets and allows them; until then Claude asks before it runs the tests or the linter, as with Conservative.
+{{/if}}
 {{/if}}

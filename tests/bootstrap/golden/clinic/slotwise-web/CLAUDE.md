@@ -22,6 +22,10 @@ The whole project, across its repos (every repo carries this file):
 ## Commands
 
 - `make setup`: first-time setup of this repo (tools, git hooks, Buildstrata plugins).
+- `make dev`: run the app.
+- `make test`: run the tests.
+- `make lint`: lint.
+- `make build`: build for production. The build also checks types.
 - Every command people need (run, test, lint, build) goes into the `Makefile` and into this list. Claude can only run what is written down.
 
 ## How we work

@@ -1,10 +1,10 @@
 # slotwise: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup
+.PHONY: setup dev test lint build
 
 setup:
 	@echo "Setting up slotwise"
-	@# TODO: stack setup. Add the install command for this repo's dependencies and tools here.
+	pnpm install
 	lefthook install
 	@# The shape of `claude plugin list --json` (a list of objects with `id` and `installPath`) was checked on Claude Code 2.1.333.
 	@# The plugins reference does not document it, so if it changes the lookup finds nothing and the fallback below prints the install commands.
@@ -16,3 +16,15 @@ setup:
 		echo "  /plugin marketplace add sayonetech/buildstrata"; \
 		echo "  /plugin install buildstrata@buildstrata"; \
 	fi
+
+dev:
+	pnpm run dev
+
+test:
+	pnpm exec vitest run
+
+lint:
+	pnpm run lint
+
+build:
+	pnpm run build

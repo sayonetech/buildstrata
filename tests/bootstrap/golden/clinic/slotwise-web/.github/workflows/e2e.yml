@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - name: Set this up
         env:
-          MESSAGE: "set this up: no stack pack for Next.js (React) yet"
+          MESSAGE: "not set for this stack: the nextjs pack has no E2E test, add one here"
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1

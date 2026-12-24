@@ -157,11 +157,23 @@ Checked in the scratch output, with the health files above written by hand:
 - `tsc --noEmit` on a fresh Next checkout fails (`Cannot find name 'LayoutProps'`) until `next typegen` or a build has run. One argv cannot do both. Either leave `typecheck` unset, because `next build` checks types, or add a pack script `scripts/typecheck.sh` that runs both.
 - Our layer writes no `.gitignore` inside a repo, only the workspace one. The FastAPI and NestJS packs must ship it; Next.js keeps the generator's.
 
+### CI and Docker pins (2026-12-25)
+
+| Pin | Value | Source |
+|---|---|---|
+| `astral-sh/setup-uv` | `36300bab3f61b84e19f32b6bd26b7897f3c7e951` (v10.4.2). It has no major tag after v7 | GitHub API, `repos/astral-sh/setup-uv/git/ref/tags/v10.4.2` |
+| `pnpm/action-setup` | `v6`. Fails when `version` and `packageManager` differ | GitHub API, releases and `src/install-pnpm/run.ts` |
+| `actions/setup-node` | `v7`, Node `22.22.3` (the floor) | GitHub API, releases |
+| pnpm for Nest | `12.30.1`, the version of the runs above | |
+| uv image | `ghcr.io/astral-sh/uv:0.14` | GitHub API, latest uv release 0.14.0 |
+
+The three pack Dockerfiles were built with Docker 29.8.0 over the scratch projects above, with the pack files copied in. Each container turned healthy and ran as a non-root user. The CI workflows were checked with actionlint only; none ran on GitHub.
+
 ## Not verified
 - None of the generators states a licence for the code it writes. The usual practice is that the person who generates it owns it, but no source says so. The full-stack FastAPI template is a copy of a repo, so its MIT notice would have to be kept; it is not used here.
 - The Django, Rails, Spring Boot CLI and Vite generators were not run. Their file trees come from the template sources.
 - Batch 1, Node: only generation was tried on 22.17.1 (with pnpm 10.24.0). Install, build, test, lint and the health checks ran on Node 26.15.0 only. The floor, 22.22.3 or 24.15, was never run.
-- Batch 1: the runs also did not cover pnpm older than 10.24, Linux or Windows, the three Dockerfiles, or the offline behaviour of the `after` steps.
+- Batch 1: the runs also did not cover pnpm older than 10.24, Linux or Windows hosts, or the offline behaviour of the `after` steps.
 - Rails: the `rails _8.1.4.1_ new` pinning syntax, and what `--api` generates for tests.
 - Spring Boot CLI: its version and maintenance status.
 - Where Nest fetches its agent skills from.

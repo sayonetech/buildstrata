@@ -42,6 +42,24 @@ The whole project, across its repos (every repo carries this file):
 ## Commands
 
 - `make setup`: first-time setup of this repo (tools,{{#if I9 = Lefthook}} git hooks,{{/if}} Buildstrata plugins).
+{{#if pack.dev set}}
+- `make dev`: run the app.
+{{/if}}
+{{#if pack.test set}}
+- `make test`: run the tests.
+{{/if}}
+{{#if pack.lint set}}
+- `make lint`: lint.
+{{/if}}
+{{#if pack.format set}}
+- `make format`: format the code.
+{{/if}}
+{{#if pack.typecheck set}}
+- `make typecheck`: check types.
+{{/if}}
+{{#if pack.build set}}
+- `make build`: build for production.{{#if pack.id = nextjs}} The build also checks types.{{/if}}
+{{/if}}
 - Every command people need (run, test, lint, build) goes into the `Makefile` and into this list. Claude can only run what is written down.
 
 ## How we work

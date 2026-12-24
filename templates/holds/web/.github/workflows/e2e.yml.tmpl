@@ -24,7 +24,11 @@ jobs:
           persist-credentials: false
       - name: Set this up
         env:
+{{#if pack.id set}}
+          MESSAGE: "not set for this stack: the {{pack.id}} pack has no E2E test, add one here"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{C2|esc}} yet"
+{{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1

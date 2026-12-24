@@ -1,0 +1,21 @@
+# Secrets: never commit them. .env.example holds names only.
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+.pnpm-store/
+coverage/
+*.log
+
+# Next.js
+.next/
+out/
+build/
+next-env.d.ts
+*.tsbuildinfo
+.vercel/
+
+*.pem
+.DS_Store
