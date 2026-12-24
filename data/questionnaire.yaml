@@ -11,11 +11,13 @@ sections:
         options: ["Yes, a PRD / requirement doc", "Partial (notes, tickets, a deck)", "Design prototype only", "No, write them now (grill-me / to-prd)"]
         default: "Yes, a PRD / requirement doc"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Decides whether Claude pre-fills answers or writes requirements first"
       - id: "R2"
         question: "Link or path to the requirements and other docs (PRD, prototype, API handoff)"
         type: "text"
         ask_when: "R1 != No"
+        ask_if: "R1 != No"
         drives: "Docs ingested into docs/ and read before the rest of the questionnaire"
       - id: "R3"
         question: "Let Claude pre-fill answers from the requirements?"
@@ -23,11 +25,13 @@ sections:
         options: ["Yes, pre-fill and I confirm", "No, ask me everything"]
         default: "Yes, pre-fill and I confirm"
         ask_when: "R1 != No"
+        ask_if: "R1 != No"
         drives: "Skips or pre-fills questions marked Yes / Partly in the last column"
       - id: "R5"
         question: "Extra questions from the requirements (Claude adds these)"
         type: "text"
         ask_when: "R1 != No"
+        ask_if: "R1 != No"
         drives: "Claude reads the PRD and asks up to ~10 follow-ups for what the standard list misses, is vague or contradicts; each cites its PRD section; answers saved under extra_questions in project-profile.yaml"
       - id: "R4"
         question: "Which phase / MVP scope is this setup for?"
@@ -35,11 +39,13 @@ sections:
         options: ["MVP only", "MVP + next phase", "Full product"]
         default: "MVP only"
         ask_when: "Always"
+        ask_if: "always"
         drives: "ROADMAP.md phases, which modules get scaffolded now"
       - id: "R6"
         question: "Estimate sheet for this project (required, in hours)"
         type: "text"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Setup does not start without it. Copied to docs/estimation/ (original + estimate.yaml), phases and milestones into ROADMAP.md, hours per phase used by buildstrata:estimate and the PM report (M4). If a phase is unclear, Claude asks about it"
       - id: "R7"
         question: "What the estimate lists"
@@ -47,12 +53,14 @@ sections:
         options: ["Phases with features, hours per phase, delivery date and milestones", "Per feature with hours", "Per task with hours"]
         default: "Phases with features, hours per phase, delivery date and milestones"
         ask_when: "Always"
+        ask_if: "always"
         drives: "How estimate.yaml is parsed and how phases map to Superpowers plans"
         prefill: "Yes"
       - id: "R8"
         question: "Team on the project (names, roles, hours per week)"
         type: "text"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Capacity check against the estimate, owners in ROADMAP.md, reviewers for H8"
         prefill: "Partly"
   - id: "A"
@@ -62,12 +70,14 @@ sections:
         question: "Project name"
         type: "text"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Repo names, package names, CLAUDE.md title"
         prefill: "Yes"
       - id: "A2"
         question: "Short description (2-3 lines: what it does, for whom)"
         type: "text"
         ask_when: "Always"
+        ask_if: "always"
         drives: "CLAUDE.md overview, README, initial requirements doc"
         prefill: "Yes"
       - id: "A3"
@@ -76,6 +86,7 @@ sections:
         options: ["SaaS web app", "Internal tool / admin", "Mobile-first app", "API / platform service", "Marketplace / e-commerce", "Data / AI product"]
         default: "SaaS web app"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Template choice, default modules"
         prefill: "Yes"
       - id: "A4"
@@ -84,6 +95,7 @@ sections:
         options: ["< 1k", "1k-100k", "100k-1M", "1M+"]
         default: "1k-100k"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Infra sizing, caching, async defaults"
         prefill: "Yes"
       - id: "A5"
@@ -92,6 +104,7 @@ sections:
         options: ["Single tenant", "Multi-tenant (shared DB, tenant id)", "Multi-tenant (DB per tenant)"]
         default: "Multi-tenant (shared DB, tenant id)"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Data model scaffolding, auth middleware"
         prefill: "Yes"
       - id: "A6"
@@ -100,12 +113,14 @@ sections:
         options: ["docs/REQUIREMENTS.md with IDs", "docs/todo -> in-progress -> completed folders", "Jira / Linear only"]
         default: "docs/todo -> in-progress -> completed folders"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Requirements lifecycle skill + Stop hook that moves docs"
         prefill: "No (always ask)"
       - id: "A8"
         question: "Product name aliases / renames to respect"
         type: "text"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Naming section in CLAUDE.md"
         prefill: "Partly"
       - id: "A9"
@@ -114,6 +129,7 @@ sections:
         options: ["India", "US", "UK", "EU", "Middle East (GCC)", "Southeast Asia", "Australia", "Global"]
         default: "India"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Payment gateway shortlist (D11), tax and invoicing, currency and time zone, data residency (F9), compliance (G1)"
         prefill: "Yes"
       - id: "A10"
@@ -122,6 +138,7 @@ sections:
         options: ["English only", "Several languages, left-to-right", "Several languages incl. right-to-left (Arabic, Hebrew)"]
         default: "English only"
         ask_when: "Always"
+        ask_if: "always"
         drives: "i18n setup in every repo: web and mobile strings, backend emails, notifications and API error messages, date / number / currency formats, RTL layouts"
         prefill: "Yes"
       - id: "A11"
@@ -130,6 +147,7 @@ sections:
         options: ["Files in each repo (JSON / ARB / .po)", "Served by the backend (DB / CMS), changeable without a release", "Translation platform (Lokalise / Crowdin / Phrase)"]
         default: "Files in each repo (JSON / ARB / .po)"
         ask_when: "A10 != English only"
+        ask_if: "A10 != English only"
         drives: "Translation files and loaders, missing-key check in CI"
         prefill: "Partly"
       - id: "A12"
@@ -138,6 +156,7 @@ sections:
         options: ["Standalone (our own web / mobile app)", "Shopify app", "Slack app", "Microsoft Teams app", "Chrome / browser extension", "WordPress plugin", "CRM marketplace app (HubSpot / Salesforce / Zoho)", "Atlassian app (Jira / Confluence)"]
         default: "Standalone (our own web / mobile app)"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Gate for section P; platform template, OAuth install, platform billing, store review checklist, platform rules in CLAUDE.md"
         prefill: "Yes"
       - id: "A13"
@@ -146,6 +165,7 @@ sections:
         options: ["Client project (client owns the code)", "Our own product", "White-label for several clients"]
         default: "Client project (client owns the code)"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Licence and copyright headers, handover docs (K1), what data may go to AI tools, notes in CLAUDE.md"
         prefill: "Yes"
       - id: "A14"
@@ -154,6 +174,7 @@ sections:
         options: ["Client's accounts from day one", "Ours during the build, moved to the client at handover", "Ours"]
         default: "Client's accounts from day one"
         ask_when: "A13 != Our own product"
+        ask_if: "A13 != Our own product"
         drives: "Where repos and cloud are created, handover checklist in docs/handover.md"
         prefill: "Partly"
       - id: "A15"
@@ -162,6 +183,7 @@ sections:
         options: ["None (new data only)", "One-time import", "Ongoing sync during a cut-over period"]
         default: "None (new data only)"
         ask_when: "Always"
+        ask_if: "always"
         drives: "migration/ folder: mapping doc, import scripts, dry-run command and a reconciliation report; a phase in ROADMAP.md"
         prefill: "Yes"
       - id: "A16"
@@ -170,6 +192,7 @@ sections:
         options: ["Client", "Us during the build, moved to the client at handover", "Us"]
         default: "Client"
         ask_when: "A13 != Our own product"
+        ask_if: "A13 != Our own product"
         drives: "DNS and certificate setup in Terraform, handover checklist"
         prefill: "Partly"
       - id: "A17"
@@ -178,6 +201,7 @@ sections:
         options: ["30 days of warranty fixes", "60 days", "90 days", "Separate support contract", "None"]
         default: "30 days of warranty fixes"
         ask_when: "A13 != Our own product"
+        ask_if: "A13 != Our own product"
         drives: "Support period in docs/handover.md and ROADMAP.md"
         prefill: "Partly"
       - id: "A18"
@@ -186,6 +210,7 @@ sections:
         options: ["Answer now", "Take the numbers from the PRD", "Skip and use defaults"]
         default: "Answer now"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Gate for A19-A22. If skipped, the house defaults are used and the first ADR says the load was assumed, not confirmed, with the number that should trigger a review"
         prefill: "No (always ask)"
       - id: "A19"
@@ -194,6 +219,7 @@ sections:
         options: ["Under 50", "50-500", "500-5,000", "Over 5,000"]
         default: "50-500"
         ask_when: "A18 = Answer now"
+        ask_if: "A18 = Answer now"
         drives: "Compute size, cache, database size"
         prefill: "Partly"
       - id: "A20"
@@ -202,6 +228,7 @@ sections:
         options: ["Steady", "Daily peaks", "Campaign or event spikes", "Machine traffic (webhooks, devices)"]
         default: "Daily peaks"
         ask_when: "A18 = Answer now"
+        ask_if: "A18 = Answer now"
         drives: "Queues, scaling rules, rate limits"
         prefill: "Partly"
       - id: "A21"
@@ -210,6 +237,7 @@ sections:
         options: ["Mostly reading", "Mixed", "Many writes", "Large files or reports"]
         default: "Mixed"
         ask_when: "A18 = Answer now"
+        ask_if: "A18 = Answer now"
         drives: "Cache, background jobs, storage"
         prefill: "Partly"
       - id: "A22"
@@ -218,6 +246,7 @@ sections:
         options: ["A few hours a month", "Under 1 hour a month", "Under 5 minutes a month"]
         default: "A few hours a month"
         ask_when: "A18 = Answer now"
+        ask_if: "A18 = Answer now"
         drives: "Number of servers, failover, backup targets (K4)"
         prefill: "Partly"
   - id: "B"
@@ -229,12 +258,14 @@ sections:
         options: ["Yes, propose it", "No, ask me the questions"]
         default: "Yes, propose it"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Starts buildstrata:architect. It reads the requirements, estimate, load, countries, compliance and team"
         prefill: "No (always ask)"
       - id: "B8"
         question: "Technology or cloud the client insists on"
         type: "text"
         ask_when: "B7 = Yes"
+        ask_if: "B7 = Yes"
         drives: "Fixed limits for the proposal"
         prefill: "Partly"
       - id: "B9"
@@ -242,6 +273,7 @@ sections:
         type: "single"
         options: ["Under $100", "$100-500", "$500-2,000", "Over $2,000"]
         ask_when: "B7 = Yes"
+        ask_if: "B7 = Yes"
         drives: "Upper limit for the proposal; budget alerts (F15)"
         prefill: "Partly"
       - id: "B12"
@@ -249,6 +281,7 @@ sections:
         type: "multi"
         options: ["Go", "Rust", "Java", "Kotlin", "Ruby", "TypeScript", "Python", "C#", "PHP", "No constraint, choose the best"]
         ask_when: "B7 = Yes"
+        ask_if: "B7 = Yes"
         drives: "One of the things compared, and the tie-breaker. Never a filter"
         prefill: "Partly"
       - id: "B10"
@@ -256,6 +289,7 @@ sections:
         type: "single"
         options: ["Accept", "Edit a part", "Show another option", "Discard"]
         ask_when: "B7 = Yes"
+        ask_if: "B7 = Yes"
         drives: "Accept fills in the answers and skips those questions, and writes docs/architecture.md and the first ADRs. Edit changes that part and what depends on it. Another option keeps the edits made so far. Discard saves nothing and asks the normal questions"
         prefill: "No (always ask)"
       - id: "B11"
@@ -263,7 +297,8 @@ sections:
         type: "single"
         options: ["Yes, use the defaults", "No, ask me"]
         default: "Yes, use the defaults"
-        ask_when: "B10 = Accept"
+        ask_when: "Always, after the architecture step"
+        ask_if: "always"
         drives: "Skips sections N, H, I and J, except I5 (tracker) and H8 (review policy)"
         prefill: "No (always ask)"
       - id: "B1"
@@ -272,6 +307,8 @@ sections:
         options: ["Monolith (FE + BE together)", "Modular monolith (API) + separate SPA", "Headless (API + separate FE)", "Microservices", "Serverless"]
         default: "No fixed default: best fit for the project"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Repo layout, service templates, architect agent context"
         prefill: "Partly"
       - id: "B2"
@@ -280,6 +317,8 @@ sections:
         options: ["Single repo (monorepo)", "Multi-repo (FE, BE, mobile, infra)", "Hybrid (apps monorepo + separate infra)"]
         default: "Multi-repo (FE, BE, mobile, infra)"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Which repos get created, where CLAUDE.md files go"
         prefill: "No (always ask)"
       - id: "B3"
@@ -288,6 +327,8 @@ sections:
         options: ["Turborepo", "Nx", "pnpm workspaces", "Melos (Flutter)", "None"]
         default: "Turborepo"
         ask_when: "B2 = monorepo / hybrid; skipped if the architecture is accepted (B10)"
+        ask_if: "B2 = Single repo or B2 = Hybrid"
+        skip_if_architecture: true
         drives: "Workspace config, CI caching"
         prefill: "No (always ask)"
       - id: "B4"
@@ -296,6 +337,8 @@ sections:
         options: ["REST (OpenAPI)", "GraphQL", "gRPC", "tRPC", "REST + GraphQL"]
         default: "REST (OpenAPI)"
         ask_when: "B1 not pure monolith; skipped if the architecture is accepted (B10)"
+        ask_if: "B1 != Monolith"
+        skip_if_architecture: true
         drives: "API scaffolding, contract tests, graphql-guardian"
         prefill: "Partly"
       - id: "B5"
@@ -304,6 +347,8 @@ sections:
         options: ["None", "AWS SQS/SNS", "Kafka", "RabbitMQ", "GCP Pub/Sub", "Azure Service Bus", "Redis Streams"]
         default: "None"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Queue client, worker template"
         prefill: "Partly"
       - id: "B6"
@@ -312,6 +357,8 @@ sections:
         options: ["1", "2-3", "4-6", "7+"]
         default: "1"
         ask_when: "B1 = Microservices; skipped if the architecture is accepted (B10)"
+        ask_if: "B1 = Microservices"
+        skip_if_architecture: true
         drives: "Service templates generated"
         prefill: "Partly"
   - id: "C"
@@ -323,6 +370,7 @@ sections:
         options: ["Yes", "No"]
         default: "Yes"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Creates FE repo / app"
         prefill: "Yes"
       - id: "C2"
@@ -331,6 +379,8 @@ sections:
         options: ["Angular", "Next.js (React)", "React + Vite SPA", "Server-rendered by the backend (templates + HTMX / Hotwire)", "SvelteKit", "Vue / Nuxt"]
         default: "No fixed default: best fit for the project"
         ask_when: "C1 = Yes; skipped if the architecture is accepted (B10)"
+        ask_if: "C1 = Yes"
+        skip_if_architecture: true
         drives: "FE boilerplate, frontend-dev agent"
         prefill: "No (always ask)"
       - id: "C3"
@@ -339,6 +389,8 @@ sections:
         options: ["TypeScript", "JavaScript"]
         default: "TypeScript"
         ask_when: "C1 = Yes; skipped if the architecture is accepted (B10)"
+        ask_if: "C1 = Yes"
+        skip_if_architecture: true
         drives: "tsconfig, lint rules"
         prefill: "No (always ask)"
       - id: "C4"
@@ -347,6 +399,7 @@ sections:
         options: ["shadcn/ui + Tailwind", "MUI", "Ant Design", "Chakra UI", "Tailwind only", "Custom design system"]
         default: "shadcn/ui + Tailwind"
         ask_when: "C1 = Yes"
+        ask_if: "C1 = Yes"
         drives: "Component setup, Shadcn MCP"
         prefill: "No (always ask)"
       - id: "C5"
@@ -355,6 +408,8 @@ sections:
         options: ["TanStack Query + Zustand", "Redux Toolkit (+ RTK Query)", "React Context only"]
         default: "No fixed default: follows the framework"
         ask_when: "C2 = React/Next; skipped if the architecture is accepted (B10)"
+        ask_if: "C2 = Next.js or C2 = React"
+        skip_if_architecture: true
         drives: "Store scaffolding"
         prefill: "No (always ask)"
       - id: "C6"
@@ -363,6 +418,8 @@ sections:
         options: ["SPA", "SSR", "SSG", "Hybrid"]
         default: "No fixed default: best fit for the project"
         ask_when: "C1 = Yes; skipped if the architecture is accepted (B10)"
+        ask_if: "C1 = Yes"
+        skip_if_architecture: true
         drives: "Hosting choice, routing setup"
         prefill: "Partly"
       - id: "C7"
@@ -371,6 +428,7 @@ sections:
         options: ["Figma", "Claude Design", "HTML prototype in repo (docs/design/prototype.html)", "No designs (build from guidelines)"]
         default: "HTML prototype in repo (docs/design/prototype.html)"
         ask_when: "C1 = Yes"
+        ask_if: "C1 = Yes"
         drives: "Figma MCP, frontend-design skill"
         prefill: "Partly"
       - id: "C9"
@@ -379,6 +437,7 @@ sections:
         options: ["Latest 2 versions of Chrome, Edge, Safari, Firefox; phone + desktop", "Same + tablet layouts", "Desktop only"]
         default: "Latest 2 versions of Chrome, Edge, Safari, Firefox; phone + desktop"
         ask_when: "C1 = Yes"
+        ask_if: "C1 = Yes"
         drives: "browserslist, Playwright projects per browser, viewport sizes for the Chrome check, browser targets for Modern Web Guidance"
         prefill: "Partly"
       - id: "C10"
@@ -387,6 +446,7 @@ sections:
         options: ["None (everything behind login)", "Basic: meta tags, sitemap, robots.txt, Open Graph", "Full: SSR / SSG, structured data, Core Web Vitals budget"]
         default: "Basic: meta tags, sitemap, robots.txt, Open Graph"
         ask_when: "C1 = Yes"
+        ask_if: "C1 = Yes"
         drives: "SEO helpers, sitemap job, Lighthouse check in CI for Full"
         prefill: "Partly"
   - id: "D"
@@ -398,6 +458,8 @@ sections:
         options: ["C#", "Go", "Java", "Kotlin", "PHP", "Python", "Ruby", "Rust", "TypeScript (Node)"]
         default: "No fixed default: best fit for the project"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "BE boilerplate, backend-dev agent, lint/test tools"
         prefill: "No (always ask)"
       - id: "D2"
@@ -406,6 +468,8 @@ sections:
         options: ["ASP.NET Core", "Axum", "Django", "Express / Fastify", "FastAPI", "Gin / Echo / chi", "Laravel", "NestJS", "Next.js (full-stack)", "Ruby on Rails", "Spring Boot"]
         default: "No fixed default: best fit for the project"
         ask_when: "Always (filtered by D1); skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Project skeleton, module structure"
         prefill: "No (always ask)"
       - id: "D3"
@@ -414,6 +478,8 @@ sections:
         options: ["PostgreSQL", "MySQL", "MongoDB", "DynamoDB", "Firestore", "SQL Server"]
         default: "PostgreSQL"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "DB container, migrations, DB MCP (read-only)"
         prefill: "No (always ask)"
       - id: "D4"
@@ -422,6 +488,8 @@ sections:
         options: ["Active Record", "Django ORM", "Drizzle", "EF Core", "Eloquent", "GORM (+ pgx)", "JPA / Hibernate", "Prisma", "SQLAlchemy", "sqlc", "SQLx / SeaORM", "TypeORM"]
         default: "No fixed default: follows the framework"
         ask_when: "Always (filtered by D1/D3); skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Schema + migration setup"
         prefill: "No (always ask)"
       - id: "D5"
@@ -430,6 +498,8 @@ sections:
         options: ["Redis / Valkey", "Memcached", "None"]
         default: "No fixed default: only if the project needs it"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Cache client, docker-compose service"
         prefill: "No (always ask)"
       - id: "D6"
@@ -438,6 +508,8 @@ sections:
         options: ["None", "OpenSearch / Elasticsearch", "Postgres full-text", "Algolia", "Vector DB (Qdrant / pgvector)"]
         default: "None"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Search module, qdrant skills"
         prefill: "Partly"
       - id: "D7"
@@ -446,6 +518,8 @@ sections:
         options: ["The framework's own auth (sessions or JWT)", "AWS Cognito", "Auth0", "Firebase Auth", "Clerk", "Keycloak", "Entra ID"]
         default: "The framework's own auth (sessions or JWT)"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Auth module, RBAC scaffold"
         prefill: "Partly"
       - id: "D8"
@@ -454,6 +528,8 @@ sections:
         options: ["apalis (Rust)", "BullMQ", "Celery + Beat", "Hangfire (.NET)", "Laravel queues", "Quartz / JobRunr (Java)", "River (Go)", "Solid Queue / Sidekiq (Ruby)", "Temporal", "Cloud scheduler + management commands", "None"]
         default: "No fixed default: follows the framework, None if not needed"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Worker template"
         prefill: "No (always ask)"
       - id: "D10"
@@ -462,6 +538,8 @@ sections:
         options: ["S3", "GCS", "Azure Blob", "None"]
         default: "S3"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Upload module, signed URLs"
         prefill: "Partly"
       - id: "D11"
@@ -470,6 +548,7 @@ sections:
         options: ["None", "Cashfree", "Razorpay", "Stripe", "PayU"]
         default: "Cashfree"
         ask_when: "Always (options shortlisted by A9 countries)"
+        ask_if: "always"
         drives: "Payments module behind a feature flag, webhook ingest, reconcile job"
         prefill: "Partly"
       - id: "D12"
@@ -478,6 +557,7 @@ sections:
         options: ["AWS SES", "SendGrid", "Postmark", "Mailgun", "Resend", "None"]
         default: "AWS SES"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Email backend; Mailpit locally"
         prefill: "Partly"
       - id: "D13"
@@ -486,6 +566,8 @@ sections:
         options: ["S3 + CloudFront CDN", "Same bucket as uploads, no CDN", "The chosen cloud's storage + CDN", "Local disk (dev only)"]
         default: "S3 + CloudFront CDN"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Static / media settings, private bucket for generated files with signed URLs, lifecycle rules"
         prefill: "No (always ask)"
       - id: "D14"
@@ -494,6 +576,7 @@ sections:
         options: ["Templates in code (MJML / HTML + text)", "Provider templates (SES / SendGrid / Resend)"]
         default: "Templates in code (MJML / HTML + text)"
         ask_when: "D12 != None"
+        ask_if: "D12 != None"
         drives: "emails/ template folder, Mailpit preview locally, SPF / DKIM / DMARC checklist for the sender domain"
         prefill: "Partly"
       - id: "D15"
@@ -502,6 +585,7 @@ sections:
         options: ["Version in the URL (/v1) + 6-month deprecation notice before breaking changes", "Version in a header", "No versioning"]
         default: "Version in the URL (/v1) + 6-month deprecation notice before breaking changes"
         ask_when: "B4 set"
+        ask_if: "B4 set"
         drives: "Router prefix, deprecation headers, rule in CLAUDE.md and api-contract-checker"
         prefill: "No (always ask)"
       - id: "D16"
@@ -510,6 +594,7 @@ sections:
         options: ["RFC 9457 problem details with an error code and request id", "Framework default"]
         default: "RFC 9457 problem details with an error code and request id"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "Error handler and error code catalogue in docs/"
         prefill: "- (default)"
       - id: "D17"
@@ -518,6 +603,7 @@ sections:
         options: ["Typed config checked at startup, .env.example kept current", "Plain environment variables"]
         default: "Typed config checked at startup, .env.example kept current"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "Config module that fails fast on missing values; CI check that .env.example matches"
         prefill: "- (default)"
   - id: "AI"
@@ -529,6 +615,7 @@ sections:
         options: ["None", "LLM features (drafting, summaries, classification)", "RAG / search over our data", "AI agents (tool-using, multi-step)", "Classic ML (prediction, recommendations)", "Several of these"]
         default: "LLM features (drafting, summaries, classification)"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Turns this whole section on or off"
         prefill: "Yes"
       - id: "AI2"
@@ -537,6 +624,7 @@ sections:
         options: ["Claude (Anthropic API)", "OpenAI", "Google Gemini", "AWS Bedrock (several models)", "Azure OpenAI / Foundry", "Self-hosted (Ollama / vLLM)", "Several via a gateway"]
         default: "OpenAI"
         ask_when: "AI1 != None"
+        ask_if: "AI1 != None"
         drives: "SDK setup, claude-api skill, keys in secrets manager"
         prefill: "No (always ask)"
       - id: "AI3"
@@ -545,6 +633,8 @@ sections:
         options: ["None (direct SDK calls)", "LangGraph", "LangChain", "LlamaIndex", "Claude Agent SDK", "OpenAI Agents SDK", "Pydantic AI", "Vercel AI SDK"]
         default: "None (direct SDK calls)"
         ask_when: "AI1 != None; skipped if the architecture is accepted (B10)"
+        ask_if: "AI1 != None"
+        skip_if_architecture: true
         drives: "Agent / chain scaffolding, ai-engineer agent"
         prefill: "No (always ask)"
       - id: "AI4"
@@ -553,6 +643,8 @@ sections:
         options: ["None", "LiteLLM", "OpenRouter", "Portkey", "Cloudflare AI Gateway"]
         default: "None"
         ask_when: "AI2 = several; skipped if the architecture is accepted (B10)"
+        ask_if: "AI2 = Several"
+        skip_if_architecture: true
         drives: "Gateway config, fallback models"
         prefill: "No (always ask)"
       - id: "AI5"
@@ -561,6 +653,8 @@ sections:
         options: ["None", "pgvector (inside Postgres)", "Qdrant", "Pinecone", "Weaviate", "OpenSearch k-NN", "Chroma (local only)"]
         default: "pgvector (inside Postgres)"
         ask_when: "AI1 = RAG or agents; skipped if the architecture is accepted (B10)"
+        ask_if: "AI1 = RAG or AI1 = AI agents or AI1 = Several"
+        skip_if_architecture: true
         drives: "Vector store module, qdrant skills if Qdrant"
         prefill: "Partly"
       - id: "AI6"
@@ -569,6 +663,7 @@ sections:
         options: ["OpenAI text-embedding-3", "Voyage AI", "Cohere Embed", "Gemini embeddings", "Open-source (bge / e5) self-hosted"]
         default: "OpenAI text-embedding-3"
         ask_when: "AI5 != None"
+        ask_if: "AI5 != None"
         drives: "Embedding client, re-index job"
         prefill: "No (always ask)"
       - id: "AI7"
@@ -577,6 +672,7 @@ sections:
         options: ["Uploaded documents", "Our database records", "Web pages / crawl", "Tickets / chats", "Code"]
         default: "Our database records"
         ask_when: "AI5 != None"
+        ask_if: "AI5 != None"
         drives: "Ingestion pipeline, chunking, sync jobs"
         prefill: "Partly"
       - id: "AI8"
@@ -585,6 +681,7 @@ sections:
         options: ["LangSmith", "Langfuse", "Arize Phoenix", "Helicone", "OpenTelemetry GenAI to existing APM", "None"]
         default: "Langfuse"
         ask_when: "AI1 != None"
+        ask_if: "AI1 != None"
         drives: "Tracing SDK, langfuse plugin, trace ids in logs"
         prefill: "No (always ask)"
       - id: "AI9"
@@ -593,6 +690,7 @@ sections:
         options: ["None", "Golden dataset + custom script", "Promptfoo", "DeepEval", "Ragas (RAG)", "LangSmith / Langfuse evals"]
         default: "Golden dataset + custom script"
         ask_when: "AI1 != None"
+        ask_if: "AI1 != None"
         drives: "evals/ folder, eval gate in Buildstrata verify, eval-auditor agent"
         prefill: "No (always ask)"
       - id: "AI10"
@@ -601,6 +699,7 @@ sections:
         options: ["Versioned files in repo", "Langfuse prompt management", "LangSmith hub"]
         default: "Versioned files in repo"
         ask_when: "AI1 != None"
+        ask_if: "AI1 != None"
         drives: "prompts/ folder, prompt version in traces"
         prefill: "No (always ask)"
       - id: "AI11"
@@ -609,6 +708,7 @@ sections:
         options: ["Usage log per call + pricing table", "+ budget alerts", "+ per-tenant quotas / credits", "None"]
         default: "+ per-tenant quotas / credits"
         ask_when: "AI1 != None"
+        ask_if: "AI1 != None"
         drives: "AiUsageLog / pricing models, quota checks"
         prefill: "Partly"
       - id: "AI12"
@@ -617,6 +717,7 @@ sections:
         options: ["PII redaction before the LLM", "Structured output with schema validation", "Prompt-injection defence for tool use", "Content moderation", "Human approval before actions", "None"]
         default: "PII redaction before the LLM, Structured output with schema validation"
         ask_when: "AI1 != None"
+        ask_if: "AI1 != None"
         drives: "Guardrail middleware, security-reviewer rules"
         prefill: "Partly"
       - id: "AI13"
@@ -625,6 +726,8 @@ sections:
         options: ["Inside the request", "Background queue (high / low priority)", "Batch API for bulk jobs", "Mix"]
         default: "Background queue (high / low priority)"
         ask_when: "AI1 != None; skipped if the architecture is accepted (B10)"
+        ask_if: "AI1 != None"
+        skip_if_architecture: true
         drives: "Queues, idempotency keys, retries"
         prefill: "No (always ask)"
       - id: "AI14"
@@ -633,6 +736,7 @@ sections:
         options: ["None", "Expose our app as an MCP server", "Consume tools via MCP", "A2A"]
         default: "None"
         ask_when: "AI1 = agents"
+        ask_if: "AI1 = AI agents or AI1 = Several"
         drives: "MCP server scaffold"
         prefill: "Partly"
       - id: "AI15"
@@ -641,6 +745,7 @@ sections:
         options: ["Provider default", "Zero data retention agreement", "Self-hosted models only"]
         default: "Provider default"
         ask_when: "AI1 != None"
+        ask_if: "AI1 != None"
         drives: "Provider settings, compliance notes"
         prefill: "Partly"
       - id: "AI16"
@@ -649,6 +754,7 @@ sections:
         options: ["Required in every AI spec (for example 92% agreement with human labels, p95 under 2 s)", "Nice to have"]
         default: "Required in every AI spec (for example 92% agreement with human labels, p95 under 2 s)"
         ask_when: "AI1 != None"
+        ask_if: "AI1 != None"
         drives: "Spec template field, eval thresholds, eval-auditor checks"
         prefill: "Partly"
       - id: "AI17"
@@ -657,6 +763,7 @@ sections:
         options: ["Thumbs up / down stored with the trace", "Thumbs + free-text comment", "None"]
         default: "Thumbs up / down stored with the trace"
         ask_when: "AI1 != None"
+        ask_if: "AI1 != None"
         drives: "Feedback endpoint and UI, feedback linked to traces for evals"
         prefill: "No (always ask)"
   - id: "E"
@@ -668,6 +775,7 @@ sections:
         options: ["Yes", "No"]
         default: "No"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Creates mobile repo"
         prefill: "Yes"
       - id: "E2"
@@ -676,6 +784,8 @@ sections:
         options: ["Flutter", "React Native (Expo)", "Native (Swift + Kotlin)", "PWA only"]
         default: "No fixed default: best fit for the project"
         ask_when: "E1 = Yes; skipped if the architecture is accepted (B10)"
+        ask_if: "E1 = Yes"
+        skip_if_architecture: true
         drives: "Mobile boilerplate, flutter-* skills, mobile-dev agent"
         prefill: "No (always ask)"
       - id: "E3"
@@ -684,6 +794,7 @@ sections:
         options: ["iOS + Android", "iOS only", "Android only"]
         default: "iOS + Android"
         ask_when: "E1 = Yes"
+        ask_if: "E1 = Yes"
         drives: "Build configs, CI lanes"
         prefill: "Yes"
       - id: "E4"
@@ -692,6 +803,7 @@ sections:
         options: ["App Store + Play Store", "Internal (TestFlight / Firebase App Distribution)", "Enterprise MDM"]
         default: "App Store + Play Store"
         ask_when: "E1 = Yes"
+        ask_if: "E1 = Yes"
         drives: "Fastlane / Codemagic setup"
         prefill: "Partly"
       - id: "E5"
@@ -700,6 +812,7 @@ sections:
         options: ["None", "Read cache", "Full offline sync"]
         default: "Read cache"
         ask_when: "E1 = Yes"
+        ask_if: "E1 = Yes"
         drives: "Local DB (Drift / Isar / SQLite)"
         prefill: "Partly"
       - id: "E6"
@@ -708,6 +821,7 @@ sections:
         options: ["FCM", "OneSignal", "None"]
         default: "FCM"
         ask_when: "E1 = Yes"
+        ask_if: "E1 = Yes"
         drives: "Notification service"
         prefill: "Partly"
       - id: "E7"
@@ -716,6 +830,8 @@ sections:
         options: ["Riverpod", "Bloc / Cubit", "Provider", "GetX", "Zustand / Redux Toolkit (React Native)"]
         default: "No fixed default: follows the framework"
         ask_when: "E1 = Yes; skipped if the architecture is accepted (B10)"
+        ask_if: "E1 = Yes"
+        skip_if_architecture: true
         drives: "Store scaffolding, mobile conventions skill"
         prefill: "No (always ask)"
       - id: "E8"
@@ -724,6 +840,7 @@ sections:
         options: ["dev + staging + prod", "dev + prod", "Single build"]
         default: "dev + staging + prod"
         ask_when: "E1 = Yes"
+        ask_if: "E1 = Yes"
         drives: "Flavour configs, app ids and icons per environment"
         prefill: "No (always ask)"
       - id: "E9"
@@ -732,6 +849,7 @@ sections:
         options: ["iOS 15 / Android 8 (API 26)", "iOS 16 / Android 10 (API 29)", "Latest two major versions"]
         default: "iOS 15 / Android 8 (API 26)"
         ask_when: "E1 = Yes"
+        ask_if: "E1 = Yes"
         drives: "Deployment targets, plugin choices"
         prefill: "Partly"
       - id: "E10"
@@ -740,6 +858,7 @@ sections:
         options: ["Universal links + App links", "Custom URL scheme only", "None"]
         default: "Universal links + App links"
         ask_when: "E1 = Yes"
+        ask_if: "E1 = Yes"
         drives: "apple-app-site-association / assetlinks.json, router setup"
         prefill: "Partly"
       - id: "E11"
@@ -748,6 +867,7 @@ sections:
         options: ["None (store releases only)", "Shorebird (Flutter)", "Expo Updates (React Native)"]
         default: "None (store releases only)"
         ask_when: "E1 = Yes"
+        ask_if: "E1 = Yes"
         drives: "OTA setup and release channel"
         prefill: "No (always ask)"
       - id: "E12"
@@ -756,6 +876,7 @@ sections:
         options: ["Fastlane + GitHub Actions", "Codemagic", "Bitrise", "Xcode Cloud"]
         default: "Fastlane + GitHub Actions"
         ask_when: "E1 = Yes"
+        ask_if: "E1 = Yes"
         drives: "Signing, store upload lanes, TestFlight / internal track"
         prefill: "No (always ask)"
       - id: "E13"
@@ -764,6 +885,7 @@ sections:
         options: ["None", "App Store + Play Billing directly", "RevenueCat"]
         default: "None"
         ask_when: "E1 = Yes"
+        ask_if: "E1 = Yes"
         drives: "Purchase module, receipt validation on the backend"
         prefill: "Yes"
       - id: "E14"
@@ -772,6 +894,7 @@ sections:
         options: ["Camera", "Location", "Contacts", "Photos", "Bluetooth", "Biometrics", "Microphone", "None"]
         default: "None"
         ask_when: "E1 = Yes"
+        ask_if: "E1 = Yes"
         drives: "Permission strings, iOS privacy manifest, Play data-safety notes"
         prefill: "Yes"
   - id: "P"
@@ -783,6 +906,7 @@ sections:
         options: ["Public listing in the platform's store", "Private / custom install for one client", "Unlisted, install by link"]
         default: "Public listing in the platform's store"
         ask_when: "A12 != Standalone"
+        ask_if: "A12 != Standalone"
         drives: "OAuth install flow, listing assets, store review checklist in docs/platform/"
         prefill: "Yes"
       - id: "P2"
@@ -791,6 +915,7 @@ sections:
         options: ["Embedded inside the host (admin, sidebar, tab)", "Our own web app, linked from the host", "No UI (bot or background sync only)"]
         default: "Embedded inside the host (admin, sidebar, tab)"
         ask_when: "A12 != Standalone"
+        ask_if: "A12 != Standalone"
         drives: "UI toolkit of the host (Polaris, Block Kit, Fluent UI...), auth inside the iframe"
         prefill: "Yes"
       - id: "P3"
@@ -799,6 +924,7 @@ sections:
         options: ["Through the platform's billing", "Our own payments (D11)", "Free"]
         default: "Through the platform's billing"
         ask_when: "A12 != Standalone"
+        ask_if: "A12 != Standalone"
         drives: "Billing module; Shopify public apps must use Shopify billing"
         prefill: "Yes"
       - id: "P4"
@@ -807,6 +933,7 @@ sections:
         options: ["Pin a version, review each quarter (reminder in ROADMAP.md)", "Latest at build time"]
         default: "Pin a version, review each quarter (reminder in ROADMAP.md)"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "API version in config, upgrade checklist"
         prefill: "- (default)"
       - id: "P5"
@@ -815,6 +942,7 @@ sections:
         options: ["Listing text and screenshots", "Privacy policy and data use answers", "Test account and demo video for reviewers", "Review checklist run before submit"]
         default: "Listing text and screenshots, Privacy policy and data use answers, Test account and demo video for reviewers, Review checklist run before submit"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "docs/platform/review-checklist.md and a release phase in ROADMAP.md"
         prefill: "- (default)"
       - id: "P10"
@@ -823,6 +951,7 @@ sections:
         options: ["Shopify CLI app template (React Router) for the embedded admin + the project's backend (D2) for heavy jobs", "Shopify CLI template only", "The project's own stack + App Bridge + Polaris"]
         default: "Shopify CLI app template (React Router) for the embedded admin + the project's backend (D2) for heavy jobs"
         ask_when: "A12 includes Shopify"
+        ask_if: "A12 includes Shopify"
         drives: "Scaffold with shopify app init; OAuth, session tokens, webhooks and billing come from the template"
         prefill: "No (always ask)"
       - id: "P11"
@@ -831,6 +960,7 @@ sections:
         options: ["Theme app extension", "Checkout UI extension", "Admin UI extension / action", "Shopify Functions (discounts, delivery, payment)", "POS UI extension", "Customer account extension", "None"]
         default: "Theme app extension"
         ask_when: "A12 includes Shopify"
+        ask_if: "A12 includes Shopify"
         drives: "extensions/ folder, shopify app generate extension"
         prefill: "Yes"
       - id: "P12"
@@ -839,6 +969,7 @@ sections:
         options: ["Compliance webhooks (customers/data_request, customers/redact, shop/redact)", "app/uninstalled cleanup", "Session token auth, expiring offline tokens", "Least access scopes + protected customer data request", "Built for Shopify checks"]
         default: "Compliance webhooks (customers/data_request, customers/redact, shop/redact), app/uninstalled cleanup, Session token auth, expiring offline tokens, Least access scopes + protected customer data request, Built for Shopify checks"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "Webhook handlers and tests, scopes in shopify.app.toml, rules in CLAUDE.md, Shopify Dev MCP"
         prefill: "- (default)"
       - id: "P20"
@@ -847,6 +978,7 @@ sections:
         options: ["Slash commands", "Bot messages and notifications", "Interactive messages and modals (Block Kit)", "App Home tab", "Workflow steps", "Events API listener"]
         default: "Bot messages and notifications, Interactive messages and modals (Block Kit)"
         ask_when: "A12 includes Slack"
+        ask_if: "A12 includes Slack"
         drives: "Bolt app (language from D1), manifest.json, Slack CLI"
         prefill: "Yes"
       - id: "P30"
@@ -855,6 +987,7 @@ sections:
         options: ["Bot", "Message extension", "Tab (embedded web page)", "Meeting app"]
         default: "Bot"
         ask_when: "A12 includes Teams"
+        ask_if: "A12 includes Teams"
         drives: "Microsoft 365 Agents Toolkit project, app manifest, Entra ID app registration"
         prefill: "Yes"
       - id: "P40"
@@ -863,6 +996,7 @@ sections:
         options: ["Chrome + Edge", "Chrome only", "Chrome + Edge + Firefox", "+ Safari"]
         default: "Chrome + Edge"
         ask_when: "A12 includes extension"
+        ask_if: "A12 includes extension"
         drives: "Manifest V3 build per browser, store uploads"
         prefill: "Partly"
       - id: "P41"
@@ -871,6 +1005,7 @@ sections:
         options: ["WXT", "Plasmo", "Vite + CRXJS", "Plain Manifest V3"]
         default: "WXT"
         ask_when: "A12 includes extension"
+        ask_if: "A12 includes extension"
         drives: "Extension scaffold, hot reload, multi-browser builds"
         prefill: "No (always ask)"
       - id: "P42"
@@ -879,6 +1014,7 @@ sections:
         options: ["Popup", "Side panel", "Content script on given sites", "Background service worker", "Options page"]
         default: "Popup, Background service worker"
         ask_when: "A12 includes extension"
+        ask_if: "A12 includes extension"
         drives: "Entry points and the minimum permissions in the manifest"
         prefill: "Yes"
       - id: "P50"
@@ -887,6 +1023,7 @@ sections:
         options: ["Plugin with admin settings page", "Gutenberg blocks", "WooCommerce extension"]
         default: "Plugin with admin settings page"
         ask_when: "A12 includes WordPress"
+        ask_if: "A12 includes WordPress"
         drives: "@wordpress/scripts, wp-env for local, PHPCS WordPress standards"
         prefill: "Yes"
       - id: "P60"
@@ -895,6 +1032,7 @@ sections:
         options: ["HubSpot", "Salesforce (AppExchange)", "Zoho Marketplace"]
         default: "HubSpot"
         ask_when: "A12 includes CRM"
+        ask_if: "A12 includes CRM"
         drives: "HubSpot developer project, Salesforce DX 2GP package + security review, or Zoho extension"
         prefill: "Yes"
       - id: "P61"
@@ -903,6 +1041,7 @@ sections:
         options: ["Data sync / integration only (OAuth + webhooks)", "UI cards or panels inside the CRM", "Both"]
         default: "Data sync / integration only (OAuth + webhooks)"
         ask_when: "A12 includes CRM"
+        ask_if: "A12 includes CRM"
         drives: "Sync module and UI extension scaffold"
         prefill: "Yes"
       - id: "P70"
@@ -911,6 +1050,7 @@ sections:
         options: ["Jira", "Confluence", "Jira Service Management", "Bitbucket"]
         default: "Jira"
         ask_when: "A12 includes Atlassian"
+        ask_if: "A12 includes Atlassian"
         drives: "Forge app (Atlassian-hosted); Connect is being retired, so not offered"
         prefill: "Yes"
   - id: "F"
@@ -922,6 +1062,8 @@ sections:
         options: ["Manual (console)", "Terraform", "OpenTofu", "Pulumi", "AWS CDK", "Bicep"]
         default: "Terraform"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Infra repo, terraform skills, infra agent"
         prefill: "No (always ask)"
       - id: "F2"
@@ -930,6 +1072,8 @@ sections:
         options: ["AWS", "GCP", "Azure", "Vercel / Netlify + managed DB", "DigitalOcean", "On-prem"]
         default: "AWS"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Provider modules, cloud MCP/skills"
         prefill: "No (always ask)"
       - id: "F3"
@@ -938,6 +1082,8 @@ sections:
         options: ["Containers (ECS Fargate / Cloud Run / ACA)", "VMs with Docker (EC2 + Caddy)", "Kubernetes (EKS / GKE / AKS)", "Serverless functions", "PaaS (App Runner / App Service)"]
         default: "VMs with Docker (EC2 + Caddy)"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Dockerfiles, deploy pipeline"
         prefill: "No (always ask)"
       - id: "F4"
@@ -946,6 +1092,7 @@ sections:
         options: ["dev + prod", "dev + staging + prod", "dev + QA + staging + prod", "+ preview env per PR"]
         default: "dev + staging + prod"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Terraform workspaces, CI stages"
         prefill: "Partly"
       - id: "F6"
@@ -954,6 +1101,7 @@ sections:
         options: ["GitHub", "GitLab", "Bitbucket", "Azure DevOps"]
         default: "GitHub"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Repo creation, PR templates, GitHub MCP"
         prefill: "No (always ask)"
       - id: "F7"
@@ -962,6 +1110,8 @@ sections:
         options: ["AWS Secrets Manager", "GCP Secret Manager", "Azure Key Vault", "HashiCorp Vault", "Doppler", ".env files only"]
         default: "AWS Secrets Manager"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Config loader, secret-scan hook"
         prefill: "No (always ask)"
       - id: "F8"
@@ -970,6 +1120,7 @@ sections:
         options: ["Sentry", "Datadog", "CloudWatch / Cloud Logging", "Grafana + Prometheus + Loki", "New Relic"]
         default: "Sentry"
         ask_when: "Always"
+        ask_if: "always"
         drives: "SDK setup, Sentry/Datadog MCP"
         prefill: "No (always ask)"
       - id: "F9"
@@ -978,6 +1129,7 @@ sections:
         options: ["India", "US", "EU", "Multi-region"]
         default: "India"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Region vars, compliance notes"
         prefill: "Yes"
       - id: "F10"
@@ -986,6 +1138,7 @@ sections:
         options: ["Docker Compose", "Dev Containers", "Tilt", "None"]
         default: "Docker Compose"
         ask_when: "Always"
+        ask_if: "always"
         drives: "docker-compose.yml, make/just targets"
         prefill: "No (always ask)"
       - id: "F11"
@@ -994,6 +1147,7 @@ sections:
         options: ["Dockerfile per app + docker-compose for the full stack", "docker-compose for services only (DB, cache), apps run natively", "No Docker"]
         default: "Dockerfile per app + docker-compose for the full stack"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Dockerfiles, docker-compose.yml, make / just targets"
         prefill: "No (always ask)"
       - id: "F12"
@@ -1002,6 +1156,7 @@ sections:
         options: ["Mailpit (email)", "MinIO or LocalStack S3 (file storage)", "LocalStack (SQS / SNS / other AWS)", "Stripe CLI / webhook tunnel", "Firebase emulators", "None"]
         default: "Mailpit (email), MinIO or LocalStack S3 (file storage)"
         ask_when: "Always"
+        ask_if: "always"
         drives: "docker-compose services, .env.example pointing at them"
         prefill: "No (always ask)"
       - id: "F13"
@@ -1010,6 +1165,7 @@ sections:
         options: ["Structured JSON logs with request / trace id, PII masked", "Plain text logs"]
         default: "Structured JSON logs with request / trace id, PII masked"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Logger setup in every repo, request-id middleware, masking filter"
         prefill: "No (always ask)"
       - id: "F14"
@@ -1018,6 +1174,7 @@ sections:
         options: ["CloudWatch Logs (30 days)", "Grafana Loki", "Datadog", "Better Stack", "ELK / OpenSearch"]
         default: "CloudWatch Logs (30 days)"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Log shipping config, retention policy in Terraform"
         prefill: "No (always ask)"
       - id: "F15"
@@ -1026,6 +1183,7 @@ sections:
         options: ["Monthly budget with alerts at 80% and 100%", "No budget alerts"]
         default: "Monthly budget with alerts at 80% and 100%"
         ask_when: "F2 set"
+        ask_if: "F2 set"
         drives: "Budget and alerts in Terraform, amount from the estimate / client"
         prefill: "No (always ask)"
       - id: "F16"
@@ -1034,6 +1192,7 @@ sections:
         options: ["Seed command for local and staging; staging has no real personal data (anonymised copies only)", "Copy production into staging"]
         default: "Seed command for local and staging; staging has no real personal data (anonymised copies only)"
         ask_when: "Always"
+        ask_if: "always"
         drives: "seed command, factories, anonymiser script"
         prefill: "No (always ask)"
   - id: "N"
@@ -1045,6 +1204,8 @@ sections:
         options: ["GitHub Actions", "GitLab CI", "Bitbucket Pipelines", "Azure DevOps", "Jenkins"]
         default: "GitHub Actions"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Pipeline files"
         prefill: "No (always ask)"
       - id: "N2"
@@ -1053,6 +1214,8 @@ sections:
         options: ["Lint + format", "Type check", "Unit tests + coverage gate", "Integration tests", "E2E (Playwright) smoke", "Security scan (G3)", "Docker image build", "Migration check"]
         default: "Lint + format, Type check, Unit tests + coverage gate, E2E (Playwright) smoke, Security scan (G3)"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Required status checks, branch protection"
         prefill: "No (always ask)"
       - id: "N3"
@@ -1061,6 +1224,8 @@ sections:
         options: ["Both: Superpowers review before ready-for-review + Claude review on every PR", "Claude code review on every PR (GitHub Action)", "Superpowers review only", "None"]
         default: "Both: Superpowers review before ready-for-review + Claude review on every PR"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Claude GitHub Action workflow, review step in Buildstrata"
         prefill: "No (always ask)"
       - id: "N4"
@@ -1069,6 +1234,8 @@ sections:
         options: ["Merge to main deploys staging; release tag deploys prod", "Merge to main deploys prod", "Manual deploy from the pipeline"]
         default: "Merge to main deploys staging; release tag deploys prod"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Deploy workflows, environment protection rules"
         prefill: "No (always ask)"
       - id: "N5"
@@ -1077,6 +1244,8 @@ sections:
         options: ["No", "Yes"]
         default: "No"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Preview deploy job and teardown"
         prefill: "No (always ask)"
       - id: "N6"
@@ -1085,6 +1254,8 @@ sections:
         options: ["Run automatically before deploy, after a backup", "Manual approval step"]
         default: "Run automatically before deploy, after a backup"
         ask_when: "D3 set; house default if B11 = Yes"
+        ask_if: "D3 set"
+        b11_default: true
         drives: "Migration job, backup step"
         prefill: "No (always ask)"
       - id: "N7"
@@ -1093,6 +1264,8 @@ sections:
         options: ["Semantic version tags + generated CHANGELOG", "Date-based tags", "None"]
         default: "Semantic version tags + generated CHANGELOG"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "release-please or changesets, CHANGELOG.md"
         prefill: "No (always ask)"
       - id: "N8"
@@ -1101,6 +1274,8 @@ sections:
         options: ["Redeploy the previous image in one step; migrations stay backward compatible (expand, then contract)", "Blue / green", "Canary"]
         default: "Redeploy the previous image in one step; migrations stay backward compatible (expand, then contract)"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Rollback job in the pipeline, migration rule in CLAUDE.md and db-reviewer, deploy-checklist skill"
         prefill: "No (always ask)"
       - id: "N9"
@@ -1109,6 +1284,8 @@ sections:
         options: ["Simple flag table in our own DB", "Unleash", "LaunchDarkly", "PostHog flags", "None"]
         default: "Simple flag table in our own DB"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Flag module and admin toggle"
         prefill: "No (always ask)"
   - id: "G"
@@ -1120,6 +1297,7 @@ sections:
         options: ["None", "GDPR", "SOC 2", "HIPAA", "PCI-DSS", "ISO 27001", "DPDP Act (India)"]
         default: "DPDP Act (India)"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Compliance checklist in CLAUDE.md, audit log, security agent rules"
         prefill: "Yes"
       - id: "G2"
@@ -1128,6 +1306,7 @@ sections:
         options: ["None", "Basic PII (name, email)", "Sensitive (health, finance, ID)"]
         default: "Basic PII (name, email)"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Encryption, masking, logging rules"
         prefill: "Yes"
       - id: "G3"
@@ -1136,6 +1315,7 @@ sections:
         options: ["Dependency scan only", "Dependency + SAST", "Dependency + SAST + secret scan", "+ DAST on staging"]
         default: "Dependency + SAST + secret scan"
         ask_when: "Always"
+        ask_if: "always"
         drives: "CI jobs, /security-review step in Buildstrata"
         prefill: "Partly"
       - id: "G4"
@@ -1144,6 +1324,7 @@ sections:
         options: ["None", "WCAG 2.1 AA", "WCAG 2.2 AA"]
         default: "WCAG 2.1 AA"
         ask_when: "C1 or E1 = Yes"
+        ask_if: "C1 = Yes or E1 = Yes"
         drives: "a11y-enforcer, accessibility review gate"
         prefill: "Yes"
       - id: "G5"
@@ -1152,6 +1333,7 @@ sections:
         options: ["Yes", "No"]
         default: "No"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Audit log module"
         prefill: "Yes"
       - id: "G6"
@@ -1160,6 +1342,7 @@ sections:
         options: ["Block GPL / AGPL in client projects + SBOM at each release", "Report only", "None"]
         default: "Block GPL / AGPL in client projects + SBOM at each release"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Licence check in CI, SBOM file attached to releases"
         prefill: "No (always ask)"
       - id: "G7"
@@ -1168,6 +1351,7 @@ sections:
         options: ["Rate limiting", "CORS allowlist", "Security headers (CSP, HSTS...)", "OWASP ASVS level 1 as the checklist"]
         default: "Rate limiting, CORS allowlist, Security headers (CSP, HSTS...), OWASP ASVS level 1 as the checklist"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "Middleware in the backend template, ASVS checklist used by security-reviewer"
         prefill: "- (default)"
       - id: "G8"
@@ -1176,6 +1360,7 @@ sections:
         options: ["Retention period per data type + delete-my-data flow", "Retention periods only", "None"]
         default: "Retention period per data type + delete-my-data flow"
         ask_when: "G1 includes GDPR / DPDP or G2 != None"
+        ask_if: "G1 includes GDPR or G1 includes DPDP or G2 != None"
         drives: "Retention jobs, deletion endpoint and runbook, docs/data-retention.md"
         prefill: "Partly"
       - id: "G9"
@@ -1184,6 +1369,7 @@ sections:
         options: ["None of the client's production data; secrets always blocked", "Anonymised samples allowed", "Client approved full access"]
         default: "None of the client's production data; secrets always blocked"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Rule in CLAUDE.md, block hooks for secrets and data dumps, .claudeignore"
         prefill: "Partly"
   - id: "H"
@@ -1195,6 +1381,8 @@ sections:
         options: ["Not mandated", "Bigger features only", "60% line coverage", "80% line coverage", "85% on business logic", "90%+"]
         default: "85% on business logic"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Coverage thresholds in CI, test-engineer agent"
         prefill: "No (always ask)"
       - id: "H1b"
@@ -1203,6 +1391,8 @@ sections:
         options: ["Not mandated", "70% on hooks, utils and state logic (UI covered by component + Playwright tests)", "80% line coverage"]
         default: "70% on hooks, utils and state logic (UI covered by component + Playwright tests)"
         ask_when: "C1 = Yes; house default if B11 = Yes"
+        ask_if: "C1 = Yes"
+        b11_default: true
         drives: "Separate coverage gate for the web repo in CI"
         prefill: "No (always ask)"
       - id: "H1c"
@@ -1211,6 +1401,8 @@ sections:
         options: ["Not mandated", "70% on state and services + widget tests for key screens", "80% line coverage"]
         default: "80% line coverage"
         ask_when: "E1 = Yes; house default if B11 = Yes"
+        ask_if: "E1 = Yes"
+        b11_default: true
         drives: "Separate coverage gate for the mobile repo in CI"
         prefill: "No (always ask)"
       - id: "H2"
@@ -1219,6 +1411,8 @@ sections:
         options: ["TDD (test first)", "Test after", "TDD for core/business logic only"]
         default: "TDD for core/business logic only"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Whether superpowers TDD skill is enforced"
         prefill: "No (always ask)"
       - id: "H3"
@@ -1227,6 +1421,8 @@ sections:
         options: ["Yes, Playwright", "Yes, Cypress", "Yes, mobile (Patrol / Maestro / integration_test)", "No"]
         default: "Yes, Playwright"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "E2E project setup, Playwright MCP / CLI"
         prefill: "No (always ask)"
       - id: "H4"
@@ -1235,6 +1431,8 @@ sections:
         options: ["Critical paths + features Claude tested in the browser", "Critical paths only", "Every bigger feature", "All features"]
         default: "Critical paths + features Claude tested in the browser"
         ask_when: "H3 != No; house default if B11 = Yes"
+        ask_if: "H3 != No"
+        b11_default: true
         drives: "Which Buildstrata tasks must add E2E"
         prefill: "Partly"
       - id: "H5"
@@ -1243,6 +1441,8 @@ sections:
         options: ["Yes, after every testable feature", "Yes, after every phase", "Only for UI phases", "Only before release", "No"]
         default: "Yes, after every testable feature"
         ask_when: "C1 = Yes; house default if B11 = Yes"
+        ask_if: "C1 = Yes"
+        b11_default: true
         drives: "Adds buildstrata:chrome-verify to the verify phase"
         prefill: "Partly"
       - id: "H6"
@@ -1251,6 +1451,8 @@ sections:
         options: ["OpenAPI schema validation", "Pact (consumer-driven)", "None"]
         default: "OpenAPI schema validation"
         ask_when: "B4 set; house default if B11 = Yes"
+        ask_if: "B4 set"
+        b11_default: true
         drives: "Contract test setup"
         prefill: "No (always ask)"
       - id: "H7"
@@ -1259,6 +1461,8 @@ sections:
         options: ["k6", "JMeter", "Artillery", "None"]
         default: "None"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_if: "always"
+        skip_if_architecture: true
         drives: "Load test folder + CI job"
         prefill: "No (always ask)"
       - id: "H8"
@@ -1267,6 +1471,7 @@ sections:
         options: ["Claude review + 1 human approval", "Draft PR, Claude / Superpowers review and fix everything, then ready for review + 2 human approvals (each with their own Claude)", "Claude review only for small PRs", "2 human approvals"]
         default: "Claude review + 1 human approval"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Branch protection, review agents"
         prefill: "No (always ask)"
       - id: "H9"
@@ -1275,6 +1480,8 @@ sections:
         options: ["Summary + Evidence + Merge danger (one-way / two-way door, blast radius)", "Repo PR template only", "Free-form"]
         default: "Summary + Evidence + Merge danger (one-way / two-way door, blast radius)"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: ".github/pull_request_template.md with these headings, pr skill"
         prefill: "No (always ask)"
       - id: "H10"
@@ -1283,6 +1490,8 @@ sections:
         options: ["API p95 under 500 ms, Lighthouse 90+ on key pages, JS bundle size limit in CI", "API p95 only", "None"]
         default: "API p95 under 500 ms, Lighthouse 90+ on key pages, JS bundle size limit in CI"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Budget checks in CI (size-limit, Lighthouse CI), p95 alert"
         prefill: "No (always ask)"
       - id: "H11"
@@ -1291,6 +1500,7 @@ sections:
         options: ["Acceptance criteria pass, tests added, docs + CHANGELOG updated, browser check passed, issue linked"]
         default: "Acceptance criteria pass, tests added, docs + CHANGELOG updated, browser check passed, issue linked"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "DoD checklist in CLAUDE.md and the PR template; verification-before-completion checks it"
         prefill: "- (default)"
   - id: "I"
@@ -1302,6 +1512,8 @@ sections:
         options: ["Trunk-based", "GitHub Flow", "GitFlow"]
         default: "GitHub Flow"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Branch rules, CLAUDE.md git section"
         prefill: "No (always ask)"
       - id: "I2"
@@ -1310,6 +1522,8 @@ sections:
         options: ["Conventional Commits", "Free-form"]
         default: "Conventional Commits"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "commitlint hook, changelog"
         prefill: "No (always ask)"
       - id: "I3"
@@ -1318,6 +1532,8 @@ sections:
         options: ["Stack defaults (the language's usual formatter and linter)", "Biome"]
         default: "Stack defaults (the language's usual formatter and linter)"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Format-on-edit hook"
         prefill: "No (always ask)"
       - id: "I4"
@@ -1326,6 +1542,8 @@ sections:
         options: ["pnpm", "npm", "yarn", "bun", "uv", "poetry", "Go modules", "Bundler", "Cargo", "Gradle / Maven", "NuGet", "Composer"]
         default: "No fixed default: follows the language (pnpm for web apps)"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Lockfiles, CI install"
         prefill: "No (always ask)"
       - id: "I5"
@@ -1334,6 +1552,7 @@ sections:
         options: ["GitHub Issues", "Linear", "Jira"]
         default: "GitHub Issues"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Tracker MCP, task sync from Buildstrata"
         prefill: "No (always ask)"
       - id: "I6"
@@ -1342,6 +1561,8 @@ sections:
         options: ["ADRs in repo (docs/adr)", "Confluence / Notion", "Both"]
         default: "ADRs in repo (docs/adr)"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "docs/ folder scaffold"
         prefill: "No (always ask)"
       - id: "I7"
@@ -1350,6 +1571,8 @@ sections:
         options: ["1-3", "4-8", "9-20", "20+"]
         default: "4-8"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Parallel work: worktrees, workstreams"
         prefill: "No (always ask)"
       - id: "I8"
@@ -1358,6 +1581,8 @@ sections:
         options: ["Create an issue per phase and task from the plan, with requirement ID and estimate hours", "Create bug issues from failed checks and QA, with steps and screenshots", "Link PRs to issues and close them on merge", "Update status as work moves (in progress, review, done)"]
         default: "Create an issue per phase and task from the plan, with requirement ID and estimate hours, Create bug issues from failed checks and QA, with steps and screenshots, Link PRs to issues and close them on merge, Update status as work moves (in progress, review, done)"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "buildstrata:issues skill using gh (GitHub), the Linear MCP or the Atlassian MCP (Jira); issue templates for bug, feature and task"
         prefill: "No (always ask)"
       - id: "I9"
@@ -1366,6 +1591,8 @@ sections:
         options: ["Lefthook (format, lint, secret scan)", "Husky + lint-staged", "pre-commit (Python)", "None"]
         default: "Lefthook (format, lint, secret scan)"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "lefthook.yml; runs for people too, not only for Claude"
         prefill: "No (always ask)"
       - id: "I10"
@@ -1374,6 +1601,7 @@ sections:
         options: ["Main protected: PRs only, required checks, no force push + CODEOWNERS"]
         default: "Main protected: PRs only, required checks, no force push + CODEOWNERS"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "Branch rules set through gh / Terraform, CODEOWNERS file"
         prefill: "- (default)"
       - id: "I11"
@@ -1382,6 +1610,8 @@ sections:
         options: ["mise (.tool-versions) + committed lockfiles + .editorconfig", "asdf", "None"]
         default: "mise (.tool-versions) + committed lockfiles + .editorconfig"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Same runtime versions on every machine and in CI"
         prefill: "No (always ask)"
       - id: "I12"
@@ -1390,6 +1620,8 @@ sections:
         options: ["Renovate weekly, grouped PRs, patch updates auto-merge on green CI", "Dependabot", "Manual"]
         default: "Renovate weekly, grouped PRs, patch updates auto-merge on green CI"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "renovate.json"
         prefill: "No (always ask)"
   - id: "L"
@@ -1401,6 +1633,7 @@ sections:
         options: ["Sentry", "Firebase Crashlytics", "Bugsnag", "None"]
         default: "Sentry"
         ask_when: "C1 or E1 = Yes"
+        ask_if: "C1 = Yes or E1 = Yes"
         drives: "SDK setup in web and mobile, release / source-map upload in CI"
         prefill: "Partly"
       - id: "L2"
@@ -1409,6 +1642,7 @@ sections:
         options: ["Sentry Performance", "New Relic", "Datadog APM", "Elastic APM", "None"]
         default: "Sentry Performance"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Tracing SDK, sample rates per environment"
         prefill: "No (always ask)"
       - id: "L3"
@@ -1417,6 +1651,7 @@ sections:
         options: ["CloudWatch dashboards", "Grafana (+ Prometheus)", "Datadog", "None"]
         default: "CloudWatch dashboards"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Dashboard as code, key metrics per service"
         prefill: "No (always ask)"
       - id: "L4"
@@ -1425,6 +1660,7 @@ sections:
         options: ["None", "Google Analytics 4", "Firebase Analytics", "Mixpanel", "PostHog", "Amplitude"]
         default: "None"
         ask_when: "C1 or E1 = Yes"
+        ask_if: "C1 = Yes or E1 = Yes"
         drives: "Analytics wrapper, event naming convention, consent banner"
         prefill: "Partly"
       - id: "L5"
@@ -1433,6 +1669,7 @@ sections:
         options: ["SMS (Twilio / MSG91)", "WhatsApp Business API", "Push (FCM / APNs)", "In-app chat (Intercom / Crisp)", "None"]
         default: "None"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Notification service with one adapter per channel"
         prefill: "Yes"
       - id: "L6"
@@ -1441,6 +1678,7 @@ sections:
         options: ["Google", "Apple", "Microsoft", "Facebook", "SAML / enterprise SSO", "None"]
         default: "None"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Auth providers in D7, callback URLs per environment"
         prefill: "Yes"
       - id: "L7"
@@ -1449,6 +1687,7 @@ sections:
         options: ["None", "Google Maps", "Mapbox", "MapLibre / OpenStreetMap"]
         default: "None"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Map SDK and API keys"
         prefill: "Yes"
       - id: "L8"
@@ -1457,6 +1696,7 @@ sections:
         options: ["None", "HubSpot", "Salesforce", "Zoho", "Shopify", "QuickBooks", "Xero", "Tally", "Slack"]
         default: "None"
         ask_when: "Always"
+        ask_if: "always"
         drives: "One integration module per connector"
         prefill: "Yes"
       - id: "L9"
@@ -1465,6 +1705,7 @@ sections:
         options: ["One adapter per provider behind an interface, with sandbox keys, webhook signature checks and recorded test fixtures", "Direct SDK calls"]
         default: "One adapter per provider behind an interface, with sandbox keys, webhook signature checks and recorded test fixtures"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "integrations/ template, integration conventions skill"
         prefill: "- (default)"
   - id: "K"
@@ -1476,6 +1717,7 @@ sections:
         options: ["API reference (OpenAPI + Scalar / Redoc)", "Technical handover guide", "Glossary (GLOSSARY.md)", "Architecture decisions (ADRs)", "Runbooks (deploy, rollback, incidents)", "Release notes", "CHANGELOG", "User manual"]
         default: "API reference (OpenAPI + Scalar / Redoc), Technical handover guide, Glossary (GLOSSARY.md), Architecture decisions (ADRs), Runbooks (deploy, rollback, incidents), Release notes / CHANGELOG"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "docs/ folders; buildstrata:archive updates them at the end of every feature"
         prefill: "- (default)"
       - id: "K2"
@@ -1484,6 +1726,7 @@ sections:
         options: ["No", "Yes, end-user manual", "Yes, admin manual", "Both"]
         default: "No"
         ask_when: "Always"
+        ask_if: "always"
         drives: "docs/manual/ with screenshots from the browser checks"
         prefill: "Yes"
       - id: "K3"
@@ -1492,6 +1735,7 @@ sections:
         options: ["Health check endpoints", "Uptime monitoring", "Alerts to Slack / email", "SLOs for key flows", "Backups + restore test", "On-call rota"]
         default: "Health check endpoints, Uptime monitoring, Alerts to Slack / email, Backups + restore test"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "Health endpoints, uptime checks, alert rules, backup jobs in Terraform"
         prefill: "- (default)"
       - id: "K4"
@@ -1500,6 +1744,7 @@ sections:
         options: ["Daily backups, 7-day point-in-time restore, restore test each quarter (lose at most 24 h, back in 4 h)", "30-day point-in-time restore + copy in a second region (lose at most 15 min, back in 1 h)"]
         default: "Daily backups, 7-day point-in-time restore, restore test each quarter (lose at most 24 h, back in 4 h)"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Backup settings in Terraform, restore runbook, restore test reminder"
         prefill: "No (always ask)"
       - id: "K5"
@@ -1508,6 +1753,7 @@ sections:
         options: ["CONTRIBUTING.md + one setup command (make setup)"]
         default: "CONTRIBUTING.md + one setup command (make setup)"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "A new developer is running in one command; the same command runs the user-level installer"
         prefill: "- (default)"
       - id: "K6"
@@ -1516,6 +1762,7 @@ sections:
         options: ["Severity levels, incident runbook and postmortem template in docs/"]
         default: "Severity levels, incident runbook and postmortem template in docs/"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "docs/incidents/; engineering incident-response skill"
         prefill: "- (default)"
   - id: "M"
@@ -1527,6 +1774,7 @@ sections:
         options: ["Milestones and dates from the estimate (R6) in ROADMAP.md", "Same, also as milestones in the tracker (I5)"]
         default: "Same, also as milestones in the tracker (I5)"
         ask_when: "Always"
+        ask_if: "always"
         drives: "ROADMAP.md with phases and dates"
         prefill: "Partly"
       - id: "M2"
@@ -1535,6 +1783,7 @@ sections:
         options: ["Weekly", "Twice a week", "Daily", "At the end of each phase", "None"]
         default: "Weekly"
         ask_when: "Always"
+        ask_if: "always"
         drives: "Scheduled buildstrata:report run"
         prefill: "Partly"
       - id: "M3"
@@ -1543,6 +1792,7 @@ sections:
         options: ["Slack channel", "Email", "Jira / Linear dashboard", "Google Sheet"]
         default: "Slack channel"
         ask_when: "M2 != None"
+        ask_if: "M2 != None"
         drives: "Report destination (Slack / Gmail / tracker connector)"
         prefill: "No (always ask)"
       - id: "M4"
@@ -1551,6 +1801,7 @@ sections:
         options: ["Tasks done / in progress / blocked per phase", "Estimate vs actual", "Acceptance criteria passed", "Bugs opened / closed", "Risks and blockers"]
         default: "Tasks done / in progress / blocked per phase, Estimate vs actual, Acceptance criteria passed"
         ask_when: "M2 != None"
+        ask_if: "M2 != None"
         drives: "buildstrata:report reads STATE.md, plans and the tracker"
         prefill: "No (always ask)"
       - id: "M5"
@@ -1559,6 +1810,7 @@ sections:
         options: ["Warn at 20% over the phase's hours", "Warn at 10% over", "No warning"]
         default: "Warn at 20% over the phase's hours"
         ask_when: "Always"
+        ask_if: "always"
         drives: "buildstrata:estimate check after each task; warning in buildstrata:status and the PM report"
         prefill: "No (always ask)"
       - id: "M6"
@@ -1567,6 +1819,7 @@ sections:
         options: ["Stop and ask for a revised estimate before planning the changed work"]
         default: "Stop and ask for a revised estimate before planning the changed work"
         ask_when: "Default, not asked"
+        ask_if: "never"
         drives: "Change log in docs/estimation/changes.md; the new estimate replaces the old one in ROADMAP.md"
         prefill: "- (default)"
   - id: "J"
@@ -1578,6 +1831,8 @@ sections:
         options: ["Conservative (ask for everything)", "Standard allowlist (read/test/lint auto)", "Auto mode in sandbox / devcontainer"]
         default: "Standard allowlist (read/test/lint auto)"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: ".claude/settings.json permissions; the Modern Web Guidance lookup command is on the allowlist"
         prefill: "No (always ask)"
       - id: "J2"
@@ -1586,6 +1841,8 @@ sections:
         options: ["Format on edit", "Lint + typecheck on stop", "Block secrets / protected files", "Run affected tests on stop", "Notify on finish"]
         default: "Format on edit, Block secrets / protected files, Lint + typecheck on stop, Requirements-sync on stop"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: ".claude/settings.json hooks"
         prefill: "No (always ask)"
       - id: "J3"
@@ -1594,6 +1851,8 @@ sections:
         options: ["architect", "code-reviewer", "test-author", "security-reviewer", "db-reviewer", "api-contract-checker", "frontend-builder", "ui-design-reviewer", "qa-tester", "deployment-helper", "infra-reviewer", "tenant-security-auditor", "ai-engineer", "eval-auditor", "spec-shape-reviewer", "acceptance-criteria-tracer"]
         default: "Every agent in agents/catalog.yaml whose generated_when condition matches the profile"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: ".claude/agents/*.md"
         prefill: "No (always ask)"
       - id: "J4"
@@ -1602,6 +1861,8 @@ sections:
         options: ["GitHub", "Jira", "Linear", "Figma", "Sentry", "Context7", "Playwright", "Shadcn UI", "DB (read-only)", "Cloud (AWS / Azure)"]
         default: "GitHub, Context7, Playwright, code-review-graph"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Installed for the user (claude mcp add --scope user), not in .mcp.json. Read-only database access is stored for that developer and project only (local scope)"
         prefill: "No (always ask)"
       - id: "J5"
@@ -1610,6 +1871,8 @@ sections:
         options: ["Full Buildstrata flow for every feature", "Lite for small changes, full for features", "Lite only"]
         default: "Lite for small changes, full for features"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Which Buildstrata commands are installed (see docs/workflow.md)"
         prefill: "No (always ask)"
       - id: "J6"
@@ -1618,6 +1881,8 @@ sections:
         options: ["Best model for plan/review, faster model for execution", "Single model everywhere"]
         default: "Best model for plan/review, faster model for execution"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Agent model frontmatter"
         prefill: "No (always ask)"
       - id: "J7"
@@ -1626,6 +1891,8 @@ sections:
         options: ["Thin constitution that points to docs + skills", "Full detailed guide"]
         default: "Thin constitution that points to docs + skills"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "CLAUDE.md template; AGENTS.md symlink for other tools"
         prefill: "No (always ask)"
       - id: "J8"
@@ -1634,5 +1901,7 @@ sections:
         options: ["code-review-graph", "None"]
         default: "code-review-graph"
         ask_when: "Always; house default if B11 = Yes"
+        ask_if: "always"
+        b11_default: true
         drives: "Agents get impact-radius / affected-flows tools"
         prefill: "No (always ask)"

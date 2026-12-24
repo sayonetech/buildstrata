@@ -197,6 +197,36 @@ def check_ids_and_defaults() -> None:
                     )
 
 
+def check_ask_if() -> None:
+    """Every question needs a parseable ask_if that references real ids and options."""
+    qs = questionnaire()
+    if qs is None:
+        return
+    sys.path.insert(0, str(ROOT / "skills/bootstrap/scripts"))
+    import conditions
+
+    path = "data/questionnaire.yaml"
+    for qid, q in qs.items():
+        expr = q.get("ask_if")
+        if not isinstance(expr, str):
+            err(path, f"{qid}: missing ask_if")
+            continue
+        try:
+            groups = conditions.parse(expr)
+        except ValueError as e:
+            err(path, f"{qid}: invalid ask_if: {e}")
+            continue
+        for ref, op, value in (c for g in groups for c in g):
+            if ref not in qs:
+                err(path, f"{qid}: ask_if references unknown question {ref}")
+            elif op != "set":
+                options = [str(o).lower() for o in qs[ref].get("options", [])]
+                v = value.lower()
+                ok = any(v in o if op == "includes" else o.startswith(v) for o in options)
+                if not ok:
+                    err(path, f"{qid}: ask_if value {value!r} matches no option of {ref}")
+
+
 def check_install_set() -> None:
     """skills/install/install-set.json must be generated from defaults/plugins.yaml."""
     sys.path.insert(0, str(ROOT / "scripts"))
@@ -216,6 +246,7 @@ def main(argv: list[str]) -> int:
         check_manifests()
         check_skills()
         check_ids_and_defaults()
+        check_ask_if()
         check_install_set()
     if errors:
         print("\n".join(f"✗ {e}" for e in errors), file=sys.stderr)
