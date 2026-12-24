@@ -19,7 +19,7 @@ from questionnaire import confirmed_answers
 PLACEHOLDER = re.compile(r"[A-Z]+\d+[a-z]?|project\.(?:name|slug)")
 TOKEN = re.compile(
     r"^[ \t]*(\{\{(?:#if [^{}]*|else|/if)\}\})[ \t]*(?:\n|\Z)"  # a block tag alone on its line
-    r"|\{\{([^{}]*)\}\}",
+    r"|(?<!\$)\{\{([^{}]*)\}\}",  # `${{ ... }}` (GitHub Actions) is literal text
     re.MULTILINE,
 )
 

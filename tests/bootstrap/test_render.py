@@ -74,6 +74,16 @@ class RenderTest(unittest.TestCase):
             with self.assertRaises(render.RenderError, msg=bad):
                 render.render(bad, ans("C1", "Yes"))
 
+    def test_github_actions_expressions_pass_through(self):
+        t = "run: ${{ secrets.TOKEN }} {{C1}}"
+        self.assertEqual(render.render(t, ans("C1", "Yes")), "run: ${{ secrets.TOKEN }} Yes")
+        self.assertEqual(render.placeholders(t), {"C1"})
+
+    def test_if_set(self):
+        t = "{{#if C1 set}}x{{/if}}"
+        self.assertEqual(render.render(t, ans("C1", "Yes")), "x")
+        self.assertEqual(render.render(t, ans()), "")
+
     def test_blank_result_is_empty_string_for_skip(self):
         self.assertEqual(render.render("{{#if C1 = Yes}}\nx\n{{/if}}\n", ans("C1", "No")).strip(), "")
 
@@ -91,6 +101,17 @@ class CheckTemplatesTest(unittest.TestCase):
             check.check_templates(tdir)
         self.assertEqual(len(check.errors), 1)
         self.assertIn("ZZ9", check.errors[0])
+        check.errors.clear()
+
+    def test_malformed_condition_fails_check(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import check
+
+        check.errors.clear()
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "bad.md").write_text("{{#if C1 === Yes}}x{{/if}}\n")
+            check.check_templates(Path(d))
+        self.assertEqual(len(check.errors), 1)
         check.errors.clear()
 
     def test_missing_templates_folder_passes(self):
