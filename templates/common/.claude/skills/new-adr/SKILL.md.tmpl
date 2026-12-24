@@ -9,17 +9,18 @@ description: Use when a choice changes the architecture, the stack, a library or
 Decisions are kept in: {{I6}}.
 
 {{/if}}
-Write an ADR before building on a decision, not after. A choice a second developer would have to follow, or would want to undo, needs one. So does any change to a choice already recorded in `docs/adr/` or in `CLAUDE.md`, "Stack". A local choice inside one function does not.
+Write an ADR before building on a decision, not after. A choice a second developer would have to follow, or would want to undo, needs one. So does any change to a choice already recorded in an ADR or in `CLAUDE.md`, "Stack". A local choice inside one function does not.
 
 ## Steps
 
+{{#if I6 = Confluence}}
+1. Write it in the wiki space where this project keeps its decisions, in the house format below, numbered after the last ADR there. This repo may have no ADR folder.
+{{else}}
 1. Number: the highest number in `docs/adr/` plus one, four digits. File: `docs/adr/NNNN-<short-kebab-title>.md`.
+{{/if}}
 2. Fill the house format below. Status starts as Proposed.
 3. Link the ADR from the spec, plan or PR that needed it.
 4. When the tech lead accepts it, set Status to Accepted and the date.
-{{#if I6 = Confluence}}
-5. Copy it to the wiki space, or write it there in this format and link it from the PR.
-{{/if}}
 {{#if I6 = Both}}
 5. Copy it to the wiki space and link back to the file.
 {{/if}}
@@ -52,4 +53,7 @@ What we will do, in one or two sentences.
 - What becomes easier, and what becomes harder or must now be done.
 ```
 
+{{#if I6 = Confluence}}
+{{else}}
 The skeletons from setup in `docs/adr/` follow this format; read one if in doubt.
+{{/if}}

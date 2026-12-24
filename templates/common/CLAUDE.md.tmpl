@@ -82,14 +82,30 @@ The whole project, across its repos (every repo carries this file):
 ## Where things live
 
 - `ROADMAP.md`: phases, hours and milestones. `STATE.md`: where we are and the next step.
-- `docs/requirements/`: requirements by status. `docs/adr/`: decisions. `docs/system/`: how the system works now.
+{{#if A6 = docs/REQUIREMENTS}}
+- `docs/REQUIREMENTS.md`: requirements by ID, with their status. `docs/adr/`: decisions. `docs/system/`: how the system works now.
+{{else}}
+{{#if A6 = Jira}}
+- Requirements: in the tracker ({{A6}}). `docs/adr/`: decisions. `docs/system/`: how the system works now.
+{{else}}
+- `docs/requirements/{todo,in-progress,completed}/`: requirements by status. `docs/adr/`: decisions. `docs/system/`: how the system works now.
+{{/if}}
+{{/if}}
 - `docs/superpowers/`: specs, plans, research and verification notes for each feature.
 - `.claude/skills/`: this project's conventions and checklists. Read the one that matches the task before you start.
 {{else}}
 ## Where things live
 
 - `ROADMAP.md`: phases, hours and milestones. `STATE.md`: where we are and the next step. Update `STATE.md` when a step ends.
+{{#if A6 = docs/REQUIREMENTS}}
+- `docs/REQUIREMENTS.md`: every requirement by ID, with a status column that changes as work starts and finishes.
+{{else}}
+{{#if A6 = Jira}}
+- Requirements and their status live in the tracker ({{A6}}); link the issue from every spec and PR.
+{{else}}
 - `docs/requirements/{todo,in-progress,completed}/`: a requirement moves folders as work starts and finishes.
+{{/if}}
+{{/if}}
 - `docs/adr/`: one numbered decision per file. Write a new one when a choice changes the architecture, the stack or a rule.
 - `docs/system/`: how the system works now (living specs). Fold each feature's spec into it when the feature is done.
 - `docs/superpowers/{specs,plans,research,verification}/`: the paper trail of each feature, named `YYYY-MM-DD-<topic>`.

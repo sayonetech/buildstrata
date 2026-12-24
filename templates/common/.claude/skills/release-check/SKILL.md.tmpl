@@ -1,30 +1,43 @@
 ---
 name: release-check
-description: Use when preparing, tagging or deploying a release to staging or production, or when asked whether something is ready to ship.
+description: Use when preparing, tagging or deploying a release to staging or production{{#if N4 = Merge to main deploys prod}}, before each merge to main (every merge deploys production){{/if}}, or when asked whether something is ready to ship.
 ---
 
 # Release check
 
+{{#if N4 = Merge to main deploys prod}}
+Every merge to main deploys production here, so run this check before each merge to main, not only before a tagged release.
+
+{{/if}}
 Go through every line before a release, and write the result in the release PR or the release notes. Each tick needs evidence (a CI run, a link, a command's output), not memory. A line that cannot be ticked stops the release: say which line and why, and ask the tech lead.
 
 ## Before
 
-- [ ] Every requirement in this release is in `docs/requirements/completed/` and has a verification note in `docs/superpowers/verification/`.
+- [ ] Every requirement in this release is marked completed (`requirements-lifecycle`) and has a verification note in `docs/superpowers/verification/`.
 - [ ] CI is green on the exact commit being released.
 {{#if H11 set}}
+{{#if H5 != No}}
 - [ ] Every change meets the definition of done: {{H11}}.
+{{else}}
+- [ ] Every change meets the definition of done: {{H11}}. This project runs no browser check, so the browser check part does not apply.
+{{/if}}
+{{/if}}
+{{#if H5 = Only before release}}
+- [ ] Browser check before release: walk every feature in this release as each user role, at desktop and phone widths, and save the evidence.
 {{/if}}
 - [ ] No review or security finding marked must-fix is open.
 {{#if D3 set}}
-- [ ] Database changes followed `db-migration`: expand then contract, and a backup exists.
+- [ ] Database changes followed `db-migration` (in the repo that holds the backend): expand then contract, and a backup exists.
 {{/if}}
 {{#if D15 set}}
 - [ ] API changes follow the versioning rule: {{D15}}.
 {{/if}}
 
+{{#if N7 = None}}
+{{else}}
 ## Version and notes
 
-{{#if N7 set and N7 != None}}
+{{#if N7 set}}
 - [ ] Versions and release notes: {{N7}}.
 {{/if}}
 {{#if N7 = Semantic}}
@@ -32,6 +45,7 @@ Go through every line before a release, and write the result in the release PR o
 {{/if}}
 - [ ] `CHANGELOG.md` and the release notes describe what changed for users, not commit messages.
 
+{{/if}}
 ## Deploy
 
 {{#if N4 set}}

@@ -9,11 +9,11 @@ Go through every line before a release, and write the result in the release PR o
 
 ## Before
 
-- [ ] Every requirement in this release is in `docs/requirements/completed/` and has a verification note in `docs/superpowers/verification/`.
+- [ ] Every requirement in this release is marked completed (`requirements-lifecycle`) and has a verification note in `docs/superpowers/verification/`.
 - [ ] CI is green on the exact commit being released.
 - [ ] Every change meets the definition of done: Acceptance criteria pass, tests added, docs + CHANGELOG updated, browser check passed, issue linked.
 - [ ] No review or security finding marked must-fix is open.
-- [ ] Database changes followed `db-migration`: expand then contract, and a backup exists.
+- [ ] Database changes followed `db-migration` (in the repo that holds the backend): expand then contract, and a backup exists.
 - [ ] API changes follow the versioning rule: Version in the URL (/v1) + 6-month deprecation notice before breaking changes.
 
 ## Version and notes

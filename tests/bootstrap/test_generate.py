@@ -1360,7 +1360,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-SKILLS_TPL = ROOT / "templates" / "common" / ".claude" / "skills"
+SKILL_DIRS = [ROOT / "templates" / "common" / ".claude" / "skills", ROOT / "templates" / "holds" / "backend" / ".claude" / "skills"]
 PROJECT_SKILLS = [
     "build-feature",
     "db-migration",
@@ -1370,6 +1370,7 @@ PROJECT_SKILLS = [
     "release-check",
     "requirements-lifecycle",
 ]
+BACKEND_ONLY = {"db-migration"}
 SUPERPOWERS_ORDER = [  # docs/workflow.md, "After setup"
     "superpowers:brainstorming",
     "superpowers:writing-plans",
@@ -1379,6 +1380,13 @@ SUPERPOWERS_ORDER = [  # docs/workflow.md, "After setup"
     "superpowers:requesting-code-review",
     "superpowers:finishing-a-development-branch",
 ]
+MERGE_DEPLOYS_PROD = "Merge to main deploys prod"
+A6_FOLDERS, A6_FILE, A6_TRACKER = (
+    "docs/todo -> in-progress -> completed folders",
+    "docs/REQUIREMENTS.md with IDs",
+    "Jira / Linear only",
+)
+STATUS_FOLDERS = ["docs/requirements/todo", "docs/requirements/in-progress", "docs/requirements/completed"]
 
 
 def skill_frontmatter(text: str) -> dict:
@@ -1388,8 +1396,15 @@ def skill_frontmatter(text: str) -> dict:
     return yaml.safe_load(head[4:])
 
 
+def section(text: str, start: str, end: str | None = None) -> str:
+    """The text from the line holding `start` up to the next line starting with `end` (or the end)."""
+    i = text.index(start)
+    j = text.find(end, i + len(start)) if end else -1
+    return text[i : j if j >= 0 else len(text)]
+
+
 class ProjectSkillsTest(unittest.TestCase):
-    """The 7 project skills under `.claude/skills/` of every generated repo."""
+    """The 7 project skills under `.claude/skills/` of the generated repos."""
 
     def profile(self, **answers) -> dict:
         """The fixture profile with answers replaced; a value of None removes the answer."""
@@ -1404,15 +1419,16 @@ class ProjectSkillsTest(unittest.TestCase):
     def skill(self, name: str, **answers) -> str:
         from render import render
 
-        tpl = SKILLS_TPL / name / "SKILL.md.tmpl"
+        tpl = next(d / name / "SKILL.md.tmpl" for d in SKILL_DIRS if (d / name / "SKILL.md.tmpl").is_file())
         repo = {"name": "slotwise-api", "kind": "backend", "stack": "FastAPI", "path": "slotwise-api"}
         return render(tpl.read_text(), self.profile(**answers), name=str(tpl), repo=repo)
 
     def test_project_skills_frontmatter_and_length(self):
         for repo in REPOS:
             skills = GOLDEN / repo / ".claude" / "skills"
-            self.assertEqual(sorted(p.name for p in skills.iterdir()), PROJECT_SKILLS, repo)
-            for name in PROJECT_SKILLS:
+            want = [s for s in PROJECT_SKILLS if repo == "slotwise-api" or s not in BACKEND_ONLY]
+            self.assertEqual(sorted(p.name for p in skills.iterdir()), want, repo)
+            for name in want:
                 with self.subTest(repo=repo, skill=name):
                     text = (skills / name / "SKILL.md").read_text()
                     fm = skill_frontmatter(text)
@@ -1425,7 +1441,7 @@ class ProjectSkillsTest(unittest.TestCase):
 
     def test_every_skill_renders_with_only_the_always_asked_answers_missing(self):
         gone = dict.fromkeys(
-            ["B2", "D3", "H1", "H1b", "H1c", "H2", "H3", "H4", "H5", "H8", "H9", "H11", "I1", "I2", "I3", "I5", "I6"]
+            ["A6", "B2", "D3", "H1", "H1b", "H1c", "H2", "H3", "H4", "H5", "H8", "H9", "H11", "I1", "I2", "I3", "I5", "I6"]
             + ["J5", "J8", "M6", "N4", "N6", "N7", "N8", "D15"]
         )
         for name in PROJECT_SKILLS:
@@ -1437,6 +1453,16 @@ class ProjectSkillsTest(unittest.TestCase):
                 fm = skill_frontmatter(text)
                 self.assertEqual(fm["name"], name)
                 self.assertLessEqual(len(text.splitlines()), 60)
+
+    def test_every_variant_stays_under_60_lines(self):
+        q = questions()
+        for qid in ("A6", "H5", "I6", "J5", "J7", "J8", "N4", "N7"):
+            for option in q[qid]["options"]:
+                for name in PROJECT_SKILLS:
+                    with self.subTest(qid=qid, option=option, skill=name):
+                        text = self.skill(name, **{qid: option})
+                        self.assertLessEqual(len(text.splitlines()), 60)
+                        self.assertTrue(skill_frontmatter(text)["description"].startswith("Use when"))
 
     def test_db_migration_only_with_d3_and_uses_n6_n8(self):
         self.assertEqual(self.skill("db-migration", D3=None).strip(), "")
@@ -1452,7 +1478,7 @@ class ProjectSkillsTest(unittest.TestCase):
 
     def test_impact_check_follows_j8(self):
         graph = self.skill("impact-check", J8="code-review-graph")
-        for tool in ("get_impact_radius", "detect_changes"):
+        for tool in ("get_impact_radius_tool", "detect_changes_tool", "query_graph_tool"):
             self.assertIn(tool, graph)
         for answer in ("None", None):
             with self.subTest(J8=answer):
@@ -1468,6 +1494,29 @@ class ProjectSkillsTest(unittest.TestCase):
         for project_skill in ("requirements-lifecycle", "impact-check", "new-adr", "db-migration"):
             self.assertIn(project_skill, text)
         self.assertNotIn("db-migration", self.skill("build-feature", D3=None))
+        self.assertNotIn("Each step is a Superpowers skill", text)
+
+    def test_build_feature_step_numbers_follow_the_workflow(self):
+        text = self.skill("build-feature")
+        for number, name in (
+            (2, "brainstorming"),
+            (3, "writing-plans"),
+            (4, "using-git-worktrees"),
+            (5, "test-driven-development"),
+            (6, "verification-before-completion"),
+            (7, "requesting-code-review"),
+            (8, "finishing-a-development-branch"),
+        ):
+            self.assertIn(f"\n{number}. `superpowers:{name}`", text, name)
+        self.assertIn("superpowers:systematic-debugging", text)
+
+    def test_build_feature_rechecks_the_impact_list_at_verification(self):
+        graph = section(self.skill("build-feature", J8="code-review-graph"), "6. ", "7. ")
+        self.assertIn("impact-check", graph)
+        self.assertIn("detect_changes_tool", graph)
+        plain = section(self.skill("build-feature", J8="None"), "6. ", "7. ")
+        self.assertIn("impact-check", plain)
+        self.assertIn("grep", plain)
 
     def test_build_feature_follows_j5(self):
         options = questions()["J5"]["options"]  # Full ..., Lite for ..., Lite only
@@ -1480,9 +1529,16 @@ class ProjectSkillsTest(unittest.TestCase):
         self.assertNotIn("Full flow", lite)
 
     def test_build_feature_browser_check_follows_h5(self):
-        per_feature = questions()["H5"]["options"][0]
-        self.assertIn("Browser check", self.skill("build-feature", H5=per_feature))
-        for answer in ("No", None):
+        h5 = questions()["H5"]["options"]  # per feature, per phase, UI phases, before release, No
+        per_feature = self.skill("build-feature", H5=h5[0])
+        self.assertIn("Browser check (", per_feature)
+        self.assertIn("no UI", per_feature)
+        for answer in h5[1:3]:
+            with self.subTest(H5=answer):
+                text = self.skill("build-feature", H5=answer)
+                self.assertNotIn("Browser check (", text)
+                self.assertIn(f"Browser checks: {answer}", text)
+        for answer in (h5[3], "No", None):
             with self.subTest(H5=answer):
                 self.assertNotIn("Browser check", self.skill("build-feature", H5=answer))
 
@@ -1490,6 +1546,17 @@ class ProjectSkillsTest(unittest.TestCase):
         b2 = questions()["B2"]["options"]
         self.assertIn("2c", self.skill("build-feature", B2=b2[1]))
         self.assertNotIn("2c", self.skill("build-feature", B2=b2[0]))
+
+    def test_merge_to_main_deploys_prod_runs_release_check_before_the_merge(self):
+        bf = self.skill("build-feature", N4=MERGE_DEPLOYS_PROD)
+        step8 = section(bf, "8. ", "\n## ")
+        self.assertIn("release-check", step8)
+        self.assertIn("before the merge", step8)
+        self.assertNotIn("before the merge", section(self.skill("build-feature"), "8. ", "\n## "))
+        rc = self.skill("release-check", N4=MERGE_DEPLOYS_PROD)
+        self.assertIn("before each merge to main", skill_frontmatter(rc)["description"])
+        self.assertIn("before each merge to main", section(rc, "# Release check", "## "))
+        self.assertNotIn("merge to main", skill_frontmatter(self.skill("release-check"))["description"])
 
     def test_release_check_uses_n4_n7_h11_when_set(self):
         q = questions()
@@ -1501,7 +1568,115 @@ class ProjectSkillsTest(unittest.TestCase):
         for gone in (q["N4"]["options"][0], q["N7"]["options"][0], H11_TEXT):
             self.assertNotIn(gone, bare)
 
+    def test_release_check_follows_each_n7_option(self):
+        semantic, dated, none = questions()["N7"]["options"]
+        self.assertIn("version bump", self.skill("release-check", N7=semantic))
+        text = self.skill("release-check", N7=dated)
+        self.assertIn(dated, text)
+        self.assertNotIn("version bump", text)
+        self.assertIn("release notes describe", text)
+        text = self.skill("release-check", N7=none)
+        for gone in ("Versions and release notes", "version bump", "release notes describe"):
+            self.assertNotIn(gone, text)
+
+    def test_release_check_browser_lines_follow_h5(self):
+        h5 = questions()["H5"]["options"]
+        before_release = self.skill("release-check", H5=h5[3])
+        self.assertIn("Browser check before release", before_release)
+        self.assertNotIn("Browser check before release", self.skill("release-check", H5=h5[0]))
+        dod = [line for line in self.skill("release-check", H5=h5[0]).splitlines() if H11_TEXT in line]
+        self.assertEqual(len(dod), 1)
+        self.assertNotIn("does not apply", dod[0])
+        for answer in ("No", None):
+            with self.subTest(H5=answer):
+                dod = [line for line in self.skill("release-check", H5=answer).splitlines() if H11_TEXT in line]
+                self.assertEqual(len(dod), 1)
+                self.assertIn("browser check part does not apply", dod[0])
+
     def test_requirements_lifecycle_prints_m6(self):
         m6 = questions()["M6"]["options"][0]
         self.assertIn(m6, self.skill("requirements-lifecycle"))
         self.assertNotIn(m6, self.skill("requirements-lifecycle", M6=None))
+
+    def test_requirements_lifecycle_follows_a6(self):
+        folders = self.skill("requirements-lifecycle", A6=A6_FOLDERS)
+        self.assertIn("in-progress/", folders)
+        self.assertNotIn("REQUIREMENTS.md", folders)
+        self.assertIn("in-progress/", self.skill("requirements-lifecycle", A6=None))  # unanswered: the folders
+        one_file = self.skill("requirements-lifecycle", A6=A6_FILE)
+        self.assertIn("docs/REQUIREMENTS.md", one_file)
+        self.assertNotIn("in-progress/", one_file)
+        tracker = self.skill("requirements-lifecycle", A6=A6_TRACKER)
+        self.assertIn(A6_TRACKER, tracker)
+        self.assertNotIn("REQUIREMENTS.md", tracker)
+        self.assertNotIn("in-progress/", tracker)
+        for name in ("build-feature", "release-check", "project-conventions"):
+            for a6 in (A6_FILE, A6_TRACKER):
+                with self.subTest(skill=name, A6=a6):
+                    self.assertNotIn("in-progress/", self.skill(name, A6=a6))
+                    self.assertNotIn("completed/", self.skill(name, A6=a6))
+
+    def test_new_adr_with_wiki_only_writes_in_the_wiki(self):
+        wiki = self.skill("new-adr", I6="Confluence / Notion")
+        self.assertIn("wiki", wiki)
+        self.assertNotIn("`docs/adr/", wiki)
+        self.assertIn("`docs/adr/", self.skill("new-adr", I6="ADRs in repo (docs/adr)"))
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class RequirementsLayoutTest(unittest.TestCase):
+    """docs/requirements and docs/REQUIREMENTS.md follow A6; the workspace requirements are still copied once."""
+
+    setUp = RealTemplatesTest.setUp
+    run_gen = RealTemplatesTest.run_gen
+    edit = RealTemplatesTest.edit
+
+    def gen(self, a6):
+        self.edit(lambda d: d["answers"].__setitem__("A6", {"value": a6, "source": "user"}))
+        return self.run_gen()
+
+    def api(self, rel=""):
+        return self.ws / "slotwise-api" / rel
+
+    def test_folders_option_writes_the_status_folders(self):
+        self.gen(A6_FOLDERS)
+        for rel in STATUS_FOLDERS:
+            self.assertTrue(self.api(rel + "/.gitkeep").is_file(), rel)
+        self.assertFalse(self.api("docs/REQUIREMENTS.md").exists())
+        self.assertIn("todo,in-progress,completed", self.api("CLAUDE.md").read_text())
+
+    def test_one_file_option_writes_requirements_md_and_no_folders(self):
+        self.gen(A6_FILE)
+        self.assertIn("| ID |", self.api("docs/REQUIREMENTS.md").read_text())
+        for rel in STATUS_FOLDERS:
+            self.assertFalse(self.api(rel).exists(), rel)
+        for f in ("CLAUDE.md", "README.md"):
+            self.assertIn("docs/REQUIREMENTS.md", self.api(f).read_text(), f)
+            self.assertNotIn("in-progress", self.api(f).read_text(), f)
+
+    def test_tracker_option_writes_neither(self):
+        self.gen(A6_TRACKER)
+        self.assertFalse(self.api("docs/REQUIREMENTS.md").exists())
+        for rel in STATUS_FOLDERS:
+            self.assertFalse(self.api(rel).exists(), rel)
+        self.assertNotIn("in-progress", self.api("README.md").read_text())
+
+    def test_workspace_requirements_are_copied_once_with_every_a6(self):
+        for a6 in (A6_FOLDERS, A6_FILE, A6_TRACKER):
+            with self.subTest(A6=a6):
+                shutil.rmtree(self.api(), ignore_errors=True)
+                self.gen(a6)
+                src = self.api("docs/requirements/source/clinic-prd.md")
+                self.assertEqual(src.read_bytes(), (self.ws / "docs/requirements/source/clinic-prd.md").read_bytes())
+                src.unlink()
+                self.run_gen()
+                self.assertFalse(src.exists(), "a removed requirement is not brought back")
+
+    def test_requirements_table_survives_a_rerun(self):
+        self.gen(A6_FILE)
+        path = self.api("docs/REQUIREMENTS.md")
+        rows = "| ID | Requirement | Status | Spec / PR |\n|---|---|---|---|\n| R1 | Book a slot | in-progress | |\n"
+        path.write_text(path.read_text().replace("-->\n<!-- /buildstrata:prose -->", "-->\n" + rows + "<!-- /buildstrata:prose -->"))
+        report = self.run_gen()
+        self.assertIn("| R1 | Book a slot | in-progress |", path.read_text())
+        self.assertNotIn("docs/REQUIREMENTS.md", report["repos"][0]["kept"])

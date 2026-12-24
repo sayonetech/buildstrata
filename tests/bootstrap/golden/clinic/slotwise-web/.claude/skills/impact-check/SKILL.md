@@ -9,14 +9,14 @@ Before planning a change, and before the first edit of any change, list what it 
 
 ## Find
 
-This project uses the code-review-graph MCP server. Use its graph tools for code relationships, not text search (tool names may end in `_tool`):
+This project uses the code-review-graph MCP server. Use its graph tools for code relationships, not text search:
 
-1. `semantic_search_nodes` to find the functions, classes and files the change starts from.
-2. `get_impact_radius` on them: the callers and dependents, and the files they are in.
-3. `query_graph` with `tests_for` on each changed symbol: the tests that cover it.
-4. After the change, `detect_changes` on the diff: anything it touches that is not on the list is either added to it or undone.
+1. `semantic_search_nodes_tool` to find the functions, classes and files the change starts from.
+2. `get_impact_radius_tool` on them: the callers and dependents, and the files they are in.
+3. `query_graph_tool` with `tests_for` on each changed symbol: the tests that cover it.
+4. After the change, `detect_changes_tool` on the diff: anything it touches that is not on the list is either added to it or undone.
 
-The graph misses plain text: also grep for route paths, event names, column names, config keys and env vars you change. If the graph is empty or stale, run `build_or_update_graph`; if that fails, use grep for everything and say so.
+The graph misses plain text: also grep for route paths, event names, column names, config keys and env vars you change. If the graph is empty or stale, run `build_or_update_graph_tool`; if that fails, use grep for everything and say so.
 
 ## Write it down
 

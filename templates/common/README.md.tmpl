@@ -27,7 +27,15 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 {{/if}}
 ## Project documents
 
+{{#if A6 = docs/REQUIREMENTS}}
+- `docs/REQUIREMENTS.md`: requirements by ID, with their status. The documents the project started from are in `docs/requirements/source/`.
+{{else}}
+{{#if A6 = Jira}}
+- Requirements and their status: the tracker ({{A6}}). The documents the project started from are in `docs/requirements/source/`.
+{{else}}
 - `docs/requirements/{todo,in-progress,completed}/`: requirements by status. The documents the project started from are in `docs/requirements/source/`.
+{{/if}}
+{{/if}}
 - `docs/adr/`: architecture decisions, one numbered file each.
 - `docs/system/`: how the system works now.
 - `docs/estimation/`: the estimate and the log of changes to it.

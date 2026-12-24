@@ -38,6 +38,6 @@ The whole project, across its repos (every repo carries this file):
 ## Where things live
 
 - `ROADMAP.md`: phases, hours and milestones. `STATE.md`: where we are and the next step.
-- `docs/requirements/`: requirements by status. `docs/adr/`: decisions. `docs/system/`: how the system works now.
+- `docs/REQUIREMENTS.md`: requirements by ID, with their status. `docs/adr/`: decisions. `docs/system/`: how the system works now.
 - `docs/superpowers/`: specs, plans, research and verification notes for each feature.
 - `.claude/skills/`: this project's conventions and checklists. Read the one that matches the task before you start.

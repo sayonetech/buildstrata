@@ -23,7 +23,7 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 
 ## Project documents
 
-- `docs/requirements/{todo,in-progress,completed}/`: requirements by status. The documents the project started from are in `docs/requirements/source/`.
+- `docs/REQUIREMENTS.md`: requirements by ID, with their status. The documents the project started from are in `docs/requirements/source/`.
 - `docs/adr/`: architecture decisions, one numbered file each.
 - `docs/system/`: how the system works now.
 - `docs/estimation/`: the estimate and the log of changes to it.

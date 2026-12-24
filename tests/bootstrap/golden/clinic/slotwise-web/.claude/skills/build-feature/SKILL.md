@@ -5,7 +5,7 @@ description: Use when starting, resuming or finishing any feature, bug fix or ch
 
 # Build a feature
 
-Every change follows these steps, in this order. Each step is a Superpowers skill: invoke it by name and let it run the step. The project skills named under a step join it. Update `STATE.md` and name the next step when a step ends.
+Every change follows these steps, in this order. Steps named `superpowers:…` are Superpowers skills: invoke them by name and let them run the step. The other names are this project's skills in `.claude/skills/`. Numbers follow the Buildstrata workflow (0 and 1 are setup and session start). Update `STATE.md` and name the next step when a step ends.
 
 ## Track
 
@@ -14,18 +14,19 @@ The lite track shortens steps (the *Lite* notes); it never skips one.
 
 ## Steps
 
-1. `requirements-lifecycle`: move the requirement to `in-progress/` (a bug fix: link its issue instead).
-2. `superpowers:brainstorming`: the spec, saved in `docs/superpowers/specs/`. A person approves it before planning. *Lite:* a short spec, later the PR description; still approved first.
-   - The feature adds or changes an API another repo calls: contract first (Buildstrata workflow step 2c); no code on either side until the contract change is approved.
-3. `impact-check`: list the callers, tests and docs the change touches, before the plan.
-4. `superpowers:writing-plans`: the plan in `docs/superpowers/plans/`, a verify step for every acceptance criterion. *Lite:* a short plan. The requirement changed? Stop and follow `requirements-lifecycle`.
-5. `superpowers:subagent-driven-development` with `superpowers:test-driven-development`: one task at a time, the failing test first, one commit per task. *Lite:* work the short plan directly, still test first.
-   - A schema change: `db-migration` before the code that needs it.
+- Start: `requirements-lifecycle` marks the requirement in progress (a bug fix: link its issue instead).
+2. `superpowers:brainstorming`: the spec in `docs/superpowers/specs/`, approved by a person before planning. *Lite:* a short spec, later the PR description; still approved first.
+   - 2c. The feature adds or changes an API another repo calls: contract first (Buildstrata workflow step 2c); no code on either side until the contract change is approved.
+3. `superpowers:writing-plans`: first run `impact-check` and put its list in the plan; a verify step for every acceptance criterion. *Lite:* a short plan. The requirement changed? Stop: `requirements-lifecycle`.
+4. `superpowers:using-git-worktrees`, then `superpowers:subagent-driven-development`: one task at a time, one commit per task. *Lite:* work the short plan directly.
+   - A schema change (in the repo that holds the backend): `db-migration` before the code that needs it.
    - A choice that changes the architecture, the stack or a rule: `new-adr` before building on it.
+5. `superpowers:test-driven-development` for every task: the failing test first. A bug fix: `superpowers:systematic-debugging` finds the cause, and a failing test reproduces it before the fix.
 6. `superpowers:verification-before-completion`: evidence for each acceptance criterion in `docs/superpowers/verification/`.
-   - Browser check (anything a user sees): walk the feature in Chrome as each user role, at desktop and phone widths, and save the evidence.
+   - `impact-check` again: `detect_changes_tool` on the diff, compared with the Impact list.
+   - Browser check (in the repo that holds the web or mobile UI; repos with no UI skip it): walk the feature as each user role, at desktop and phone widths, and save the evidence.
 7. `superpowers:requesting-code-review`: draft PR, review (Claude review + 1 human approval), every finding fixed or answered.
-8. `superpowers:finishing-a-development-branch`: merge as the review rule allows, then `requirements-lifecycle` to `completed/`. Releasing? `release-check`.
+8. `superpowers:finishing-a-development-branch`: merge as the review rule allows, then close the requirement with `requirements-lifecycle`. Releasing? `release-check`.
 
 ## Red flags
 

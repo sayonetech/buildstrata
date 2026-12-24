@@ -14,7 +14,7 @@ This repo holds the FastAPI part of SlotWise. `CLAUDE.md` has the whole project'
 
 ## Where things go
 
-- Requirements: `docs/requirements/{todo,in-progress,completed}/` (skill `requirements-lifecycle`). Decisions: `docs/adr/` (skill `new-adr`).
+- Requirements and their status: skill `requirements-lifecycle`. Decisions: skill `new-adr`.
 - Each feature's spec, plan, research and verification: `docs/superpowers/{specs,plans,research,verification}/YYYY-MM-DD-<topic>.md`.
 - How the system works now: `docs/system/`.
 - Source and test folders: no stack pack sets them yet. Follow the layout already in the repo; the first feature that sets one records it here.
