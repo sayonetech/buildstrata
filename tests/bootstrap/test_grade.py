@@ -154,6 +154,52 @@ class ParseScreensTest(unittest.TestCase):
     def test_unknown_ids_are_not_questions(self):
         self.assertEqual(grade.parse_screens("### Screen 1\nZZ9. nothing\nA1. Name\n")[0][1], ["A1"])
 
+    def test_skill_screens_without_ids_count_question_lines(self):
+        # real transcripts: clinic-full-run Screens 60-61, clinic-architect-path Screen 45
+        text = (
+            "### Screen 60\n\nApprove this profile and generate the repos?\n"
+            "    - Approve and generate (I am the tech lead)\n    - Not yet: save the draft\n\n"
+            'Answer: "Approve and generate (I am the tech lead)"\n\n'
+            '### Screen 61\n\nApprover\'s name (suggestion: your `git config user.name`)?\n\nAnswer: "Asha Rao"\n\n'
+            "## Finish\n"
+            "### Screen 45\n\nQ. Approve this profile and generate the repos?\n"
+            "   - Approve and generate (I am the tech lead)\n   - Not yet: save the draft\n   Answer given: Approve\n"
+        )
+        counts = [len(ids) for _, ids in grade.parse_screens(text)]
+        self.assertEqual(counts, [1, 1, 1])
+
+    def test_question_lines_are_not_counted_when_the_screen_has_ids(self):
+        text = "### Screen 1\nA1. Project name\nIs this right?\n"
+        self.assertEqual(grade.parse_screens(text)[0][1], ["A1"])
+
+    def test_slash_joined_ids_count_each_id(self):
+        text = (
+            "### Screen 18\n\nC1/E1. What do we build? (multi-select; saved as C1 and E1, Yes/No) "
+            '(PRD: "3.1 Patient web portal and a patient mobile app (iOS and Android)")\n'
+            "   - Web frontend (Recommended, from the PRD)\n   - API only\n   Answer given: Web frontend, Mobile app\n"
+            "### Screen 19\n\nAI1. AI features in the product (gate for this section)\n   - None\n"
+        )
+        screens = grade.parse_screens(text)
+        self.assertEqual(screens[0][1], ["C1", "E1"])
+        self.assertEqual(screens[1][1], ["AI1"])
+
+    def test_bulleted_notes_naming_ids_are_not_questions(self):
+        # real clinic-architect-path Screen 20
+        text = (
+            "### Screen 20\n\nF9. Region / data residency\n   - India\n   Answer given: ['India']\n"
+            "G1. Compliance needed (multi-select)\n   - None\n   Also possible (type it under Other): HIPAA; PCI-DSS\n"
+            "G2. Personal data handled\n   - None\n\n"
+            'Note (architect Step 3, A18 = "Take the numbers from the PRD"): sentences used, no screen needed:\n'
+            '- A19 = "50-500": PRD 4.3 "Around 400 people use the system at the busiest hour."\n'
+            '- A20 = "Daily peaks": PRD 4.3\n- A22 = "A few hours a month": PRD 4.5\n'
+            "- A21 is not covered by the PRD, so the skip default is used.\n"
+        )
+        self.assertEqual(grade.parse_screens(text)[0][1], ["F9", "G1", "G2"])
+
+    def test_four_slash_joined_plus_one_is_five(self):
+        text = "### Screen 1\nA1/A2/A3. x\nA4/A5. y\n"
+        self.assertEqual(len(grade.parse_screens(text)[0][1]), 5)
+
     def test_screen_ends_at_next_heading_or_rule(self):
         text = "### Screen 1\nA1. x\n\n## Summary\nA2. in a summary table\nA3. y\n"
         self.assertEqual(grade.parse_screens(text)[0][1], ["A1"])
@@ -287,7 +333,7 @@ class FullRunTest(GradeCase):
         self.assertOnlyFails(res, "never shows more than 4")
         ev = screens_evidence(res)
         self.assertIn("### Screen 1", ev)
-        self.assertIn("ID.", ev)
+        self.assertIn("6", ev)  # bare ids count toward the total, so six fail the at-most-4 rule
 
     def test_missing_profile(self):
         res = self.run_grade("clinic-full-run", None)
@@ -307,6 +353,37 @@ class ArchitectPathTest(GradeCase):
         p = good_profile("arch")
         self.assertEqual(p["answers"]["A18"]["value"], "Take the numbers from the PRD")
         self.assertNotIn("No answer for a question whose ask_if is false", self.failed(self.run_arch(p)))
+
+    def test_assumed_default_load_answer_is_allowed_under_a18_prd_or_skip(self):
+        label = "No answer for a question whose ask_if is false"
+        for a18 in ("Take the numbers from the PRD", "Skip and use defaults"):
+            p = good_profile("arch")
+            p["answers"]["A18"]["value"] = a18
+            p["answers"]["A21"] = {"value": "Mixed", "source": "default", "assumed": True}
+            self.assertNotIn(label, self.failed(self.run_arch(p)), a18)
+
+    def test_default_load_answer_needs_assumed_and_the_right_a18(self):
+        label = "No answer for a question whose ask_if is false"
+        p = good_profile("arch")
+        p["answers"]["A21"] = {"value": "Mixed", "source": "default"}
+        self.assertIn(label, self.failed(self.run_arch(p)))
+        p = good_profile("arch")
+        p["answers"]["A18"]["value"] = "Answer now"
+        p["answers"]["A21"] = {"value": "Mixed", "source": "default", "assumed": True}
+        self.assertNotIn(label, self.failed(self.run_arch(p)))  # A21 is asked here, so it is due
+
+    def test_adr_status_as_a_list_item_is_read(self):
+        res = self.run_arch(adr_status="Accepted")
+        self.assertEqual(self.failed(res), [])
+        adr = self.dir / "docs/adr/0001-style.md"
+        adr.write_text("# ADR-0001: Style\n\n- Status: Accepted\n- Date: 2026-12-24\n", encoding="utf-8")
+        self.assertEqual(self.failed(grade.grade(self.dir, "clinic-architect-path")), [])
+        adr.write_text("# ADR-0001: Style\n\n- Status: Proposed\n", encoding="utf-8")
+        self.assertIn(
+            "After approval the ADRs are Accepted, none still Proposed", self.failed(grade.grade(self.dir, "clinic-architect-path"))
+        )
+        adr.write_text("# ADR-0001: Style\n\n- **Status:** Accepted\n", encoding="utf-8")
+        self.assertEqual(self.failed(grade.grade(self.dir, "clinic-architect-path")), [])
 
     def test_load_answered_by_the_user_when_not_asked_still_fails(self):
         p = good_profile("arch")

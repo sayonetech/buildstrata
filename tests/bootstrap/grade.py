@@ -45,7 +45,13 @@ ARCHITECT_LOAD_IDS = ("A19", "A20", "A21", "A22")
 
 SCREEN_HEAD = re.compile(r"^\s{0,3}#{1,6}\s*screen\b", re.I)
 BREAK = re.compile(r"^\s{0,3}(#{1,6}\s|-{3,}\s*$|\*{3,}\s*$)")
-ID_LINE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|`|\[)?([A-Z]{1,2}\d{1,2}[a-z]?)(?:[.:)]|\*\*|`|\])")
+ID = r"[A-Z]{1,2}\d{1,2}[a-z]?"
+LEAD = r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|`|\[)?"
+# `A3. Type`, `A3: Type`, `A3) Type`, `**A3** Type`, `[A3]`, and slash groups `C1/E1. What do we build?`
+ID_LINE = re.compile(LEAD + rf"({ID}(?:/{ID})*)(?:[.:)]|\*\*|`|\])")
+# A bare id only counts at the very start of a line: bullets such as `- A19 = "50-500": ...` are notes, not questions.
+BARE_ID = re.compile(rf"^\s*({ID})(?=\s)")
+OPTION_LINE = re.compile(r"^\s*[-*+]\s")
 
 
 def load_profile(out: Path):
@@ -74,18 +80,38 @@ def source_of(profile, qid):
 
 
 def parse_screens(transcript: str) -> list[tuple[str, list[str]]]:
-    """[(heading line, [question ids in order])] for every `### Screen` block in the transcript."""
-    screens, current = [], None
+    """[(heading line, [question ids in order])] for every `### Screen` block in the transcript.
+
+    Ids come from `ID.` lines (slash groups give each id) and from bare-id lines. A screen with no ids at all is one
+    of the skill's own (approval, approver's name): each non-option line ending in `?` counts as one question
+    and appears as `?<line>` in the list.
+    """
+    screens, current, qlines = [], None, []
+
+    def close():
+        if current is not None and not current[1]:
+            current[1].extend(f"?{ln}" for ln in qlines)
+
     for line in transcript.splitlines():
         if SCREEN_HEAD.match(line):
-            current = (line.strip(), [])
+            close()
+            current, qlines = (line.strip(), []), []
             screens.append(current)
         elif current is not None and BREAK.match(line):
+            close()
             current = None
         elif current is not None:
             m = ID_LINE.match(line)
-            if m and m.group(1) in BY_ID and m.group(1) not in current[1]:
-                current[1].append(m.group(1))
+            found = [i for i in m.group(1).split("/")] if m else []
+            if not found and (m := BARE_ID.match(line)):
+                found = [m.group(1)]
+            for i in found:
+                if i in BY_ID and i not in current[1]:
+                    current[1].append(i)
+            s = line.strip()
+            if s.endswith("?") and not OPTION_LINE.match(line) and s not in qlines:
+                qlines.append(s)
+    close()
     return screens
 
 
@@ -178,6 +204,15 @@ class Grader:
             f"{len(eq)} entries; bad entries at {bad}" if bad else f"{len(eq)} entries",
         )
 
+    def architect_wrote_load(self, a: dict) -> bool:
+        """The architect writes A19-A22 from the PRD, or as the assumed skip default (architect SKILL Step 3)."""
+        if a.get("source") in ("prd", "architect"):
+            return True
+        a18 = value_of(self.profile, "A18")
+        return (
+            a.get("source") == "default" and a.get("assumed") is True and a18 in ("Take the numbers from the PRD", "Skip and use defaults")
+        )
+
     def no_answer_for_unasked(self):
         conf = qn.confirmed_answers(self.profile or {})
         bad = []
@@ -185,7 +220,7 @@ class Grader:
             q = BY_ID.get(qid)
             if q is None or qn.is_prefill(a):
                 continue
-            if qid in ARCHITECT_LOAD_IDS and isinstance(a, dict) and a.get("source") in ("prd", "architect"):
+            if qid in ARCHITECT_LOAD_IDS and isinstance(a, dict) and self.architect_wrote_load(a):
                 continue
             if not evaluate(q.get("ask_if", "always"), conf):
                 bad.append(f"{qid} (ask_if: {q.get('ask_if')})")
@@ -287,8 +322,8 @@ class Grader:
             "present" if a.exists() else "missing",
         )
         adrs = sorted((self.out / "docs/adr").glob("*.md")) if (self.out / "docs/adr").exists() else []
-        proposed = [f.name for f in adrs if re.search(r"(?im)^\**status\**:?\**\s*proposed", f.read_text(encoding="utf-8"))]
-        accepted = [f.name for f in adrs if re.search(r"(?im)^\**status\**:?\**\s*accepted", f.read_text(encoding="utf-8"))]
+        proposed = [f.name for f in adrs if re.search(r"(?im)^\s*(?:[-*+]\s+)?\**status\**:?\**\s*proposed", f.read_text(encoding="utf-8"))]
+        accepted = [f.name for f in adrs if re.search(r"(?im)^\s*(?:[-*+]\s+)?\**status\**:?\**\s*accepted", f.read_text(encoding="utf-8"))]
         self.add(
             "After approval the ADRs are Accepted, none still Proposed",
             adrs and accepted and not proposed,
