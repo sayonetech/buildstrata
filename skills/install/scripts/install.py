@@ -186,6 +186,13 @@ class Installer:
             if self.part_on(group):
                 self.install_plugin_group(group["marketplace"], group["plugins"])
 
+    def has_a_plugin(self, item: dict) -> bool:
+        """Whether any of the item's plugins is installed (an update that failed still counts as installed)."""
+        groups = item["plugins"]
+        if groups and isinstance(groups[0], str):
+            groups = [{"marketplace": item["marketplace"], "plugins": groups}]
+        return any(f"{n}@{g['marketplace']['name']}" in self.plugins for g in groups for n in g["plugins"])
+
     def wrong_marketplace(self, mp: dict) -> str:
         """Why a marketplace already on this machine under this name must not be used, or ''."""
         have = self.marketplaces.get(mp["name"])
@@ -397,12 +404,14 @@ class Installer:
             ("settings", self.apply_settings),
         )
         for item in self.selected():
-            failed_before = len(self.report["failed"])
             for field, handler in parts:
                 if not item.get(field):
                     continue
-                if field == "settings" and len(self.report["failed"]) > failed_before:
-                    continue  # the tool itself did not install; leave its settings alone
+                if field == "settings" and item.get("plugins") and not self.dry_run and not self.has_a_plugin(item):
+                    # The tool is not on this machine (its install failed or was refused): say so rather than skip silently.
+                    for entry in item["settings"]:
+                        self.manual(f"Once {item['name']} is installed, set {json.dumps(entry['json'])} in {entry['path']}")
+                    continue
                 try:
                     handler(item)
                 except (subprocess.TimeoutExpired, OSError, KeyError) as e:

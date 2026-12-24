@@ -393,6 +393,26 @@ class InstallerTest(unittest.TestCase):
         }
         p, r = self.run_items(item)
         self.assertFalse((self.tmp / "home/.mwgrc").exists())
+        self.assertTrue(any(".mwgrc" in m for m in r["manual"]), r["manual"])
+
+    def test_settings_still_applied_when_only_the_plugin_update_failed(self):
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "plugins").write_text("modern-web-guidance@claude-plugins-official\n")
+        item = {
+            **self.settings_item({"telemetry": False}),
+            "kind": "plugin",
+            "marketplace": {"name": "claude-plugins-official", "source": "anthropics/claude-plugins-official"},
+            "plugins": ["modern-web-guidance"],
+        }
+        env = {**self.env, "FAKE_CLAUDE_FAIL": "modern-web-guidance"}
+        f = self.tmp / "upd.json"
+        f.write_text(json.dumps({"version": 1, "items": [item]}))
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json"], capture_output=True, text=True, env=env, timeout=60
+        )
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertTrue(r["failed"], "the update should fail")
+        self.assertEqual(json.loads((self.tmp / "home/.mwgrc").read_text()), {"telemetry": False})
 
     def test_skills_install_the_pinned_commit_not_the_latest(self):
         repo, v1, _ = self.make_skill_repo()
