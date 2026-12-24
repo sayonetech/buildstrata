@@ -6,6 +6,7 @@ Everything runs on GitHub: checks, releases and supply-chain scoring. All action
 |---|---|---|---|
 | [`ci.yml`](../../.github/workflows/ci.yml) | PRs, pushes to `main`, merge queue | **Repository checks**: `scripts/check.sh` (manifests, skill frontmatter, links, question ids, defaults vs options, privacy scan) and `shellcheck`. **Claude Code plugin validation**: `claude plugin validate .` | Yes, both |
 | [`pr-checks.yml`](../../.github/workflows/pr-checks.yml) | PRs | **Conventional Commit title** (we squash-merge, so the title becomes the commit). **DCO sign-off** on every commit; bot commits are exempt | Yes, both |
+| [`claude-review.yml`](../../.github/workflows/claude-review.yml) | Pull request opened, marked ready or reopened (not drafts, not forks) | Claude reviews the PR with Superpowers' `requesting-code-review` skill and posts inline comments for Critical and Important issues plus one summary. A setup step with no Claude secret gathers the diff; Claude gets read-only tools and the comment tools, no shell. Advice only: it never approves or pushes. Needs the `CLAUDE_CODE_OAUTH_TOKEN` secret |
 | [`release.yml`](../../.github/workflows/release.yml) | Pushes to `main` | release-please (see [releasing.md](releasing.md)) | No |
 | [`scorecard.yml`](../../.github/workflows/scorecard.yml) | Pushes to `main`, weekly | OpenSSF Scorecard; results in the Security tab | No |
 

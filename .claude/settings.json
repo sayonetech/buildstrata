@@ -15,7 +15,6 @@
       "WebSearch"
     ],
     "ask": [
-      "WebFetch",
       "Bash(git push:*)",
       "Bash(gh release:*)",
       "Bash(gh repo create:*)"

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "items": [
+    {"id": 2, "name": "Superpowers", "when": "always", "kind": "plugin",
+     "marketplace": {"source": "anthropics/claude-plugins-official", "name": "claude-plugins-official"},
+     "plugins": ["superpowers"]},
+    {"id": 6, "name": "claude-md-management", "when": "always", "kind": "plugin",
+     "marketplace": {"source": "anthropics/claude-plugins-official", "name": "claude-plugins-official"},
+     "plugins": ["claude-md-management"]},
+    {"id": 11, "name": "Context7 MCP", "when": "always", "kind": "mcp",
+     "mcp": {"name": "context7", "transport": "http", "url": "https://mcp.context7.com/mcp"},
+     "after_install": []},
+    {"id": 42, "name": "Sentry MCP", "when": "F8 = Sentry", "kind": "mcp",
+     "mcp": {"name": "sentry", "transport": "http", "url": "https://mcp.sentry.dev/mcp"},
+     "after_install": ["Sign in to Sentry: run /mcp in Claude Code and choose sentry"]},
+    {"id": 60, "name": "Shopify CLI", "when": "A12 includes Shopify", "kind": "cli",
+     "cli": {"macos": "echo brew-shopify", "linux": "echo npm-shopify", "windows": "echo npm-shopify", "check": "command -v definitely-not-installed-shopify"},
+     "after_install": ["Sign in: shopify auth login"]},
+    {"id": 21, "name": "Claude in Chrome", "when": "always", "kind": "manual",
+     "after_install": ["Add Claude in Chrome from the Chrome Web Store: https://claude.ai/chrome"]},
+    {"id": 3, "name": "GSD", "when": "never", "kind": "none"}
+  ]
+}

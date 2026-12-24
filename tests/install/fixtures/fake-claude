@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Fake `claude` CLI for installer tests. Logs each call; state lives in $FAKE_CLAUDE_STATE.
+set -euo pipefail
+state="${FAKE_CLAUDE_STATE:?}"
+mkdir -p "$state"; touch "$state/plugins" "$state/marketplaces" "$state/mcp"
+echo "$*" >> "$state/calls.log"
+case "$1 $2" in
+  "plugin list")
+    printf '['; sep=''; while read -r p; do [ -n "$p" ] && { printf '%s{"id":"%s","scope":"user"}' "$sep" "$p"; sep=','; }; done < "$state/plugins"; printf ']\n' ;;
+  "plugin marketplace")
+    case "$3" in
+      list) printf '['; sep=''; while read -r m; do [ -n "$m" ] && { printf '%s{"name":"%s"}' "$sep" "$m"; sep=','; }; done < "$state/marketplaces"; printf ']\n' ;;
+      update) echo '{"ok":true}' ;;
+      add) src="$4"; name="${src##*/}"; [ "$src" = "anthropics/claude-plugins-official" ] && name=claude-plugins-official; echo "$name" >> "$state/marketplaces"; echo '{"ok":true}' ;;
+    esac ;;
+  "plugin install")
+    p="$3"
+    if [ -n "${FAKE_CLAUDE_FAIL:-}" ] && [[ "$p" == *"$FAKE_CLAUDE_FAIL"* ]]; then echo '{"ok":false,"error":"network down"}'; exit 1; fi
+    echo "$p" >> "$state/plugins"; echo '{"ok":true}' ;;
+  "plugin update")
+    if [ -n "${FAKE_CLAUDE_FAIL:-}" ] && [[ "$3" == *"$FAKE_CLAUDE_FAIL"* ]]; then echo '{"ok":false,"error":"network down"}'; exit 1; fi
+    echo '{"ok":true}' ;;
+  "mcp list")
+    while read -r m; do [ -n "$m" ] && echo "$m: https://example.invalid - ✓ Connected"; done < "$state/mcp" ;;
+  "mcp add")
+    shift 2; name=""; while [ $# -gt 0 ]; do case "$1" in --scope|-s|--transport|-t) shift 2;; *) name="$1"; break;; esac; done
+    echo "$name" >> "$state/mcp"; echo "Added $name" ;;
+  *) echo "fake-claude: unhandled: $*" >&2; exit 64 ;;
+esac

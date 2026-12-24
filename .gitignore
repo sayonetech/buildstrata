@@ -15,3 +15,6 @@
 __pycache__/
 .venv/
 node_modules/
+
+# Claude review inputs (CI only)
+.claude-review/

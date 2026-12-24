@@ -1,0 +1,325 @@
+"""Tests for skills/install/scripts/install.py against a fake `claude` CLI. No network, no model calls."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "skills/install/scripts/install.py"
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+class InstallerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        shutil.copy(FIXTURES / "fake-claude", self.bin / "claude")
+        self.state = self.tmp / "state"
+        self.env = {
+            **os.environ,
+            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_CLAUDE_STATE": str(self.state),
+            "HOME": str(self.tmp / "home"),
+        }
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def run_installer(self, *args, env=None):
+        cmd = [sys.executable, "-I", str(SCRIPT), "--plan", str(FIXTURES / "plan.json"), "--json", *args]
+        p = subprocess.run(cmd, capture_output=True, text=True, env=env or self.env, timeout=60)
+        report = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else None
+        return p, report
+
+    def calls(self):
+        f = self.state / "calls.log"
+        return f.read_text().splitlines() if f.exists() else []
+
+    def test_one_item_with_plugin_and_mcp_installs_both(self):
+        plan = {
+            "version": 1,
+            "items": [
+                {
+                    "id": 60,
+                    "name": "Shopify",
+                    "when": "always",
+                    "kind": "plugin",
+                    "marketplace": {"source": "anthropics/claude-plugins-official", "name": "claude-plugins-official"},
+                    "plugins": ["shopify-ai-toolkit"],
+                    "mcp": {"name": "shopify-dev-mcp", "transport": "stdio", "command": "npx", "args": ["-y", "@shopify/dev-mcp@latest"]},
+                }
+            ],
+        }
+        f = self.tmp / "multi.json"
+        f.write_text(json.dumps(plan))
+        cmd = [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json"]
+        p = subprocess.run(cmd, capture_output=True, text=True, env=self.env, timeout=60)
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("shopify-ai-toolkit@claude-plugins-official", r["installed"])
+        self.assertIn("mcp:shopify-dev-mcp", r["installed"])
+
+    def test_plugins_from_several_marketplaces(self):
+        plan = {
+            "version": 1,
+            "items": [
+                {
+                    "id": 15,
+                    "name": "Design skills",
+                    "when": "always",
+                    "kind": "plugin",
+                    "plugins": [
+                        {"marketplace": {"source": "pbakaus/impeccable", "name": "impeccable"}, "plugins": ["impeccable"]},
+                        {"marketplace": {"source": "emilkowalski/skill", "name": "emilkowalski"}, "plugins": ["emil"]},
+                    ],
+                }
+            ],
+        }
+        f = self.tmp / "multi-mp.json"
+        f.write_text(json.dumps(plan))
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json"], capture_output=True, text=True, env=self.env, timeout=60
+        )
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(sorted(r["installed"]), ["emil@emilkowalski", "impeccable@impeccable"])
+        adds = [c for c in self.calls() if c.startswith("plugin marketplace add")]
+        self.assertEqual(len(adds), 2, adds)
+
+    def test_same_plugin_in_two_items_is_installed_once(self):
+        mp = {"source": "anthropics/knowledge-work-plugins", "name": "knowledge-work-plugins"}
+        plan = {
+            "version": 1,
+            "items": [
+                {"id": 41, "name": "a", "when": "always", "kind": "plugin", "marketplace": mp, "plugins": ["engineering"]},
+                {"id": 67, "name": "b", "when": "always", "kind": "plugin", "marketplace": mp, "plugins": ["engineering"]},
+            ],
+        }
+        f = self.tmp / "dup.json"
+        f.write_text(json.dumps(plan))
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json"], capture_output=True, text=True, env=self.env, timeout=60
+        )
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertEqual(r["installed"], ["engineering@knowledge-work-plugins"])
+        self.assertEqual(r["skipped"], [])
+        self.assertEqual(len([c for c in self.calls() if c.startswith("plugin install")]), 1)
+
+    def run_plan(self, plan, *args):
+        f = self.tmp / "p.json"
+        f.write_text(json.dumps(plan))
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json", "--dry-run", *args],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            timeout=60,
+        )
+        return p, (json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else None)
+
+    def cond_plan(self):
+        def mcp(i, when):
+            return {
+                "id": i,
+                "name": f"s{i}",
+                "when": when,
+                "kind": "mcp",
+                "mcp": {"name": f"s{i}", "transport": "http", "url": "https://x"},
+            }
+
+        return {
+            "version": 1,
+            "items": [
+                mcp(42, "F8 = Sentry"),
+                mcp(43, "F8 = Datadog"),
+                mcp(60, "A12 includes Shopify"),
+                mcp(19, "G4 != None"),
+                mcp(66, "C1 = Yes or E1 = Yes"),
+                mcp(50, "never"),
+                mcp(72, "D3 = PostgreSQL"),
+            ],
+        }
+
+    def test_conditions_decided_from_answers(self):
+        answers = {"F8": "Sentry", "A12": ["Shopify app", "Slack"], "G4": "None", "E1": "Yes", "D3": "PostgreSQL 17"}
+        p, r = self.run_plan(self.cond_plan(), "--answers", json.dumps(answers))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(sorted(r["would_install"]), ["mcp:s42", "mcp:s60", "mcp:s66", "mcp:s72"])
+
+    def test_unanswered_question_does_not_match(self):
+        p, r = self.run_plan(self.cond_plan(), "--answers", "{}")
+        self.assertEqual(r["would_install"], [])
+
+    def test_include_overrides_never(self):
+        p, r = self.run_plan(self.cond_plan(), "--answers", "{}", "--include", "50")
+        self.assertEqual(r["would_install"], ["mcp:s50"])
+
+    def test_bad_answers_json_exits_2(self):
+        p, _ = self.run_plan(self.cond_plan(), "--answers", "{not json")
+        self.assertEqual(p.returncode, 2)
+
+    def test_each_part_can_have_its_own_condition(self):
+        official = {"source": "anthropics/claude-plugins-official", "name": "claude-plugins-official"}
+        plan = {
+            "version": 1,
+            "items": [
+                {
+                    "id": 45,
+                    "name": "trackers",
+                    "when": "I5 = Linear or I5 = Jira",
+                    "kind": "plugin",
+                    "plugins": [
+                        {"marketplace": official, "plugins": ["linear"], "when": "I5 = Linear"},
+                        {"marketplace": official, "plugins": ["atlassian"], "when": "I5 = Jira"},
+                    ],
+                },
+                {
+                    "id": 49,
+                    "name": "payments",
+                    "when": "D11 != None",
+                    "kind": "mcp",
+                    "mcp": [{"name": "razorpay", "transport": "http", "url": "https://x", "when": "D11 = Razorpay"}],
+                },
+            ],
+        }
+        p, r = self.run_plan(plan, "--answers", json.dumps({"I5": "Jira", "D11": "Cashfree"}))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(r["would_install"], ["atlassian@claude-plugins-official"])
+
+    def test_missing_installer_tool_is_a_manual_step_not_a_failure(self):
+        plan = {
+            "version": 1,
+            "items": [
+                {
+                    "id": 64,
+                    "name": "Forge CLI",
+                    "when": "always",
+                    "kind": "cli",
+                    "cli": {
+                        "macos": "npm-not-here-xyz install -g @forge/cli",
+                        "linux": "npm-not-here-xyz install -g @forge/cli",
+                        "windows": "npm-not-here-xyz install -g @forge/cli",
+                        "check": "command -v definitely-not-forge",
+                    },
+                }
+            ],
+        }
+        f = self.tmp / "cli.json"
+        f.write_text(json.dumps(plan))
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json"], capture_output=True, text=True, env=self.env, timeout=60
+        )
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(r["failed"], [])
+        self.assertTrue(any("npm-not-here-xyz" in m for m in r["manual"]), r["manual"])
+
+    def test_progress_goes_to_stderr(self):
+        p, _ = self.run_installer()
+        self.assertIn("superpowers@claude-plugins-official", p.stderr)
+
+    def test_a_step_can_have_its_own_condition(self):
+        plan = {
+            "version": 1,
+            "items": [
+                {
+                    "id": 45,
+                    "name": "trackers",
+                    "when": "always",
+                    "kind": "manual",
+                    "after_install": [
+                        {"when": "I5 = Linear", "step": "Linear: sign in"},
+                        {"when": "I5 = Jira", "step": "Jira: sign in"},
+                        "Always this",
+                    ],
+                }
+            ],
+        }
+        p, r = self.run_plan(plan, "--answers", json.dumps({"I5": "Jira"}))
+        self.assertEqual(r["manual"], ["Jira: sign in", "Always this"])
+
+    def test_second_run_updates_installed_plugins(self):
+        self.run_installer()
+        p, r = self.run_installer()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("superpowers@claude-plugins-official", r["updated"])
+        self.assertTrue(any(c.startswith("plugin marketplace update") for c in self.calls()))
+        self.assertTrue(any(c.startswith("plugin update superpowers@claude-plugins-official --scope user") for c in self.calls()))
+
+    def test_dry_run_updates_nothing(self):
+        self.run_installer()
+        before = len(self.calls())
+        self.run_installer("--dry-run")
+        self.assertFalse(any("update" in c for c in self.calls()[before:]))
+
+    def test_fresh_machine_installs_core_set_only(self):
+        p, r = self.run_installer()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(
+            sorted(r["installed"]),
+            sorted(["superpowers@claude-plugins-official", "claude-md-management@claude-plugins-official", "mcp:context7"]),
+        )
+        self.assertNotIn("mcp:sentry", r["installed"], "conditional items need --include")
+        self.assertEqual(r["failed"], [])
+
+    def test_marketplace_added_once(self):
+        self.run_installer()
+        adds = [c for c in self.calls() if c.startswith("plugin marketplace add")]
+        self.assertEqual(len(adds), 1, adds)
+
+    def test_installs_at_user_scope_without_prompts(self):
+        self.run_installer()
+        for c in self.calls():
+            if c.startswith(("plugin install", "plugin marketplace add", "mcp add")):
+                self.assertIn("--scope user", c, c)
+
+    def test_second_run_skips_everything(self):
+        self.run_installer()
+        p, r = self.run_installer()
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(r["installed"], [])
+        self.assertEqual(sorted(r["updated"]), ["claude-md-management@claude-plugins-official", "superpowers@claude-plugins-official"])
+        self.assertEqual(r["skipped"], ["mcp:context7"])
+
+    def test_failure_carries_on_and_is_reported(self):
+        env = {**self.env, "FAKE_CLAUDE_FAIL": "superpowers"}
+        p, r = self.run_installer(env=env)
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual([f["item"] for f in r["failed"]], ["superpowers@claude-plugins-official"])
+        self.assertIn("mcp:context7", r["installed"], "later items still install")
+
+    def test_include_adds_conditional_items(self):
+        p, r = self.run_installer("--include", "42,60")
+        self.assertIn("mcp:sentry", r["installed"])
+        self.assertIn("cli:Shopify CLI", r["installed"])
+        self.assertIn("Sign in to Sentry: run /mcp in Claude Code and choose sentry", r["manual"])
+
+    def test_manual_steps_listed_at_end_never_run(self):
+        p, r = self.run_installer()
+        self.assertIn("Add Claude in Chrome from the Chrome Web Store: https://claude.ai/chrome", r["manual"])
+
+    def test_none_items_never_installed_even_if_included(self):
+        p, r = self.run_installer("--include", "3")
+        self.assertFalse(any("GSD" in x for x in r["installed"]))
+
+    def test_dry_run_changes_nothing(self):
+        p, r = self.run_installer("--dry-run")
+        self.assertEqual(p.returncode, 0)
+        self.assertFalse([c for c in self.calls() if " add" in c or "install" in c.split()[1:2]])
+        self.assertEqual(len(r["would_install"]), 3)
+
+    def test_missing_claude_is_a_clear_error(self):
+        env = {**self.env, "PATH": "/usr/bin:/bin"}
+        p, r = self.run_installer(env=env)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("Claude Code", p.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
