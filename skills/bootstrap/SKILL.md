@@ -78,7 +78,7 @@ Whatever B11 says, write every question whose `ask_if` is `never` ("Default, not
 
 1. Settle the pre-fills still unconfirmed (`references/profile.md`, Pre-fills, step 4).
 2. Write `repos` into the profile, derived as `references/profile.md` (Approval) says. Run `summary` and show it as it prints, plus the follow-ups and open questions. Its repos list gives each repo's absolute path, so the person sees where the files will land.
-3. Ask whether to change anything, with the change question in `references/asking.md` (The skill's own screens). A change is asked as that question's screen and saved with `source: user`. A repo name or path change is written into `repos`. A changed gate: run the loop again, then step 1 on the affected pre-fills, derive `repos` again keeping the person's names, then show the summary again. A change to B7 or B10: delete the B10 answer and run the loop; with B7 = "Yes, propose it" the engine hands back to the architect (Step 5), which shows its current proposal.
+3. Ask whether to change anything, with the change question in `references/asking.md` (The skill's own screens). A change is asked as that question's screen and saved with `source: user`. A repo name or path change is written into `repos`. A changed gate: run the loop again, then step 1 on the affected pre-fills, derive `repos` again keeping the person's names, then show the summary again. A change to B7 or B10: delete the B10 answer and run the loop; with B7 = "Yes, propose it" the engine hands back to the architect (Step 5), which shows its current proposal. With B7 = "No, ask me the questions", answers with `source: architect` stop counting (the engine leaves them out) and come back as normal questions; replace each with the person's answer.
 4. Run `check --ready`. It must print nothing and exit 0 before the approval question. Fix every line it prints (settle a pre-fill, ask what is still due) and run it again.
 
 ## Step 8: Approval
@@ -91,15 +91,15 @@ Ask the approval question exactly as `references/asking.md` (The skill's own scr
 
 ## Step 9: Generate
 
-Run `generate.py`, fill each prose slot it reports (and only those) from the PRD and the profile, then make the first commit, `chore: bootstrap from buildstrata`, in each repo that has none. On a re-run, say what to do with each kept, new and stale file. All of it is in `references/generation.md`.
+Follow `references/generation.md` (Step 9): run `generate.py`, fill only the prose slots it reports, make the first commit `chore: bootstrap from buildstrata` where there is none, and on a re-run say what to do with kept, new and stale files.
 
 ## Step 10: Install
 
-Run `buildstrata:install` from the workspace, so it reads the profile (`references/generation.md`).
+Run `buildstrata:install` from the workspace, so it reads the profile. If it cannot start, say why and go on (`references/generation.md`, Step 10).
 
 ## Step 11: Finish
 
-One message: the repos, what was left by hand, keep the workspace, the first feature (`superpowers:brainstorming`), and the feature workflow guide, as `references/generation.md` gives them. Then offer to create the repos on GitHub; nothing is created unless the person says yes.
+One message: the repos, what was left by hand, keep the workspace, the first feature (`superpowers:brainstorming`), and the feature workflow guide, as `references/generation.md` gives them. Then, when F6 is "GitHub", offer to create the repos that have no `origin` remote on GitHub; nothing is created unless the person says yes.
 
 ## Rules
 

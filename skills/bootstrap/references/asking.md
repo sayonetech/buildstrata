@@ -42,7 +42,7 @@ Up to 10 questions Claude writes from the PRD (SKILL.md, Step 4). Ask them in th
 
 ## The skill's own screens
 
-Three questions are the skill's, not the questionnaire's. Ask them with exactly this text and these options; they are design-neutral, so mark no option, never "(Recommended)". Each is a screen of its own.
+Four questions are the skill's, not the questionnaire's: three here, and the GitHub question in `generation.md`. Ask them with exactly this text and these options; they are design-neutral, so mark no option, never "(Recommended)". Each is a screen of its own.
 
 | When | Question (exact) | Options (exact) |
 |---|---|---|
@@ -52,7 +52,7 @@ Three questions are the skill's, not the questionnaire's. Ask them with exactly 
 
 "Change an answer": ask which answer in plain text, then show that question's own screen.
 
-After generation, Step 11 asks one more, with the same rules: the GitHub question in `generation.md` (Then offer GitHub).
+The fourth, after generation in Step 11, follows the same rules: the GitHub question in `generation.md` (Then offer GitHub).
 
 In a transcript they have no id: the question line is the exact text (it ends in `?`), the options are indented below it, and nothing else on that screen ends in `?`:
 

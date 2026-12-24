@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_evals  # noqa: E402
 import yaml  # noqa: E402
 from conditions import evaluate  # noqa: E402
-from generate import OPEN, empty_slots  # noqa: E402
+from generate import MANIFEST, digest, empty_slots  # noqa: E402
 
 QS = qn.load_questions(ROOT / "data" / "questionnaire.yaml")
 BY_ID = {q["id"]: q for q in QS}
@@ -480,23 +480,29 @@ class Grader:
             repos and not missing and not bad,
             "; ".join(bad) or ("all committed" if not missing else "repos missing"),
         )
-        empty, without = [], []
+        # Per repo, from its manifest: every generated file must match what was rendered once the prose bodies are
+        # set aside (so a deleted marker or a hand edit outside a slot shows), and no slot may still be empty.
+        empty, changed = [], []
         for name, d in repos:
-            filled = 0
-            for f in self.repo_files(d):
+            manifest_path = d / MANIFEST
+            if not manifest_path.is_file():
+                changed.append(f"{name}: no {MANIFEST}")
+                continue
+            for rel, want in json.loads(manifest_path.read_text(encoding="utf-8"))["files"].items():
+                f = d / rel
                 try:
                     text = f.read_text(encoding="utf-8")
-                except UnicodeDecodeError:
+                except (OSError, UnicodeDecodeError):
+                    changed.append(f"{name}/{rel}: missing or unreadable")
                     continue
-                gaps = empty_slots(text)
-                empty += [f"{name}/{f.relative_to(d).as_posix()}: {slot}" for slot, _ in gaps]
-                filled += len(OPEN.findall(text)) - len(gaps)
-            if d.exists() and not filled:
-                without.append(name)
+                if digest(text) != want:
+                    changed.append(f"{name}/{rel}")
+                empty += [f"{name}/{rel}: {slot}" for slot, _ in empty_slots(text)]
+        self.add("Every prose slot is filled", repos and not empty, "; ".join(empty[:6]) or "no empty slot")
         self.add(
-            "Every prose slot is filled and each repo still has its prose slots",
-            repos and not empty and not without,
-            "; ".join(empty[:6] + [f"{n}: no filled prose slot" for n in without]) or "all filled",
+            "Generated files are unchanged outside the prose slots",
+            repos and not changed,
+            "; ".join(changed[:6]) or "all match the manifest",
         )
         new = [
             f"{name}/{f.relative_to(d).as_posix()}"
@@ -525,9 +531,11 @@ class Grader:
         )
 
     def generate_install(self):
-        line = next((ln for ln in self.transcript.splitlines() if re.search(r"buildstrata:install|install\.py\b[^\n]*--profile", ln)), None)
-        evidence = (line or "no buildstrata:install or install.py --profile line").strip()[:160]
-        self.add("buildstrata:install was started with the profile", line, evidence)
+        """Evidence that install.py ran (the eval asks for --dry-run): the command with both flags, or its report."""
+        ran = re.compile(r"install\.py\b(?=[^\n]*--profile)(?=[^\n]*--dry-run)|\"?would_install\"?\s*:")
+        line = next((ln for ln in self.transcript.splitlines() if ran.search(ln)), None)
+        evidence = (line or "no install.py --profile --dry-run line and no would_install report").strip()[:160]
+        self.add("buildstrata:install was run with the profile (install.py --profile --dry-run, or its report)", line, evidence)
 
     def generate_finish(self):
         finish = self.finish_section()

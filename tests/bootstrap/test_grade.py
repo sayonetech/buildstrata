@@ -626,9 +626,19 @@ def generated_run(root: Path, *, fill=True, commit=True, transcript=FINISH) -> d
 
 @unittest.skipUnless(shutil.which("git"), "git is not installed")
 class GenerateRunTest(GradeCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.template = Path(cls._tmp.name) / "run"
+        generated_run(cls.template)  # rendered once; each test works on its own copy
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
     def setUp(self):
         super().setUp()
-        self.report = generated_run(self.dir)
+        shutil.copytree(self.template, self.dir, symlinks=True)
 
     def grade_it(self):
         return grade.grade(self.dir, "clinic-generate")
@@ -670,7 +680,28 @@ class GenerateRunTest(GradeCase):
                 if "buildstrata:prose" in text:
                     f.write_text(generate.PROSE.sub("From the PRD.", text), encoding="utf-8")
         git(repo, "commit", "-q", "-a", "--amend", "--no-edit")
-        self.assertOnlyFails(self.grade_it(), "prose slot")
+        self.assertOnlyFails(self.grade_it(), "outside the prose slots")
+
+    def test_generated_text_edited_outside_a_slot_fails(self):
+        readme = self.dir / "slotwise-api" / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8") + "\nAdded by hand.\n", encoding="utf-8")
+        git(self.dir / "slotwise-api", "commit", "-q", "-a", "--amend", "--no-edit")
+        self.assertOnlyFails(self.grade_it(), "outside the prose slots")
+
+    def test_a_repo_whose_templates_have_no_slot_passes(self):
+        # strip every slot from one repo and refresh its manifest: a repo kind with no prose slots is fine
+        repo = self.dir / "slotwise-infra"
+        manifest = json.loads((repo / generate.MANIFEST).read_text(encoding="utf-8"))
+        for rel in manifest["files"]:
+            f = repo / rel
+            text = f.read_text(encoding="utf-8")
+            if "buildstrata:prose" in text:
+                text = generate.PROSE.sub("", text)
+                f.write_text(text, encoding="utf-8")
+                manifest["files"][rel] = generate.digest(text)
+        (repo / generate.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+        git(repo, "commit", "-q", "-a", "--amend", "--no-edit")
+        self.assertEqual(self.failed(self.grade_it()), [])
 
     def test_buildstrata_new_file_fails(self):
         (self.dir / "slotwise-api" / "CLAUDE.md.buildstrata-new").write_text("x\n", encoding="utf-8")
@@ -681,6 +712,17 @@ class GenerateRunTest(GradeCase):
     def test_install_not_started_fails(self):
         (self.dir / "transcript.md").write_text(FINISH.replace(INSTALL_LINE, ""), encoding="utf-8")
         self.assertOnlyFails(self.grade_it(), "install")
+
+    def test_naming_install_without_running_it_fails(self):
+        for said in ("Next: run buildstrata:install\n", "Run install.py --profile project-profile.yaml later.\n"):
+            with self.subTest(said):
+                (self.dir / "transcript.md").write_text(FINISH.replace(INSTALL_LINE, said), encoding="utf-8")
+                self.assertOnlyFails(self.grade_it(), "install")
+
+    def test_the_dry_run_report_counts_as_install_evidence(self):
+        said = 'install.py printed: {"would_install": ["superpowers"], "manual": []}\n'
+        (self.dir / "transcript.md").write_text(FINISH.replace(INSTALL_LINE, said), encoding="utf-8")
+        self.assertEqual(self.failed(self.grade_it()), [])
 
     def test_workflow_skills_out_of_order_fail(self):
         swapped = FINISH.replace("1. superpowers:brainstorming", "1. X")
@@ -711,7 +753,11 @@ class GenerateRunTest(GradeCase):
         readme = self.dir / "slotwise-mobile" / "README.md"
         readme.write_text(readme.read_text(encoding="utf-8").replace("## How we build a feature", "## Workflow"), encoding="utf-8")
         git(self.dir / "slotwise-mobile", "commit", "-q", "-a", "--amend", "--no-edit")
-        self.assertOnlyFails(self.grade_it(), "How we build a feature")
+        # The heading is generated text, so renaming it is also an edit outside the prose slots.
+        failed = self.failed(self.grade_it())
+        self.assertEqual(len(failed), 2, failed)
+        self.assertTrue(any("How we build a feature" in f for f in failed), failed)
+        self.assertTrue(any("outside the prose slots" in f for f in failed), failed)
 
     def test_github_remote_added_without_confirmation_fails(self):
         git(self.dir / "slotwise-api", "remote", "add", "origin", "https://example.com/slotwise-api.git")

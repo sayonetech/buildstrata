@@ -441,6 +441,21 @@ class ReadyCheckTest(unittest.TestCase):
         self.assertIn("A1: still to ask", problems)
         self.assertEqual(qn.check_profile(REAL, profile, REAL_DEFAULTS), [])
 
+    def test_architect_answers_stop_counting_when_b7_is_no(self):
+        # A B7 change to "No" at the summary: the proposal's answers no longer count and are asked again.
+        profile = complete_profile()
+        profile["answers"]["D3"]["source"] = "architect"
+        problems = qn.check_profile(REAL, profile, REAL_DEFAULTS, ready=True)
+        self.assertIn("D3: still to ask", problems)
+        self.assertIn("D3", [q["id"] for q in qn.due_questions(REAL, profile, REAL_DEFAULTS)])
+
+    def test_architect_answers_count_when_b7_is_yes(self):
+        p = ans("B7", "Yes, propose it")
+        p["answers"]["D3"] = {"value": "PostgreSQL", "source": "architect"}
+        self.assertIn("D3", qn.confirmed_answers(p))
+        p["answers"]["B7"]["value"] = "No, ask me the questions"
+        self.assertNotIn("D3", qn.confirmed_answers(p))
+
     def test_approved_status_applies_the_ready_rules(self):
         profile = complete_profile()
         profile.update({"status": "approved", "approved_by": "Lee", "approved_at": "2026-12-24"})
@@ -529,6 +544,24 @@ class CheckSummaryCliTest(unittest.TestCase):
         )
         self.assertIn("A1 Project name: (none)", text)
         self.assertNotIn("None", text)
+
+    def test_summary_repo_line_leaves_out_missing_kind_or_stack(self):
+        empty = {key: [] for key, _ in qn.SUMMARY_HEADINGS}
+        out = qn.format_summary(
+            {
+                **empty,
+                "unanswered_due": [],
+                "repos": [
+                    {"name": "a", "kind": "backend", "abs_path": "/w/a"},
+                    {"name": "b", "abs_path": "/w/b"},
+                    {"name": "c", "kind": "web", "stack": "Next.js (React)", "abs_path": "/w/c"},
+                ],
+            }
+        )
+        self.assertNotIn("None", out)
+        self.assertIn("  a (backend): /w/a", out)
+        self.assertIn("  b: /w/b", out)
+        self.assertIn("  c (web, Next.js (React)): /w/c", out)
 
     def test_summary_shows_absolute_repo_paths(self):
         with tempfile.TemporaryDirectory() as tmp:

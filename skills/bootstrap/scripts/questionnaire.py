@@ -65,8 +65,12 @@ def is_answered(answers: dict, qid: str) -> bool:
 
 
 def confirmed_answers(profile: dict) -> dict:
-    """Answers that may drive conditions: unconfirmed PRD pre-fills are left out."""
-    return {qid: a for qid, a in _answers(profile).items() if not is_prefill(a)}
+    """Answers that may drive conditions: unconfirmed PRD pre-fills are left out, and so are the architect's
+    answers once B7 is "No" (changed at the summary: those questions are asked again)."""
+    answers = {qid: a for qid, a in _answers(profile).items() if not is_prefill(a)}
+    if evaluate("B7 = No", answers):
+        answers = {qid: a for qid, a in answers.items() if not (isinstance(a, dict) and a.get("source") == "architect")}
+    return answers
 
 
 def is_answered_r5(profile: dict) -> bool:
@@ -313,7 +317,8 @@ def format_summary(data: dict) -> str:
             lines.append("  (none)")
     lines.append("Repos (where the files will land):")
     for r in data.get("repos") or []:
-        lines.append(f"  {r['name']} ({r['kind']}, {r['stack']}): {r['abs_path']}")
+        about = ", ".join(str(r[k]) for k in ("kind", "stack") if r.get(k))
+        lines.append(f"  {r['name']}{f' ({about})' if about else ''}: {r['abs_path']}")
     if not data.get("repos"):
         lines.append("  (none yet)")
     if data["unanswered_due"]:
