@@ -133,6 +133,62 @@ class NextStepTest(unittest.TestCase):
             self.fail("walk did not finish")
         self.assertTrue(banned & seen)
 
+    def test_screen_is_the_first_due_questions_in_file_order(self):
+        step = qn.next_step(REAL, {}, REAL_DEFAULTS)
+        due = [q["id"] for q in qn.due_questions(REAL, {})]
+        got = ids(step)
+        self.assertEqual(got, due[: len(got)])
+        self.assertGreater(len(got), 0)
+        # a profile where text and choice questions interleave in section R: still exactly a prefix of the due list
+        p = ans("R1", "Yes, a PRD / requirement doc")
+        due = [q["id"] for q in qn.due_questions(REAL, p)]
+        got = ids(qn.next_step(REAL, p, REAL_DEFAULTS))
+        self.assertEqual(got, due[: len(got)])
+
+    def test_screen_stops_at_the_first_question_of_the_other_kind(self):
+        p = ans("R1", "No")  # MINI: A1, A2 text then A3.. choices; a text question later must not be pulled up
+        step = qn.next_step(MINI, p, {})
+        self.assertEqual(ids(step), ["A1", "A2"])
+        p = ans("R1", "No", "A1", "x", "A2", "y", "A3", "Internal", "A4", "MVP", "A5", ["Web"], "A6", "1-3", "A7", "EU", "A8", "Cloud")
+        p["answers"]["B1"] = {"value": "Monorepo", "source": "user"}
+        p["answers"]["B7"] = {"value": "No, ask me the questions", "source": "user"}
+        # B8 is text, B11 is a choice: B8 comes alone
+        self.assertEqual(ids(qn.next_step(MINI, p, {})), ["B8"])
+
+    def test_unconfirmed_prefill_does_not_hand_over_to_architect(self):
+        p = ans("R1", "No", "A1", "x", "A2", "y", "A3", "Internal", "A4", "MVP", "A5", ["Web"], "A6", "1-3", "A7", "EU", "A8", "Cloud")
+        p["answers"]["B7"] = {"value": "Yes, propose it", "source": "prd", "quote": "let Claude propose"}
+        step = qn.next_step(MINI, p, {})
+        self.assertNotEqual(step, {"action": "architect"})
+        self.assertEqual(ids(step), ["B1", "B7"])
+
+    def test_unconfirmed_prefill_does_not_drive_conditions(self):
+        p = ans("R1", "No")
+        p["answers"]["R1"] = {"value": "Yes, a PRD", "source": "prd"}
+        due = [q["id"] for q in qn.due_questions(MINI, p)]
+        self.assertIn("R1", due)
+        self.assertNotIn("R2", due)  # R2 is gated on R1 = Yes
+        p["answers"]["R1"]["confirmed"] = True
+        self.assertIn("R2", [q["id"] for q in qn.due_questions(MINI, p)])
+
+    def test_unconfirmed_b10_accept_and_b11_yes_do_not_skip(self):
+        p = ans()
+        p["answers"]["B10"] = {"value": "Accept", "source": "prd"}
+        p["answers"]["B11"] = {"value": "Yes, use the defaults", "source": "prd"}
+        due = [q["id"] for q in qn.due_questions(MINI, p)]
+        self.assertIn("B1", due)
+        self.assertIn("J1", due)
+
+    def test_a18_hands_over_to_architect_on_real_questionnaire(self):
+        p = {"answers": {}}
+        for q in REAL:
+            if q["id"] == "A18":
+                break
+            p["answers"][q["id"]] = {"value": (q.get("options") or ["x"])[0], "source": "user"}
+        p["answers"]["B7"] = {"value": "Yes, propose it", "source": "user"}
+        self.assertEqual(qn.due_questions(REAL, p)[0]["id"], "A18")
+        self.assertEqual(qn.next_step(REAL, p, REAL_DEFAULTS), {"action": "architect"})
+
     def test_done_when_nothing_due(self):
         p = ans("R1", "No", "A1", "x", "A2", "y", "A3", "Internal", "A4", "MVP", "A5", ["Web"], "A6", "1-3", "A7", "EU", "A8", "Cloud")
         p["answers"].update(

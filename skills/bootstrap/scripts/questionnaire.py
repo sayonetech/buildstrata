@@ -60,9 +60,14 @@ def is_answered(answers: dict, qid: str) -> bool:
     return qid in answers and not is_prefill(answers[qid])
 
 
+def confirmed_answers(profile: dict) -> dict:
+    """Answers that may drive conditions: unconfirmed PRD pre-fills are left out."""
+    return {qid: a for qid, a in _answers(profile).items() if not is_prefill(a)}
+
+
 def due_questions(qs: list[dict], profile: dict) -> list[dict]:
     """Questions still to ask, in file order."""
-    answers = _answers(profile)
+    answers = confirmed_answers(profile)
     architecture_accepted = evaluate("B10 = Accept", answers)
     house_defaults = evaluate("B11 = Yes", answers)
     due = []
@@ -109,11 +114,14 @@ def next_step(qs: list[dict], profile: dict, defaults: dict) -> dict:
     if not due:
         return {"done": True}
     first = due[0]
-    answers = _answers(profile)
+    answers = confirmed_answers(profile)
     if evaluate("B7 = Yes", answers) and not is_answered(answers, "B10") and (first["section"] == "B" or first["id"] in ARCHITECT_IDS):
         return {"action": "architect"}
-    same = [q for q in due if q["section"] == first["section"] and _kind(q) == _kind(first)]
-    batch = same[:MAX_PER_SCREEN]
+    batch = []
+    for q in due:
+        if q["section"] != first["section"] or _kind(q) != _kind(first) or len(batch) == MAX_PER_SCREEN:
+            break
+        batch.append(q)
     return {
         "screen": {
             "section": first["section"],
