@@ -53,6 +53,17 @@ Release, distribution and CI for Buildstrata itself are not covered by the requi
 - Planning material in `internal/` moves to a private repo or stays in shared drive; the public repo starts with a fresh git history after a secret scan.
 - Every third-party licence checked; nothing vendored.
 
+## Platforms
+
+**Goal: Claude Code first, then other coding agents.** v1 is built and tested for Claude Code and Anthropic models only. After v1, Buildstrata is extended to other coding agents; which ones, and in what order, goes through the `decide` skill when v1 is done.
+
+To keep that step cheap, while building v1:
+
+- Logic lives in scripts and data (`questionnaire.py`, `generate.py`, `data/`, `defaults/`, `templates/`), which any agent can run. Skill text only says when to run them and how to ask.
+- Generated repos keep an `AGENTS.md` next to `CLAUDE.md`, pointing to the same rules.
+- Claude-only features (hooks, subagents, plugin marketplace, `AskUserQuestion`) are used where they help, and each is named in the skill that needs it, so a port knows what to replace.
+- Nothing is built for another agent before v1 ships.
+
 ## Next phase (after v1)
 
 Full templates per stack (login, roles, jobs, email); more tested stacks (.NET, Laravel, Kotlin, Vue / Nuxt, Angular, SvelteKit); existing projects; pr-review-toolkit as a second reviewer if needed.

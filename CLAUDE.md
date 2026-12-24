@@ -1,6 +1,6 @@
 # Buildstrata
 
-*Built layer by layer.* An open source Claude Code plugin (Apache-2.0) that sets up a new project the same way every time. It asks a technical questionnaire, proposes an architecture, generates the repos with their Claude setup, and runs a spec-driven feature workflow. Think of it as Spring Boot for Claude Code projects: a configurator over many open source skills, plus our own. It targets Claude Code and Anthropic models only (v1).
+*Built layer by layer.* An open source Claude Code plugin (Apache-2.0) that sets up a new project the same way every time. It asks a technical questionnaire, proposes an architecture, generates the repos with their Claude setup, and runs a spec-driven feature workflow. Think of it as Spring Boot for Claude Code projects: a configurator over many open source skills, plus our own. It targets Claude Code and Anthropic models only in v1; other coding agents come after v1 (see `docs/roadmap.md`, "Platforms"), so keep logic in scripts and data, not in Claude-only features, where that costs nothing.
 
 This repo is both the plugin and its marketplace. We are building **group 1 (setup)** of `docs/roadmap.md`.
 
