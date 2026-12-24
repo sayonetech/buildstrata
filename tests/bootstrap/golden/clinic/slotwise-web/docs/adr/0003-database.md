@@ -24,4 +24,4 @@
 ## Consequences
 
 - Add what becomes easier and what becomes harder.
-- Reversibility: Add cheap or costly, and the exit cost: what leaving PostgreSQL would take.
+- Reversibility: Add cheap or costly; exit cost: what leaving PostgreSQL would take.

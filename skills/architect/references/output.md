@@ -24,10 +24,10 @@ Data (D3, D5, D6, D10, D13)
 Hosting (F1, F2, F3, F7)
 Load testing (H7)
 Mobile (E2, E7) and AI (AI3, AI5, AI13), when they apply
-Trust and data (G2, A5, F2/F3 against F9, F7; with AI1 not None: model boundary, fallback, spend cap, access before retrieval)
+Trust and data (the Step 5c rows, each citing its ids)
 
 Failure modes
-| Part (one row per diagram box) | Realistic failure | What the design does | What the person sees |
+| Part (one row per part in the diagram) | Realistic failure | What the design does | What the person sees |
 Beyond the starting points: <part>: simpler alternative rejected because <fact> (one line each, or "none")
 
 Coverage: <N> of <M>; not covered: <items, or "none">
@@ -68,17 +68,23 @@ scaffold:                # information only, never a reason for a choice
 - `source`: `user`, `prd`, `architect` or `default`. A choice the person made in an edit or through B8 is `user`; what changed because of it is `architect`.
 - For questions the design affects but that are not in `answers.md`, write a `suggestions` entry (see `house-defaults.yaml`).
 
+## Diagrams
+
+One diagram, two drawings: the proposal's ASCII sketch and the Mermaid container diagram in `docs/architecture.md` show the same parts with the same names. Failure modes have one row per part: every container and external system; people need none. Name each row's part as its diagram label.
+
 ## docs/architecture.md
 
 The accepted proposal with its stack comparison, then these sections. If `docs/architecture.md` exists and this skill did not write it, write `docs/architecture-proposal.md` and say so.
 
 - **Context**: a Mermaid `C4Context` diagram: the people (roles from the PRD) and every external system the PRD names (payment gateway, email or SMS provider, devices, identity provider, model API).
-- **Containers**: a Mermaid `C4Container` diagram of the parts in the proposal (apps, API, workers, database, queue, file storage) with the external systems they call.
+- **Containers**: a Mermaid `C4Container` diagram: the proposal's ASCII sketch redrawn (see Diagrams).
 - **Main flows**: one Mermaid `sequenceDiagram` for each of the 1-2 flows behind the weight-3 needs.
-- **Failure modes**: the proposal's table, one row per container and external system in the container diagram (people need none). Name each part as its diagram label.
+- **Failure modes**: the proposal's table (see Diagrams).
 - **Coverage**: `| PRD item | Met by (part or id) | Note |`, one row per numbered feature and per NFR with a number. Quote the item ("Reset links expire after 15 minutes"); name the id that meets it (a timed job is D8, kept files D10); an unmet item says `not covered: <why>`.
-- **Trust and data**: the proposal's rows, each citing its ids.
-- **Beyond the starting points**: the `simpler alternative rejected because` lines.
+- **Trust and data**: the proposal's rows.
+- **Beyond the starting points**: the `simpler alternative rejected because` lines, or "none". The section is always there.
+
+If the person's viewer does not render Mermaid (C4 support is still experimental), the Mermaid source still stands as the record.
 
 ## ADRs in docs/adr/
 
@@ -87,7 +93,7 @@ Number after the highest existing ADR. Write one each for: architecture style, s
 Use the `engineering:architecture` ADR format when that skill is installed, leaving out rows with no facts. Otherwise: Status, Context, Decision, Options considered, Consequences. Either way, add:
 
 - **Rule**, at the end of Decision: `- Rule: <one line a feature spec can obey>`, such as "Every query on tenant data goes through the tenant-scoped repository". Feature specs cite it as "ADR-0003 rule".
-- **Reversibility**, at the end of Consequences: `- Reversibility: cheap | costly`. For the database (D3) and hosting (F2) ADRs add the exit cost: `- Reversibility: cheap | costly; exit cost: <what leaving it takes>`.
+- **Reversibility**, at the end of Consequences: `- Reversibility: cheap | costly`. For the database (D3) and hosting (F2) ADRs add the exit cost: `- Reversibility: cheap | costly; exit cost: <what leaving it would take>`.
 - Status is `Proposed` until the tech lead approves the profile.
 - The first ADR states the load. If it was skipped: **"Load: assumed, not confirmed"**, and the number that should trigger a review.
 

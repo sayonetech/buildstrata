@@ -5,11 +5,9 @@ description: Use when a new project with no code yet needs its architecture, lan
 
 # Architect
 
-Turn requirements and expected load into **one** proposed architecture. The person accepts it, edits a part, asks for another, or discards it. Accept writes answers into `project-profile.yaml`, so the bootstrap does not ask those questions again.
+Turn requirements and expected load into **one** proposed architecture. The person accepts it, edits a part, asks for another, or discards it. Accept writes answers into `project-profile.yaml`, so the bootstrap does not ask those questions again. No language or framework is the default: the stack is chosen by a visible comparison against this project's needs. Decide the main building blocks only; folders, tables and classes belong to feature specs.
 
 **Bootstrap run**: this skill was invoked by `buildstrata:bootstrap`, which says so when it hands over. Steps 1, 4 and 8 note what differs; everything else is the same.
-
-No language or framework is the default. The stack is chosen by a visible comparison against this project's needs. Decide the main building blocks only; folders, tables and classes belong to feature specs.
 
 ## Files this skill uses
 
@@ -34,7 +32,7 @@ No language or framework is the default. The stack is chosen by a visible compar
 
 ## Step 1: Read what is known
 
-Read `project-profile.yaml` first, if present. If it has `status: approved`, stop before reading anything else (below). Then read the PRD (R2, `docs/requirements/`, or a file the person names) and the estimate (R6, `docs/estimation/`).
+Read `project-profile.yaml` first, if present; if it is approved, stop (below). Otherwise read the PRD (R2, `docs/requirements/`, or a file the person names) and the estimate (R6, `docs/estimation/`).
 
 - **Approved profile** (`status: approved`): stop and write nothing, not even a proposal file; a request such as "propose a better stack" does not change this. Point to the change path in `buildstrata:bootstrap` Step 1.3: set `status: draft`, run bootstrap again, approve again. If the profile cannot be read, stop and say the file can't be read; do not propose.
 - Answers with source `user`, and `prd` answers with `confirmed: true`, are fixed; design around them.
@@ -50,9 +48,7 @@ Facts, not choices. Ask only what is unknown; never guess silently.
 |---|---|
 | 1 | A3, A4, A5, A12 |
 | 2 | A9, F9, G1, G2 |
-| 3 | "What do we build?" (this skill's own question, not in the questionnaire; multi: Web frontend; Mobile app; API only), saved as C1 and E1 Yes/No; AI1; R6 |
-
-With an estimate, also get its total hours and team size.
+| 3 | "What do we build?" (this skill's own question, not in the questionnaire; multi: Web frontend; Mobile app; API only), saved as C1 and E1 Yes/No; AI1; R6 (with an estimate, also its total hours and team size) |
 
 ## Step 3: Ask about load
 
@@ -65,9 +61,8 @@ Ask the gate **A18** first.
 ## Step 4: Ask whether to propose, and the limits
 
 1. **B7** alone. Skip it when the person invoked this skill directly (that is a yes). On No: save facts and load, hand back to the questionnaire.
-2. Then one screen: **B8** (hard limit: technology or cloud the client insists on), **B9** (budget), **B12** (languages the team has shipped with) as three multi-select questions so all nine languages show, in alphabetical order: "C#; Go; Java", "Kotlin; PHP; Python" and "Ruby; Rust; TypeScript" (the split into three questions is deliberate: one question holds at most 4 options), with "Tick none, or type 'no constraint', to have the best one chosen." Save B12 with the questionnaire's exact option text; nothing ticked saves "No constraint, choose the best".
-
-A team wish ("we'd like Kubernetes") is not B8: show it as the runner-up and say what would justify it.
+2. Screen: **B8** (hard limit: technology or cloud the client insists on) and **B9** (budget). A team wish ("we'd like Kubernetes") is not B8: show it as the runner-up and say what would justify it.
+3. Screen: **B12** alone, its options split over three multi-select questions of at most 4 options (a question holds no more): the languages in alphabetical order, then B12's no-constraint option last, all in the questionnaire's exact text. Save the ticked options; nothing ticked saves the no-constraint option.
 
 ## Step 5: Propose
 
@@ -99,10 +94,8 @@ When the answers point to microservices, A4 of "100k-1M" or more, or A19 "Over 5
 
 ### 5c. Check before showing
 
-Layouts for each check: `references/output.md`.
-
 - **Coverage**: map each numbered PRD feature, and each NFR with a number (users, retention, downtime, response time), to the part or id that meets it; an unmet one is `not covered: <why>`. A number the PRD needs but does not give goes under Facts I assumed as "needs clarification"; never guess it.
-- **Failure modes**: every box in the diagram has a row: one realistic production failure, what the design does about it, what the person sees (an error, or nothing). A failure nobody sees and nothing handles goes first in Risks.
+- **Failure modes**: one row per part in the diagram (one diagram, two drawings: `references/output.md`, Diagrams): one realistic production failure, what the design does about it, what the person sees (an error, or nothing). A failure nobody sees and nothing handles goes first in Risks.
 - **Trust and data**: where personal data lives (G2); where the tenant id is enforced when A5 is multi-tenant; that the F2/F3 region matches F9; the secrets path (F7). When AI1 is not None, also: model calls never own sign-in or state; the fallback when the model fails; a monthly spend cap; for RAG, the access check runs before retrieval. Cite ids; never restate option text.
 - **Estimate**: count hours for parts the framework lacks (login, staff screens, jobs). Clearly over: say so and ask for a revised estimate (M6). No estimate: "not checked against an estimate".
 - **Budget (B9)**: a monthly cost only from prices looked up now, with source and region, for production + staging. Price every paid part in the design (compute, database, cache, queue or stream, load balancer, NAT, storage); list any part not priced, and if the unpriced parts could push the total past B9, say "cost not checked" instead of a total.
@@ -119,13 +112,13 @@ Show the proposal in the layout from `references/output.md`. Every id whose cond
 Ask B10 with exactly its four options.
 
 - **Accept**: go to Step 7.
-- **Edit a part**: ask which area, then which choice. Apply it and everything that depends on it (dependency table in `references/answers.md`); keep the rest. Show only changed rows (and the diagram if changed). The person's edit is their decision: state its cost once, in one sentence, then ask B10 again.
+- **Edit a part**: ask which area, then which choice. Apply it and everything that depends on it (dependency table in `references/answers.md`); keep the rest. Show only changed rows (and the diagram if changed), and re-run the 5c checks the edit touches (Coverage, Failure modes, Trust and data). The person's edit is their decision: state its cost once, in one sentence, then ask B10 again.
 - **Show another option**: the next-ranked stack from 5a with what follows from it. When B8 or an edit fixes the stack, differ in B1, C2, F2 or F3 instead; this is the only case where a starting point may move without a 5b reason. A different cloud only when nothing else differs soundly. Keep all edits, fixed answers and B8. Number it, say in one line how it differs, ask B10 again. Never offer a design that breaks a PRD requirement; if none is left, say so.
 - **Discard**: save nothing from any proposal. If `project-profile.yaml` already exists, add the facts, load and limits the person or PRD gave (A-section facts, F9, G, C1, E1, AI1, R6, A18-A22, B7-B9, B12) and `B10: Discard`. Say the normal questions follow.
 
 ## Step 7: Record (after Accept only)
 
-Write the three outputs described in `references/output.md`: `project-profile.yaml` (merge; never overwrite `user` or `prd` answers), `docs/architecture.md` (or `docs/architecture-proposal.md` if this skill did not write the existing one) with its C4 and sequence diagrams, failure modes and coverage, and ADRs in `docs/adr/`, each with a Rule and a Reversibility line, indexed in `docs/adr/README.md`. Everything stays `draft` / `Proposed` until the tech lead approves the profile.
+Write the outputs exactly as `references/output.md` describes them: `project-profile.yaml` (merge; never overwrite `user` or `prd` answers), `docs/architecture.md`, and the ADRs with their `docs/adr/README.md` index. Everything stays `draft` / `Proposed` until the tech lead approves the profile.
 
 ## Step 8: Offer house defaults (B11)
 
@@ -142,12 +135,6 @@ Finish with: files written; how many questions the architecture and the house de
 | Mistake | Instead |
 |---|---|
 | Filling ids the person never saw (payments, logging, compliance) | Only ids in `references/answers.md`; the rest are suggestions or still asked |
-| Free-text values ("Django 5.1") | Exact option text, or `Other` with `other` |
+| Free-text values ("Django 5.1") | Exact option text, or `Other` with `other` (`references/output.md`) |
 | Reasons that fit any stack ("mature", "large ecosystem") | A fact about this stack that answers a quoted need |
-| Choosing first, scoring after | Needs and weights fixed before the first score |
-| Marking a stack down for having no template | Note it on the skeleton line; the choice stands |
 | Showing three designs at once | One proposal; the comparison and runner-up column show alternatives |
-| Adding a cache, queue or service "to scale later" | Only with `simpler alternative rejected because <fact>`; a hoped-for scale goes under "Would change this" |
-| Presenting skipped load as fact | "Assumed, not confirmed" in the proposal and the first ADR |
-| Marking the profile or ADRs approved | `draft` and `Proposed`; the tech lead approves |
-| Proposing again over an approved profile because the person asked | Write nothing; give the draft, re-run and approve path (Step 1) |

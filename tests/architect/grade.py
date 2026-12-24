@@ -103,20 +103,50 @@ def diagram(blocks: list, kind: str) -> str | None:
 
 
 C4_NODE = re.compile(r'\b((?:Container|System|Component)(?:Db|Queue)?(?:_Ext)?)\s*\(\s*(\w+)\s*,\s*"([^"]*)"')
-FLOW_NODE = re.compile(r'([A-Za-z_]\w*)\s*[\[\(\{>]+\s*"?([^"\[\]\(\)\{\}]+)')
+FLOW_NODE = re.compile(r'([A-Za-z_]\w*)\s*[\[\(\{>]+\s*"?([^"\[\]\(\)\{\}]+)"?\s*[\]\)\}]*(?::::(\w+))?')
+PERSON = re.compile(r'\bPerson(?:_Ext)?\s*\(\s*(\w+)\s*,\s*"([^"]*)"')
+PERSON_CLASS = {"person", "actor", "user"}
 FLOW_SKIP = re.compile(r"^\s*(?:flowchart|graph|subgraph|end\b|style|classDef|class\b|click|linkStyle|%%)")
 
 
-def diagram_boxes(body: str) -> list:
-    """(id, label) for every box that can fail: containers and systems, not people or boundaries."""
+def diagram_boxes(body: str, people: set = frozenset()) -> list:
+    """(id, label) for every box that can fail: containers and systems, not people or boundaries.
+
+    In a flowchart, a node is a person when it is classed person/actor/user or its id or label is a
+    Person in the context diagram (`people`, lower-case ids and short labels)."""
     if body.lstrip().startswith("C4"):
         return [(i, label) for _, i, label in C4_NODE.findall(body)]
-    boxes = {}
+    boxes, classed = {}, set()
     for line in body.splitlines():
+        m = re.match(r"^\s*class\s+([\w,]+)\s+(\w+)", line)
+        if m and m.group(2).lower() in PERSON_CLASS:
+            classed.update(m.group(1).split(","))
         if not FLOW_SKIP.match(line):
-            for i, label in FLOW_NODE.findall(line):
+            for i, label, cls in FLOW_NODE.findall(line):
                 boxes.setdefault(i, label)
-    return list(boxes.items())
+                if cls.lower() in PERSON_CLASS:
+                    classed.add(i)
+    return [(i, label) for i, label in boxes.items() if i not in classed and i.lower() not in people and short(label) not in people]
+
+
+def people_in(context: str | None) -> set:
+    return {x for i, label in PERSON.findall(context or "") for x in (i.lower(), short(label))}
+
+
+def first_cells(table: str) -> list:
+    """The first cell of every row of the Markdown tables in `table`, without the header and separator rows."""
+    rows = [ln.strip() for ln in table.splitlines() if ln.strip().startswith("|")]
+    cells = []
+    for n, row in enumerate(rows):
+        if re.fullmatch(r"\|?[\s:|-]+\|?", row) or (n + 1 < len(rows) and re.fullmatch(r"\|?[\s:|-]+\|?", rows[n + 1])):
+            continue
+        cells.append(re.sub(r"[*`_]", "", row.strip("|").split("|")[0]).strip().lower())
+    return cells
+
+
+def has_row(cells: list, box_id: str, label: str) -> bool:
+    words = [w for w in (short(label), box_id.lower()) if w]
+    return any(re.search(rf"(?<![\w-]){re.escape(w)}(?![\w-])", c) for c in cells for w in words)
 
 
 def short(label: str) -> str:
@@ -139,7 +169,8 @@ def section(text: str, title: str) -> str:
 
 
 # Parts beyond their starting point (house-defaults.yaml) that must name the simpler alternative rejected.
-PARTS = {"B5": "None", "D5": "None", "D6": "None", "B6": "1"}
+PARTS = {"B2": "Single repo (monorepo)", "B5": "None", "D5": "None", "D6": "None", "B6": "1"}
+EXIT_COST = re.compile(r"(?i)\bexit cost\b[*_]*\s*:")
 SIMPLER = re.compile(r"(?i)simpler alternative rejected because")
 RULE = re.compile(r"(?im)^[\s>*_|-]*rule\b[*_]*\s*:")
 REVERSIBILITY = re.compile(r"(?i)\breversibility\b[*_]*\s*:")
@@ -177,8 +208,9 @@ def review(out: Path, ans, transcript: str):
 
     failures = section(arch, "failure modes").lower()
     container = diagram(blocks, "container")
-    boxes = diagram_boxes(container) if container else []
-    missing = [label for i, label in boxes if short(label) not in failures and not re.search(rf"\b{re.escape(i.lower())}\b", failures)]
+    boxes = diagram_boxes(container, people_in(diagram(blocks, "context"))) if container else []
+    cells = first_cells(failures)
+    missing = [label for i, label in boxes if not has_row(cells, i, label)]
     add(
         "Failure modes has a row for every box in the container diagram",
         failures and boxes and not missing,
@@ -205,19 +237,30 @@ def review(out: Path, ans, transcript: str):
         return (ans.get(q) or {}).get("value")
 
     departed = [q for q, start in PARTS.items() if (ans.get(q) or {}).get("source") == "architect" and v(q) not in (None, start)]
-    lines = len(SIMPLER.findall(arch))
+    beyond = section(arch, "beyond the starting points").strip()
+    lines = len(SIMPLER.findall(beyond))
     add(
         "Every part beyond its starting point names the simpler alternative rejected",
-        lines >= len(departed),
-        f"beyond the starting point: {departed or 'none'}; 'simpler alternative rejected because' lines: {lines}",
+        beyond and lines >= len(departed),
+        "no 'Beyond the starting points' section"
+        if not beyond
+        else f"beyond the starting point: {departed or 'none'}; 'simpler alternative rejected because' lines: {lines}",
     )
 
     files = adrs(out)
     no_rule = [f.name for f in files if not RULE.search(read(f))]
     add("Every ADR has a one-line Rule", files and not no_rule, f"without a Rule: {no_rule or 'none'}" if files else "no ADR")
     wanted = {"database (D3)": adr_about(files, r"database|data store"), "hosting (F2)": adr_about(files, r"hosting|cloud")}
-    bad = [k if f is None else f.name for k, f in wanted.items() if f is None or not REVERSIBILITY.search(read(f))]
-    add("Database and hosting ADRs (D3, F2) have a Reversibility line", not bad, f"missing: {bad}" if bad else "both present")
+    bad = [
+        k if f is None else f.name
+        for k, f in wanted.items()
+        if f is None or not (REVERSIBILITY.search(read(f)) and EXIT_COST.search(read(f)))
+    ]
+    add(
+        "Database and hosting ADRs (D3, F2) have a Reversibility line with the exit cost",
+        not bad,
+        f"missing Reversibility or exit cost: {bad}" if bad else "both present",
+    )
     index = read(out / "docs/adr/README.md")
     unlisted = [f.name for f in files if f.name not in index]
     add(

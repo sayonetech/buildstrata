@@ -157,7 +157,7 @@ RENTAL_COVERAGE = """| PRD item | Met by |
 SEQUENCE = "sequenceDiagram\n  participant A\n  participant B\n  A->>B: request"
 
 
-def arch_doc(context, container, failures, coverage="| PRD item | Met by |\n|---|---|\n| 1. Feature | D2 |", trust="", extra=""):
+def arch_doc(context, container, failures, coverage="| PRD item | Met by |\n|---|---|\n| 1. Feature | D2 |", trust="", extra="none"):
     parts = [
         "# Architecture",
         "## Context",
@@ -172,6 +172,7 @@ def arch_doc(context, container, failures, coverage="| PRD item | Met by |\n|---
         coverage,
         "## Trust and data",
         trust,
+        "## Beyond the starting points",
         extra,
     ]
     return "\n\n".join(parts) + "\n"
@@ -375,6 +376,49 @@ class ReviewDepthTest(unittest.TestCase):
         index = ADR_INDEX.replace("0004-hosting.md", "")
         e = self.assertFails(self.grade("rental-x", RENTAL_ANSWERS, RENTAL_ARCH, index=index), "README.md lists every ADR")
         self.assertIn("0004-hosting.md", e["evidence"])
+
+    # ---- fix round 1
+
+    def test_a_removed_row_still_named_in_another_row_fails(self):
+        self.assertIn("Ingest API accepts fast", TELEMETRY_FAILURES)
+        arch = TELEMETRY_ARCH.replace("| Ingest API | One copy dies | Two copies behind the load balancer | Nothing |\n", "")
+        e = self.assertFails(self.grade("telemetry-x", TELEMETRY_ANSWERS, arch), "row for every box")
+        self.assertIn("ingest api", e["evidence"].lower())
+
+    def test_a_short_id_inside_another_word_does_not_count(self):
+        arch = RENTAL_ARCH.replace("| API | VM lost |", "| Rapid restore | VM lost |")
+        e = self.assertFails(self.grade("rental-x", RENTAL_ANSWERS, arch), "row for every box")
+        self.assertIn("api", e["evidence"].lower())
+
+    def test_a_row_may_name_the_part_with_more_words(self):
+        arch = TELEMETRY_ARCH.replace("| Reading queue | Backlog grows", "| Reading queue (SQS) | Backlog grows")
+        self.assertPasses(self.grade("telemetry-x", TELEMETRY_ANSWERS, arch), "row for every box")
+
+    def test_people_in_a_flowchart_need_no_failure_row(self):
+        for person in ("cust((Customer site manager)) --> web", "visitor[Visitor]:::person --> web"):
+            arch = RENTAL_ARCH.replace("flowchart LR\n", "flowchart LR\n  " + person + "\n")
+            self.assertPasses(self.grade("rental-x", RENTAL_ANSWERS, arch), "row for every box")
+
+    def test_the_beyond_the_starting_points_section_is_required(self):
+        self.assertPasses(self.grade("rental-x", RENTAL_ANSWERS, RENTAL_ARCH), "simpler alternative rejected")
+        arch = RENTAL_ARCH.replace("## Beyond the starting points", "## Notes")
+        self.assertFails(self.grade("rental-x", RENTAL_ANSWERS, arch), "simpler alternative rejected")
+
+    def test_an_extra_repo_needs_the_simpler_alternative_line(self):
+        answers = dict(RENTAL_ANSWERS, B2="Multi-repo (FE, BE, mobile, infra)")
+        self.assertFails(self.grade("rental-x", answers, RENTAL_ARCH), "simpler alternative rejected")
+        arch = RENTAL_ARCH.replace(
+            "## Beyond the starting points\n\nnone",
+            "## Beyond the starting points\n\n- Repos (B2): simpler alternative rejected because the web team deploys on its own.",
+        )
+        self.assertPasses(self.grade("rental-x", answers, arch), "simpler alternative rejected")
+
+    def test_database_and_hosting_adrs_need_the_exit_cost(self):
+        for name in ("0003-database.md", "0004-hosting.md"):
+            adrs = dict(ADRS)
+            adrs[name] = adrs[name].split("; exit cost:")[0] + ".\n"
+            e = self.assertFails(self.grade("rental-x", RENTAL_ANSWERS, RENTAL_ARCH, adrs=adrs), "Reversibility line")
+            self.assertIn(name, e["evidence"])
 
     # over-build
     OVER = {"B1": "Modular monolith (API) + separate SPA", "B5": "None", "B6": "1", "D5": "None", "F3": "VMs with Docker (EC2 + Caddy)"}

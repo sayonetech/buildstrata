@@ -86,7 +86,7 @@ Ours is `skills/architect/SKILL.md` plus `references/answers.md`, `load-rules.md
 | Cost and turns | About 8-9 question screens; one proposal. Our own token and time figures are not published (see Not verified) | BMAD whole-method builds: $6.58-$13.62 per run (CodeMySpec); gstack: heavy ledger | **Ours wins** |
 | Stack neutrality | Procedure enforced: no favourite before scores; "a reason still true with another stack's name is not a reason"; team as a weighted need | alirezarezvani and gstack lean on popularity or "boring"; mattpocock is TS-flavoured | **Ours wins** |
 | Greenfield vs existing code | Greenfield only, by design; existing code goes to the generated `architect` agent | mattpocock, gstack, wshobson C4 and alirezarezvani are all brownfield | Out of scope, but see the note at the end |
-| Testability (evals) | 3 fixtures and a structural grader (`grade.py`); in our first local iteration both the old and the new skill passed every graded check | Few competitors publish evals; none found for mattpocock; gstack ships an autoplan checklist | **Ours wins on having them, but they do not discriminate** |
+| Testability (evals) | 3 fixtures and a structural grader (`grade.py`); no run without the skill was made to compare against | Few competitors publish evals; none found for mattpocock; gstack ships an autoplan checklist | **Ours wins on having them, but they do not discriminate** |
 | Handoff to implementation | Machine-readable `project-profile.yaml` with exact option text and `source`; bootstrap skips answered ids; ADRs copied into repos | BMAD: AD-n ids that stories cite, conventions, contract index; gstack: parallel lanes | **Partial**: strong to bootstrap, weak to feature specs |
 
 ### Reviews and numbers quoted in the request
@@ -164,7 +164,7 @@ Keep the core: scored, blinded, neutral stack choice that writes a machine-reada
      - add a `without_skill` config;
      - add the fixtures named in items 4 and 5, plus a pressure fixture where the person pushes a favourite ("just use Next.js for everything"), with the expected result "shown as runner-up, still scored";
      - add LLM-judged assertions for the quality of failure modes, coverage and reasons ("no reason that fits any stack").
-   - In our first local iteration both the old and the new skill passed every graded check, so the evals cannot show that a change helped.
+   - No baseline run without the skill was made, so the old evals could not show that a change helped.
    - Proof: `benchmark.json` shows a pass-rate delta greater than 0 against the baseline.
 7. **ADRs that later work can cite, and reversibility.** Ideas from BMAD's AD-n Binds / Prevents / Rule and tech-evaluation lock-in (MIT), and the wshobson ADR lifecycle and index (MIT).
    - Change: in `output.md` ADRs, add a one-line **Rule** that feature specs cite by ADR number, and a **Reversibility** line (cheap / costly, plus the exit cost for D3 and F2). Also write `docs/adr/README.md` as an index.
