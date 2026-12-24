@@ -4,7 +4,8 @@
     python3 -I questionnaire.py next --profile project-profile.yaml [--questionnaire Q.yaml] [--defaults D.yaml]
 
 `next` prints one JSON object: the next screen of questions, `{"action": "architect"}`, or `{"done": true}`.
-`check` prints one problem per line (exit 1 if any). `summary` prints the profile grouped by who answered.
+`check` prints one problem per line (exit 1 if any); `check --ready` adds the approval rules, which also apply
+whenever the profile has `status: approved`. `summary` prints the profile grouped by who answered.
 """
 
 from __future__ import annotations
@@ -94,15 +95,27 @@ def due_questions(qs: list[dict], profile: dict, defaults: dict) -> list[dict]:
     return due
 
 
+def recommended_for(q: dict, defaults: dict):
+    """The design recommendation as exact option text, or None.
+
+    Single: the questionnaire default, only when it is one of the options. Multi: the house `b11` list for the id,
+    only when every entry is an option. Never for facts, limits or `no_default` ids; never a PRD pre-fill.
+    """
+    if q["id"] in (defaults.get("no_default") or []) or q["id"] in NEVER_RECOMMENDED:
+        return None
+    options = list(q.get("options") or [])
+    if q["type"] == "multi":
+        house = (defaults.get("b11") or {}).get(q["id"])
+        return list(house) if isinstance(house, list) and house and all(v in options for v in house) else None
+    default = q.get("default")
+    return default if default in options else None
+
+
 def build_question(q: dict, profile: dict, defaults: dict) -> dict:
     answer = _answers(profile).get(q["id"])
     prefill = answer.get("value") if is_prefill(answer) else None
     quote = answer.get("quote") if is_prefill(answer) else None
-    recommended = None
-    if q["id"] not in (defaults.get("no_default") or []) and q["id"] not in NEVER_RECOMMENDED:
-        recommended = q.get("default")
-    if prefill is not None:
-        recommended = prefill
+    recommended = recommended_for(q, defaults)
     return {
         "id": q["id"],
         "question": q["question"],
@@ -177,8 +190,18 @@ def _check_value(q: dict, answer: dict) -> list[str]:
     return problems
 
 
-def check_profile(qs: list[dict], profile: dict, defaults: dict) -> list[str]:
-    """Problems with a profile, one message each; empty when valid."""
+def ready_problems(qs: list[dict], profile: dict, defaults: dict) -> list[str]:
+    """What stops approval: unconfirmed PRD pre-fills and questions still due."""
+    problems = [f"{qid}: PRD pre-fill not confirmed" for qid, a in _answers(profile).items() if is_prefill(a)]
+    problems += [f"{q['id']}: still to ask" for q in due_questions(qs, profile, defaults)]
+    return problems
+
+
+def check_profile(qs: list[dict], profile: dict, defaults: dict, ready: bool = False) -> list[str]:
+    """Problems with a profile, one message each; empty when valid.
+
+    `ready` (or `status: approved`) adds the approval rules: no unconfirmed pre-fill, nothing still due.
+    """
     by_id = {q["id"]: q for q in qs}
     no_default_ids = set(defaults.get("no_default") or [])
     no_default = no_default_ids | set(ALWAYS_ASKED)
@@ -215,6 +238,8 @@ def check_profile(qs: list[dict], profile: dict, defaults: dict) -> list[str]:
                 and q["id"] not in answers
             ):
                 problems.append(f"{q['id']}: B11 is Yes, so this house-default question needs an answer (source: default)")
+    if ready or status == "approved":
+        problems.extend(ready_problems(qs, profile, defaults))
     return problems
 
 
@@ -258,7 +283,8 @@ def format_summary(data: dict) -> str:
     for key, heading in SUMMARY_HEADINGS:
         lines.append(f"{heading}:")
         for e in data[key]:
-            value = ", ".join(e["value"]) if isinstance(e["value"], list) else e["value"]
+            value = e["value"]
+            value = "(none)" if value is None else ", ".join(map(str, value)) if isinstance(value, list) else value
             lines.append(f"  {e['id']} {e['question']}: {value}")
         if not data[key]:
             lines.append("  (none)")
@@ -268,7 +294,9 @@ def format_summary(data: dict) -> str:
 
 
 def cmd_check(args) -> int:
-    problems = check_profile(load_questions(args.questionnaire), load_yaml_file(args.profile), load_defaults(args.defaults))
+    problems = check_profile(
+        load_questions(args.questionnaire), load_yaml_file(args.profile), load_defaults(args.defaults), ready=args.ready
+    )
     for p in problems:
         print(p)
     return 1 if problems else 0
@@ -296,6 +324,8 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--profile", required=True, help="path to project-profile.yaml (missing = empty profile)")
         sp.add_argument("--questionnaire", default=str(DEFAULT_QUESTIONNAIRE))
         sp.add_argument("--defaults", default=str(DEFAULT_DEFAULTS))
+        if name == "check":
+            sp.add_argument("--ready", action="store_true", help="also apply the approval rules (no pre-fill left, nothing due)")
         if name == "summary":
             sp.add_argument("--json", action="store_true", help="print JSON instead of a readable list")
         sp.set_defaults(func=func)

@@ -3,8 +3,11 @@
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "skills" / "bootstrap" / "scripts"
@@ -63,7 +66,7 @@ class NextStepTest(unittest.TestCase):
         q = step["screen"]["questions"][0]
         self.assertEqual(q["id"], "A4")
         self.assertEqual(q["prefill"], "Live")
-        self.assertEqual(q["recommended"], "Live")
+        self.assertEqual(q["recommended"], "MVP")  # the design default, never the pre-fill
         self.assertEqual(q["quote"], "already in production")
         p["answers"]["A4"]["confirmed"] = True
         self.assertNotIn("A4", ids(qn.next_step(MINI, p, {})))
@@ -74,8 +77,25 @@ class NextStepTest(unittest.TestCase):
         rec = {q["id"]: q["recommended"] for q in step["screen"]["questions"]}
         self.assertEqual(rec["A3"], "Internal")
         self.assertIsNone(rec["A4"])
-        self.assertEqual(rec["A5"], "Web, iOS")
+        self.assertIsNone(rec["A5"])  # a multi takes its recommendation from the house b11 list only
         self.assertIsNone(step["screen"]["questions"][0]["prefill"])
+        step = qn.next_step(MINI, p, {"b11": {"A5": ["Web", "iOS"]}})
+        self.assertEqual({q["id"]: q["recommended"] for q in step["screen"]["questions"]}["A5"], ["Web", "iOS"])
+        step = qn.next_step(MINI, p, {"b11": {"A5": ["Web", "Desktop"]}})
+        self.assertIsNone({q["id"]: q["recommended"] for q in step["screen"]["questions"]}["A5"])
+
+    def test_single_default_that_is_not_an_option_is_not_recommended(self):
+        qs = [dict(q) for q in MINI]
+        next(q for q in qs if q["id"] == "A3")["default"] = "No fixed default: best fit"
+        step = qn.next_step(qs, ans("R1", "No", "A1", "x", "A2", "y"), {})
+        self.assertIsNone(step["screen"]["questions"][0]["recommended"])
+
+    def test_prd_prefill_of_a_no_default_id_is_not_recommended(self):
+        p = {"answers": {}}
+        p["answers"]["D1"] = {"value": "Python", "source": "prd", "quote": "the team writes Python"}
+        q = qn.build_question(next(q for q in REAL if q["id"] == "D1"), p, REAL_DEFAULTS)
+        self.assertIsNone(q["recommended"])
+        self.assertEqual(q["prefill"], "Python")
 
     def test_b7_yes_hands_over_to_architect(self):
         p = ans("R1", "No", "A1", "x", "A2", "y", "A3", "Internal", "A4", "MVP", "A5", ["Web"], "A6", "1-3", "A7", "EU", "A8", "Cloud")
@@ -109,12 +129,41 @@ class NextStepTest(unittest.TestCase):
         self.assertTrue({q["id"] for q in REAL if q.get("b11_default")} & set(REAL_DEFAULTS["no_default"]))
 
     def test_extra_questions_count_as_answering_r5(self):
-        p = ans("R1", "Yes, a PRD / requirement doc")
+        p = ans("R1", "Yes, a PRD / requirement doc", "R6", "docs/estimation/e.md: 1,100 hours")
         self.assertIn("R5", [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)])
         p["extra_questions"] = [{"question": "q", "answer": "a", "prd_ref": "1"}]
         self.assertNotIn("R5", [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)])
         p["extra_questions"] = []
         self.assertIn("R5", [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)])
+
+    def test_r5_is_not_due_until_r6_is_answered(self):
+        p = ans(
+            "R1", "Yes, a PRD / requirement doc", "R2", "docs/requirements/prd.md", "R3", "Yes, pre-fill and I confirm", "R4", "MVP only"
+        )
+        due = [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)]
+        self.assertNotIn("R5", due)
+        step = qn.next_step(REAL, p, REAL_DEFAULTS)
+        self.assertIn("R6", ids(step))
+        self.assertNotIn("R5", ids(step))
+        p["answers"]["R6"] = {"value": "docs/estimation/e.md: 1,100 hours", "source": "user"}
+        self.assertEqual(ids(qn.next_step(REAL, p, REAL_DEFAULTS)), ["R5"])
+
+    def test_after_architect_discard_b11_comes_next(self):
+        p = {"answers": {}}
+        for q in REAL:
+            if q["section"] == "B":
+                break
+            p["answers"][q["id"]] = {"value": (q.get("options") or ["x"])[0], "source": "user"}
+        p["extra_questions"] = [{"question": "q", "answer": "a", "prd_ref": "1"}]
+        for qid, v in (("B7", "Yes, propose it"), ("B10", "Discard")):
+            p["answers"][qid] = {"value": v, "source": "user"}
+        for qid, v in (("B8", "Under $100 / month"), ("B9", "Under 1 month"), ("B12", ["None"])):
+            q = next(x for x in REAL if x["id"] == qid)
+            v = (q.get("options") or [v])[0] if q["type"] != "multi" else [q["options"][0]]
+            p["answers"][qid] = {"value": v, "source": "user"}
+        due = [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)]
+        self.assertEqual(due[0], "B11", due[:5])
+        self.assertEqual(ids(qn.next_step(REAL, p, REAL_DEFAULTS))[0], "B11")
 
     def test_b11_yes_skips_b11_default_questions_except_i5_h8(self):
         p = ans("B11", "Yes, use the defaults")
@@ -234,10 +283,6 @@ class CliTest(unittest.TestCase):
         self.assertEqual(data["screen"]["questions"][0]["id"], "R1")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
@@ -278,7 +323,7 @@ class CheckProfileTest(unittest.TestCase):
         self.assertTrue(any("approved_by" in x for x in problems), problems)
         self.assertTrue(any("approved_at" in x for x in problems), problems)
         ok = check({"status": "approved", "approved_by": "Lee", "approved_at": "2026-12-24", "answers": {}})
-        self.assertEqual(ok, [])
+        self.assertFalse([x for x in ok if "approved_" in x], ok)
 
     def test_bad_status_and_source_fail(self):
         self.assertTrue(check({"status": "final", "answers": {}}))
@@ -331,6 +376,64 @@ class CheckProfileTest(unittest.TestCase):
             ):
                 profile["answers"][q["id"]] = {"value": q["default"] if q["type"] != "multi" else [q["options"][0]], "source": "default"}
         self.assertEqual([p for p in check(profile) if "B11" in p], [])
+
+    def test_unconfirmed_prd_b11_yes_does_not_require_house_defaults(self):
+        profile = ans("R1", "No, write them now (grill-me / to-prd)")
+        profile["answers"]["B11"] = {"value": "Yes, use the defaults", "source": "prd", "quote": "use the usual setup"}
+        self.assertFalse([x for x in check(profile) if "B11 is Yes" in x], check(profile))
+
+    def test_other_inside_a_multi_answer_with_text_passes(self):
+        multi = next(q for q in REAL if q["type"] == "multi" and q["id"] == "G1")
+        good = {"answers": {"G1": {"value": [multi["options"][0], "Other"], "other": "SOC 2", "source": "user"}}}
+        self.assertEqual(check(good), [])
+        bad = {"answers": {"G1": {"value": [multi["options"][0], "Other"], "source": "user"}}}
+        self.assertTrue(mention(check(bad), "G1"))
+
+
+def complete_profile():
+    """Every due question answered by the person (first option), walking the engine; B7 = No, B11 = No."""
+    profile = {"answers": {}, "extra_questions": [{"question": "q", "answer": "a", "prd_ref": "1"}]}
+    picks = {"B7": "No, ask me the questions", "B11": "No, ask me", "R1": "Yes, a PRD / requirement doc"}
+    for _ in range(300):
+        step = qn.next_step(REAL, profile, REAL_DEFAULTS)
+        if "done" in step:
+            return profile
+        for q in step["screen"]["questions"]:
+            value = picks.get(q["id"]) or (q["options"][0] if q["options"] else "text")
+            profile["answers"][q["id"]] = {"value": [value] if q["multi"] else value, "source": "user"}
+    raise AssertionError("walk did not finish")
+
+
+class ReadyCheckTest(unittest.TestCase):
+    def test_complete_profile_is_ready(self):
+        self.assertEqual(qn.check_profile(REAL, complete_profile(), REAL_DEFAULTS, ready=True), [])
+
+    def test_unconfirmed_prefill_is_not_ready(self):
+        profile = complete_profile()
+        profile["answers"]["A3"]["source"] = "prd"
+        profile["answers"]["A3"]["quote"] = "a web app"
+        problems = qn.check_profile(REAL, profile, REAL_DEFAULTS, ready=True)
+        self.assertIn("A3: PRD pre-fill not confirmed", problems)
+        self.assertEqual(qn.check_profile(REAL, profile, REAL_DEFAULTS), [])  # a draft may hold pre-fills
+        profile["answers"]["A3"]["confirmed"] = True
+        self.assertEqual(qn.check_profile(REAL, profile, REAL_DEFAULTS, ready=True), [])
+
+    def test_due_question_is_not_ready(self):
+        profile = complete_profile()
+        del profile["answers"]["A1"]
+        problems = qn.check_profile(REAL, profile, REAL_DEFAULTS, ready=True)
+        self.assertIn("A1: still to ask", problems)
+        self.assertEqual(qn.check_profile(REAL, profile, REAL_DEFAULTS), [])
+
+    def test_approved_status_applies_the_ready_rules(self):
+        profile = complete_profile()
+        profile.update({"status": "approved", "approved_by": "Lee", "approved_at": "2026-12-24"})
+        self.assertEqual(qn.check_profile(REAL, profile, REAL_DEFAULTS), [])
+        del profile["answers"]["A1"]
+        profile["answers"]["A3"]["source"] = "prd"
+        problems = qn.check_profile(REAL, profile, REAL_DEFAULTS)
+        self.assertIn("A1: still to ask", problems)
+        self.assertIn("A3: PRD pre-fill not confirmed", problems)
 
 
 class SummaryTest(unittest.TestCase):
@@ -385,6 +488,32 @@ class CheckSummaryCliTest(unittest.TestCase):
         for qid in ("D3", "D1", "ZZ99", "approved_by"):
             self.assertIn(qid, r.stdout)
 
+    def test_check_ready_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "project-profile.yaml"
+            profile = complete_profile()
+            path.write_text(yaml.safe_dump(profile), encoding="utf-8")
+            self.assertEqual(self.run_cli("check", "--ready", "--profile", str(path)).returncode, 0)
+            del profile["answers"]["A1"]
+            path.write_text(yaml.safe_dump(profile), encoding="utf-8")
+            r = self.run_cli("check", "--ready", "--profile", str(path))
+            self.assertEqual((r.returncode, r.stdout), (1, "A1: still to ask\n"))
+            self.assertEqual(self.run_cli("check", "--profile", str(path)).returncode, 0)
+
+    def test_summary_prints_none_for_a_missing_value(self):
+        text = qn.format_summary(
+            {
+                "you": [{"id": "A1", "question": "Project name", "value": None}],
+                "prd": [],
+                "architect": [],
+                "default": [],
+                "not_asked": [],
+                "unanswered_due": [],
+            }
+        )
+        self.assertIn("A1 Project name: (none)", text)
+        self.assertNotIn("None", text)
+
     def test_summary_text_and_json(self):
         good = str(FIXTURES / "profile-good.yaml")
         r = self.run_cli("summary", "--profile", good)
@@ -393,3 +522,7 @@ class CheckSummaryCliTest(unittest.TestCase):
             self.assertIn(head, r.stdout)
         j = json.loads(self.run_cli("summary", "--profile", good, "--json").stdout)
         self.assertEqual([e["id"] for e in j["architect"]], ["D1", "D3"])
+
+
+if __name__ == "__main__":
+    unittest.main()
