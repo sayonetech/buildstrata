@@ -51,6 +51,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
         run: |
           mv .superpowers-plugin "$HOME/superpowers-plugin"
           rm -rf -- .claude-review && mkdir .claude-review
@@ -61,7 +62,7 @@ jobs:
           git diff --stat "$merge_base" "$HEAD_SHA" > .claude-review/diffstat.txt
           git diff "$merge_base" "$HEAD_SHA" > .claude-review/diff.patch
           git log --format='%h %s' "$merge_base..$HEAD_SHA" > .claude-review/commits.txt
-          gh pr view "$PR" --json title,body,author,authorAssociation > .claude-review/pr.json
+          gh api "repos/$REPO/pulls/$PR" --jq '{title, body, author: .user.login, author_association}' > .claude-review/pr.json
 
       - name: Review with superpowers:requesting-code-review
         uses: anthropics/claude-code-action@e64b670fe3349ddab6c8e02eb5d8fa3abfa981ae # v1.0.298
