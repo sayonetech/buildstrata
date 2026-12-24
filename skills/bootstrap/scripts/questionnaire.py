@@ -35,6 +35,9 @@ EXTRA_QUESTIONS_ID = "R5"
 # Facts and limits are asked, never recommended.
 NEVER_RECOMMENDED = {"A18", "A19", "A20", "A21", "A22", "B8", "B9", "B12"}
 ARCHITECT_IDS = {"A18", "A19", "A20", "A21", "A22"}
+# Questions removed from data/questionnaire.yaml. Older profiles may still hold them: they are ignored,
+# never an error, and never reach generation. M2, M3: the report runs on demand only (ADR 0008).
+RETIRED_IDS = frozenset({"M2", "M3"})
 
 
 def load_questions(path) -> list[dict]:
@@ -67,7 +70,7 @@ def is_answered(answers: dict, qid: str) -> bool:
 def confirmed_answers(profile: dict) -> dict:
     """Answers that may drive conditions: unconfirmed PRD pre-fills are left out, and so are the architect's
     answers once B7 is "No" (changed at the summary: those questions are asked again)."""
-    answers = {qid: a for qid, a in _answers(profile).items() if not is_prefill(a)}
+    answers = {qid: a for qid, a in _answers(profile).items() if qid not in RETIRED_IDS and not is_prefill(a)}
     if evaluate("B7 = No", answers):
         answers = {qid: a for qid, a in answers.items() if not (isinstance(a, dict) and a.get("source") == "architect")}
     return answers
@@ -227,6 +230,8 @@ def check_profile(qs: list[dict], profile: dict, defaults: dict, ready: bool = F
     problems = []
     for qid, answer in _answers(profile).items():
         q = by_id.get(qid)
+        if q is None and qid in RETIRED_IDS:
+            continue
         if q is None:
             problems.append(f"{qid}: not a question in the questionnaire")
             continue

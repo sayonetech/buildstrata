@@ -22,9 +22,8 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 | 2. Feature | `chrome-verify` | Tests the feature in a real browser | To do |
 | 2. Feature | `archive` | Updates docs and tickets when a feature is done | To do |
 | 3. Tracking | `next` | Suggests the next step | To do |
-| 3. Tracking | `status` | Shows where every feature is | To do |
 | 3. Tracking | `issues` | Works with GitHub Issues, Linear or Jira | To do |
-| 3. Tracking | `report` | Scheduled report to the PM | To do |
+| 3. Tracking | `report` | On demand: where every phase and feature stands against the estimate, in the chat; sends nothing ([#7](https://github.com/sayonetech/buildstrata/issues/7)). Replaces the planned `status` skill; the final name (`report` or `status`) is settled when built | To do |
 | 4. House rules | `platform-conventions` | Shopify, Slack, Teams and similar | To do |
 | 4. House rules | `playwright-conventions` | How browser tests are written | To do |
 | 4. House rules | `integration-conventions` | Third-party services | To do |
@@ -66,4 +65,4 @@ To keep that step cheap, while building v1:
 
 ## Next phase (after v1)
 
-Full templates per stack (login, roles, jobs, email); more tested stacks (.NET, Laravel, Kotlin, Vue / Nuxt, Angular, SvelteKit); existing projects; pr-review-toolkit as a second reviewer if needed.
+Full templates per stack (login, roles, jobs, email); more tested stacks (.NET, Laravel, Kotlin, Vue / Nuxt, Angular, SvelteKit); existing projects; pr-review-toolkit as a second reviewer if needed; the report on a schedule and sent to Slack, email, a tracker or a sheet ([#9](https://github.com/sayonetech/buildstrata/issues/9)).

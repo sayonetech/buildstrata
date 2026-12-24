@@ -57,7 +57,6 @@ GATES = {
     "F2 set": "F2 set",
     "G1 includes GDPR / DPDP or G2 != None": "G1 includes GDPR or G1 includes DPDP or G2 != None",
     "H3 != No": "H3 != No",
-    "M2 != None": "M2 != None",
 }
 
 
