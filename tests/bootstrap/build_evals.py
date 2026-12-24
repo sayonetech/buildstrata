@@ -128,8 +128,6 @@ CLINIC_REST = {  # asked after B7 on both paths (not covered by the architecture
     "K2": "Both",
     "K4": "Daily backups",
     "M1": "Milestones and dates from the estimate (R6) in ROADMAP.md",
-    "M2": "Weekly",
-    "M3": "Slack channel",
     "M4": ["Tasks done", "Estimate vs actual"],
     "M5": "Warn at 20%",
 }

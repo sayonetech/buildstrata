@@ -466,6 +466,21 @@ class ReadyCheckTest(unittest.TestCase):
         self.assertIn("A1: still to ask", problems)
         self.assertIn("A3: PRD pre-fill not confirmed", problems)
 
+    def test_retired_question_ids_are_ignored_not_errors(self):
+        # M2 and M3 were removed (ADR 0008); profiles written before that still check and generate.
+        profile = complete_profile()
+        profile.update({"status": "approved", "approved_by": "Lee", "approved_at": "2026-12-24"})
+        profile["answers"]["M2"] = {"value": "Weekly", "source": "user"}
+        profile["answers"]["M3"] = {"value": "Slack channel", "source": "user"}
+        self.assertEqual(qn.check_profile(REAL, profile, REAL_DEFAULTS), [])
+        self.assertNotIn("M2", qn.confirmed_answers(profile))
+        self.assertTrue(qn.RETIRED_IDS.isdisjoint(q["id"] for q in REAL))
+
+    def test_unknown_ids_that_were_never_questions_still_fail(self):
+        profile = complete_profile()
+        profile["answers"]["ZZ9"] = {"value": "x", "source": "user"}
+        self.assertIn("ZZ9: not a question in the questionnaire", qn.check_profile(REAL, profile, REAL_DEFAULTS))
+
 
 class SummaryTest(unittest.TestCase):
     def test_summary_groups_by_source_and_lists_not_asked(self):

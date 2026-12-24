@@ -83,7 +83,16 @@ In a folder that holds your PRD:
 
 You can also just ask Claude to *propose the architecture for this PRD*.
 
-It asks a few questions about expected load (you can skip them), your budget and the languages your team knows. Then it shows **one** proposal: a diagram, a scored comparison of at least four stacks, each choice with its reason and runner-up, the risks, and what would change the decision. Then you choose:
+It asks a few questions about expected load (you can skip them), your budget and the languages your team knows. Then it shows **one** proposal:
+
+- a diagram, drawn as a system context and as a sequence for the main flow;
+- a scored comparison of at least four stacks, each choice with its reason and runner-up;
+- a coverage table that maps each PRD feature and number to the part that meets it;
+- one likely production failure per part, and what the design does about it;
+- where personal data, tenant checks and secrets live;
+- the risks, and what would change the decision.
+
+Before you see it, the proposal is challenged for anything over-built or missed, by a separate subagent where one is available. Then you choose:
 
 | Choice | What happens |
 |---|---|
@@ -97,6 +106,14 @@ No language is favoured: the stack is picked by comparing the whole pool against
 ### Build features (coming)
 
 Each feature moves through the same steps: spec → decisions on gray areas → plan → build with tests → check in a real browser → review → ship. At the end of every step Buildstrata tells you the next one and the exact command. See [how the workflow works](docs/workflow.md).
+
+### Check progress (coming)
+
+```text
+/buildstrata:report
+```
+
+Shows, in the chat, where each phase stands against the current estimate: tasks done, hours spent, blockers and the next step. Run it when you need it; it reads the project files and the tracker and sends nothing anywhere. Sending it on a schedule to Slack, email or a tracker is planned for later ([#9](https://github.com/sayonetech/buildstrata/issues/9)).
 
 ## Make it yours
 

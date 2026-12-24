@@ -24,8 +24,8 @@ Buildstrata reuses [Superpowers](https://github.com/obra/superpowers) skills for
 | 6 | `verification-before-completion` | Acceptance-criteria tracing, impact check, browser walkthrough per role at desktop and phone widths, security / tenant / a11y checks, AI evals; passed flows become Playwright tests; failures become bug issues | `chrome-verify`, acceptance-criteria-tracer, test-author | `docs/superpowers/verification/YYYY-MM-DD-<feature>.md` | All criteria pass |
 | 7 | `requesting-code-review` | Draft PR, AI review, every finding fixed, then human review (H8). PR body: Summary, Evidence, Merge danger (H9) | code-reviewer agent | PR | Per H8 |
 | 8 | `finishing-a-development-branch` | Fold the spec into living specs, update docs (K1), close issues, log hours; optional retro | `archive`, retro | `docs/system/`, CHANGELOG | A human merges |
-| all | - | Scheduled status report to the PM (M) | `report` | Report | - |
-| all | - | Next step and exact command, from STATE.md and open gates | `next`, `status` | STATE.md | - |
+| all | - | Project report on demand (M): phases, tasks and hours against the current estimate, blockers and the next step, in the chat; nothing is sent anywhere | `report` | Report in the chat | - |
+| all | - | Next step and exact command, from STATE.md and open gates | `next` | STATE.md | - |
 
 **API contract and handoff (step 2c)**, the rules:
 

@@ -381,14 +381,8 @@ answers:
   K4:
     value: Daily backups, 7-day point-in-time restore, restore test each quarter (lose at most 24 h, back in 4 h)
     source: user
-  M2:
-    value: Weekly
-    source: user
   M5:
     value: Warn at 20% over the phase's hours
-    source: user
-  M3:
-    value: Slack channel
     source: user
   M4:
     value:

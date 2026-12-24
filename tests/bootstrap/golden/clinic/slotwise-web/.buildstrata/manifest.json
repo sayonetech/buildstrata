@@ -41,7 +41,7 @@
     "Makefile": "cf862e73883b8f95ec8463b7c3d6a55578cf602e4f97c5927fca865460895e7d",
     "README.md": "bddf3495ee2cf928332f6974a1644c46e5e4a61dbb5a3863da078e92ae7cf803",
     "ROADMAP.md": "b3d08e3ef413f47d24027418bc4a40a8def7e8afec438273ceb9f1c46bcdc7d3",
-    "STATE.md": "64b17610521861ea7fbe4fbd3b722c03e58c419110e1b0cb6d0afe45282ffa95",
+    "STATE.md": "bb4c135bfcc43b00ba0121408c914f9816d3294466fdaebb545895e4483c308f",
     "docs/REQUIREMENTS.md": "f785bd522ab395980b752e3131b3c6f9a21d206eb7ceda770571a3c58712f052",
     "docs/adr/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "docs/adr/0001-architecture-style.md": "499189a382f18f7ac6ac1bfbfd864531183c9ee718dc8d4295ac0d7641193e23",
@@ -62,7 +62,7 @@
     "docs/superpowers/verification/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "docs/system/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "lefthook.yml": "dfb752b568ebbf2fb346ef823ad78c53409f6c5c91e8f865e809b19c96c70d26",
-    "project-profile.yaml": "5faa244c2dbb6f688a39219ee3fae5d1a2f243af219aa9e9f80119af33fb2563",
+    "project-profile.yaml": "c757947f6f51ea1e8f016ded885032f7adee46b3fc1c950ad71f59bb44246176",
     "renovate.json": "ae865168c466a77526f38b942b141bef28e139f95fc6bd55a864120f62194917"
   }
 }
