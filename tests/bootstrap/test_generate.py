@@ -1358,3 +1358,150 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+SKILLS_TPL = ROOT / "templates" / "common" / ".claude" / "skills"
+PROJECT_SKILLS = [
+    "build-feature",
+    "db-migration",
+    "impact-check",
+    "new-adr",
+    "project-conventions",
+    "release-check",
+    "requirements-lifecycle",
+]
+SUPERPOWERS_ORDER = [  # docs/workflow.md, "After setup"
+    "superpowers:brainstorming",
+    "superpowers:writing-plans",
+    "superpowers:subagent-driven-development",
+    "superpowers:test-driven-development",
+    "superpowers:verification-before-completion",
+    "superpowers:requesting-code-review",
+    "superpowers:finishing-a-development-branch",
+]
+
+
+def skill_frontmatter(text: str) -> dict:
+    head, sep, _ = text.partition("\n---\n")
+    if not text.startswith("---\n") or not sep:
+        raise AssertionError("no YAML frontmatter")
+    return yaml.safe_load(head[4:])
+
+
+class ProjectSkillsTest(unittest.TestCase):
+    """The 7 project skills under `.claude/skills/` of every generated repo."""
+
+    def profile(self, **answers) -> dict:
+        """The fixture profile with answers replaced; a value of None removes the answer."""
+        data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
+        for qid, value in answers.items():
+            if value is None:
+                data["answers"].pop(qid, None)
+            else:
+                data["answers"][qid] = {"value": value, "source": "user"}
+        return data
+
+    def skill(self, name: str, **answers) -> str:
+        from render import render
+
+        tpl = SKILLS_TPL / name / "SKILL.md.tmpl"
+        repo = {"name": "slotwise-api", "kind": "backend", "stack": "FastAPI", "path": "slotwise-api"}
+        return render(tpl.read_text(), self.profile(**answers), name=str(tpl), repo=repo)
+
+    def test_project_skills_frontmatter_and_length(self):
+        for repo in REPOS:
+            skills = GOLDEN / repo / ".claude" / "skills"
+            self.assertEqual(sorted(p.name for p in skills.iterdir()), PROJECT_SKILLS, repo)
+            for name in PROJECT_SKILLS:
+                with self.subTest(repo=repo, skill=name):
+                    text = (skills / name / "SKILL.md").read_text()
+                    fm = skill_frontmatter(text)
+                    self.assertEqual(set(fm), {"name", "description"})
+                    self.assertEqual(fm["name"], name)
+                    self.assertTrue(fm["description"].startswith("Use when"), fm["description"])
+                    self.assertLessEqual(len(fm["description"]), 1024)
+                    self.assertLessEqual(len(text.splitlines()), 60)
+                    self.assertNotIn("{{", text)
+
+    def test_every_skill_renders_with_only_the_always_asked_answers_missing(self):
+        gone = dict.fromkeys(
+            ["B2", "D3", "H1", "H1b", "H1c", "H2", "H3", "H4", "H5", "H8", "H9", "H11", "I1", "I2", "I3", "I5", "I6"]
+            + ["J5", "J8", "M6", "N4", "N6", "N7", "N8", "D15"]
+        )
+        for name in PROJECT_SKILLS:
+            with self.subTest(name):
+                text = self.skill(name, **gone)
+                if name == "db-migration":
+                    self.assertEqual(text.strip(), "")
+                    continue
+                fm = skill_frontmatter(text)
+                self.assertEqual(fm["name"], name)
+                self.assertLessEqual(len(text.splitlines()), 60)
+
+    def test_db_migration_only_with_d3_and_uses_n6_n8(self):
+        self.assertEqual(self.skill("db-migration", D3=None).strip(), "")
+        text = self.skill("db-migration")
+        q = questions()
+        self.assertIn(q["N6"]["options"][0], text)
+        self.assertIn(q["N8"]["options"][0], text)
+        self.assertIn("expand", text.lower())
+        self.assertIn("contract", text.lower())
+        self.assertIn("backup", text.lower())
+        bare = self.skill("db-migration", N6=None, N8=None)
+        self.assertNotIn(q["N6"]["options"][0], bare)
+
+    def test_impact_check_follows_j8(self):
+        graph = self.skill("impact-check", J8="code-review-graph")
+        for tool in ("get_impact_radius", "detect_changes"):
+            self.assertIn(tool, graph)
+        for answer in ("None", None):
+            with self.subTest(J8=answer):
+                text = self.skill("impact-check", J8=answer)
+                self.assertNotIn("get_impact_radius", text)
+                self.assertIn("grep", text)
+
+    def test_build_feature_names_the_superpowers_steps_in_workflow_order(self):
+        text = self.skill("build-feature")
+        at = [text.find(s) for s in SUPERPOWERS_ORDER]
+        self.assertNotIn(-1, at, dict(zip(SUPERPOWERS_ORDER, at, strict=True)))
+        self.assertEqual(at, sorted(at))
+        for project_skill in ("requirements-lifecycle", "impact-check", "new-adr", "db-migration"):
+            self.assertIn(project_skill, text)
+        self.assertNotIn("db-migration", self.skill("build-feature", D3=None))
+
+    def test_build_feature_follows_j5(self):
+        options = questions()["J5"]["options"]  # Full ..., Lite for ..., Lite only
+        full, mixed, lite = (self.skill("build-feature", J5=o) for o in options)
+        self.assertNotIn("Lite track", full)
+        self.assertIn("Full flow", full)
+        self.assertIn("Lite track", mixed)
+        self.assertIn("Full flow", mixed)
+        self.assertIn("Lite track", lite)
+        self.assertNotIn("Full flow", lite)
+
+    def test_build_feature_browser_check_follows_h5(self):
+        per_feature = questions()["H5"]["options"][0]
+        self.assertIn("Browser check", self.skill("build-feature", H5=per_feature))
+        for answer in ("No", None):
+            with self.subTest(H5=answer):
+                self.assertNotIn("Browser check", self.skill("build-feature", H5=answer))
+
+    def test_build_feature_points_to_the_api_contract_step_only_with_several_repos(self):
+        b2 = questions()["B2"]["options"]
+        self.assertIn("2c", self.skill("build-feature", B2=b2[1]))
+        self.assertNotIn("2c", self.skill("build-feature", B2=b2[0]))
+
+    def test_release_check_uses_n4_n7_h11_when_set(self):
+        q = questions()
+        text = self.skill("release-check")
+        for qid in ("N4", "N7"):
+            self.assertIn(q[qid]["options"][0], text, qid)
+        self.assertIn(H11_TEXT, text)
+        bare = self.skill("release-check", N4=None, N7=None, H11=None)
+        for gone in (q["N4"]["options"][0], q["N7"]["options"][0], H11_TEXT):
+            self.assertNotIn(gone, bare)
+
+    def test_requirements_lifecycle_prints_m6(self):
+        m6 = questions()["M6"]["options"][0]
+        self.assertIn(m6, self.skill("requirements-lifecycle"))
+        self.assertNotIn(m6, self.skill("requirements-lifecycle", M6=None))

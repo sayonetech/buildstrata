@@ -1,0 +1,48 @@
+---
+name: release-check
+description: Use when preparing, tagging or deploying a release to staging or production, or when asked whether something is ready to ship.
+---
+
+# Release check
+
+Go through every line before a release, and write the result in the release PR or the release notes. Each tick needs evidence (a CI run, a link, a command's output), not memory. A line that cannot be ticked stops the release: say which line and why, and ask the tech lead.
+
+## Before
+
+- [ ] Every requirement in this release is in `docs/requirements/completed/` and has a verification note in `docs/superpowers/verification/`.
+- [ ] CI is green on the exact commit being released.
+{{#if H11 set}}
+- [ ] Every change meets the definition of done: {{H11}}.
+{{/if}}
+- [ ] No review or security finding marked must-fix is open.
+{{#if D3 set}}
+- [ ] Database changes followed `db-migration`: expand then contract, and a backup exists.
+{{/if}}
+{{#if D15 set}}
+- [ ] API changes follow the versioning rule: {{D15}}.
+{{/if}}
+
+## Version and notes
+
+{{#if N7 set and N7 != None}}
+- [ ] Versions and release notes: {{N7}}.
+{{/if}}
+{{#if N7 = Semantic}}
+- [ ] The version bump fits the changes: breaking is major, a feature minor, a fix patch.
+{{/if}}
+- [ ] `CHANGELOG.md` and the release notes describe what changed for users, not commit messages.
+
+## Deploy
+
+{{#if N4 set}}
+- [ ] Deploy flow: {{N4}}. Follow it as written; no manual shortcut.
+{{/if}}
+{{#if N8 set}}
+- [ ] Rollback: {{N8}}. Name the version to roll back to before deploying.
+{{/if}}
+{{#if K6 set or K1 includes Runbooks}}
+- [ ] The runbooks in `docs/runbooks/` match this release.
+{{/if}}
+- [ ] After the deploy, a smoke test on the target environment passed; write down what was checked.
+
+"It's a small release", "we did this last week" and "CI was green yesterday" are not evidence. Run the check.

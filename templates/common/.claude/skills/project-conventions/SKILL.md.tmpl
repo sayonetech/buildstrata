@@ -1,0 +1,60 @@
+---
+name: project-conventions
+description: Use when writing, naming, testing or reviewing code in this repo, or when unsure where a file goes, which command to run or which rule applies.
+---
+
+# Conventions of this repo
+
+This repo holds the {{repo.stack|esc}} part of {{project.name}}. `CLAUDE.md` has the whole project's stack and rules, and wins if this skill disagrees with it; report the gap.
+
+## Commands
+
+- Build, run, test and lint only with commands written in the `Makefile` or in `CLAUDE.md`, "Commands". Run `make setup` once first.
+- A command you need is missing: add a `Makefile` target and its line in `CLAUDE.md` in the same change.
+
+## Where things go
+
+- Requirements: `docs/requirements/{todo,in-progress,completed}/` (skill `requirements-lifecycle`). Decisions: `docs/adr/` (skill `new-adr`).
+- Each feature's spec, plan, research and verification: `docs/superpowers/{specs,plans,research,verification}/YYYY-MM-DD-<topic>.md`.
+- How the system works now: `docs/system/`.
+- Source and test folders: no stack pack sets them yet. Follow the layout already in the repo; the first feature that sets one records it here.
+- Never commit secrets, real personal data or files that can be rebuilt.
+
+{{#if J7 = Full}}
+## Naming, code and tests
+
+- Branching, commits, lint and format, coverage, end-to-end tests, PR description and performance: `CLAUDE.md`, "Conventions".
+{{else}}
+## Naming
+
+{{#if I1 set}}
+- Branching: {{I1}}. Branch names say what the change is: `feat/<ID>-<topic>`, `fix/<ID>-<topic>`.
+{{/if}}
+{{#if I2 set}}
+- Commits: {{I2}}.
+{{/if}}
+- Feature files: `YYYY-MM-DD-<topic>.md`. ADRs: `NNNN-<title>.md`.
+
+## Code and tests
+
+{{#if I3 set}}
+- Lint and format: {{I3}}. Run them before every commit{{#if I9 = Lefthook}}; the pre-commit hook runs them too{{/if}}.
+{{/if}}
+{{#if H1b set}}
+- Web test coverage: {{H1b}}.
+{{/if}}
+{{#if H1c set}}
+- Mobile test coverage: {{H1c}}.
+{{/if}}
+{{#if H3 set}}
+- End-to-end tests: {{H3}}.{{#if H4 set}} Scope: {{H4}}.{{/if}}
+{{/if}}
+{{#if H10 set and H10 != None}}
+- Performance: {{H10}}.
+{{/if}}
+{{#if H9 set}}
+- PR description: {{H9}}. The PR template has the sections.
+{{/if}}
+{{/if}}
+- Test approach, backend coverage, the review rule and the definition of done: `CLAUDE.md`, "How we work".
+- A change is tested by a test that fails without it. Fix a failing test or the code; never skip or loosen a test to get green.
