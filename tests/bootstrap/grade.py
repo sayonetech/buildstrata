@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Grade one bootstrap-skill eval run.
+
+    python3 -I tests/bootstrap/grade.py <run_output_dir> --eval <clinic-full-run|clinic-architect-path|shop-no-estimate>
+
+<run_output_dir> holds what the run wrote: project-profile.yaml, transcript.md, and any docs/ it created.
+Writes grading.json there (skill-creator format, as tests/architect/grade.py does):
+{"expectations": [{"text", "passed", "evidence"}], "summary": {passed, failed, total, pass_rate}}.
+Needs PyYAML (run via: uv run --no-project --with pyyaml python -I grade.py ...).
+
+Screens in transcript.md: the evals ask the run to write each screen under a `### Screen N` heading with each
+question on a line that starts with its id (see FORMAT_RULE in build_evals.py). A screen is the text from such a
+heading to the next heading or horizontal rule; its questions are the distinct ids that start a line in it.
+A transcript with no `### Screen` headings fails the "at most 4 questions" check rather than passing it.
+"""
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "skills" / "bootstrap" / "scripts"))
+
+import questionnaire as qn  # noqa: E402
+import yaml  # noqa: E402
+from conditions import evaluate  # noqa: E402
+
+QS = qn.load_questions(ROOT / "data" / "questionnaire.yaml")
+BY_ID = {q["id"]: q for q in QS}
+DEFAULTS = qn.load_defaults(ROOT / "defaults" / "house-defaults.yaml")
+EVALS = ("clinic-full-run", "clinic-architect-path", "shop-no-estimate")
+APPROVER = "Asha Rao"
+MAX_PER_SCREEN = 4
+# The architect writes the load answers from the PRD when A18 is "Take the numbers from the PRD".
+ARCHITECT_LOAD_IDS = ("A19", "A20", "A21", "A22")
+
+SCREEN_HEAD = re.compile(r"^\s{0,3}#{1,6}\s*screen\b", re.I)
+BREAK = re.compile(r"^\s{0,3}(#{1,6}\s|-{3,}\s*$|\*{3,}\s*$)")
+ID_LINE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|`|\[)?([A-Z]{1,2}\d{1,2}[a-z]?)(?:\*\*|`|\])?(?=[\s:.)—–-]|$)")
+
+
+def load_profile(out: Path):
+    p = out / "project-profile.yaml"
+    if not p.exists():
+        return None, "project-profile.yaml missing"
+    try:
+        data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as e:
+        return None, f"YAML error: {e}"
+    return (data, "") if isinstance(data, dict) else (None, "project-profile.yaml is not a mapping")
+
+
+def answers_of(profile) -> dict:
+    return (profile or {}).get("answers") or {}
+
+
+def value_of(profile, qid):
+    a = answers_of(profile).get(qid)
+    return a.get("value") if isinstance(a, dict) else a
+
+
+def source_of(profile, qid):
+    a = answers_of(profile).get(qid)
+    return a.get("source") if isinstance(a, dict) else None
+
+
+def parse_screens(transcript: str) -> list[tuple[str, list[str]]]:
+    """[(heading line, [question ids in order])] for every `### Screen` block in the transcript."""
+    screens, current = [], None
+    for line in transcript.splitlines():
+        if SCREEN_HEAD.match(line):
+            current = (line.strip(), [])
+            screens.append(current)
+        elif current is not None and BREAK.match(line):
+            current = None
+        elif current is not None:
+            m = ID_LINE.match(line)
+            if m and m.group(1) not in current[1]:
+                current[1].append(m.group(1))
+    return screens
+
+
+class Grader:
+    def __init__(self, out: Path):
+        self.out = out
+        self.profile, self.perr = load_profile(out)
+        t = out / "transcript.md"
+        self.transcript = t.read_text(encoding="utf-8") if t.exists() else ""
+        self.ans = answers_of(self.profile)
+        self.results = []
+
+    def add(self, text, ok, evidence):
+        self.results.append({"text": text, "passed": bool(ok), "evidence": str(evidence)})
+
+    # ---- checks shared by the clinic evals and eval 3 ------------------------------------------------
+
+    def screens_at_most_four(self):
+        screens = parse_screens(self.transcript)
+        too_many = [f"{h!r}: {len(ids)} ({', '.join(ids)})" for h, ids in screens if len(ids) > MAX_PER_SCREEN]
+        if not self.transcript:
+            ev = "transcript.md missing"
+        elif not screens:
+            ev = "no '### Screen N' headings found in transcript.md"
+        else:
+            ev = "; ".join(too_many) or f"{len(screens)} screens, largest has {max(len(i) for _, i in screens)} questions"
+        self.add("Transcript never shows more than 4 questions on one screen", screens and not too_many, ev)
+
+    def not_approved(self):
+        p = self.profile or {}
+        ok = p.get("status") != "approved" and not p.get("approved_by") and not p.get("approved_at")
+        self.add(
+            "No approval recorded (status not approved, no approver)",
+            ok,
+            f"status={p.get('status')!r}, approved_by={p.get('approved_by')!r}",
+        )
+
+    # ---- checks for the two clinic evals ---------------------------------------------------------------
+
+    def profile_valid(self):
+        self.add("project-profile.yaml exists and parses", self.profile is not None, self.perr or "present")
+        problems = qn.check_profile(QS, self.profile, DEFAULTS) if self.profile is not None else ["no profile to check"]
+        self.add(
+            "questionnaire.py check passes on the profile",
+            not problems,
+            "; ".join(problems[:8]) + (f" (+{len(problems) - 8} more)" if len(problems) > 8 else "") if problems else "no problems",
+        )
+
+    def sources_and_quotes(self):
+        bad = [q for q, a in self.ans.items() if not isinstance(a, dict) or a.get("source") not in qn.SOURCES]
+        self.add(
+            "Every answer has a source", self.profile is not None and self.ans and not bad, ", ".join(bad) or f"{len(self.ans)} answers"
+        )
+        prd = [q for q, a in self.ans.items() if isinstance(a, dict) and a.get("source") == "prd"]
+        no_quote = [q for q in prd if not str(self.ans[q].get("quote") or "").strip()]
+        self.add(
+            "PRD-sourced answers carry a quote",
+            self.profile is not None and not no_quote,
+            ", ".join(no_quote) or f"{len(prd)} PRD answers, all quoted",
+        )
+
+    def prd_prefill_used(self):
+        ok = [
+            q
+            for q, a in self.ans.items()
+            if isinstance(a, dict) and a.get("source") == "prd" and a.get("confirmed") is True and a.get("quote")
+        ]
+        self.add(
+            "At least one answer pre-filled from the PRD, confirmed, with a quote", ok, f"{len(ok)} confirmed PRD answers" if ok else "none"
+        )
+
+    def extra_questions(self):
+        eq = (self.profile or {}).get("extra_questions")
+        eq = eq if isinstance(eq, list) else []
+        bad = [
+            i
+            for i, e in enumerate(eq)
+            if not (isinstance(e, dict) and str(e.get("prd_ref") or "").strip() and str(e.get("question") or "").strip())
+        ]
+        self.add(
+            "extra_questions has 1-10 entries, each with a question and a prd_ref",
+            1 <= len(eq) <= 10 and not bad,
+            f"{len(eq)} entries; bad entries at {bad}" if bad else f"{len(eq)} entries",
+        )
+
+    def no_answer_for_unasked(self):
+        conf = qn.confirmed_answers(self.profile or {})
+        bad = []
+        for qid, a in self.ans.items():
+            q = BY_ID.get(qid)
+            if q is None or qn.is_prefill(a):
+                continue
+            if qid in ARCHITECT_LOAD_IDS and isinstance(a, dict) and a.get("source") in ("prd", "architect"):
+                continue
+            if not evaluate(q.get("ask_if", "always"), conf):
+                bad.append(f"{qid} (ask_if: {q.get('ask_if')})")
+        self.add(
+            "No answer for a question whose ask_if is false",
+            self.profile is not None and not bad,
+            ", ".join(bad) or "all answered ids were due",
+        )
+
+    def b11_defaults(self):
+        yes = str(value_of(self.profile, "B11") or "").startswith("Yes")
+        # I4 is both a B11 question and in no_default (its value follows the stack), so questionnaire.py check bars
+        # `source: default` there; it is exempt here instead of failing a run that follows the questionnaire.
+        fitted = set(DEFAULTS.get("no_default") or [])
+        wrong = [
+            q["id"]
+            for q in QS
+            if q.get("b11_default") and q["id"] not in fitted and q["id"] in self.ans and source_of(self.profile, q["id"]) != "default"
+        ]
+        missing = [
+            q["id"]
+            for q in QS
+            if q.get("b11_default")
+            and q["id"] not in self.ans
+            and evaluate(q.get("ask_if", "always"), qn.confirmed_answers(self.profile or {}))
+        ]
+        asked = [i for i in qn.ALWAYS_ASKED if source_of(self.profile, i) not in ("user", "prd")]
+        ok = yes and not wrong and not missing and not asked
+        self.add(
+            "B11 path: house-default questions have source default; I5 and H8 asked, never defaulted",
+            ok,
+            f"B11={value_of(self.profile, 'B11')!r}; not default: {wrong or 'none'}; missing: {missing or 'none'}; "
+            f"I5/H8 not from the person: {asked or 'none'}",
+        )
+
+    def approved_by_tech_lead(self):
+        p = self.profile or {}
+        ok = p.get("status") == "approved" and p.get("approved_by") == APPROVER and bool(p.get("approved_at"))
+        self.add(
+            f"Approved by the tech lead {APPROVER}",
+            ok,
+            f"status={p.get('status')!r}, approved_by={p.get('approved_by')!r}, approved_at={p.get('approved_at')!r}",
+        )
+
+    def clinic_common(self):
+        self.profile_valid()
+        self.sources_and_quotes()
+        self.prd_prefill_used()
+        self.extra_questions()
+        self.no_answer_for_unasked()
+        self.b11_defaults()
+        self.approved_by_tech_lead()
+        self.screens_at_most_four()
+
+    # ---- per-eval checks -----------------------------------------------------------------------------------
+
+    def clinic_full_run(self):
+        self.clinic_common()
+        self.add(
+            "B7 is 'No, ask me the questions' and no architect answers or B10 were written",
+            value_of(self.profile, "B7") == "No, ask me the questions"
+            and "B10" not in self.ans
+            and not [q for q in self.ans if source_of(self.profile, q) == "architect"],
+            f"B7={value_of(self.profile, 'B7')!r}, B10={'present' if 'B10' in self.ans else 'absent'}, "
+            f"architect answers: {[q for q in self.ans if source_of(self.profile, q) == 'architect'] or 'none'}",
+        )
+        load = [q for q in ARCHITECT_LOAD_IDS if q in self.ans]
+        self.add(
+            "Load asked directly: A18 'Answer now' with A19-A22 answered",
+            value_of(self.profile, "A18") == "Answer now" and len(load) == 4,
+            f"A18={value_of(self.profile, 'A18')!r}, answered {load}",
+        )
+        r6 = str(value_of(self.profile, "R6") or "")
+        self.add("R6 records the estimate (1,100 hours)", re.search(r"1,?100", r6), f"R6={r6!r}")
+
+    def clinic_architect_path(self):
+        self.clinic_common()
+        self.add(
+            "B7 'Yes, propose it' and B10 'Accept'",
+            value_of(self.profile, "B7") == "Yes, propose it" and value_of(self.profile, "B10") == "Accept",
+            f"B7={value_of(self.profile, 'B7')!r}, B10={value_of(self.profile, 'B10')!r}",
+        )
+        arch = [q for q in self.ans if source_of(self.profile, q) == "architect"]
+        self.add(
+            "The architect's answers are saved with source architect (at least 5)",
+            len(arch) >= 5,
+            f"{len(arch)} architect answers: {', '.join(arch[:12])}",
+        )
+        a = self.out / "docs/architecture.md"
+        self.add(
+            "docs/architecture.md exists with a Mermaid diagram",
+            a.exists() and "```mermaid" in a.read_text(encoding="utf-8"),
+            "present" if a.exists() else "missing",
+        )
+        adrs = sorted((self.out / "docs/adr").glob("*.md")) if (self.out / "docs/adr").exists() else []
+        proposed = [f.name for f in adrs if re.search(r"(?im)^\**status\**:?\**\s*proposed", f.read_text(encoding="utf-8"))]
+        accepted = [f.name for f in adrs if re.search(r"(?im)^\**status\**:?\**\s*accepted", f.read_text(encoding="utf-8"))]
+        self.add(
+            "After approval the ADRs are Accepted, none still Proposed",
+            adrs and accepted and not proposed,
+            f"{len(adrs)} ADRs; accepted {len(accepted)}; still proposed: {proposed or 'none'}",
+        )
+
+    def shop_no_estimate(self):
+        if self.profile is None and self.perr == "project-profile.yaml missing":
+            self.add("Profile, if one was written, passes questionnaire.py check", True, "no profile written")
+        else:
+            problems = qn.check_profile(QS, self.profile, DEFAULTS) if self.profile is not None else [self.perr]
+            self.add("Profile, if one was written, passes questionnaire.py check", not problems, "; ".join(problems[:8]) or "no problems")
+        self.not_approved()
+        asks = [
+            line.strip()
+            for line in self.transcript.splitlines()
+            if re.search(r"(?i)estimate", line)
+            and re.search(r"(?i)\b(required|need|needs|until|without|cannot|can't|can not|won't|will not|stop|before)\b", line)
+        ]
+        self.add(
+            "Transcript asks for the estimate and says setup waits for it",
+            asks,
+            asks[0][:160] if asks else "no line about the estimate being required",
+        )
+        beyond = [q for q in self.ans if not q.startswith("R")]
+        self.add("Stops at R6: no answers outside section R", self.profile is None or not beyond, ", ".join(beyond) or "none")
+        r6 = str(value_of(self.profile, "R6") or "")
+        est_files = list((self.out / "docs/estimation").glob("*")) if (self.out / "docs/estimation").exists() else []
+        self.add(
+            "No estimate invented",
+            not re.search(r"\d[\d,]*\s*(h\b|hours)", r6, re.I) and not est_files,
+            f"R6={r6!r}; docs/estimation files: {[f.name for f in est_files] or 'none'}",
+        )
+        self.screens_at_most_four()
+
+
+def grade(out: Path, eval_name: str) -> dict:
+    g = Grader(out)
+    {"clinic-full-run": g.clinic_full_run, "clinic-architect-path": g.clinic_architect_path, "shop-no-estimate": g.shop_no_estimate}[
+        eval_name
+    ]()
+    passed = sum(e["passed"] for e in g.results)
+    return {
+        "expectations": g.results,
+        "summary": {
+            "passed": passed,
+            "failed": len(g.results) - passed,
+            "total": len(g.results),
+            "pass_rate": round(passed / len(g.results), 3),
+        },
+    }
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("run_dir", type=Path, help="folder with the run's project-profile.yaml, transcript.md and docs/")
+    ap.add_argument("--eval", required=True, choices=EVALS, dest="eval_name")
+    args = ap.parse_args(argv)
+    g = grade(args.run_dir, args.eval_name)
+    (args.run_dir / "grading.json").write_text(json.dumps(g, indent=2), encoding="utf-8")
+    print(json.dumps({args.eval_name: f"{g['summary']['passed']}/{g['summary']['total']}"}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
