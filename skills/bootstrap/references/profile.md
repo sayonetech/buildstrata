@@ -1,0 +1,82 @@
+# project-profile.yaml: what bootstrap writes
+
+The format is the one `buildstrata:architect` writes (`../../architect/references/output.md`), plus the keys below. Write the file after every screen, before calling `questionnaire.py next` again: the engine reads only the file.
+
+```yaml
+status: draft                    # draft | approved
+approved_by: null                # set at approval (Step 8)
+approved_at: null                # ISO 8601 date and time, UTC
+project: {name: "<A1>", slug: "<kebab-case of A1>"}   # set at approval
+answers:
+  R2: {value: "docs/requirements/source/prd.pdf", source: user}
+  R6: {value: "docs/estimation/estimate.xlsx: 1,250 hours, team of 5", source: user}
+  A3: {value: "SaaS web app", source: prd, quote: "<the PRD sentence used>", confirmed: true}
+  A9: {value: ["India", "EU"], source: user}           # multi-select answers are lists
+  D7: {value: "Other", other: "<what the person typed>", source: user}
+  N1: {value: "GitHub Actions", source: default}
+extra_questions:                 # R5: the follow-ups asked, at most 10
+  - {question: "...", answer: "...", prd_ref: "4.2 Offline billing"}
+open_questions: ["..."]          # follow-ups past the 10th, for the first spec
+repos:                           # derived at approval (below), shown in the summary first
+  - {name: "<slug>-api", kind: backend, stack: "<D1/D2 option>", path: "<slug>-api"}
+```
+
+## Values
+
+- `value` is option text copied exactly from `../../data/questionnaire.yaml`. Anything else is `value: "Other"` with the typed text in `other`. Text questions hold the person's words.
+- Multi-select answers are lists, even with one item.
+- Never write an answer for a question whose `ask_if` is false, and never one the person did not give, confirm or accept as a default.
+
+## Sources
+
+| source | When |
+|---|---|
+| `user` | The person chose or typed it, including changing a pre-fill or a default |
+| `prd` | A PRD pre-fill: always with `quote` (the sentence used) and `confirmed` |
+| `architect` | Written by `buildstrata:architect`; bootstrap leaves these alone unless the person changes them |
+| `default` | Written from the `b11` block because B11 = "Yes, use the defaults" |
+
+## Pre-fills (R3 = "Yes, pre-fill and I confirm")
+
+1. Claude reads the PRD and, for each question the PRD settles, writes `{value, source: prd, quote, confirmed: false}`. The quote is the PRD's own sentence, copied. Unconfirmed pre-fills do not drive any `ask_if`, so they cannot open or close sections by themselves.
+2. The engine returns the question with `prefill` and `quote` on its normal screen. Confirmed: set `confirmed: true`. Another option chosen: write it as `source: user` and drop `quote` and `confirmed`.
+3. Before the summary, delete pre-fills still unconfirmed: their question never became due.
+
+Pre-fill only questions whose `prefill` field in the questionnaire is "Yes" or "Partly". Never section R, and never a question marked "No (always ask)" (A18, B7-B12, H8, I4, I5 and others).
+
+## Follow-ups (R5)
+
+R5 counts as answered once `extra_questions` is a non-empty list. Each entry holds `question`, `answer` (option text as shown, or what was typed) and `prd_ref` (the PRD section). At most 10 entries; every further follow-up goes to `open_questions` as one line naming its PRD section.
+
+## House defaults (B11 = "Yes, use the defaults")
+
+Write once `next` returns `{"done": true}`, because the fitting rules need answers from later sections. If the architect already wrote the block (its Step 8), only re-fit the ids whose fitting answers changed since.
+
+For every key in the `b11` block of `../../defaults/house-defaults.yaml` whose question's `ask_if` is true on the confirmed answers:
+
+- skip I5, H8 and every `no_default` id (today I4): they are asked, never defaulted;
+- skip ids already answered by the person, the PRD or the architect;
+- write `{value: <default>, source: default}`, fitted by the `b11_fitting` rules.
+
+Applying the fitting rules:
+
+| Rule says | Write |
+|---|---|
+| "Leave out" an id whose `ask_if` is false (H1b and H5 without a web frontend, H1c without a mobile app, H4 when H3 = "No", H6 when B4 is left out) | nothing |
+| "Leave out" an id whose `ask_if` is still true (H1b with server-rendered pages, C6 = "SSR") | the option that says so: H1b "Not mandated" |
+| H6 when B4 is not REST ("GraphQL", "gRPC", "tRPC") | H6 "None" |
+| No UI at all | H3 "No"; N2 without "E2E (Playwright) smoke" |
+| I3 | the default value, with the actual formatter and linter of the chosen stack in `other` |
+| I7 | the option that holds the real team size (from R6, R8 or the estimate) |
+| J3 | the list of agent names from `../../agents/catalog.yaml` whose `generated_when` matches the profile, only names that are J3 options; never the rule sentence. An unanswered id in a condition makes it false, as in the engine |
+
+Every value written must be an option of its question: run `questionnaire.py check` after writing.
+
+## Approval (Step 8)
+
+- `status: approved`, `approved_by` (the name the person types; offer `git config user.name` as the suggestion), `approved_at` (now, ISO 8601 UTC).
+- `project: {name: <A1 value>, slug: <slug>}`. Slug: A1 lower-cased, accents reduced to plain ASCII letters, every run of other characters turned into one `-`, no `-` at either end ("SlotWise" gives `slotwise`, "Café Orders 2" gives `cafe-orders-2`).
+- `repos`, from B2 and the gates: "Single repo (monorepo)" gives one repo `<slug>` with `apps/<kind>` folders; "Multi-repo (FE, BE, mobile, infra)" gives one repo per part present: backend `<slug>-api`, web `<slug>-web` if C1 = "Yes", mobile `<slug>-mobile` if E1 = "Yes", infra `<slug>-infra` if F1 is not "Manual (console)"; "Hybrid (apps monorepo + separate infra)" gives one apps repo `<slug>` plus `<slug>-infra`. `stack` is the option text that names the part's stack (D2, C2, E2, F1). Shown in the summary; the person may change names before approving.
+- In the workspace's `docs/adr/`, every ADR whose status line says `Proposed` (`Status: Proposed`, `**Status:** Proposed`, or `Proposed` under a `## Status` heading) gets `Accepted` instead. Nothing else in the ADR changes.
+
+"Not yet: save the draft" changes nothing: `status` stays `draft`.

@@ -117,7 +117,7 @@ Write the three outputs described in `references/output.md`: `project-profile.ya
 
 ## Step 8: Offer house defaults (B11)
 
-Ask B11 with "Yes, use the defaults" first, marked (Recommended). On Yes, write the `b11` block from `house-defaults.yaml` with source `default`, fitted by its `b11_fitting` rules. Never write I5 or H8.
+In a bootstrap run where the proposal was discarded, skip this step: `buildstrata:bootstrap` asks B11 itself. Otherwise ask B11 with "Yes, use the defaults" first, marked (Recommended). On Yes, write the `b11` block from `house-defaults.yaml` with source `default`, fitted by its `b11_fitting` rules. Never write I5 or H8.
 
 Finish with: files written; how many questions the architecture and the house defaults answered; what is still assumed; that the tech lead approves the profile. In a bootstrap run, hand back to the questionnaire, which skips every id now in `answers`.
 

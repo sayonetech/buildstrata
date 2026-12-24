@@ -1,0 +1,1 @@
+We only need the architecture decided for now, not the full project setup: which backend framework, database and hosting fit a booking app for about 2,000 users?
