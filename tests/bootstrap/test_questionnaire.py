@@ -218,3 +218,159 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def check(profile):
+    return qn.check_profile(REAL, profile, REAL_DEFAULTS)
+
+
+def mention(problems, qid):
+    return [p for p in problems if qid in p]
+
+
+class CheckProfileTest(unittest.TestCase):
+    def test_good_profile_passes(self):
+        self.assertEqual(check(qn.load_yaml_file(FIXTURES / "profile-good.yaml")), [])
+
+    def test_free_text_value_fails_with_allowed_options(self):
+        problems = check(ans("D3", "Postgres"))
+        hit = mention(problems, "D3")
+        self.assertTrue(hit, problems)
+        self.assertIn("PostgreSQL", hit[0])
+
+    def test_default_on_no_default_id_fails(self):
+        p = {"answers": {"D1": {"value": "Go", "source": "default"}}}
+        self.assertTrue(mention(check(p), "D1"))
+
+    def test_default_on_i5_and_h8_fails(self):
+        p = {"answers": {"I5": {"value": "Linear", "source": "default"}, "H8": {"value": "2 human approvals", "source": "default"}}}
+        problems = check(p)
+        self.assertTrue(mention(problems, "I5"))
+        self.assertTrue(mention(problems, "H8"))
+
+    def test_default_on_other_ids_is_fine(self):
+        p = {"answers": {"D3": {"value": "PostgreSQL", "source": "default"}}}
+        self.assertEqual(check(p), [])
+
+    def test_approved_needs_who_and_when(self):
+        problems = check({"status": "approved", "answers": {}})
+        self.assertTrue(any("approved_by" in x for x in problems), problems)
+        self.assertTrue(any("approved_at" in x for x in problems), problems)
+        ok = check({"status": "approved", "approved_by": "Lee", "approved_at": "2026-12-24", "answers": {}})
+        self.assertEqual(ok, [])
+
+    def test_bad_status_and_source_fail(self):
+        self.assertTrue(check({"status": "final", "answers": {}}))
+        self.assertTrue(mention(check({"answers": {"D3": {"value": "PostgreSQL", "source": "guess"}}}), "D3"))
+
+    def test_unknown_id_fails(self):
+        self.assertTrue(mention(check(ans("ZZ99", "x")), "ZZ99"))
+
+    def test_single_must_be_string_and_multi_must_be_list(self):
+        multi = next(q for q in REAL if q["type"] == "multi")
+        single = next(q for q in REAL if q["type"] == "single" and q["id"] != "B11")
+        self.assertTrue(mention(check(ans(single["id"], [single["options"][0]])), single["id"]))
+        self.assertTrue(mention(check(ans(multi["id"], multi["options"][0])), multi["id"]))
+        self.assertEqual(check(ans(multi["id"], [multi["options"][0]])), [])
+
+    def test_other_needs_text(self):
+        bad = {"answers": {"D3": {"value": "Other", "source": "user"}}}
+        good = {"answers": {"D3": {"value": "Other", "other": "CockroachDB", "source": "user"}}}
+        self.assertTrue(mention(check(bad), "D3"))
+        self.assertEqual(check(good), [])
+
+    def test_text_question_takes_any_nonempty_string(self):
+        self.assertEqual(check(ans("A1", "Acme portal")), [])
+        self.assertTrue(mention(check(ans("A1", "  ")), "A1"))
+
+    def test_b11_yes_needs_its_answers(self):
+        profile = ans("R1", "No, write them now (grill-me / to-prd)", "B11", "Yes, use the defaults")
+        problems = check(profile)
+        needed = [
+            q["id"]
+            for q in REAL
+            if q.get("b11_default")
+            and q["id"] not in ("I5", "H8")
+            and qn.evaluate(q.get("ask_if", "always"), qn.confirmed_answers(profile))
+        ]
+        self.assertTrue(needed)
+        for qid in needed:
+            self.assertTrue(mention(problems, qid), qid)
+        self.assertFalse(mention(problems, "I5"))
+        self.assertFalse(mention(problems, "H8"))
+
+    def test_b11_yes_passes_when_all_answered(self):
+        profile = ans("R1", "No, write them now (grill-me / to-prd)", "B11", "Yes, use the defaults")
+        for q in REAL:
+            if (
+                q.get("b11_default")
+                and q["id"] not in ("I5", "H8")
+                and qn.evaluate(q.get("ask_if", "always"), qn.confirmed_answers(profile))
+            ):
+                profile["answers"][q["id"]] = {"value": q["default"] if q["type"] != "multi" else [q["options"][0]], "source": "default"}
+        self.assertEqual([p for p in check(profile) if "B11" in p], [])
+
+
+class SummaryTest(unittest.TestCase):
+    def test_summary_groups_by_source_and_lists_not_asked(self):
+        profile = {
+            "answers": {
+                "A1": {"value": "Acme portal", "source": "user"},
+                "D3": {"value": "PostgreSQL", "source": "architect"},
+                "R1": {"value": "No, write them now (grill-me / to-prd)", "source": "prd", "confirmed": True},
+                "I5": {"value": "Linear", "source": "default"},
+            }
+        }
+        s = qn.summary(REAL, profile, REAL_DEFAULTS)
+        self.assertEqual(set(s), {"you", "prd", "architect", "default", "not_asked", "unanswered_due"})
+        self.assertEqual([e["id"] for e in s["you"]], ["A1"])
+        self.assertEqual(s["you"][0]["value"], "Acme portal")
+        self.assertIn("question", s["you"][0])
+        self.assertEqual([e["id"] for e in s["architect"]], ["D3"])
+        self.assertEqual([e["id"] for e in s["prd"]], ["R1"])
+        self.assertEqual([e["id"] for e in s["default"]], ["I5"])
+        never = [q["id"] for q in REAL if q.get("ask_if") == "never"]
+        self.assertEqual([e["id"] for e in s["not_asked"]], never)
+        self.assertTrue(s["unanswered_due"])
+        self.assertNotIn("A1", s["unanswered_due"])
+
+    def test_not_asked_value_falls_back_to_default_then_house_unasked(self):
+        s = qn.summary(REAL, {}, REAL_DEFAULTS)
+        by_id = {e["id"]: e["value"] for e in s["not_asked"]}
+        for q in REAL:
+            if q.get("ask_if") != "never":
+                continue
+            expected = q.get("default") or REAL_DEFAULTS["unasked"].get(q["id"])
+            self.assertEqual(by_id[q["id"]], expected, q["id"])
+
+    def test_not_asked_prefers_profile_value(self):
+        qid = next(q["id"] for q in REAL if q.get("ask_if") == "never")
+        s = qn.summary(REAL, ans(qid, "custom"), REAL_DEFAULTS)
+        self.assertEqual({e["id"]: e["value"] for e in s["not_asked"]}[qid], "custom")
+
+
+class CheckSummaryCliTest(unittest.TestCase):
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, "-I", str(SCRIPTS / "questionnaire.py"), *args], capture_output=True, text=True)
+
+    def test_check_good_exits_zero(self):
+        r = self.run_cli("check", "--profile", str(FIXTURES / "profile-good.yaml"))
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
+    def test_check_bad_exits_one_and_prints_problems(self):
+        r = self.run_cli("check", "--profile", str(FIXTURES / "profile-bad.yaml"))
+        self.assertEqual(r.returncode, 1)
+        for qid in ("D3", "D1", "ZZ99", "approved_by"):
+            self.assertIn(qid, r.stdout)
+
+    def test_summary_text_and_json(self):
+        good = str(FIXTURES / "profile-good.yaml")
+        r = self.run_cli("summary", "--profile", good)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for head in ("You", "From the PRD", "From the architect", "House defaults", "Defaults, not asked"):
+            self.assertIn(head, r.stdout)
+        j = json.loads(self.run_cli("summary", "--profile", good, "--json").stdout)
+        self.assertEqual([e["id"] for e in j["architect"]], ["D1", "D3"])

@@ -4,6 +4,7 @@
     python3 -I questionnaire.py next --profile project-profile.yaml [--questionnaire Q.yaml] [--defaults D.yaml]
 
 `next` prints one JSON object: the next screen of questions, `{"action": "architect"}`, or `{"done": true}`.
+`check` prints one problem per line (exit 1 if any). `summary` prints the profile grouped by who answered.
 """
 
 from __future__ import annotations
@@ -138,6 +139,136 @@ def cmd_next(args) -> int:
     return 0
 
 
+SOURCES = ("user", "prd", "architect", "default")
+STATUSES = ("draft", "approved")
+ALWAYS_ASKED = ("I5", "H8")
+
+
+def _check_value(q: dict, answer: dict) -> list[str]:
+    qid, value = q["id"], answer.get("value")
+    kind = q["type"]
+    options = list(q.get("options") or [])
+    if kind == "multi":
+        if not isinstance(value, list) or not value:
+            return [f"{qid}: a multi-choice answer must be a non-empty list"]
+        values = value
+    else:
+        if not isinstance(value, str) or not value.strip():
+            return [f"{qid}: the answer must be a non-empty string"]
+        values = [value]
+    if not options:
+        return [f"{qid}: every text value must be a non-empty string"] if not all(isinstance(v, str) and v.strip() for v in values) else []
+    problems = []
+    for v in values:
+        if v == "Other":
+            if not str(answer.get("other") or "").strip():
+                problems.append(f"{qid}: 'Other' needs the typed text in `other`")
+        elif v not in options:
+            problems.append(f"{qid}: {v!r} is not an option; allowed: " + " | ".join(options))
+    return problems
+
+
+def check_profile(qs: list[dict], profile: dict, defaults: dict) -> list[str]:
+    """Problems with a profile, one message each; empty when valid."""
+    by_id = {q["id"]: q for q in qs}
+    no_default = set(defaults.get("no_default") or []) | set(ALWAYS_ASKED)
+    problems = []
+    for qid, answer in _answers(profile).items():
+        q = by_id.get(qid)
+        if q is None:
+            problems.append(f"{qid}: not a question in the questionnaire")
+            continue
+        if not isinstance(answer, dict):
+            problems.append(f"{qid}: the answer must be a mapping with `value` and `source`")
+            continue
+        source = answer.get("source")
+        if source not in SOURCES:
+            problems.append(f"{qid}: source {source!r} must be one of " + " | ".join(SOURCES))
+        elif source == "default" and qid in no_default:
+            problems.append(f"{qid}: source `default` is not allowed here; this question is always asked")
+        problems.extend(_check_value(q, answer))
+    status = (profile or {}).get("status")
+    if status is not None and status not in STATUSES:
+        problems.append(f"status: {status!r} must be one of " + " | ".join(STATUSES))
+    if status == "approved":
+        for key in ("approved_by", "approved_at"):
+            if not (profile or {}).get(key):
+                problems.append(f"{key}: required when status is approved")
+    answers = confirmed_answers(profile)
+    if evaluate("B11 = Yes", answers):
+        for q in qs:
+            if (
+                q.get("b11_default")
+                and q["id"] not in ALWAYS_ASKED
+                and evaluate(q.get("ask_if", "always"), answers)
+                and q["id"] not in answers
+            ):
+                problems.append(f"{q['id']}: B11 is Yes, so this house-default question needs an answer (source: default)")
+    return problems
+
+
+def summary(qs: list[dict], profile: dict, defaults: dict) -> dict:
+    """The profile grouped by who answered, plus what is never asked and what is still due."""
+    answers = _answers(profile)
+    by_id = {q["id"]: q for q in qs}
+    out = {"you": [], "prd": [], "architect": [], "default": [], "not_asked": [], "unanswered_due": []}
+    group = {"user": "you", "prd": "prd", "architect": "architect", "default": "default"}
+
+    def entry(qid, value):
+        return {"id": qid, "question": by_id[qid]["question"], "value": value}
+
+    for q in qs:
+        answer = answers.get(q["id"])
+        if isinstance(answer, dict) and answer.get("source") in group:
+            out[group[answer["source"]]].append(entry(q["id"], answer.get("value")))
+    unasked = defaults.get("unasked") or {}
+    for q in qs:
+        if q.get("ask_if") == "never":
+            answer = answers.get(q["id"])
+            value = answer.get("value") if isinstance(answer, dict) else None
+            if value is None:
+                value = q.get("default") or unasked.get(q["id"])
+            out["not_asked"].append(entry(q["id"], value))
+    out["unanswered_due"] = [q["id"] for q in due_questions(qs, profile)]
+    return out
+
+
+SUMMARY_HEADINGS = (
+    ("you", "You"),
+    ("prd", "From the PRD"),
+    ("architect", "From the architect"),
+    ("default", "House defaults"),
+    ("not_asked", "Defaults, not asked"),
+)
+
+
+def format_summary(data: dict) -> str:
+    lines = []
+    for key, heading in SUMMARY_HEADINGS:
+        lines.append(f"{heading}:")
+        for e in data[key]:
+            value = ", ".join(e["value"]) if isinstance(e["value"], list) else e["value"]
+            lines.append(f"  {e['id']} {e['question']}: {value}")
+        if not data[key]:
+            lines.append("  (none)")
+    if data["unanswered_due"]:
+        lines.append("Still to ask: " + ", ".join(data["unanswered_due"]))
+    return "\n".join(lines)
+
+
+def cmd_check(args) -> int:
+    problems = check_profile(load_questions(args.questionnaire), load_yaml_file(args.profile), load_defaults(args.defaults))
+    for p in problems:
+        print(p)
+    return 1 if problems else 0
+
+
+def cmd_summary(args) -> int:
+    data = summary(load_questions(args.questionnaire), load_yaml_file(args.profile), load_defaults(args.defaults))
+    print(json.dumps(data, ensure_ascii=False) if args.json else format_summary(data))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Buildstrata questionnaire engine")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -146,6 +277,17 @@ def build_parser() -> argparse.ArgumentParser:
     nxt.add_argument("--questionnaire", default=str(DEFAULT_QUESTIONNAIRE))
     nxt.add_argument("--defaults", default=str(DEFAULT_DEFAULTS))
     nxt.set_defaults(func=cmd_next)
+    for name, func, help_ in (
+        ("check", cmd_check, "print problems with a profile, one per line; exit 1 if any"),
+        ("summary", cmd_summary, "print the profile grouped by who answered"),
+    ):
+        sp = sub.add_parser(name, help=help_)
+        sp.add_argument("--profile", required=True, help="path to project-profile.yaml (missing = empty profile)")
+        sp.add_argument("--questionnaire", default=str(DEFAULT_QUESTIONNAIRE))
+        sp.add_argument("--defaults", default=str(DEFAULT_DEFAULTS))
+        if name == "summary":
+            sp.add_argument("--json", action="store_true", help="print JSON instead of a readable list")
+        sp.set_defaults(func=func)
     return parser
 
 
