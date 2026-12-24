@@ -1,0 +1,1 @@
+I've put the PRD for our tool-rental marketplace in docs/requirements/prd.md. Before anyone writes code, propose the architecture and tech stack for it.

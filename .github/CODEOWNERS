@@ -1,0 +1,7 @@
+# Maintainers review everything. Move to a team (@sayonetech/buildstrata-maintainers) once there is more than one maintainer.
+*                       @renjithraj2005
+
+# Changes here affect every generated project; two maintainers should look.
+/defaults/              @renjithraj2005
+/data/                  @renjithraj2005
+/.github/               @renjithraj2005

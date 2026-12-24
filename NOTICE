@@ -1,0 +1,9 @@
+Buildstrata
+Copyright 2026 SayOne Technologies (https://www.sayonetech.com)
+and the Buildstrata contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Buildstrata does not bundle third-party plugins or skills. Its installer
+fetches them from their own sources, under their own licenses.
+See ACKNOWLEDGMENTS.md for the projects Buildstrata builds on.

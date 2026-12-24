@@ -1,0 +1,32 @@
+{
+  "skill_name": "architect",
+  "evals": [
+    {
+      "id": 1,
+      "name": "rental-marketplace-accept",
+      "prompt": "You are acting as Claude Code in a brand-new, empty project folder. The developer cannot click buttons in this run, so they have pre-answered every question below. Wherever the skill tells you to ask something, use these answers instead (and do not invent answers the developer did not give; if the skill would ask something not listed, choose what the skill says to do when there is no answer, and note it). Show every screen you would have shown, and the proposal, in transcript.md.\n\nPRD: docs/requirements/prd.md\nPre-answers: A3 SaaS web app; A4 1k-100k; A5 Single tenant; A12 Standalone (our own web / mobile app); A9 India; F9 India; G1 None; G2 Basic PII (name, email); What do we build: Web frontend only (no mobile app, no API for others); AI1 None; R6 I have one: 1,400 hours, team of 4. A18 Take the numbers from the PRD. B7 Yes, propose it. B8 None. B9 $100-500. B12 Python and TypeScript. B10: Accept. B11: Yes, use the defaults.\n\nPropose the architecture for this PRD.",
+      "expected_output": "One proposal with a scored comparison of 4+ stacks in 4+ languages, accepted; draft project-profile.yaml with exact option text, docs/architecture.md with Mermaid, Proposed ADRs; house defaults applied.",
+      "files": [
+        "fixtures/rental-prd.md"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "telemetry-machine-traffic-edit",
+      "prompt": "You are acting as Claude Code in a brand-new, empty project folder. The developer cannot click buttons in this run, so they have pre-answered every question below. Wherever the skill tells you to ask something, use these answers instead (and do not invent answers the developer did not give; if the skill would ask something not listed, choose what the skill says to do when there is no answer, and note it). Show every screen you would have shown, and the proposal, in transcript.md.\n\nPRD: docs/requirements/prd.md\nPre-answers: A3 API / platform service; A4 1k-100k; A5 Multi-tenant (shared DB, tenant id); A12 Standalone (our own web / mobile app); A9 EU and UK; F9 EU; G1 GDPR; G2 Basic PII (name, email); What do we build: Web frontend and Mobile app; AI1 None; R6 Not yet. A18 Take the numbers from the PRD. B7 Yes. B8 AWS (client insists). B9 $500-2,000. B12 No constraint, choose the best. B10 first answer: Edit a part -> Mobile -> use Flutter. After the edited proposal, B10: Accept. B11: Yes, use the defaults.\n\nWe need an architecture for ColdChain Watch.",
+      "expected_output": "Machine traffic handled with fast accept + background work and a queue; containers with 2+ copies for the strict downtime; AWS fixed; Flutter recorded as source user after the edit; GDPR/EU respected.",
+      "files": [
+        "fixtures/telemetry-prd.md"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "internal-tool-skip-load-another-option",
+      "prompt": "You are acting as Claude Code in a brand-new, empty project folder. The developer cannot click buttons in this run, so they have pre-answered every question below. Wherever the skill tells you to ask something, use these answers instead (and do not invent answers the developer did not give; if the skill would ask something not listed, choose what the skill says to do when there is no answer, and note it). Show every screen you would have shown, and the proposal, in transcript.md.\n\nPRD: docs/requirements/prd.md\nPre-answers: A3 Internal tool / admin; A4 < 1k; A5 Single tenant; A12 Standalone (our own web / mobile app); A9 UK and EU; F9 EU; G1 GDPR; G2 Basic PII (name, email); What do we build: Web frontend only; AI1 None; R6 Not yet. A18 Skip and use defaults. B7 Yes. B8 None. B9 Under $100. B12 TypeScript only. B10 first answer: Show another option. Second B10: Accept (the second proposal). B11: No, ask me.\n\nhey can you suggest the stack/architecture for the leave tracker in the PRD",
+      "expected_output": "Load marked assumed everywhere, including the first ADR; a cheap simple monolith; team language used as a weighted need not a filter; a numbered second proposal differing in one line; Accept records proposal 2; no house defaults written.",
+      "files": [
+        "fixtures/leave-tool-prd.md"
+      ]
+    }
+  ]
+}

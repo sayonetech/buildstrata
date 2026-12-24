@@ -1,0 +1,31 @@
+name: Release
+
+# release-please keeps a release PR open from the Conventional Commits on main.
+# Merging that PR bumps the version in plugin.json, marketplace.json
+# once it exists), updates CHANGELOG.md, tags vX.Y.Z and creates the GitHub release.
+# Claude Code users get the update because the plugin version changed.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

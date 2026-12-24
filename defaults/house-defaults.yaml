@@ -1,0 +1,101 @@
+# Buildstrata house defaults: the ONE place another team edits to make Buildstrata theirs.
+# Values are exact option text from data/questionnaire.yaml (or "Other" + other:).
+# Skills read this file; they never hard-code a default.
+
+# Starting points the architect may leave only with a stated reason (skills/architect).
+# They work with every language in the pool, which is why they keep a default.
+starting_points:
+  B4: "REST (OpenAPI)"            # only when something calls the API
+  B5: "None"
+  C3: "TypeScript"
+  D3: "PostgreSQL"
+  D5: "None"
+  D6: "None"
+  D7: "The framework's own auth (sessions or JWT)"
+  D10: "S3"
+  D13: "S3 + CloudFront CDN"
+  F1: "Terraform"
+  F2: "AWS"
+  F3: "VMs with Docker (EC2 + Caddy)"
+  F7: "AWS Secrets Manager"
+  H7: "None"
+  AI3: "None (direct SDK calls)"
+  AI4: "None"
+  AI5: "pgvector (inside Postgres)"
+  AI13: "Background queue (high / low priority)"
+
+# No house default on purpose (requirement: no favoured language or framework).
+# The architect, or Claude when asked directly, suggests the best fit per project.
+no_default: [B1, C2, C5, C6, D1, D2, D4, D5, D8, E2, E7, I4]
+
+# Applied when B11 = "Yes, use the defaults". I5 (tracker) and H8 (review policy) are always asked.
+b11:
+  N1: "GitHub Actions"
+  N2: ["Lint + format", "Type check", "Unit tests + coverage gate", "E2E (Playwright) smoke", "Security scan (G3)"]
+  N3: "Both: Superpowers review before ready-for-review + Claude review on every PR"
+  N4: "Merge to main deploys staging; release tag deploys prod"
+  N5: "No"
+  N6: "Run automatically before deploy, after a backup"
+  N7: "Semantic version tags + generated CHANGELOG"
+  N8: "Redeploy the previous image in one step; migrations stay backward compatible (expand, then contract)"
+  N9: "Simple flag table in our own DB"
+  H1: "85% on business logic"
+  H1b: "70% on hooks, utils and state logic (UI covered by component + Playwright tests)"
+  H1c: "80% line coverage"
+  H2: "TDD for core/business logic only"
+  H3: "Yes, Playwright"
+  H4: "Critical paths + features Claude tested in the browser"
+  H5: "Yes, after every testable feature"
+  H6: "OpenAPI schema validation"
+  H9: "Summary + Evidence + Merge danger (one-way / two-way door, blast radius)"
+  H10: "API p95 under 500 ms, Lighthouse 90+ on key pages, JS bundle size limit in CI"
+  I1: "GitHub Flow"
+  I2: "Conventional Commits"
+  I3: "Stack defaults (the language's usual formatter and linter)"
+  I6: "ADRs in repo (docs/adr)"
+  I7: "4-8"
+  I8:
+    - "Create an issue per phase and task from the plan, with requirement ID and estimate hours"
+    - "Create bug issues from failed checks and QA, with steps and screenshots"
+    - "Link PRs to issues and close them on merge"
+    - "Update status as work moves (in progress, review, done)"
+  I9: "Lefthook (format, lint, secret scan)"
+  I11: "mise (.tool-versions) + committed lockfiles + .editorconfig"
+  I12: "Renovate weekly, grouped PRs, patch updates auto-merge on green CI"
+  J1: "Standard allowlist (read/test/lint auto)"
+  J2: ["Format on edit", "Block secrets / protected files", "Lint + typecheck on stop"]
+  J3: "Every agent in agents/catalog.yaml whose generated_when condition matches the profile"
+  J4: ["GitHub", "Context7", "Playwright"]
+  J5: "Lite for small changes, full for features"
+  J6: "Best model for plan/review, faster model for execution"
+  J7: "Thin constitution that points to docs + skills"
+  J8: "code-review-graph"
+
+# How B11 defaults are fitted to a project (applied by whichever skill writes them).
+b11_fitting:
+  - "Leave out H1b when pages are server-rendered; leave out H1b and H5 without a web frontend; H1c without a mobile app."
+  - "No UI at all: H3 = No, and drop H4 and the E2E item in N2."
+  - "I4: the package manager of the chosen stack (skills/architect/references/stack-pool.md). A separate web app uses pnpm: say so in other."
+  - "I3: name the actual linter and formatter in other."
+  - "H6 only when B4 is REST; leave it out when B4 is left out."
+  - "I7: the real team size when known."
+  - "J3: write the list of agent names (J3 options) whose generated_when condition in agents/catalog.yaml matches the profile, never the rule sentence itself."
+
+# Defaults that are never asked; shown in the end summary where the developer can change them.
+unasked:
+  K4: "Daily backups, 7 days point-in-time restore, quarterly restore test"
+  A17: "30 days of warranty fixes"
+  D15: "/v1 in the URL, 6-month notice before breaking changes"
+  D16: "RFC 9457 problem details with error code and request id"
+  G9: "No client production data to AI tools; secrets always blocked by hooks"
+  F15: "Monthly budget with alerts at 80% and 100%"
+  M5: "Warn when a phase goes 20% over its estimate"
+
+# Suggestions the architect writes (still asked, option pre-selected).
+suggestions:
+  - when: "A22 = Under 5 minutes a month"
+    K4: "30-day point-in-time restore + copy in a second region (lose at most 15 min, back in 1 h)"
+  - when: "F2 != AWS"
+    F14: "Other: the chosen cloud's own log service"
+    L3: "Other: the chosen cloud's own dashboards"
+    D12: "SendGrid"

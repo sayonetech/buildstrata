@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Repository checks for Buildstrata. Run: scripts/check.sh [--privacy-only] [files...]
+
+Checks
+  manifests   .claude-plugin/*.json parse; plugin name/version agree with marketplace
+  skills      SKILL.md frontmatter (name == folder, description starts "Use when", <= 1024 chars)
+  links       relative file references in skills/agents exist
+  ids         question ids cited in skills/defaults exist in data/questionnaire.yaml
+  defaults    defaults/house-defaults.yaml values are real options
+  privacy     no private terms, internal links, personal emails or secrets in tracked files
+
+Private terms (team names, client names) live in internal/private-terms.txt, which is
+gitignored, so this public script never contains them.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+errors: list[str] = []
+
+
+def err(path: Path | str, msg: str) -> None:
+    errors.append(f"{Path(path).relative_to(ROOT) if isinstance(path, Path) else path}: {msg}")
+
+
+def load_yaml(path: Path):
+    try:
+        import yaml  # type: ignore
+    except ImportError:
+        return None
+    return yaml.safe_load(path.read_text())
+
+
+def tracked_files() -> list[Path]:
+    try:
+        out = subprocess.run(
+            ["git", "ls-files", "-co", "--exclude-standard"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        return [ROOT / p for p in out.splitlines() if (ROOT / p).is_file()]
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return [p for p in ROOT.rglob("*") if p.is_file() and "internal" not in p.parts and ".git" not in p.parts]
+
+
+# ---------------------------------------------------------------- privacy
+GENERIC_PATTERNS = [
+    (r"docs\.google\.com|drive\.google\.com", "internal Google Drive link"),
+    (r"claude\.ai/artifact/", "private claude.ai artifact link"),
+    (r"(?i)-----BEGIN [A-Z ]*PRIVATE KEY-----", "private key"),
+    (r"\bAKIA[0-9A-Z]{16}\b", "AWS access key id"),
+    (r"\bgh[pousr]_[A-Za-z0-9]{30,}\b", "GitHub token"),
+    (r"\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}\b", "API key"),
+    (r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b", "Slack token"),
+]
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+EMAIL_OK = re.compile(
+    r"(@(example\.(com|org|net)|users\.noreply\.github\.com|anthropic\.com)|^renjith@sayonetech\.com)$"
+)  # public maintainer contact
+SKIP_PRIVACY = {"scripts/check.py"}  # holds the patterns themselves
+
+
+def private_terms() -> list[str]:
+    f = ROOT / "internal" / "private-terms.txt"
+    if not f.exists():
+        return []
+    return [t.strip() for t in f.read_text().splitlines() if t.strip() and not t.startswith("#")]
+
+
+def check_privacy(files: list[Path]) -> None:
+    terms = private_terms()
+    term_re = re.compile(r"(?i)\b(" + "|".join(re.escape(t) for t in terms) + r")\b") if terms else None
+    for f in files:
+        rel = str(f.relative_to(ROOT))
+        if rel in SKIP_PRIVACY or rel.startswith("internal/") or f.suffix in {".png", ".jpg", ".zip", ".xlsx", ".pdf"}:
+            continue
+        try:
+            text = f.read_text()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            for pat, what in GENERIC_PATTERNS:
+                if re.search(pat, line):
+                    err(f"{rel}:{n}", f"privacy: {what}")
+            for m in EMAIL.finditer(line):
+                if not EMAIL_OK.search(m.group(0)):
+                    err(f"{rel}:{n}", "privacy: personal email address")
+            if term_re and (m := term_re.search(line)):
+                err(
+                    f"{rel}:{n}",
+                    f"privacy: private term '{m.group(0)}' (see internal/private-terms.txt)",
+                )
+
+
+# ---------------------------------------------------------------- manifests
+def check_manifests() -> None:
+    plugin, market = (
+        ROOT / ".claude-plugin/plugin.json",
+        ROOT / ".claude-plugin/marketplace.json",
+    )
+    try:
+        p, m = json.loads(plugin.read_text()), json.loads(market.read_text())
+    except (OSError, json.JSONDecodeError) as e:
+        err(".claude-plugin", f"manifest does not parse: {e}")
+        return
+    entry = next((x for x in m.get("plugins", []) if x.get("name") == p.get("name")), None)
+    if not entry:
+        err(market, f"no marketplace entry for plugin '{p.get('name')}'")
+    elif entry.get("version") != p.get("version"):
+        err(market, f"version {entry.get('version')} != plugin.json {p.get('version')}")
+
+
+# ---------------------------------------------------------------- skills + links
+FRONT = re.compile(r"^---\n(.*?)\n---\n", re.S)
+LINK = re.compile(r"`((?:\.\./)*(?:references|data|defaults|stack-packs|templates|agents|skills)/[\w./-]+\.(?:md|yaml|json))`")
+
+
+def check_skills() -> None:
+    for skill in sorted((ROOT / "skills").glob("*/SKILL.md")):
+        m = FRONT.match(skill.read_text())
+        if not m:
+            err(skill, "missing YAML frontmatter")
+            continue
+        fields = dict(re.findall(r"^(\w+):\s*(.*)$", m.group(1), re.M))
+        if fields.get("name") != skill.parent.name:
+            err(
+                skill,
+                f"frontmatter name '{fields.get('name')}' != folder '{skill.parent.name}'",
+            )
+        desc = fields.get("description", "")
+        if not desc.startswith("Use when"):
+            err(
+                skill,
+                "description must start with 'Use when' (it is the trigger, not a summary)",
+            )
+        if len(desc) > 1024:
+            err(skill, f"description is {len(desc)} chars (max 1024)")
+    for md in list((ROOT / "skills").rglob("*.md")) + list((ROOT / "agents").rglob("*.md")):
+        for ref in LINK.findall(md.read_text()):
+            candidates = [
+                md.parent / ref,
+                md.parents[1] / ref if len(md.parents) > 1 else None,
+                ROOT / ref,
+            ]
+            if not any(c and c.exists() for c in candidates):
+                err(md, f"broken reference `{ref}`")
+
+
+# ---------------------------------------------------------------- ids + defaults
+SECTION_PREFIX = r"(?:AI|R|A|B|C|D|P|E|F|N|G|H|I|L|K|M|J)"
+ID_RE = re.compile(rf"\b({SECTION_PREFIX}\d{{1,2}}[a-c]?)\b")
+
+
+def questionnaire():
+    data = load_yaml(ROOT / "data/questionnaire.yaml")
+    if data is None:
+        return None
+    return {q["id"]: q for s in data["sections"] for q in s.get("questions", [])}
+
+
+def check_ids_and_defaults() -> None:
+    qs = questionnaire()
+    if qs is None:
+        print("note: PyYAML not available, skipping ids/defaults checks (scripts/check.sh runs it via uv)")
+        return
+    for f in list((ROOT / "skills").rglob("*.md")) + [ROOT / "defaults/house-defaults.yaml"]:
+        for n, line in enumerate(f.read_text().splitlines(), 1):
+            for qid in ID_RE.findall(line):
+                if qid not in qs:
+                    err(f"{f.relative_to(ROOT)}:{n}", f"unknown question id {qid}")
+    hd = load_yaml(ROOT / "defaults/house-defaults.yaml") or {}
+    for block in ("starting_points", "b11"):
+        for qid, value in (hd.get(block) or {}).items():
+            q = qs.get(qid)
+            if not q or "options" not in q:
+                continue
+            for v in value if isinstance(value, list) else [value]:
+                if v not in q["options"] and not str(v).startswith("Other") and v != q.get("default"):
+                    err(
+                        "defaults/house-defaults.yaml",
+                        f"{block}.{qid}: '{v}' is not an option of {qid}",
+                    )
+
+
+def main(argv: list[str]) -> int:
+    files = [ROOT / a for a in argv if not a.startswith("--")] or tracked_files()
+    check_privacy([f for f in files if f.exists()])
+    if "--privacy-only" not in argv:
+        check_manifests()
+        check_skills()
+        check_ids_and_defaults()
+    if errors:
+        print("\n".join(f"✗ {e}" for e in errors), file=sys.stderr)
+        print(f"\n{len(errors)} problem(s).", file=sys.stderr)
+        return 1
+    print("✓ all checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

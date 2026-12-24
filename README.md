@@ -1,0 +1,105 @@
+<div align="center">
+
+# Buildstrata
+
+**Built layer by layer.**
+
+Start every new project the same way, in about an hour instead of days.
+
+[![CI](https://github.com/sayonetech/buildstrata/actions/workflows/ci.yml/badge.svg)](https://github.com/sayonetech/buildstrata/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
+</div>
+
+Buildstrata is a plugin for [Claude Code](https://code.claude.com). You give it your requirements and your estimate. It asks the technical questions they leave open, proposes an architecture, and generates your repositories with everything set up: the Claude Code configuration, CI, Docker, docs, decision records and a roadmap. After that, every feature follows the same spec-driven workflow.
+
+> **Early development.** Version 0.x. The architecture assistant works today; machine setup, the full questionnaire and the generator are being built. See the [roadmap](docs/roadmap.md).
+
+## Install
+
+In Claude Code:
+
+```text
+/plugin marketplace add sayonetech/buildstrata
+/plugin install buildstrata@buildstrata
+```
+
+Restart Claude Code after installing.
+
+Then, once per machine (coming in 0.2):
+
+```text
+/buildstrata:setup
+```
+
+This installs the plugins and tools Buildstrata works with into your own Claude Code setup (user level, so they work in every project). It asks no questions, skips whatever is already installed, and ends with a short list of the sign-ins only you can do. Run it again any time to update.
+
+### Updating
+
+```text
+/plugin marketplace update buildstrata
+```
+
+Or turn on auto-update for the `buildstrata` marketplace in `/plugin`.
+
+## Use
+
+### Start a new project
+
+1. Create an empty folder for the project and open Claude Code in it.
+2. Put your requirements there (a PRD, a prototype link or an API handoff) and your estimate sheet.
+3. Run:
+
+   ```text
+   /buildstrata:bootstrap        (coming in 0.2)
+   ```
+
+Buildstrata reads your documents, pre-fills every answer it can, and asks the rest as clickable questions. You approve the resulting `project-profile.yaml`, and it generates the repositories.
+
+### Get an architecture proposal (available now)
+
+In a folder that holds your PRD:
+
+```text
+/buildstrata:architect
+```
+
+You can also just ask Claude to *propose the architecture for this PRD*.
+
+It asks a few questions about expected load (you can skip them), your budget and the languages your team knows. Then it shows **one** proposal: a diagram, a scored comparison of at least four stacks, each choice with its reason and runner-up, the risks, and what would change the decision. Then you choose:
+
+| Choice | What happens |
+|---|---|
+| **Accept** | Writes `project-profile.yaml`, `docs/architecture.md` and the first decision records in `docs/adr/`, all as drafts for your tech lead |
+| **Edit a part** | Changes that choice and everything that depends on it |
+| **Show another option** | Proposes the next-best design and keeps your edits |
+| **Discard** | Saves nothing |
+
+No language is favoured: the stack is picked by comparing the whole pool against your project's needs.
+
+### Build features (coming)
+
+Each feature moves through the same steps: spec → decisions on gray areas → plan → build with tests → check in a real browser → review → ship. At the end of every step Buildstrata tells you the next one and the exact command. See [how the workflow works](docs/workflow.md).
+
+## Make it yours
+
+Everything a team would want to change lives in two files:
+
+- [`defaults/house-defaults.yaml`](defaults/house-defaults.yaml): your house defaults (cloud, database, CI, coverage targets, conventions).
+- [`data/questionnaire.yaml`](data/questionnaire.yaml): the questions and their options.
+
+Fork the repository, edit them, and point your team at your fork's marketplace.
+
+## Get help
+
+- Questions and ideas: [GitHub Discussions](https://github.com/sayonetech/buildstrata/discussions)
+- Bugs: [open an issue](https://github.com/sayonetech/buildstrata/issues/new/choose)
+- Security problems: see [SECURITY.md](SECURITY.md)
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md); every commit needs a [DCO sign-off](DCO).
+
+## License
+
+Buildstrata is developed by [SayOne Technologies](https://www.sayonetech.com) and its contributors, and released under the [Apache-2.0](LICENSE) license. Buildstrata stands on the shoulders of many open source projects; see [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md).

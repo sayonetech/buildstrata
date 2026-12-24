@@ -1,0 +1,54 @@
+# Local checks before each commit. Setup (once): `uv tool install pre-commit` (or brew),
+# then `pre-commit install --hook-type pre-commit --hook-type commit-msg`.
+# Update pins with `pre-commit autoupdate --freeze`. CI runs the same checks, so skipping
+# them locally only moves the failure to the pull request.
+# Idea from Superpowers' .pre-commit-config.yaml (MIT): local hooks that call the repo's own tools.
+exclude: ^internal/
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-yaml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=500]
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 580f4ecf88124e8226fb96231fe92f115d14b339  # frozen: v0.17.8
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: 8dc88d495a00d8777322d609d3bbeb32fe16bfda  # frozen: v0.12.0.1
+    hooks:
+      - id: shellcheck
+
+  - repo: local
+    hooks:
+      - id: buildstrata-checks
+        name: buildstrata checks (manifests, skills, ids, defaults, privacy)
+        entry: scripts/check.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: buildstrata-fast-tests
+        name: buildstrata fast tests (no model calls)
+        entry: tests/run.sh
+        language: system
+        pass_filenames: false
+        files: ^(skills/|\.claude/|tests/|scripts/)
+      - id: commit-msg
+        name: Conventional Commit title and DCO sign-off
+        entry: python3 -I scripts/check_commit_msg.py
+        language: system
+        stages: [commit-msg]

@@ -1,0 +1,40 @@
+name: Documentation
+description: Something in the docs is missing, wrong or unclear.
+title: "docs: "
+labels: ["documentation"]
+body:
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before filing
+      options:
+        - label: I searched open and closed issues, and this is not a duplicate. (If it is, add a comment or reaction there instead.)
+          required: true
+  - type: textarea
+    id: filer
+    attributes:
+      label: Who is filing this?
+      description: We assume an agent may have written this. Say who you are, which agent (if any) wrote it, and what your human partner asked it to do, as close to their words as you can.
+      placeholder: "Human, filing by hand. / Claude Code (Opus 5.5) for @handle, who asked: \"...\""
+    validations:
+      required: true
+  - type: textarea
+    id: human-summary
+    attributes:
+      label: Summary, written by a human (under 200 words)
+      description: A person writes this in their own words. If an agent is filing, this means its human partner, not the agent.
+    validations:
+      required: true
+  - type: input
+    id: page
+    attributes:
+      label: Page or file
+      placeholder: README.md, docs/workflow.md…
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+    validations:
+      required: true

@@ -1,0 +1,1 @@
+new project, no code yet. client wants a leave tracker for ~90 staff, google login, cheap to run. what stack should we pick and how should it be hosted?

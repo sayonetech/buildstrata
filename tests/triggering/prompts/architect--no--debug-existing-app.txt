@@ -1,0 +1,1 @@
+Our Django app is slow on the bookings list page; the query takes 4 seconds with 20k rows. How do I find out why?

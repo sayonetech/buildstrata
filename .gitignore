@@ -1,0 +1,17 @@
+# Internal planning material: never public. Move to a private repo before release.
+/internal/
+
+# Local Claude Code state
+.claude/settings.local.json
+.code-review-graph/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Python / Node
+__pycache__/
+.venv/
+node_modules/

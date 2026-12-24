@@ -1,0 +1,27 @@
+# Acknowledgments
+
+Buildstrata is a configurator: much of what it sets up is other people's excellent open source work. It never copies that work into this repository. The installer fetches each project from its own source, under its own license. Thank you to all of them.
+
+## Workflow foundations
+
+| Project | What Buildstrata uses it for | License |
+|---|---|---|
+| [Superpowers](https://github.com/obra/superpowers) | Brainstorming, planning, subagent execution, TDD, debugging, verification, code review and branch finishing: the base of the feature workflow | MIT |
+| [Anthropic official plugins](https://github.com/anthropics/claude-plugins-official) | skill-creator, security-guidance, claude-security, hookify, claude-md-management, claude-code-setup | See each plugin |
+| [Anthropic knowledge-work plugins](https://github.com/anthropics/knowledge-work-plugins) | design, engineering (architecture, system design, incident response, deploy checklist) and data skills | See repository |
+| [Anthropic skills](https://github.com/anthropics/skills) | deep-research, frontend-design, webapp-testing, document export | See each skill |
+| [mattpocock/skills](https://github.com/mattpocock/skills) | retro, PR description shape, handoff, grill-with-docs | MIT |
+
+## Ideas we borrowed (not code)
+
+[spec-kit](https://github.com/github/spec-kit), [Kiro specs](https://kiro.dev/docs/specs/), [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD), [OpenSpec](https://github.com/Fission-AI/OpenSpec), [Get Shit Done](https://github.com/gsd-build/get-shit-done) (discuss and UI-spec steps, clickable questions), and [The AI Engineer Mindset](https://www.aihero.dev/the-ai-engineer-mindset).
+
+## How we run this repository
+
+Our issue and pull request templates, release-notes guidance, skill tests (size limit, no dev files inside skills, trigger tests with `claude -p`) and skill-writing style follow [Superpowers](https://github.com/obra/superpowers) (MIT License, Copyright (c) 2025 Jesse Vincent). Files with adapted text say so in a comment.
+
+## Installed when a project needs them
+
+The full list, with the condition that switches each one on, is in [`defaults/plugins.yaml`](defaults/plugins.yaml). It includes [claude-mem](https://github.com/thedotmack/claude-mem), [Docker skills](https://github.com/docker/skills), [Supabase agent skills](https://github.com/supabase/agent-skills), [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance), [Context7](https://github.com/upstash/context7), HashiCorp, Microsoft, Shopify, Slack and Atlassian tooling, and more.
+
+Missing a credit or got a license wrong? Please [open an issue](https://github.com/sayonetech/buildstrata/issues/new/choose).

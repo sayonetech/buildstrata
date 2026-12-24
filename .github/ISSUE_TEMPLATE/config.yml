@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/sayonetech/buildstrata/discussions
+    about: Ask how to do something, or share an idea before it becomes a proposal.
+  - name: Report a security vulnerability
+    url: https://github.com/sayonetech/buildstrata/security/advisories/new
+    about: Please report security problems privately, never in a public issue.

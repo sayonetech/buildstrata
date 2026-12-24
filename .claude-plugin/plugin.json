@@ -1,0 +1,21 @@
+{
+  "name": "buildstrata",
+  "description": "Built layer by layer. Spec-driven project bootstrap for Claude Code: requirements intake, architecture proposal, repo generation and a spec-driven feature workflow.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Renjith Raj (SayOne Technologies)",
+    "email": "renjith@sayonetech.com",
+    "url": "https://www.sayonetech.com"
+  },
+  "homepage": "https://github.com/sayonetech/buildstrata",
+  "repository": "https://github.com/sayonetech/buildstrata",
+  "license": "Apache-2.0",
+  "keywords": [
+    "spec-driven-development",
+    "bootstrap",
+    "architecture",
+    "superpowers",
+    "skills",
+    "workflow"
+  ]
+}

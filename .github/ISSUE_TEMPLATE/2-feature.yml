@@ -1,0 +1,81 @@
+# Adapted from Superpowers' issue templates (MIT).
+name: Feature request
+description: Suggest an improvement to Buildstrata.
+title: "feat: "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before filing
+      options:
+        - label: I searched open and closed issues, and this is not a duplicate. (If it is, add a comment or reaction there instead.)
+          required: true
+  - type: textarea
+    id: filer
+    attributes:
+      label: Who is filing this?
+      description: We assume an agent may have written this. Say who you are, which agent (if any) wrote it, and what your human partner asked it to do, as close to their words as you can.
+      placeholder: "Human, filing by hand. / Claude Code (Opus 5.5) for @handle, who asked: \"...\""
+    validations:
+      required: true
+  - type: textarea
+    id: human-summary
+    attributes:
+      label: Summary, written by a human (under 200 words)
+      description: A person writes this in their own words. If an agent is filing, this means its human partner, not the agent.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: We weigh reports by what produced them, so please fill every row.
+      value: |
+        | Field | Value |
+        |---|---|
+        | Buildstrata version (`/plugin`) | |
+        | Claude Code version (`claude --version`) | |
+        | Model and version | |
+        | Other plugins installed | |
+        | OS and shell | |
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the situation and who runs into it. Problems first, solutions second.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: core
+    attributes:
+      label: Does this belong in Buildstrata itself?
+      description: Would it help someone building a completely different kind of project? If it is specific to one stack, company or third-party tool, it may fit better as a stack pack, an install-set item or your own plugin.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: dropdown
+    id: changes-default
+    attributes:
+      label: Does this change a house default, a question or a file format?
+      description: If yes, it needs a research note and a decision record (see CONTRIBUTING.md).
+      options: ["No", "Yes", "Not sure"]
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to work on this myself.

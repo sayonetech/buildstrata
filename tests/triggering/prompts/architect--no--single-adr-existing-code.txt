@@ -1,0 +1,1 @@
+Write an ADR for switching our existing Express API's logger from winston to pino.

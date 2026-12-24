@@ -1,0 +1,48 @@
+# The Buildstrata workflow
+
+Every feature is built from a written spec, never from a chat prompt. Specs live in the repo, so people review intent before code, and Claude always has durable context.
+
+Buildstrata reuses [Superpowers](https://github.com/obra/superpowers) skills for brainstorming, planning, execution, TDD, debugging, verification and branch finishing, unchanged. Buildstrata skills hook in before or after them and add templates, gates and project rules. Ideas (not tools) come from spec-kit, Kiro, BMAD, OpenSpec, GSD and mattpocock/skills.
+
+**Default rule:** every step ends by suggesting the next step and the exact command (`buildstrata:next`).
+
+## Steps
+
+| # | Base step | Buildstrata adds | Skill / agents | Output | Gate |
+|---|---|---|---|---|---|
+| 0 | One-time setup | Machine setup skill (no questions), requirements and estimate intake, questionnaire with PRD follow-ups, architecture proposal, profile, repo generation | `install`, `bootstrap`, `architect`, `estimate`, `issues` | `project-profile.yaml`, CLAUDE.md, `.claude/`, `docs/requirements/`, `docs/estimation/`, `docs/adr/`, ROADMAP.md | Tech lead approves the profile |
+| 1 | `using-superpowers` (SessionStart) | Second SessionStart hook injects `using-buildstrata`: which add-on fires at which step | `using-buildstrata` | - | - |
+| 2 | `brainstorming` | Research for new areas; spec template: requirement id, exact copy, states, roles, numbered acceptance criteria (EARS / Given-When-Then), compliance notes, eval plan for AI | `research`, `spec-template`, architect + spec-shape-reviewer agents | `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` | Human approves the spec |
+| 2a | - | **Discuss**: list the gray areas, ask clickable questions until each has a decision | `discuss` | `...-decisions.md` next to the spec | Every gray area answered |
+| 2b | - | **UI spec** (screens only): layout, components, states, spacing, copy, accessibility, checked against the design source | `ui-spec`, ui-design-reviewer | `...-ui-spec.md` | Designer or tech lead approves |
+| 3 | `writing-plans` | Plan covers every acceptance criterion with a verify step; fits the phase's hours; tasks become tracker issues; a changed requirement stops for a new estimate | `plan-check`, `estimate`, `issues` | `docs/superpowers/plans/YYYY-MM-DD-<feature>.md` | Automatic check |
+| 4 | `using-git-worktrees` + `subagent-driven-development` | Project agents and conventions skills per task | project agents | Code + tests, commit per task | Tests green |
+| 5 | `test-driven-development`, `systematic-debugging` | Coverage targets and TDD scope from the profile (H1, H2) | - | Tests | Per H1 |
+| 6 | `verification-before-completion` | Acceptance-criteria tracing, impact check, browser walkthrough per role at desktop and phone widths, security / tenant / a11y checks, AI evals; passed flows become Playwright tests; failures become bug issues | `chrome-verify`, acceptance-criteria-tracer, test-author | `docs/superpowers/verification/YYYY-MM-DD-<feature>.md` | All criteria pass |
+| 7 | `requesting-code-review` | Draft PR, AI review, every finding fixed, then human review (H8). PR body: Summary, Evidence, Merge danger (H9) | code-reviewer agent | PR | Per H8 |
+| 8 | `finishing-a-development-branch` | Fold the spec into living specs, update docs (K1), close issues, log hours; optional retro | `archive`, retro | `docs/system/`, CHANGELOG | A human merges |
+| all | - | Scheduled status report to the PM (M) | `report` | Report | - |
+| all | - | Next step and exact command, from STATE.md and open gates | `next`, `status` | STATE.md | - |
+
+**Lite track** (bug fixes and small changes, one module, under about a day): short brainstorm (spec in the PR description) → short plan → TDD → verification (+ browser check for UI) → finish.
+
+## How it hooks in without editing Superpowers
+
+1. A SessionStart hook adds `using-buildstrata` next to `using-superpowers`.
+2. The generated CLAUDE.md says which Buildstrata skill runs before or after each Superpowers skill.
+3. Buildstrata writes into Superpowers' own folders (`docs/superpowers/specs`, `plans`) and adds siblings (`research`, `verification`).
+4. A Stop hook runs `buildstrata:next`, so a next step is always suggested.
+
+## Generated repo layout
+
+```
+CLAUDE.md (+ AGENTS.md symlink)
+.claude/{settings.json (permissions and hooks only), agents/, skills/ (this project's conventions)}
+project-profile.yaml
+docs/superpowers/{specs,plans,research,verification}/
+docs/requirements/{todo,in-progress,completed}/
+docs/system/  docs/adr/  docs/architecture.md  docs/estimation/
+STATE.md  ROADMAP.md
+```
+
+No plugin list and no `.mcp.json` in generated repos: plugins and MCP servers are installed at user level by the `setup` skill.

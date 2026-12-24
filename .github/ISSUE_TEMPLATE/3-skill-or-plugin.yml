@@ -1,0 +1,88 @@
+name: Skill or plugin proposal
+description: Propose adding, replacing or dropping a third-party skill, plugin, MCP server or CLI in the install set.
+title: "install-set: "
+labels: ["install-set", "needs-triage"]
+body:
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before filing
+      options:
+        - label: I searched open and closed issues, and this is not a duplicate. (If it is, add a comment or reaction there instead.)
+          required: true
+  - type: textarea
+    id: filer
+    attributes:
+      label: Who is filing this?
+      description: We assume an agent may have written this. Say who you are, which agent (if any) wrote it, and what your human partner asked it to do, as close to their words as you can.
+      placeholder: "Human, filing by hand. / Claude Code (Opus 5.5) for @handle, who asked: \"...\""
+    validations:
+      required: true
+  - type: textarea
+    id: human-summary
+    attributes:
+      label: Summary, written by a human (under 200 words)
+      description: A person writes this in their own words. If an agent is filing, this means its human partner, not the agent.
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        Buildstrata never copies third-party work into this repo; the `setup` skill installs it from upstream. Please give us what we need to check it.
+  - type: dropdown
+    id: action
+    attributes:
+      label: Proposal
+      options: [Add, Replace an existing item, Drop an existing item, Pin to a different version]
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Name
+      placeholder: e.g. docker/skills
+    validations:
+      required: true
+  - type: input
+    id: upstream
+    attributes:
+      label: Upstream repository URL
+    validations:
+      required: true
+  - type: input
+    id: license
+    attributes:
+      label: License
+      placeholder: e.g. MIT, Apache-2.0
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What does it add, and which workflow step uses it?
+    validations:
+      required: true
+  - type: input
+    id: install-when
+    attributes:
+      label: When should it be installed?
+      description: Always, or which questionnaire answer switches it on (question id from data/questionnaire.yaml).
+      placeholder: "D3 = PostgreSQL"
+    validations:
+      required: true
+  - type: textarea
+    id: overlap
+    attributes:
+      label: Overlap with what we already install
+      description: Two tools doing the same job give conflicting advice. Which existing item does this overlap with, and why is it better or complementary?
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: It is actively maintained (release or commit in the last 6 months).
+          required: true
+        - label: It installs at user level without interactive prompts, or I listed the manual steps above.
+          required: true

@@ -1,0 +1,32 @@
+# CI on GitHub Actions
+
+Everything runs on GitHub: checks, releases and supply-chain scoring. All actions are pinned to a commit SHA (with the version in a comment) and Dependabot bumps them weekly.
+
+| Workflow | Runs on | Jobs | Required for merge |
+|---|---|---|---|
+| [`ci.yml`](../../.github/workflows/ci.yml) | PRs, pushes to `main`, merge queue | **Repository checks**: `scripts/check.sh` (manifests, skill frontmatter, links, question ids, defaults vs options, privacy scan) and `shellcheck`. **Claude Code plugin validation**: `claude plugin validate .` | Yes, both |
+| [`pr-checks.yml`](../../.github/workflows/pr-checks.yml) | PRs | **Conventional Commit title** (we squash-merge, so the title becomes the commit). **DCO sign-off** on every commit; bot commits are exempt | Yes, both |
+| [`release.yml`](../../.github/workflows/release.yml) | Pushes to `main` | release-please (see [releasing.md](releasing.md)) | No |
+| [`scorecard.yml`](../../.github/workflows/scorecard.yml) | Pushes to `main`, weekly | OpenSSF Scorecard; results in the Security tab | No |
+
+## Running the same checks locally
+
+```bash
+scripts/check.sh
+claude plugin validate .
+shellcheck scripts/*.sh .claude/hooks/*.sh
+```
+
+The contributor hooks in `.claude/settings.json` run `scripts/check.sh` while you work in Claude Code.
+
+## Adding a check
+
+1. Prefer adding it to `scripts/check.py`, so it runs locally, in the hooks and in CI the same way.
+2. If it needs its own job, add it to `ci.yml`, pin any new action by SHA, keep `permissions` minimal, and set `persist-credentials: false` on checkout.
+3. Add the job to the required checks in the branch ruleset ([repo-setup.md](repo-setup.md)).
+
+## Planned
+
+- Skill scenario tests: run each skill headless (`claude -p`) against the sample PRDs in `examples/` and compare the profile it writes. Needs an `ANTHROPIC_API_KEY` secret and runs on a schedule and on `release-please` PRs, not on every PR (cost).
+- Generator smoke tests per stack pack: generate, start, run the first test.
+- Setup-skill tests on clean macOS, Linux and Windows runners.

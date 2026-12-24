@@ -1,0 +1,103 @@
+# Adapted from Superpowers' issue templates (MIT).
+name: Bug report
+description: Something in Buildstrata does not work as described.
+title: "bug: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before filing
+      options:
+        - label: I searched open and closed issues, and this is not a duplicate. (If it is, add a comment or reaction there instead.)
+          required: true
+  - type: textarea
+    id: filer
+    attributes:
+      label: Who is filing this?
+      description: We assume an agent may have written this. Say who you are, which agent (if any) wrote it, and what your human partner asked it to do, as close to their words as you can.
+      placeholder: "Human, filing by hand. / Claude Code (Opus 5.5) for @handle, who asked: \"...\""
+    validations:
+      required: true
+  - type: textarea
+    id: human-summary
+    attributes:
+      label: Summary, written by a human (under 200 words)
+      description: A person writes this in their own words. If an agent is filing, this means its human partner, not the agent.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: We weigh reports by what produced them, so please fill every row.
+      value: |
+        | Field | Value |
+        |---|---|
+        | Buildstrata version (`/plugin`) | |
+        | Claude Code version (`claude --version`) | |
+        | Model and version | |
+        | Other plugins installed | |
+        | OS and shell | |
+    validations:
+      required: true
+  - type: dropdown
+    id: whose
+    attributes:
+      label: Is this a Buildstrata problem?
+      description: Buildstrata installs many third-party skills and plugins and runs on Claude Code. Some problems belong upstream. Try the same step without Buildstrata if you can.
+      options:
+        - Yes, it does not happen without Buildstrata
+        - Not sure, I have not tried without it
+        - It happens in a skill or plugin Buildstrata installs (please also report it upstream)
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please remove anything private (client names, internal links, keys) from logs and files before posting.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Machine setup (buildstrata:setup)
+        - Questionnaire / bootstrap
+        - Architecture proposal (architect)
+        - Generated repo (CLAUDE.md, hooks, agents, CI, Docker)
+        - Feature workflow (spec, plan, verify, review, ship)
+        - Stack pack
+        - Docs
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you run, and what did Buildstrata do?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Empty folder with the sample PRD
+        2. /buildstrata:architect
+        3. Chose "Edit a part" → Data → database
+        4. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Transcript, log or files
+      description: A session transcript or debug log is the most helpful thing you can add. Also error messages, the relevant part of project-profile.yaml, screenshots. Remove anything private.
+      render: shell
