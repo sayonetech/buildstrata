@@ -1,7 +1,8 @@
 """Offline stand-in for a project generator: `fake_gen.py <pin> <name>` writes <cwd>/<name>.
 
 A file `mode` beside this script changes what it does: `fail` exits 1 after writing, `nothing` writes no folder, `hang`
-starts a sleeping child, writes its pid to `pid` beside this script, and sleeps.
+starts a sleeping child, writes its pid to `pid` beside this script, and sleeps; `linger` does the
+same but exits 0 and leaves the child behind.
 """
 
 import os
@@ -38,10 +39,12 @@ if mode != "nothing":
     (out / "gradlew").write_text("#!/bin/sh\n")
     os.symlink("/etc/hosts", out / "link")
     os.symlink("src", out / "linked_dir")
-if mode == "hang":
-    child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"])
+if mode in ("hang", "linger"):
+    quiet = subprocess.DEVNULL  # a child that holds our stderr would make the test wait for it
+    child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"], stdout=quiet, stderr=quiet)
     (HERE / "pid.part").write_text(str(child.pid))
     os.replace(HERE / "pid.part", HERE / "pid")
+if mode == "hang":
     time.sleep(60)
 print("fake generator ran for", name)
 sys.exit(1 if mode == "fail" else 0)

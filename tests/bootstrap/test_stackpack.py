@@ -296,6 +296,14 @@ class StackPackTest(unittest.TestCase):
         self.assertEqual(list(self.tmpdir.iterdir()), [])
         self.assertEqual(entries(repo), before)
 
+    def test_a_child_left_behind_is_killed(self):
+        repo = self.generate()
+        self.mode("linger")
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(gone(int((self.pack_dir / "pid").read_text())), "the child is still running")
+        self.assertTrue((repo / "src/app.py").is_file())
+
     def test_sigterm_kills_the_generator(self):
         self.generate()
         self.mode("hang")

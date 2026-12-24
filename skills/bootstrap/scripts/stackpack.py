@@ -171,7 +171,7 @@ def plan(profile: dict, packs: dict, out: Path) -> list[dict]:
 def _kill(proc: subprocess.Popen) -> None:
     """Kill the command and what it started: npx, uvx and pnpm leave the work to child processes."""
     if hasattr(os, "killpg"):  # POSIX: the command leads its own process group
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(ProcessLookupError, PermissionError):  # nothing left in it
             os.killpg(proc.pid, signal.SIGKILL)
     proc.kill()
     proc.wait()
@@ -187,11 +187,10 @@ def execute(argv: list[str], cwd: Path) -> None:
     try:
         proc.communicate(timeout=TIMEOUT)
     except subprocess.TimeoutExpired as e:
-        _kill(proc)
         raise GeneratorFailed(f"`{shown}` did not finish within {TIMEOUT} seconds") from e
-    except BaseException:  # Ctrl-C or SIGTERM: in its own session the command would not get them
+    finally:
+        # however it ended (timeout, Ctrl-C, SIGTERM, any exit code): nothing it started may write after this
         _kill(proc)
-        raise
     if proc.returncode != 0:
         raise GeneratorFailed(f"`{shown}` failed with exit code {proc.returncode}")
 
