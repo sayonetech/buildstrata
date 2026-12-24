@@ -11,6 +11,7 @@ answers:
   R2: {value: "docs/requirements/source/prd.pdf", source: user}
   R6: {value: "docs/estimation/estimate.xlsx: 1,250 hours, team of 5", source: user}
   A3: {value: "SaaS web app", source: prd, quote: "<the PRD sentence used>", confirmed: true}
+  C1: {value: "Yes", source: user}                     # always quote values: YAML reads a bare Yes/No as true/false
   A9: {value: ["India", "EU"], source: user}           # multi-select answers are lists
   D7: {value: "Other", other: "<what the person typed>", source: user}
   <id>: {value: "<the b11 value for this id>", source: default}

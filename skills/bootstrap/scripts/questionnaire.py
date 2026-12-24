@@ -154,8 +154,23 @@ def next_step(qs: list[dict], profile: dict, defaults: dict) -> dict:
     }
 
 
+def non_text_values(profile: dict) -> list[str]:
+    """Answers whose value is not text, e.g. an unquoted Yes/No that YAML 1.1 read as true/false."""
+    problems = []
+    for qid, a in _answers(profile).items():
+        value = a.get("value") if isinstance(a, dict) else a
+        for v in value if isinstance(value, list) else [value]:
+            if v is not None and not isinstance(v, str):
+                problems.append(f'{qid}: value {v!r} is not text; write the option text in quotes, e.g. value: "Yes"')
+    return problems
+
+
 def cmd_next(args) -> int:
     profile = load_yaml_file(args.profile)
+    problems = non_text_values(profile)
+    if problems:
+        print("\n".join(problems), file=sys.stderr)
+        return 1
     step = next_step(load_questions(args.questionnaire), profile, load_defaults(args.defaults))
     print(json.dumps(step, ensure_ascii=False))
     return 0

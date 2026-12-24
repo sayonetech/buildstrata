@@ -282,6 +282,22 @@ class CliTest(unittest.TestCase):
         self.assertIn("screen", data)
         self.assertEqual(data["screen"]["questions"][0]["id"], "R1")
 
+    def test_next_stops_on_unquoted_yes_no(self):
+        # YAML 1.1 reads an unquoted Yes/No as true/false; `C1 = Yes` would then be false and
+        # the web-frontend questions would be skipped without a word. `next` must stop instead.
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "project-profile.yaml"
+            profile.write_text("answers:\n  C1: {value: Yes, source: user}\n", encoding="utf-8")
+            out = subprocess.run(
+                [sys.executable, "-I", str(SCRIPTS / "questionnaire.py"), "next", "--profile", str(profile)],
+                capture_output=True,
+                text=True,
+            )
+        self.assertEqual(out.returncode, 1)
+        self.assertEqual(out.stdout, "")
+        self.assertIn("C1", out.stderr)
+        self.assertIn('"Yes"', out.stderr)
+
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

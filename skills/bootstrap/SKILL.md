@@ -37,6 +37,7 @@ Below, `next`, `check` and `summary` mean this command with that subcommand. A m
 ## Step 1: Start or resume
 
 1. **PyYAML.** Run `next`. If it exits 2 saying PyYAML is needed, show its install line and stop.
+   If `next` exits 1, it names answers that are not text (an unquoted `Yes` or `No` reads as true/false). Put that option text in double quotes in the profile and run `next` again.
 2. **Approved already.** If the profile has `status: approved`, say so and stop. To change an answer, the tech lead sets `status: draft` and runs bootstrap again.
 3. **Empty folder.** The folder may hold only `project-profile.yaml`, `docs/requirements/`, `docs/estimation/`, `docs/architecture*.md`, `docs/adr/` and dotfiles. Anything else: stop and say bootstrap needs an empty project folder. Do not move or delete anything.
 4. **Draft.** If the profile exists, run `summary`, say in two lines how far it got, and continue the loop.
