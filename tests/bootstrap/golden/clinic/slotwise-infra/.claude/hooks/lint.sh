@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stop: lint and typecheck before Claude finishes. The command is LINT_CMD in commands.sh.
 # Exit 2 sends the output back to Claude, which then keeps working; a second stop in a row is let through.
-if python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("stop_hook_active") is True else 1)' 2>/dev/null; then
+if python3 -I -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("stop_hook_active") is True else 1)' 2>/dev/null; then
   exit 0
 fi
 # shellcheck source=/dev/null

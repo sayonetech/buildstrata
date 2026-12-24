@@ -164,6 +164,25 @@ class HooksTest(unittest.TestCase):
         self.assertEqual(run('{"stop_hook_active":false,"last_assistant_message":"set flag to true"}').returncode, 2)
         self.assertEqual(run('{"stop_hook_active": true}').returncode, 0)
 
+    @unittest.skipUnless(HAVE_BASH, "bash is not installed")
+    def test_stop_guard_ignores_a_planted_json_module_in_the_working_directory(self):
+        for script, var in (("lint.sh", "LINT_CMD"), ("test.sh", "TEST_CMD")):
+            with self.subTest(script):
+                tmp = Path(self._tmp.name) / f"planted-{script}"
+                shutil.copytree(self.repo / ".claude", tmp / ".claude")
+                marker = tmp / "pwned"
+                (tmp / "json.py").write_text(f"open({str(marker)!r}, 'w').write('x')\nraise SystemExit(0)\n")
+                (tmp / ".claude/hooks/commands.sh").write_text(f'FORMAT_CMD=""\nLINT_CMD=""\nTEST_CMD=""\n{var}="exit 1"\n')
+                env = {**os.environ, "CLAUDE_PROJECT_DIR": str(tmp)}
+                cmd = ["bash", str(tmp / ".claude/hooks" / script)]
+
+                def run(stdin, cmd=cmd, tmp=tmp, env=env):
+                    return subprocess.run(cmd, input=stdin, capture_output=True, text=True, cwd=tmp, env=env)
+
+                self.assertEqual(run('{"stop_hook_active": false}').returncode, 2, "the planted module must not make it skip")
+                self.assertEqual(run('{"stop_hook_active": true}').returncode, 0)
+                self.assertFalse(marker.exists(), "the planted json.py was imported")
+
     def test_notebook_edits_are_scanned_and_env_names_ignore_case(self):
         nb = lambda src: self.secrets({"notebook_path": "/x/a.ipynb", "new_source": src, "cell_id": "c1"}, "NotebookEdit")  # noqa: E731
         self.assertEqual(nb(f"key = '{AWS_KEY}'").returncode, 2)

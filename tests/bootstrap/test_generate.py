@@ -651,7 +651,7 @@ class ClaudeSetupTest(unittest.TestCase):
                 self.assertEqual(
                     perms["deny"], ["Read(.env)", "Read(.env.*)", "Read(!.env.example)", "Read(!.env.sample)", "Read(!.env.template)"]
                 )
-                self.assertEqual(perms["ask"], ["Bash(git push *)", "Edit(./.claude/hooks/**)", "Edit(./.claude/settings.json)"])
+                self.assertEqual(perms["ask"], ["Bash(git push *)", "Edit(./.claude/hooks/**)", "Edit(./.claude/settings*.json)"])
                 for rule in perms["allow"]:  # the built-in read-only check already runs these, and still prompts on risky forms
                     for word in ("git diff", "git log", "git status", "ls", "make"):
                         self.assertFalse(rule.startswith(f"Bash({word}"), rule)
