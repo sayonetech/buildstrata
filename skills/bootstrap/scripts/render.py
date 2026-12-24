@@ -2,6 +2,7 @@
 
     {{ID}}                       the confirmed answer (multi-select joined with ", "; `Other` prints the typed text)
     {{project.name}}             project name / slug from the profile's `project`
+    {{approved.date}}            the day of the profile's `approved_at` (YYYY-MM-DD)
     {{repo.stack|esc}}           the stack of the repo being rendered (`repo=` argument); free text, so only with `|esc`
     {{ID|esc}}                   any value with `|esc` is JSON-escaped (ASCII only), for a double-quoted YAML or JSON string:
                                  `"... {{repo.stack|esc}} ..."`; free text never goes into a YAML file without it
@@ -20,7 +21,7 @@ import re
 from conditions import evaluate, referenced_ids
 from questionnaire import confirmed_answers
 
-PLACEHOLDER = re.compile(r"(?:[A-Z]+\d+[a-z]?|project\.(?:name|slug)|repo\.stack)(?:\|esc)?")
+PLACEHOLDER = re.compile(r"(?:[A-Z]+\d+[a-z]?|project\.(?:name|slug)|approved\.date|repo\.stack)(?:\|esc)?")
 ESCAPED_ONLY = {"repo.stack"}  # free text: only printable with |esc
 TOKEN = re.compile(
     r"^[ \t]*(\{\{(?:#if [^{}]*|else|/if)\}\})[ \t]*(?:\n|\Z)"  # a block tag alone on its line
@@ -92,6 +93,11 @@ def _plain(qid: str, profile: dict, answers: dict, name: str, repo: dict | None,
         if not v:
             raise RenderError(f"{name}: no value for {qid}")
         return str(v)
+    if qid == "approved.date":
+        day = str(profile.get("approved_at") or "")[:10]  # YAML may read an unquoted timestamp as a datetime
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            raise RenderError(f"{name}: no approval date (approved_at) for approved.date")
+        return day
     if qid.startswith("project."):
         v = (profile.get("project") or {}).get(qid.split(".", 1)[1])
         if not v:
@@ -135,7 +141,7 @@ def render(text: str, profile: dict, name: str = "<template>", repo: dict | None
 
 
 def placeholders(text: str) -> set[str]:
-    """Ids (and project.name / project.slug) used in `{{...}}` and in `{{#if}}` expressions."""
+    """Ids (and project.name / project.slug / approved.date) used in `{{...}}` and in `{{#if}}` expressions."""
 
     def walk(nodes: list) -> set[str]:
         found: set[str] = set()

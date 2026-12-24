@@ -117,7 +117,7 @@ Steps (per the spec's "Generation" and re-run rules):
   - `ROADMAP.md.tmpl` and `STATE.md.tmpl` (R4, R6/R7, M1; prose slot `phases`)
   - the `docs/` tree with `.gitkeep` (`superpowers/{specs,plans,research,verification}`, `requirements/{todo,in-progress,completed}`, `system`, `adr`, `estimation`)
   - K1 documents as stub files only when chosen
-- ADRs: `generate.py` copies the workspace `docs/adr/*.md` into each repo when it has any. Otherwise it renders `templates/adr/*.md.tmpl` skeletons, one per major choice: architecture style, stack, database, auth, hosting, CI/CD. Each has status Proposed, a decision, options considered and a prose slot `context`.
+- ADRs: `generate.py` copies the workspace `docs/adr/*.md` into each repo when it has any. Otherwise it renders `templates/adr/*.md.tmpl` skeletons, one per major choice: architecture style, stack, database, auth, hosting, CI/CD. Each has status Accepted with the approval day (`{{approved.date}}`), a decision, options considered and a prose slot `context`.
 - Modify: `skills/bootstrap/scripts/generate.py` (the ADR rule), `tests/bootstrap/test_generate.py`
 - Test: `tests/bootstrap/golden/clinic/` (the expected tree for `profile-approved.yaml`, committed)
 

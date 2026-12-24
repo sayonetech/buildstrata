@@ -82,6 +82,22 @@ class RenderTest(unittest.TestCase):
         with self.assertRaises(render.RenderError):
             render.render("{{repo.kind}}", ans(), repo=repo)  # not a placeholder: nothing needs it
 
+    def test_approved_date_prints_the_day_of_approved_at(self):
+        import datetime
+
+        p = ans()
+        for value in ("2026-12-24T11:19:39Z", datetime.datetime(2026, 12, 24, 11, 19, 39, tzinfo=datetime.UTC)):
+            with self.subTest(value=value):
+                p["approved_at"] = value
+                self.assertEqual(render.render("Date: {{approved.date}}", p), "Date: 2026-12-24")
+        for missing in (None, "soon"):
+            with self.subTest(missing=missing):
+                p["approved_at"] = missing
+                with self.assertRaises(render.RenderError) as cm:
+                    render.render("{{approved.date}}", p, name="adr.md")
+                self.assertIn("approved_at", str(cm.exception))
+        self.assertIn("approved.date", render.placeholders("{{approved.date}}"))
+
     def test_esc_turns_every_control_and_non_ascii_character_into_a_u_escape(self):
         import yaml
 

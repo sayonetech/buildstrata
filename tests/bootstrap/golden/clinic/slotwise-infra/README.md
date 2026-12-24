@@ -19,6 +19,8 @@ Every feature follows the same steps. Each step is a Superpowers skill; start it
 5. `superpowers:requesting-code-review`: has the change reviewed before it merges: a draft PR, an AI review, every finding fixed, then a person's review as the review rule in `CLAUDE.md` says.
 6. `superpowers:finishing-a-development-branch`: merges or closes the branch and cleans up. Buildstrata adds `buildstrata:archive`, which folds the spec into `docs/system/` and updates the project documents.
 
+In this repo, `/build-feature` walks these steps in order, and the project skills in `.claude/skills/` join them: `requirements-lifecycle` (a requirement's status), `impact-check` (what a change touches), `project-conventions` and `new-adr` (while building), `db-migration` (database changes, in the repo that holds the backend) and `release-check` (before a release).
+
 Bug fixes and small changes (one module, under about a day) take the lite track: a short brainstorm (the spec goes in the PR description), a short plan, tests, verification, then finish.
 
 ## Project documents
@@ -33,3 +35,7 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 ## Licence
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
+
+## Not generated yet
+
+- The Standard allowlist in `.claude/settings.json` is empty for now: a stack pack adds `make test` and `make lint` targets and allows them; until then Claude asks before it runs the tests or the linter, as with Conservative.

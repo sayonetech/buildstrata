@@ -27,6 +27,6 @@ Go through every line before a release, and write the result in the release PR o
 - [ ] Deploy flow: Merge to main deploys staging; release tag deploys prod. Follow it as written; no manual shortcut.
 - [ ] Rollback: Redeploy the previous image in one step; migrations stay backward compatible (expand, then contract). Name the version to roll back to before deploying.
 - [ ] The runbooks in `docs/runbooks/` match this release.
-- [ ] Smoke test after the deploy: run it and record it in the release PR within the hour; every other line is ticked before the tag.
+- [ ] Smoke test after the deploy: run it and record it in the release PR within the hour; every other line is ticked before the deploy.
 
 "It's a small release", "it's not a release", "review is approved", "we did this last week" and "CI was green yesterday" are not evidence. Run the check.

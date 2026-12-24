@@ -320,7 +320,7 @@ def check_templates(templates: Path | None = None) -> None:
         return
     import render
 
-    known = set(qs) | {"project.name", "project.slug", "repo.stack"}
+    known = set(qs) | {"project.name", "project.slug", "approved.date", "repo.stack"}
     for f in sorted(p for p in templates.rglob("*") if p.is_file()):
         label = f"{templates.name}/{f.relative_to(templates)}"
         try:

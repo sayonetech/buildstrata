@@ -545,8 +545,31 @@ class RealTemplatesTest(unittest.TestCase):
             adrs = sorted(p.relative_to(self.ws / name).as_posix() for p in (self.ws / name / "docs/adr").glob("*.md"))
             self.assertEqual(adrs, ADR_SKELETONS, name)
         text = (self.ws / "slotwise-api" / ADR_SKELETONS[0]).read_text()
-        self.assertIn("Status: Proposed", text)
+        self.assertIn("- Status: Accepted\n", text, "the skeletons record answers the tech lead already approved")
+        self.assertIn("- Date: 2026-12-24\n", text, "the approval date (approved_at)")
+        self.assertNotIn("Proposed", text)
         self.assertIn("<!-- buildstrata:prose context:", text)
+
+    def test_set_aside_workspace_adrs_are_not_copied(self):
+        aside = self.ws / "docs" / "adr" / "superseded"
+        aside.mkdir(parents=True)
+        (aside / "0001-use-a-message-queue.md").write_text("# 1. Use a message queue\n\n- Status: Proposed\n")
+        (aside / "architecture.md").write_text("# Discarded proposal\n")
+        report = self.run_gen()
+        for name in REPOS:
+            adrs = sorted(p.relative_to(self.ws / name).as_posix() for p in (self.ws / name / "docs/adr").rglob("*.md"))
+            self.assertEqual(adrs, ADR_SKELETONS, f"{name}: set-aside ADRs are not live decisions; the skeletons stand in")
+        self.assertFalse(any("superseded" in r for r in report["repos"][0]["written"]))
+
+    def test_live_workspace_adrs_are_copied_and_set_aside_ones_are_not(self):
+        adr = self.ws / "docs" / "adr"
+        (adr / "superseded").mkdir(parents=True)
+        (adr / "0001-use-modular-monolith.md").write_text("# 1. Use a modular monolith\n")
+        (adr / "superseded" / "0002-use-a-message-queue.md").write_text("# 2. Use a message queue\n")
+        self.run_gen()
+        for name in REPOS:
+            found = sorted(p.relative_to(self.ws / name / "docs/adr").as_posix() for p in (self.ws / name / "docs/adr").rglob("*.md"))
+            self.assertEqual(found, ["0001-use-modular-monolith.md"], name)
 
     def test_workspace_adrs_copied_instead_of_skeletons(self):
         adr = self.ws / "docs" / "adr"
@@ -635,6 +658,29 @@ class RealTemplatesTest(unittest.TestCase):
         self.assertIn("TODO: CI for GitLab CI", readme)
         self.assertIn("TODO: git hooks for Husky + lint-staged", readme)
         self.assertNotIn("lefthook install", (self.ws / "slotwise-api" / "Makefile").read_text())
+
+    def test_readme_feature_guide_names_build_feature_and_the_project_skills(self):
+        self.run_gen()
+        for name in REPOS:
+            guide = section((self.ws / name / "README.md").read_text(), "## How we build a feature", "## Project documents")
+            with self.subTest(repo=name):
+                self.assertIn("`/build-feature`", guide)
+                for skill in ("requirements-lifecycle", "impact-check", "project-conventions", "new-adr", "release-check"):
+                    self.assertIn(f"`{skill}`", guide, skill)
+                self.assertIn("`db-migration`", guide, "D3 is set in the fixture")
+
+    def test_standard_allowlist_readme_line_says_it_is_empty_until_a_stack_pack(self):
+        self.run_gen()  # the fixture's J1 is the Standard allowlist
+        lines = [line for line in (self.ws / "slotwise-api" / "README.md").read_text().splitlines() if "allowlist" in line]
+        self.assertEqual(len(lines), 1, lines)
+        for word in ("empty", "`make test`", "`make lint`", "stack pack"):
+            self.assertIn(word, lines[0])
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.edit(lambda d: d["answers"]["J1"].update(value=J1_OPTIONS[0]))
+        self.run_gen()
+        readme = (self.ws / "slotwise-api" / "README.md").read_text()
+        self.assertNotIn("allowlist", readme)
+        self.assertNotIn("Not generated yet", readme, "nothing else is missing for this profile")
 
     def test_thin_and_full_claude_md(self):
         self.run_gen()
@@ -1597,6 +1643,30 @@ class ProjectSkillsTest(unittest.TestCase):
         self.assertIn("before each merge to main", section(rc, "# Release check", "## "))
         self.assertNotIn("merge to main", skill_frontmatter(self.skill("release-check"))["description"])
 
+    def test_merge_to_main_deploys_prod_marks_requirements_completed_in_the_pr_like_requirements_lifecycle(self):
+        for a6 in (A6_FOLDERS, A6_FILE, A6_TRACKER):
+            with self.subTest(A6=a6):
+                rc = self.skill("release-check", N4=MERGE_DEPLOYS_PROD, A6=a6)
+                before = section(rc, "## Before", "## ")
+                self.assertNotIn("after the merge", before, "a status edit after the merge is a second production deploy")
+                self.assertIn("marked completed in this PR", before)
+                self.assertIn("requirements-lifecycle", before)
+
+    def test_release_check_says_before_the_deploy_when_there_may_be_no_tag(self):
+        n4 = questions()["N4"]["options"]
+        for option in [o for o in n4 if o != MERGE_DEPLOYS_PROD] + [None]:
+            with self.subTest(N4=option):
+                text = self.skill("release-check", N4=option)
+                self.assertIn("every other line is ticked before the deploy", text)
+                self.assertNotIn("before the tag", text)
+
+    def test_requirements_lifecycle_holds_back_every_kind_of_requirement_entry(self):
+        for a6 in (A6_FOLDERS, A6_FILE, A6_TRACKER):
+            with self.subTest(A6=a6):
+                text = self.skill("requirements-lifecycle", A6=a6)
+                self.assertIn("Add no requirement entry (row, file or issue) and no code", text)
+                self.assertNotIn("Add no row", text)
+
     def test_release_check_uses_n4_n7_h11_when_set(self):
         q = questions()
         text = self.skill("release-check")
@@ -1680,7 +1750,7 @@ class ProjectSkillsTest(unittest.TestCase):
 
     def test_release_check_smoke_test_waivers_and_quotes(self):
         text = self.skill("release-check")
-        self.assertIn("record it in the release PR within the hour; every other line is ticked before the tag", text)
+        self.assertIn("record it in the release PR within the hour; every other line is ticked before the deploy", text)
         self.assertIn("Only a recorded decision from the tech lead waives a line; say which line was waived.", text)
         for quote in ('"it\'s not a release"', '"review is approved"'):
             self.assertIn(quote, text)
@@ -1688,10 +1758,8 @@ class ProjectSkillsTest(unittest.TestCase):
         prod = self.skill("release-check", N4=MERGE_DEPLOYS_PROD)
         self.assertIn("record it in the merged PR", prod)
         self.assertNotIn("in the release PR within the hour", prod)
-        self.assertIn(
-            "Every requirement in this change is verified (verification note exists); mark it completed right after the merge.", prod
-        )
-        self.assertNotIn("is marked completed", prod)
+        self.assertIn("is marked completed in this PR (`requirements-lifecycle`): here this PR is the release.", prod)
+        self.assertNotIn("right after the merge", prod)
 
     def test_requirements_lifecycle_estimate_and_criteria_rules(self):
         for a6 in (A6_FOLDERS, A6_FILE, A6_TRACKER):
@@ -1700,7 +1768,9 @@ class ProjectSkillsTest(unittest.TestCase):
                 self.assertIn("The estimate comes from the person who owns the estimate, never from you", text)
                 self.assertIn("a user's go-ahead is not a revised estimate", text)
                 self.assertIn("cannot be `completed`; write them first", text)
-                self.assertIn("Add no row and no code for the change until the revised estimate is agreed.", text)
+                self.assertIn(
+                    "Add no requirement entry (row, file or issue) and no code for the change until the revised estimate is agreed.", text
+                )
 
     def test_new_adr_named_technology_swaps_need_an_adr(self):
         text = self.skill("new-adr")

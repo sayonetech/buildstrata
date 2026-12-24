@@ -14,7 +14,7 @@ Go through every line before a release, and write the result in the release PR o
 ## Before
 
 {{#if N4 = Merge to main deploys prod}}
-- [ ] Every requirement in this change is verified (verification note exists); mark it completed right after the merge.
+- [ ] Every requirement in this change has a verification note in `docs/superpowers/verification/` and is marked completed in this PR (`requirements-lifecycle`{{#if A6 = Jira}}: the PR closes its issue when it merges{{/if}}): here this PR is the release.
 {{else}}
 - [ ] Every requirement in this release is marked completed (`requirements-lifecycle`) and has a verification note in `docs/superpowers/verification/`.
 {{/if}}
@@ -64,7 +64,7 @@ Go through every line before a release, and write the result in the release PR o
 {{#if N4 = Merge to main deploys prod}}
 - [ ] Smoke test after the deploy: run it and record it in the merged PR within the hour; every other line is ticked before the merge.
 {{else}}
-- [ ] Smoke test after the deploy: run it and record it in the release PR within the hour; every other line is ticked before the tag.
+- [ ] Smoke test after the deploy: run it and record it in the release PR within the hour; every other line is ticked before the deploy.
 {{/if}}
 
 "It's a small release", "it's not a release", "review is approved", "we did this last week" and "CI was green yesterday" are not evidence. Run the check.

@@ -1,7 +1,7 @@
 # 0005. Hosting
 
-- Status: Proposed
-- Date: set when the status becomes Accepted
+- Status: Accepted
+- Date: 2026-12-24
 
 ## Context
 

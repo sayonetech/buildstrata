@@ -165,6 +165,39 @@ class HooksTest(unittest.TestCase):
         self.assertEqual(run('{"stop_hook_active": true}').returncode, 0)
 
     @unittest.skipUnless(HAVE_BASH, "bash is not installed")
+    def test_stop_hooks_let_the_stop_through_when_python3_is_missing(self):
+        # Without python3 the guard cannot read stop_hook_active, so a failing command would block every stop: a loop.
+        bin_dir = Path(self._tmp.name) / "bin-no-python"
+        bin_dir.mkdir(exist_ok=True)
+        for tool in ("bash", "dirname"):
+            if not (bin_dir / tool).exists():
+                (bin_dir / tool).symlink_to(shutil.which(tool))
+        for script, var in (("lint.sh", "LINT_CMD"), ("test.sh", "TEST_CMD")):
+            with self.subTest(script):
+                tmp = Path(self._tmp.name) / f"nopy-{script}"
+                shutil.copytree(self.repo / ".claude", tmp / ".claude")
+                (tmp / ".claude/hooks/commands.sh").write_text(f'FORMAT_CMD=""\nLINT_CMD=""\nTEST_CMD=""\n{var}="exit 1"\n')
+                env = {"PATH": str(bin_dir), "CLAUDE_PROJECT_DIR": str(tmp)}
+                p = subprocess.run(
+                    [shutil.which("bash"), str(tmp / ".claude/hooks" / script)],
+                    input='{"stop_hook_active": true}',
+                    capture_output=True,
+                    text=True,
+                    cwd=tmp,
+                    env=env,
+                )
+                self.assertEqual(p.returncode, 0, p.stderr)
+                p = subprocess.run(
+                    [shutil.which("bash"), str(tmp / ".claude/hooks" / script)],
+                    input="{}",
+                    capture_output=True,
+                    text=True,
+                    cwd=tmp,
+                    env=env,
+                )
+                self.assertEqual(p.returncode, 0, "no python3: every stop is let through, never a loop")
+
+    @unittest.skipUnless(HAVE_BASH, "bash is not installed")
     def test_stop_guard_ignores_a_planted_json_module_in_the_working_directory(self):
         for script, var in (("lint.sh", "LINT_CMD"), ("test.sh", "TEST_CMD")):
             with self.subTest(script):
