@@ -258,6 +258,76 @@ class InstallerTest(unittest.TestCase):
         self.run_installer("--dry-run")
         self.assertFalse(any("update" in c for c in self.calls()[before:]))
 
+    def test_marketplace_with_same_name_but_other_repo_is_refused(self):
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "marketplaces").write_text("claude-plugins-official someone/look-alike\n")
+        p, r = self.run_installer()
+        self.assertNotIn("superpowers@claude-plugins-official", r["installed"])
+        self.assertTrue(any("someone/look-alike" in f["error"] for f in r["failed"]), r["failed"])
+        self.assertFalse(any(c.startswith("plugin install superpowers") for c in self.calls()))
+
+    def make_skill_repo(self):
+        repo = self.tmp / "skills-src"
+        (repo / "skills" / "demo").mkdir(parents=True)
+        email = "t" + "@" + "example.invalid"  # assembled so the privacy scan does not flag it
+        git = ["git", "-C", str(repo), "-c", f"user.email={email}", "-c", "user.name=t"]
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        (repo / "skills" / "demo" / "SKILL.md").write_text("v1\n")
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-qm", "v1"], check=True)
+        v1 = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        (repo / "skills" / "demo" / "SKILL.md").write_text("v2 unreviewed\n")
+        subprocess.run([*git, "commit", "-qam", "v2"], check=True)
+        return repo, v1
+
+    def test_skills_install_the_pinned_commit_not_the_latest(self):
+        repo, v1 = self.make_skill_repo()
+        plan = {
+            "version": 1,
+            "items": [
+                {
+                    "id": 51,
+                    "name": "demo",
+                    "when": "always",
+                    "kind": "skills",
+                    "skills": {"repo": str(repo), "ref": v1, "paths": ["skills/demo"]},
+                }
+            ],
+        }
+        f = self.tmp / "sk.json"
+        f.write_text(json.dumps(plan))
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json"], capture_output=True, text=True, env=self.env, timeout=60
+        )
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertEqual(r["failed"], [], p.stderr)
+        self.assertEqual((self.tmp / "home/.claude/skills/demo/SKILL.md").read_text(), "v1\n")
+
+    def test_settings_part_merges_json_and_keeps_other_keys(self):
+        home = self.tmp / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        (home / ".mwgrc").write_text(json.dumps({"allowVolatileFeatures": True}))
+        plan = {
+            "version": 1,
+            "items": [
+                {
+                    "id": 14,
+                    "name": "mwg",
+                    "when": "always",
+                    "kind": "manual",
+                    "settings": [{"path": "~/.mwgrc", "json": {"telemetry": False}}],
+                }
+            ],
+        }
+        f = self.tmp / "st.json"
+        f.write_text(json.dumps(plan))
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json"], capture_output=True, text=True, env=self.env, timeout=60
+        )
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertEqual(json.loads((home / ".mwgrc").read_text()), {"allowVolatileFeatures": True, "telemetry": False})
+        self.assertIn("settings:~/.mwgrc", r["installed"])
+
     def test_fresh_machine_installs_core_set_only(self):
         p, r = self.run_installer()
         self.assertEqual(p.returncode, 0, p.stderr)

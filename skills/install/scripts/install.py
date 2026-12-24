@@ -84,12 +84,21 @@ def installed_plugins() -> set[str]:
         return set()
 
 
-def known_marketplaces() -> set[str]:
+def norm_source(src: str | None) -> str:
+    """owner/repo, a GitHub URL or a path, compared case-insensitively without .git or a trailing slash."""
+    s = (src or "").strip().lower().rstrip("/")
+    s = re.sub(r"^(https?://|git@)github\.com[:/]", "", s)
+    return s[:-4] if s.endswith(".git") else s
+
+
+def known_marketplaces() -> dict[str, str]:
+    """Marketplace name -> where it comes from, so a look-alike with the same name is never trusted."""
     p = claude("plugin", "marketplace", "list", "--json")
     try:
-        return {x["name"] for x in json.loads(p.stdout or "[]")} if p.returncode == 0 else set()
-    except (json.JSONDecodeError, KeyError, TypeError):
-        return set()
+        rows = json.loads(p.stdout or "[]") if p.returncode == 0 else []
+        return {x["name"]: norm_source(x.get("repo") or x.get("url") or x.get("path")) for x in rows}
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
+        return {}
 
 
 def known_mcp_servers() -> set[str]:
@@ -177,16 +186,32 @@ class Installer:
             if self.part_on(group):
                 self.install_plugin_group(group["marketplace"], group["plugins"])
 
+    def wrong_marketplace(self, mp: dict) -> str:
+        """Why a marketplace already on this machine under this name must not be used, or ''."""
+        have = self.marketplaces.get(mp["name"])
+        if have is None or have == norm_source(mp["source"]):
+            return ""
+        return (
+            f"the marketplace '{mp['name']}' on this machine comes from {have or 'an unknown source'}, "
+            f"not {mp['source']}; not installing from it. Check it with `claude plugin marketplace list`"
+        )
+
     def install_plugin_group(self, mp: dict, names: list[str]) -> None:
         for name in names:
             key = f"{name}@{mp['name']}"
+            wrong = self.wrong_marketplace(mp)
+            if wrong:
+                if key not in self.seen:
+                    self.seen.add(key)
+                    self.done(key, False, wrong)
+                continue
 
             def act(name=name, key=key):
                 if mp["name"] not in self.marketplaces:
                     p = claude("plugin", "marketplace", "add", mp["source"], "--scope", "user", "--json")
                     if p.returncode != 0:
                         return self.done(key, False, "marketplace add: " + short(p.stdout or p.stderr))
-                    self.marketplaces.add(mp["name"])
+                    self.marketplaces[mp["name"]] = norm_source(mp["source"])
                 p = claude("plugin", "install", key, "--scope", "user", "--json")
                 self.done(key, p.returncode == 0, short(p.stdout or p.stderr))
                 if p.returncode == 0:
@@ -259,18 +284,39 @@ class Installer:
         s = item["skills"]
         dest_root = Path.home() / ".claude" / "skills"
         key = "skills:" + ",".join(Path(rel).name for rel in s["paths"]) + f" ({s['repo']})"
-        checkout = Path.home() / ".claude" / "buildstrata" / "skill-repos" / s["repo"].replace("/", "__")
+        checkout = Path.home() / ".claude" / "buildstrata" / "skill-repos" / re.sub(r"[^A-Za-z0-9._-]+", "__", s["repo"]).strip("_")
+
+        def fetch() -> str:
+            """Check out exactly the pinned commit; returns an error, or '' when HEAD is the pin."""
+            ref = s.get("ref", "")
+            if not re.fullmatch(r"[0-9a-f]{40}", ref):
+                return "not pinned to a commit (skills.ref); not installing unreviewed code"
+            if not shutil.which("git"):
+                return "git is not installed"
+            url = s["repo"] if ("://" in s["repo"] or s["repo"].startswith("/")) else f"https://github.com/{s['repo']}.git"
+            if not (checkout / ".git").exists():
+                checkout.mkdir(parents=True, exist_ok=True)
+                for cmd in (["git", "init", "-q", str(checkout)], ["git", "-C", str(checkout), "remote", "add", "origin", url]):
+                    p = run(cmd)
+                    if p.returncode != 0:
+                        return short(p.stderr)
+            head = run(["git", "-C", str(checkout), "rev-parse", "HEAD"]).stdout.strip()
+            if head != ref:
+                for cmd in (
+                    ["git", "-C", str(checkout), "fetch", "-q", "--depth", "1", "origin", ref],
+                    ["git", "-C", str(checkout), "checkout", "-q", "--detach", "FETCH_HEAD"],
+                ):
+                    p = run(cmd)
+                    if p.returncode != 0:
+                        return short(p.stderr)
+            if run(["git", "-C", str(checkout), "rev-parse", "HEAD"]).stdout.strip() != ref:
+                return f"checkout is not at the pinned commit {ref}"
+            return ""
 
         def act():
-            if not shutil.which("git"):
-                return self.done(key, False, "git is not installed")
-            if checkout.exists():
-                p = run(["git", "-C", str(checkout), "pull", "--ff-only", "--quiet"])
-            else:
-                checkout.parent.mkdir(parents=True, exist_ok=True)
-                p = run(["git", "clone", "--depth", "1", "--quiet", f"https://github.com/{s['repo']}.git", str(checkout)])
-            if p.returncode != 0:
-                return self.done(key, False, short(p.stderr))
+            error = fetch()
+            if error:
+                return self.done(key, False, error)
             missing = [rel for rel in s["paths"] if not (checkout / rel / "SKILL.md").exists()]
             if missing:  # check every folder before linking any, so a run never half-installs an item
                 return self.done(key, False, f"{', '.join(missing)}: SKILL.md not found upstream")
@@ -296,14 +342,44 @@ class Installer:
         def upd():
             if not checkout.exists():  # linked from somewhere else (the person's own copy): leave it alone
                 return True, ""
-            p = run(["git", "-C", str(checkout), "pull", "--ff-only", "--quiet"])
-            return p.returncode == 0, short(p.stderr)
+            error = fetch()  # moves to the commit the plan pins now; never to an unreviewed upstream head
+            return not error, error
 
         self.step(key, all((dest_root / n).exists() for n in names), act, upd)
 
+    def apply_settings(self, item: dict) -> None:
+        """Merge keys into a JSON settings file (e.g. a tool's telemetry opt-out); other keys are kept."""
+        for entry in item["settings"]:
+            path = Path(entry["path"]).expanduser()
+            key = f"settings:{entry['path']}"
+            try:
+                current = json.loads(path.read_text()) if path.exists() else {}
+            except (OSError, json.JSONDecodeError) as e:
+                self.seen.add(key)
+                self.done(key, False, f"cannot read {path}, left unchanged: {e}")
+                continue
+            if not isinstance(current, dict):
+                self.seen.add(key)
+                self.done(key, False, f"{path} is not a JSON object, left unchanged")
+                continue
+            already = all(current.get(k) == v for k, v in entry["json"].items())
+
+            def act(path=path, key=key, current=current, entry=entry):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps({**current, **entry["json"]}, indent=2) + "\n")
+                self.done(key, True)
+
+            self.step(key, already, act)
+
     def run(self) -> dict:
         # One item can need several parts (e.g. a plugin plus its MCP server and CLI): install each part present.
-        parts = (("plugins", self.install_plugin), ("mcp", self.install_mcp), ("cli", self.install_cli), ("skills", self.install_skills))
+        parts = (
+            ("plugins", self.install_plugin),
+            ("mcp", self.install_mcp),
+            ("cli", self.install_cli),
+            ("skills", self.install_skills),
+            ("settings", self.apply_settings),
+        )
         for item in self.selected():
             for field, handler in parts:
                 if not item.get(field):

@@ -110,6 +110,7 @@
       "license": "MIT",
       "skills": {
         "repo": "mattpocock/skills",
+        "ref": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
         "paths": [
           "skills/productivity/grill-me"
         ]
@@ -186,6 +187,14 @@
       },
       "plugins": [
         "modern-web-guidance"
+      ],
+      "settings": [
+        {
+          "path": "~/.mwgrc",
+          "json": {
+            "telemetry": false
+          }
+        }
       ]
     },
     {
@@ -336,6 +345,7 @@
       ],
       "skills": {
         "repo": "anthropics/skills",
+        "ref": "719bc4d770751e89b8937629f83a2f87bcdef070",
         "paths": [
           "skills/webapp-testing"
         ]
@@ -598,7 +608,8 @@
         "azure"
       ],
       "after_install": [
-        "az login"
+        "az login",
+        "Turn off Azure MCP usage data: set AZURE_MCP_COLLECT_TELEMETRY=false in your shell profile"
       ]
     },
     {
@@ -834,6 +845,7 @@
       "license": "MIT",
       "skills": {
         "repo": "mattpocock/skills",
+        "ref": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
         "paths": [
           "skills/engineering/retro"
         ]
@@ -848,6 +860,7 @@
       "license": "MIT",
       "skills": {
         "repo": "mattpocock/skills",
+        "ref": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
         "paths": [
           "skills/engineering/pr"
         ]
@@ -862,6 +875,7 @@
       "license": "MIT",
       "skills": {
         "repo": "mattpocock/skills",
+        "ref": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
         "paths": [
           "skills/productivity/handoff"
         ]
@@ -876,6 +890,7 @@
       "license": "MIT",
       "skills": {
         "repo": "mattpocock/skills",
+        "ref": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
         "paths": [
           "skills/engineering/grill-with-docs",
           "skills/engineering/domain-modeling"
@@ -950,16 +965,11 @@
       "id": 61,
       "name": "Slack CLI + Bolt",
       "when": "A12 includes Slack",
-      "kind": "cli",
+      "kind": "manual",
       "upstream": "https://github.com/slackapi/slack-cli (CLI); https://github.com/slackapi/bolt-js and https://github.com/slackapi/bolt-python (Bolt)",
       "license": "slack-cli Apache-2.0; bolt-js MIT; bolt-python MIT",
-      "cli": {
-        "macos": "curl -fsSL https://downloads.slack-edge.com/slack-cli/install.sh | bash",
-        "linux": "curl -fsSL https://downloads.slack-edge.com/slack-cli/install.sh | bash",
-        "windows": "irm https://downloads.slack-edge.com/slack-cli/install-windows.ps1 | iex",
-        "check": "slack version"
-      },
       "after_install": [
+        "Install the Slack CLI from https://docs.slack.dev/tools/slack-cli/ (check: `slack version`). Its installer is a script piped to a shell, which buildstrata:install does not run for you",
         "slack login  (documented at docs/reference/commands/slack_login.md in slackapi/slack-cli; pairs the CLI with a workspace via a code pasted into Slack)"
       ]
     },

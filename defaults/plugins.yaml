@@ -146,6 +146,7 @@ items:
       why: to-prd was removed upstream (2026-07-08); its replacement to-spec is excluded by id 55, so only grill-me is installed
       skills:
         repo: mattpocock/skills
+        ref: 688f28b1fffc493a91d0d92f4a41ec1a8a853194
         paths:
         - skills/productivity/grill-me
   - id: 11
@@ -215,7 +216,7 @@ items:
     name: "modern-web-guidance (GoogleChrome/modern-web-guidance)"
     source: "Google Chrome (official, Apache-2.0)"
     install_when: "C1 = Yes or A12 includes extension"
-    purpose: "How to build with what browsers support today: 200+ guides on HTML, CSS, performance, accessibility, forms, passkeys and security, with browser support and fallbacks. Claude looks up the guide for the task while planning and building web UI, using the browsers from C9. Its chrome-extensions skill helps with extensions. frontend-design still decides the look and a11y-enforcer stays the accessibility check. Needs Node.js 22+. buildstrata:install turns its usage data off (G9) and allows its lookup command, so it does not prompt"
+    purpose: "How to build with what browsers support today: 200+ guides on HTML, CSS, performance, accessibility, forms, passkeys and security, with browser support and fallbacks. Claude looks up the guide for the task while planning and building web UI, using the browsers from C9. Its chrome-extensions skill helps with extensions. frontend-design still decides the look and a11y-enforcer stays the accessibility check. Needs Node.js 22+. buildstrata:install turns its usage data off (`telemetry: false` in ~/.mwgrc)"
     phase: "4, 6"
     location: "User level"
     install:
@@ -227,6 +228,10 @@ items:
         name: claude-plugins-official
       plugins:
       - modern-web-guidance
+      settings:
+      - path: ~/.mwgrc
+        json:
+          telemetry: false
   - id: 15
     category: "Frontend"
     name: "impeccable, emil-design-eng, design-taste-frontend, ui-ux-pro-max, web-design-guidelines"
@@ -358,6 +363,7 @@ items:
         - playwright
       skills:
         repo: anthropics/skills
+        ref: 719bc4d770751e89b8937629f83a2f87bcdef070
         paths:
         - skills/webapp-testing
   - id: 21
@@ -669,6 +675,7 @@ items:
       - azure
       after_install:
       - az login
+      - 'Turn off Azure MCP usage data: set AZURE_MCP_COLLECT_TELEMETRY=false in your shell profile'
   - id: 40
     category: "Infra"
     name: "AWS MCP servers / aws-ami-builder"
@@ -906,6 +913,7 @@ items:
       license: MIT
       skills:
         repo: mattpocock/skills
+        ref: 688f28b1fffc493a91d0d92f4a41ec1a8a853194
         paths:
         - skills/engineering/retro
   - id: 52
@@ -922,6 +930,7 @@ items:
       license: MIT
       skills:
         repo: mattpocock/skills
+        ref: 688f28b1fffc493a91d0d92f4a41ec1a8a853194
         paths:
         - skills/engineering/pr
   - id: 53
@@ -938,6 +947,7 @@ items:
       license: MIT
       skills:
         repo: mattpocock/skills
+        ref: 688f28b1fffc493a91d0d92f4a41ec1a8a853194
         paths:
         - skills/productivity/handoff
   - id: 54
@@ -954,6 +964,7 @@ items:
       license: MIT
       skills:
         repo: mattpocock/skills
+        ref: 688f28b1fffc493a91d0d92f4a41ec1a8a853194
         paths:
         - skills/engineering/grill-with-docs
         - skills/engineering/domain-modeling
@@ -1052,15 +1063,11 @@ items:
     phase: "0, 6"
     location: "User's machine"
     install:
-      kind: cli
+      kind: manual
       upstream: https://github.com/slackapi/slack-cli (CLI); https://github.com/slackapi/bolt-js and https://github.com/slackapi/bolt-python (Bolt)
       license: slack-cli Apache-2.0; bolt-js MIT; bolt-python MIT
-      cli:
-        macos: curl -fsSL https://downloads.slack-edge.com/slack-cli/install.sh | bash
-        linux: curl -fsSL https://downloads.slack-edge.com/slack-cli/install.sh | bash
-        windows: irm https://downloads.slack-edge.com/slack-cli/install-windows.ps1 | iex
-        check: slack version
       after_install:
+      - 'Install the Slack CLI from https://docs.slack.dev/tools/slack-cli/ (check: `slack version`). Its installer is a script piped to a shell, which buildstrata:install does not run for you'
       - slack login  (documented at docs/reference/commands/slack_login.md in slackapi/slack-cli; pairs the CLI with a workspace via a code pasted
         into Slack)
   - id: 62

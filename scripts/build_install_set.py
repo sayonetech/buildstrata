@@ -36,6 +36,7 @@ CLI_KEYS = ("macos", "linux", "windows", "check", "when")
 
 
 ALWAYS_WORDS = {"always", "must-have", "recommended", "each developer's machine"}
+PIPE_TO_SHELL = re.compile(r"\|\s*(sudo\s+)?(ba|z)?sh\b|\|\s*iex\b", re.I)
 CLAUSE = re.compile(r"\s*([A-Z]+\d+)\s*(!=|=|includes)\s*(.+?)\s*")
 
 
@@ -102,11 +103,18 @@ def entry(item: dict, qids: set[str]) -> tuple[dict | None, list[str]]:
                 )
             elif field == "cli":
                 value = {k: value[k] for k in CLI_KEYS if k in value}
+                for os_name in ("macos", "linux", "windows"):
+                    if PIPE_TO_SHELL.search(str(value.get(os_name, ""))):
+                        errors.append(f"id {item['id']}: cli.{os_name} pipes a download into a shell; make it a manual step")
+            elif field == "skills" and not re.fullmatch(r"[0-9a-f]{40}", str(value.get("ref", ""))):
+                errors.append(f"id {item['id']}: skills.ref must pin a full commit SHA")
             out[field] = value
             parts = value if isinstance(value, list) else [value]
             for part in parts:
                 if isinstance(part, dict) and part.get("when"):
                     errors += when_errors(item, part["when"], qids)
+    if spec.get("settings"):  # JSON settings the installer merges, e.g. a telemetry opt-out
+        out["settings"] = spec["settings"]
     if spec.get("after_install"):
         out["after_install"] = list(spec["after_install"])
         for step in out["after_install"]:
