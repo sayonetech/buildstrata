@@ -242,7 +242,7 @@ Only files that need no stack and no new tool choice. Renovate and Lefthook are 
 | Requirement | Why not now | Goes to |
 |---|---|---|
 | Dockerfile, `.tool-versions` (mise), `.env.example`, seed command (F16) | Depend on the stack | Stack packs |
-| Local stand-ins in `docker-compose.yml` (requirement 6) | Which images to use is a tool choice | `decide`, then stack packs |
+| Local stand-ins in `docker-compose.yml` (requirement 6) | Which images to use is a tool choice | `decide`, then stack packs; it goes in the backend repo (`templates/holds/backend/`), see the spec, "Where part-specific files go" |
 | Licence gate and SBOM in CI (G6) | Which scanner is a tool choice | `decide`, then CI template |
 | Performance budgets in CI (H10) | Need a running app | Stack packs |
 | Cloud cost budget and alerts (F15) | Infrastructure code | Infra stack pack |
