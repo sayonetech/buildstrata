@@ -17,6 +17,7 @@ Buildstrata reuses [Superpowers](https://github.com/obra/superpowers) skills for
 | 2 | `brainstorming` | Research for new areas; spec template: requirement id, exact copy, states, roles, numbered acceptance criteria (EARS / Given-When-Then), compliance notes, eval plan for AI | `research`, `spec-template`, architect + spec-shape-reviewer agents | `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` | Human approves the spec |
 | 2a | - | **Discuss**: list the gray areas, ask clickable questions until each has a decision | `discuss` | `...-decisions.md` next to the spec | Every gray area answered |
 | 2b | - | **UI spec** (screens only): layout, components, states, spacing, copy, accessibility, checked against the design source | `ui-spec`, ui-design-reviewer | `...-ui-spec.md` | Designer or tech lead approves |
+| 2c | - | **API contract and handoff** (features that add or change an API another repo or service calls): write the contract change, get it approved, then hand it off: the contract version, a mock server, generated clients and a short changelog. Backend, web and mobile then build in parallel against it | `api-contract` (to build), api-contract-checker | The contract file in its owner repo (`openapi.yaml` for REST), changelog entry | Backend owner and each consumer approve |
 | 3 | `writing-plans` | Plan covers every acceptance criterion with a verify step; fits the phase's hours; tasks become tracker issues; a changed requirement stops for a new estimate | `plan-check`, `estimate`, `issues` | `docs/superpowers/plans/YYYY-MM-DD-<feature>.md` | Automatic check |
 | 4 | `using-git-worktrees` + `subagent-driven-development` | Project agents and conventions skills per task | project agents | Code + tests, commit per task | Tests green |
 | 5 | `test-driven-development`, `systematic-debugging` | Coverage targets and TDD scope from the profile (H1, H2) | - | Tests | Per H1 |
@@ -25,6 +26,16 @@ Buildstrata reuses [Superpowers](https://github.com/obra/superpowers) skills for
 | 8 | `finishing-a-development-branch` | Fold the spec into living specs, update docs (K1), close issues, log hours; optional retro | `archive`, retro | `docs/system/`, CHANGELOG | A human merges |
 | all | - | Scheduled status report to the PM (M) | `report` | Report | - |
 | all | - | Next step and exact command, from STATE.md and open gates | `next`, `status` | STATE.md | - |
+
+**API contract and handoff (step 2c)**, the rules:
+
+1. **Contract first.** No backend, web or mobile code for an API change before its contract is approved.
+2. **One owner.** The repo or service that serves the API owns its contract. Consumers never edit it; they ask for a change.
+3. **Handoff package.** Each approved version gives consumers a mock server, generated typed clients and a changelog entry, so they do not wait for the backend.
+4. **Both sides checked in CI.** The server is checked against the contract (H6); each consumer's calls are checked against it (api-contract-checker); a breaking change fails unless the version is bumped and consumers are told (D15).
+5. **One feature, many repos.** The feature spec names every repo it touches, and the plan orders the work: contract, then server and consumers in parallel, then an end-to-end check.
+
+Tools for each slot (mock server, client generator, breaking-change check, schema validation or Pact) and where a cross-repo spec lives are open: they go through the `decide` skill and an ADR before step 2c is built.
 
 **Lite track** (bug fixes and small changes, one module, under about a day): short brainstorm (spec in the PR description) → short plan → TDD → verification (+ browser check for UI) → finish.
 

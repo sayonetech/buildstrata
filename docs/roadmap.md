@@ -16,6 +16,7 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 | 2. Feature | `research` | Research before design | To do |
 | 2. Feature | `spec-template` | Our spec format | To do |
 | 2. Feature | `discuss` | Settles open questions before planning | To do |
+| 2. Feature | `api-contract` | Contract-first API handoff between repos and services (workflow step 2c); tools decided by ADR first | To do |
 | 2. Feature | `ui-spec` | The design contract for screens | To do |
 | 2. Feature | `plan-check` | Checks the plan covers every acceptance criterion | To do |
 | 2. Feature | `chrome-verify` | Tests the feature in a real browser | To do |
