@@ -200,6 +200,13 @@ class ParseScreensTest(unittest.TestCase):
         text = "### Screen 1\nA1/A2/A3. x\nA4/A5. y\n"
         self.assertEqual(len(grade.parse_screens(text)[0][1]), 5)
 
+    def test_each_follow_up_counts_as_its_own_question(self):
+        four = "### Screen 3\n" + "".join(f"R5.{n}. (PRD 4.{n}) Question {n}?\n  - Yes\n  - No\n" for n in range(1, 5))
+        self.assertEqual(grade.parse_screens(four)[0][1], ["R5.1", "R5.2", "R5.3", "R5.4"])
+        five = "### Screen 3\n" + "".join(f"**R5.{n}:** (PRD 4.{n}) Question {n}?\n  - Yes\n" for n in range(6, 11))
+        self.assertEqual(len(grade.parse_screens(five)[0][1]), 5)
+        self.assertEqual(grade.parse_screens("### Screen 2\nR5. Extra questions\n")[0][1], ["R5"])
+
     def test_screen_ends_at_next_heading_or_rule(self):
         text = "### Screen 1\nA1. x\n\n## Summary\nA2. in a summary table\nA3. y\n"
         self.assertEqual(grade.parse_screens(text)[0][1], ["A1"])
@@ -316,6 +323,12 @@ class FullRunTest(GradeCase):
             "B7 is 'No, ask me the questions' and no architect answers or B10 were written",
             self.failed(self.run_grade("clinic-full-run", p)),
         )
+
+    def test_five_follow_ups_on_one_screen_fail(self):
+        transcript = SCREENS + "\n### Screen 3\n" + "".join(f"R5.{n}. (PRD 3.{n}) Question {n}?\n  - Yes\n" for n in range(1, 6))
+        res = self.run_grade("clinic-full-run", good_profile("full"), transcript=transcript)
+        self.assertOnlyFails(res, "4 questions on one screen")
+        self.assertIn("R5.5", screens_evidence(res))
 
     def test_five_questions_on_a_screen(self):
         bad = SCREENS + "A8. Aliases\n"

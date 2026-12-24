@@ -14,6 +14,7 @@ heading to the next heading or horizontal rule. A question line starts with a re
 data/questionnaire.yaml) followed by `.`, `:` or `)` (or closed by `**`, a backtick or `]`), e.g. `A3. Project type`.
 That form is what separates questions from option lines: an option such as `S3` or `S3 + CloudFront CDN` looks like
 an id but has no such separator, and unknown ids (`ZZ9.`) are ignored. Its questions are the distinct such ids.
+R5 follow-ups (`R5.1.`, `R5.2:` ...) each count as their own question.
 A transcript with no `### Screen` headings fails the "at most 4 questions" check rather than passing it.
 """
 
@@ -49,6 +50,8 @@ ID = r"[A-Z]{1,2}\d{1,2}[a-z]?"
 LEAD = r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|`|\[)?"
 # `A3. Type`, `A3: Type`, `A3) Type`, `**A3** Type`, `[A3]`, and slash groups `C1/E1. What do we build?`
 ID_LINE = re.compile(LEAD + rf"({ID}(?:/{ID})*)(?:[.:)]|\*\*|`|\])")
+# An R5 follow-up header (`R5.1.`, `**R5.2:**`, `R5.3 (PRD 4.2) ...`) is its own question, counted by its number.
+FOLLOWUP_LINE = re.compile(LEAD + r"(R5\.\d{1,2})(?=[.:)\s]|\*\*|`|\]|$)")
 # A bare id only counts at the very start of a line: bullets such as `- A19 = "50-500": ...` are notes, not questions.
 BARE_ID = re.compile(rf"^\s*({ID})(?=\s)")
 OPTION_LINE = re.compile(r"^\s*[-*+]\s")
@@ -101,12 +104,16 @@ def parse_screens(transcript: str) -> list[tuple[str, list[str]]]:
             close()
             current = None
         elif current is not None:
-            m = ID_LINE.match(line)
-            found = [i for i in m.group(1).split("/")] if m else []
-            if not found and (m := BARE_ID.match(line)):
+            if m := FOLLOWUP_LINE.match(line):
                 found = [m.group(1)]
+            elif m := ID_LINE.match(line):
+                found = m.group(1).split("/")
+            elif m := BARE_ID.match(line):
+                found = [m.group(1)]
+            else:
+                found = []
             for i in found:
-                if i in BY_ID and i not in current[1]:
+                if (i in BY_ID or FOLLOWUP_LINE.match(i)) and i not in current[1]:
                     current[1].append(i)
             s = line.strip()
             if s.endswith("?") and not OPTION_LINE.match(line) and s not in qlines:
