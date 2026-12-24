@@ -1,0 +1,1 @@
+Our project profile is approved (project-profile.yaml is here). Get the plugins and MCP servers this project needs onto my machine.

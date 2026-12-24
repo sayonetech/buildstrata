@@ -7,8 +7,8 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 | Group | Skill (`buildstrata:<name>`) | What it does | Status |
 |---|---|---|---|
 | 0 | `architect` | Proposes the architecture from the requirements | Built; evals in `tests/architect/` |
-| 1. Setup | `install` | Installs everything for the user, no questions | **Next** |
-| 1. Setup | `bootstrap` | Runs the questionnaire, then creates the repos and their Claude setup | To do |
+| 1. Setup | `install` | Installs everything for the user, no questions | Built; tests in `tests/install/`; not yet run on clean Linux / Windows |
+| 1. Setup | `bootstrap` | Runs the questionnaire, then creates the repos and their Claude setup | **Next** |
 | 1. Setup | stack packs (`stack-packs/`) | A running base for each backend and web framework | To do |
 | 1. Setup | `estimate` | Reads the estimate sheet and warns on overruns | To do |
 | 1. Setup | trial | Group 1 end to end on one sample project (invented data) | To do |
@@ -44,7 +44,7 @@ Release, distribution and CI for Buildstrata itself are not covered by the requi
 6. **Upgrades** — how an existing generated project picks up newer templates and skills ("re-run or update a project" is promised in the README requirement but not specified).
 7. **Governance** — done: GOVERNANCE.md, MAINTAINERS.md, issue forms, PR template, DCO (ADR 0004). Repository: `sayonetech/buildstrata`.
 8. **Telemetry** — none planned; say so explicitly in the README.
-9. **Upstream sources** — several entries in `defaults/plugins.yaml` say "installed" or "community" without an upstream URL and licence; each needs one before release.
+9. ~~**Upstream sources**~~ — done: every item in `defaults/plugins.yaml` has an `install:` block with its upstream and licence (docs/research/2026-12-24-install-sources.md). Still open: item 62 (Teams toolkit deprecated) goes back through `decide`.
 
 ## Release blockers (carried from planning)
 

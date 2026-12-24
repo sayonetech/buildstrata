@@ -1,0 +1,1 @@
+add zod to the backend package and use it to validate the signup form payload

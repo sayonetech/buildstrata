@@ -197,6 +197,18 @@ def check_ids_and_defaults() -> None:
                     )
 
 
+def check_install_set() -> None:
+    """skills/install/install-set.json must be generated from defaults/plugins.yaml."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import build_install_set as b
+
+    plan, problems = b.build()
+    for p in problems:
+        err("defaults/plugins.yaml", f"install: {p}")
+    if not b.TARGET.exists() or b.TARGET.read_text() != b.render(plan):
+        err("skills/install/install-set.json", "out of date; run scripts/build_install_set.py")
+
+
 def main(argv: list[str]) -> int:
     files = [ROOT / a for a in argv if not a.startswith("--")] or tracked_files()
     check_privacy([f for f in files if f.exists()])
@@ -204,6 +216,7 @@ def main(argv: list[str]) -> int:
         check_manifests()
         check_skills()
         check_ids_and_defaults()
+        check_install_set()
     if errors:
         print("\n".join(f"✗ {e}" for e in errors), file=sys.stderr)
         print(f"\n{len(errors)} problem(s).", file=sys.stderr)

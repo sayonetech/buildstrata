@@ -18,6 +18,15 @@ items:
     purpose: "brainstorming, writing-plans, subagent-driven-development, test-driven-development, systematic-debugging, verification-before-completion, requesting/receiving-code-review, using-git-worktrees, finishing-a-development-branch"
     phase: "2, 5, 6, 7, 8, 9"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/obra/superpowers
+      license: MIT
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - superpowers
   - id: 3
     category: "Not installed"
     name: "GSD (Get Shit Done)"
@@ -26,6 +35,10 @@ items:
     purpose: "Phase discipline and state files: new-project, discuss-phase, plan-phase, execute-phase, verify-work, quick, pause/resume-work, progress, map-codebase"
     phase: "0, 2, 5, 6, 7"
     location: "Not installed"
+    install:
+      kind: none
+      upstream: https://github.com/open-gsd/gsd-core
+      license: MIT
   - id: 4
     category: "Core (every project)"
     name: "deep-research"
@@ -34,6 +47,10 @@ items:
     purpose: "Multi-source research with citations before spec/design (library choice, approach, prior art)"
     phase: "1"
     location: "User level"
+    install:
+      kind: builtin
+      upstream: https://code.claude.com/docs/en/commands
+      license: proprietary (part of Claude Code)
   - id: 5
     category: "Core (every project)"
     name: "skill-creator"
@@ -42,6 +59,15 @@ items:
     purpose: "Build and evaluate Buildstrata skills and project skills"
     phase: "Tooling"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/skill-creator
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - skill-creator
   - id: 6
     category: "Core (every project)"
     name: "claude-md-management"
@@ -50,6 +76,15 @@ items:
     purpose: "Audit and keep CLAUDE.md files current after each feature"
     phase: "9"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-md-management
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - claude-md-management
   - id: 7
     category: "Core (every project)"
     name: "claude-code-setup (automation recommender)"
@@ -58,6 +93,15 @@ items:
     purpose: "Suggests hooks, agents, MCP servers for the generated repo; sanity check of the bootstrap output"
     phase: "0"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-code-setup
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - claude-code-setup
   - id: 8
     category: "Core (every project)"
     name: "/code-review and /security-review"
@@ -66,6 +110,10 @@ items:
     purpose: "Diff review for bugs and security before PR"
     phase: "8"
     location: "Built into Claude Code"
+    install:
+      kind: builtin
+      upstream: https://code.claude.com/docs/en/commands
+      license: proprietary (part of Claude Code)
   - id: 9
     category: "Core (every project)"
     name: "shepherd"
@@ -74,6 +122,15 @@ items:
     purpose: "Multi-lens PR review (wiring, defensive, cut, language)"
     phase: "8"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/omkar273/shepherd
+      license: MIT
+      marketplace:
+        source: omkar273/shepherd
+        name: shepherd
+      plugins:
+      - shepherd
   - id: 10
     category: "Core (every project)"
     name: "grill-me, to-prd"
@@ -82,6 +139,15 @@ items:
     purpose: "Stress-test an idea and turn it into a PRD during intake / spec"
     phase: "2, 3"
     location: "User level"
+    install:
+      kind: skills
+      upstream: https://github.com/mattpocock/skills
+      license: MIT
+      why: to-prd was removed upstream (2026-07-08); its replacement to-spec is excluded by id 55, so only grill-me is installed
+      skills:
+        repo: mattpocock/skills
+        paths:
+        - skills/productivity/grill-me
   - id: 11
     category: "Core (every project)"
     name: "Context7 MCP"
@@ -90,6 +156,17 @@ items:
     purpose: "Current library docs so generated code matches real APIs"
     phase: "4, 6"
     location: "User level (user-scope MCP server)"
+    install:
+      kind: plugin
+      upstream: https://github.com/upstash/context7
+      license: MIT
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - context7
+      after_install:
+      - Restart Claude Code, run /mcp, select context7 and complete the browser sign-in (OAuth). No API key needed for the plugin.
   - id: 12
     category: "Core (every project)"
     name: "GitHub MCP / gh"
@@ -98,6 +175,24 @@ items:
     purpose: "Repo creation, PRs, issues, CI status"
     phase: "0, 8, 9"
     location: "User level (user-scope MCP server)"
+    install:
+      kind: plugin
+      upstream: https://github.com/github/github-mcp-server
+      license: MIT
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - github
+      cli:
+        macos: brew install gh
+        windows: winget install --id GitHub.cli --source winget --accept-source-agreements --accept-package-agreements --silent
+        check: gh --version
+      after_install:
+      - gh auth login   (browser/device sign-in)
+      - 'Create a GitHub personal access token and export GITHUB_PERSONAL_ACCESS_TOKEN in the shell profile (the official plugin''s .mcp.json reads
+        it); or: claude mcp add --scope user --transport http github https://api.githubcopilot.com/mcp -H "Authorization: Bearer <PAT>"'
+      - 'Optional: turn off gh telemetry: gh config set telemetry disabled  (or env GH_TELEMETRY=false / DO_NOT_TRACK=1)'
   - id: 13
     category: "Frontend"
     name: "frontend-design"
@@ -106,6 +201,15 @@ items:
     purpose: "Distinctive, production-grade UI instead of generic AI look"
     phase: "4, 6"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/frontend-design
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - frontend-design
   - id: 14
     category: "Frontend"
     name: "modern-web-guidance (GoogleChrome/modern-web-guidance)"
@@ -114,6 +218,15 @@ items:
     purpose: "How to build with what browsers support today: 200+ guides on HTML, CSS, performance, accessibility, forms, passkeys and security, with browser support and fallbacks. Claude looks up the guide for the task while planning and building web UI, using the browsers from C9. Its chrome-extensions skill helps with extensions. frontend-design still decides the look and a11y-enforcer stays the accessibility check. Needs Node.js 22+. buildstrata:install turns its usage data off (G9) and allows its lookup command, so it does not prompt"
     phase: "4, 6"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/GoogleChrome/modern-web-guidance
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - modern-web-guidance
   - id: 15
     category: "Frontend"
     name: "impeccable, emil-design-eng, design-taste-frontend, ui-ux-pro-max, web-design-guidelines"
@@ -122,6 +235,31 @@ items:
     purpose: "UI polish, motion, design taste and guideline checks; each project uses one or two, to avoid conflicting advice"
     phase: "4, 7"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/pbakaus/impeccable
+      license: Apache-2.0 (impeccable); MIT (emil, taste-skill, ui-ux-pro-max, web-design-guidelines)
+      plugins:
+      - marketplace:
+          source: pbakaus/impeccable
+          name: impeccable
+        plugins:
+        - impeccable
+      - marketplace:
+          source: emilkowalski/skill
+          name: emilkowalski
+        plugins:
+        - emil
+      - marketplace:
+          source: Leonxlnx/taste-skill
+          name: taste-skill
+        plugins:
+        - taste-skill
+      - marketplace:
+          source: nextlevelbuilder/ui-ux-pro-max-skill
+          name: ui-ux-pro-max-skill
+        plugins:
+        - ui-ux-pro-max
   - id: 16
     category: "Frontend"
     name: "Shadcn UI MCP"
@@ -130,6 +268,11 @@ items:
     purpose: "Pull real component source, blocks and themes"
     phase: "6"
     location: "User level (user-scope MCP server)"
+    install:
+      kind: none
+      upstream: https://github.com/shadcn-ui/ui
+      license: MIT
+      why: shadcn's MCP server is configured per project in .mcp.json by the stack pack, not per machine
   - id: 17
     category: "Frontend"
     name: "Figma MCP + figma-design-to-code"
@@ -138,6 +281,17 @@ items:
     purpose: "Read frames and tokens, map to components"
     phase: "4, 6"
     location: "User level (user-scope MCP server)"
+    install:
+      kind: plugin
+      upstream: https://github.com/figma/mcp-server-guide
+      license: none found (no LICENSE file in repo)
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - figma
+      after_install:
+      - Run /mcp in Claude Code, select figma, and sign in to Figma in the browser (OAuth).
   - id: 18
     category: "Frontend"
     name: "consistent-ui, critic-layer"
@@ -146,6 +300,21 @@ items:
     purpose: "Enforce UI consistency; in-browser critique and verification of built UI"
     phase: "7"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/thevrus/consistent-ui
+      license: MIT
+      plugins:
+      - marketplace:
+          source: thevrus/consistent-ui
+          name: consistent-ui
+        plugins:
+        - consistent-ui
+      - marketplace:
+          source: enoevol81/enoevol-plugins
+          name: enoevol-plugins
+        plugins:
+        - design-steward
   - id: 19
     category: "Frontend"
     name: "a11y-enforcer / design:accessibility-review"
@@ -154,6 +323,21 @@ items:
     purpose: "WCAG checks, contrast, ARIA"
     phase: "7"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/petrovicistefan/claude-code-plugins
+      license: MIT (a11y-enforcer); Apache-2.0 (design)
+      plugins:
+      - marketplace:
+          source: petrovicistefan/claude-code-plugins
+          name: petrovici-plugins
+        plugins:
+        - a11y-enforcer
+      - marketplace:
+          source: anthropics/knowledge-work-plugins
+          name: knowledge-work-plugins
+        plugins:
+        - design
   - id: 20
     category: "Testing"
     name: "Playwright MCP / playwright-cli skill / webapp-testing"
@@ -162,6 +346,20 @@ items:
     purpose: "Write and run E2E, drive the app for verification"
     phase: "7"
     location: "User level (user-scope MCP server)"
+    install:
+      kind: plugin
+      upstream: https://github.com/microsoft/playwright-mcp
+      license: Apache-2.0
+      plugins:
+      - marketplace:
+          source: anthropics/claude-plugins-official
+          name: claude-plugins-official
+        plugins:
+        - playwright
+      skills:
+        repo: anthropics/skills
+        paths:
+        - skills/webapp-testing
   - id: 21
     category: "Testing"
     name: "Claude in Chrome"
@@ -170,6 +368,14 @@ items:
     purpose: "Click through each feature in a real browser after a phase and report"
     phase: "7"
     location: "User's browser (added by hand once)"
+    install:
+      kind: manual
+      upstream: https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn
+      license: proprietary
+      after_install:
+      - 'Install the Claude in Chrome extension (v1.0.36+): https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn'
+      - Sign in to the extension with the same claude.ai account and organization as Claude Code (/status shows it)
+      - Run `claude --chrome`, or run /chrome and turn on Enabled by default
   - id: 22
     category: "Testing"
     name: "run-acceptance-tests, verify, test"
@@ -178,6 +384,11 @@ items:
     purpose: "Run acceptance criteria from spec as checks"
     phase: "7"
     location: "User level"
+    install:
+      kind: none
+      upstream: https://github.com/hashicorp/agent-skills
+      license: MPL-2.0 (run-acceptance-tests); MIT (facebook/react verify, test)
+      why: Upstream run-acceptance-tests is for Terraform providers and verify/test are internal to another repo; not a fit
   - id: 23
     category: "Testing"
     name: "engineering:testing-strategy"
@@ -186,6 +397,15 @@ items:
     purpose: "Draft the test plan per feature"
     phase: "5"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/anthropics/knowledge-work-plugins/tree/main/engineering
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/knowledge-work-plugins
+        name: knowledge-work-plugins
+      plugins:
+      - engineering
   - id: 24
     category: "Backend"
     name: "golang-backend-skills"
@@ -194,6 +414,15 @@ items:
     purpose: "Idiomatic Go service, data, HTTP/gRPC, testing"
     phase: "6"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/Dankosik/golang-backend-skills
+      license: MIT
+      marketplace:
+        source: Dankosik/agent-skills-marketplace
+        name: dankosik-skills
+      plugins:
+      - golang-backend-skills
   - id: 25
     category: "Backend"
     name: "graphql-guardian"
@@ -202,6 +431,15 @@ items:
     purpose: "Schema review and breaking-change diff"
     phase: "4, 8"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/petrovicistefan/claude-code-plugins/tree/main/graphql-guardian
+      license: MIT
+      marketplace:
+        source: petrovicistefan/claude-code-plugins
+        name: petrovici-plugins
+      plugins:
+      - graphql-guardian
   - id: 26
     category: "Backend"
     name: "backend-performance-review"
@@ -210,6 +448,16 @@ items:
     purpose: "N+1, caching, query review"
     phase: "8"
     location: "User level"
+    install:
+      kind: plugin
+      when: A4 = 100k-1M or A4 = 1M+
+      upstream: https://github.com/Sanoy24/backend-performance-review
+      license: MIT
+      marketplace:
+        source: Sanoy24/backend-performance-review
+        name: backend-performance-review
+      plugins:
+      - backend-performance-review
   - id: 27
     category: "Backend"
     name: "system-design-skills"
@@ -218,6 +466,15 @@ items:
     purpose: "Service decomposition, data storage, caching, resilience"
     phase: "4"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/proyecto26/system-design-skills
+      license: MIT
+      marketplace:
+        source: proyecto26/system-design-skills
+        name: system-design-skills
+      plugins:
+      - system-design-skills
   - id: 28
     category: "Backend"
     name: "claude-api"
@@ -226,6 +483,10 @@ items:
     purpose: "Correct model IDs, caching, tool use"
     phase: "6"
     location: "User level"
+    install:
+      kind: builtin
+      upstream: https://github.com/anthropics/skills/tree/main/skills/claude-api
+      license: Apache-2.0
   - id: 29
     category: "AI"
     name: "claude-api skill"
@@ -234,6 +495,10 @@ items:
     purpose: "Correct model IDs, prompt caching, tool use, Agent SDK"
     phase: "6"
     location: "User level"
+    install:
+      kind: builtin
+      upstream: https://github.com/anthropics/skills
+      license: Apache-2.0
   - id: 30
     category: "AI"
     name: "langfuse plugin"
@@ -242,6 +507,18 @@ items:
     purpose: "Tracing, prompt management, evals"
     phase: "6, 7"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/langfuse/skills
+      license: MIT
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - langfuse
+      after_install:
+      - export LANGFUSE_PUBLIC_KEY=pk-lf-...  LANGFUSE_SECRET_KEY=sk-lf-...  LANGFUSE_BASE_URL=https://cloud.langfuse.com (keys under Settings > API
+        Keys in the Langfuse project)
   - id: 31
     category: "AI"
     name: "LangSmith MCP / SDK"
@@ -250,6 +527,16 @@ items:
     purpose: "Tracing and datasets"
     phase: "6, 7"
     location: "User level (user-scope MCP server)"
+    install:
+      kind: mcp
+      upstream: https://docs.langchain.com/langsmith/langsmith-remote-mcp
+      license: MIT
+      mcp:
+        name: langsmith
+        transport: http
+        url: https://api.smith.langchain.com/mcp
+      after_install:
+      - Run /mcp in a Claude Code session and sign in to LangSmith in the browser (OAuth 2.1)
   - id: 32
     category: "AI"
     name: "qdrant skills"
@@ -258,6 +545,15 @@ items:
     purpose: "Collections, hybrid search, sizing, multitenancy"
     phase: "4, 6"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/qdrant/skills
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - qdrant-skills
   - id: 33
     category: "AI"
     name: "Buildstrata AI add-on (ours): eval plan template + eval gate"
@@ -266,6 +562,9 @@ items:
     purpose: "Eval plan in Design, eval run in Verify (Promptfoo / DeepEval / custom per AI9)"
     phase: "4, 7"
     location: "User level"
+    install:
+      kind: ours
+      license: Apache-2.0
   - id: 34
     category: "AI"
     name: "Context7 docs for the chosen framework (LangGraph, LlamaIndex, Pydantic AI...)"
@@ -274,6 +573,17 @@ items:
     purpose: "Current framework APIs, which change fast"
     phase: "4, 6"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/upstash/context7
+      license: MIT
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - context7
+      after_install:
+      - 'Optional: get an API key at https://context7.com/dashboard and send it as header `Authorization: Bearer <key>` for higher rate limits'
   - id: 35
     category: "Mobile"
     name: "flutter-* skills (architecture, routing, integration tests, localization, layout fixes, widget tests)"
@@ -282,6 +592,15 @@ items:
     purpose: "Flutter structure, routing, tests, i18n"
     phase: "4, 6, 7"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/flutter/agent-plugins
+      license: BSD-3-Clause
+      marketplace:
+        source: flutter/agent-plugins
+        name: dart-flutter
+      plugins:
+      - dart-flutter
   - id: 36
     category: "Mobile"
     name: "React Native / Expo skills"
@@ -290,6 +609,17 @@ items:
     purpose: "Expo setup, EAS builds"
     phase: "6"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/expo/skills
+      license: MIT
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - expo
+      after_install:
+      - 'Optional: run /mcp and sign in to the Expo MCP server (browser), needed for EAS-related tools'
   - id: 37
     category: "Infra"
     name: "terraform-style-guide, terraform-test, terraform-search-import, terraform-stacks"
@@ -298,6 +628,15 @@ items:
     purpose: "Module layout, tests, imports"
     phase: "4, 6"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/hashicorp/agent-skills
+      license: MPL-2.0
+      marketplace:
+        source: hashicorp/agent-skills
+        name: hashicorp
+      plugins:
+      - terraform
   - id: 38
     category: "Infra"
     name: "infrastructure-change-readiness"
@@ -306,6 +645,11 @@ items:
     purpose: "Plan review: force-replacement, blast radius, DR readiness"
     phase: "7, 8"
     location: "User level"
+    install:
+      kind: none
+      upstream: https://github.com/youdede/toolkit
+      license: MIT
+      why: Only match is a 2-star personal repo; not installed until reviewed through the decide skill
   - id: 39
     category: "Infra"
     name: "azure-* skills (deploy, prepare, validate, rbac, cost, kubernetes...)"
@@ -314,6 +658,17 @@ items:
     purpose: "Azure provisioning and checks"
     phase: "4, 6"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/microsoft/azure-skills
+      license: MIT
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - azure
+      after_install:
+      - az login
   - id: 40
     category: "Infra"
     name: "AWS MCP servers / aws-ami-builder"
@@ -322,6 +677,18 @@ items:
     purpose: "AWS docs, IaC and pricing lookups"
     phase: "4, 6"
     location: "User level (user-scope MCP server)"
+    install:
+      kind: plugin
+      upstream: https://github.com/aws/agent-toolkit-for-aws
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - aws-core
+      - deploy-on-aws
+      after_install:
+      - aws configure (or aws sso login) so API calls can run; docs search works without credentials
   - id: 41
     category: "Infra"
     name: "engineering:deploy-checklist, operations:runbook"
@@ -330,6 +697,16 @@ items:
     purpose: "Pre-release checklist and runbooks"
     phase: "9"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/anthropics/knowledge-work-plugins
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/knowledge-work-plugins
+        name: knowledge-work-plugins
+      plugins:
+      - engineering
+      - operations
   - id: 42
     category: "Observability"
     name: "Sentry MCP"
@@ -338,6 +715,17 @@ items:
     purpose: "Pull errors into debugging tasks"
     phase: "Ops"
     location: "User level (user-scope MCP server)"
+    install:
+      kind: plugin
+      upstream: https://github.com/getsentry/plugin-claude
+      license: MIT
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - sentry
+      after_install:
+      - Run /mcp and sign in to Sentry in the browser (OAuth)
   - id: 43
     category: "Observability"
     name: "Datadog MCP"
@@ -346,6 +734,18 @@ items:
     purpose: "Logs/metrics in debugging"
     phase: "Ops"
     location: "User level (user-scope MCP server)"
+    install:
+      kind: plugin
+      upstream: https://github.com/datadog-labs/claude-code-plugin
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - datadog
+      after_install:
+      - Choose the Datadog site when prompted, or later via /config (sets user_config.mcp_domain); or export DD_MCP_DOMAIN
+      - Run /mcp, select plugin:datadog:mcp and authenticate (OAuth); or export DD_API_KEY and DD_APPLICATION_KEY instead
   - id: 44
     category: "Compliance"
     name: "legal:compliance-check, operations:compliance-tracking"
@@ -354,6 +754,16 @@ items:
     purpose: "Map requirements to controls, track evidence"
     phase: "3, 7"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/anthropics/knowledge-work-plugins
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/knowledge-work-plugins
+        name: knowledge-work-plugins
+      plugins:
+      - legal
+      - operations
   - id: 45
     category: "Tracker"
     name: "GitHub (gh) / Linear MCP / Atlassian MCP (Jira)"
@@ -362,6 +772,34 @@ items:
     purpose: "Used by buildstrata:issues to create and update issues"
     phase: "5"
     location: "User level (user-scope MCP server)"
+    install:
+      kind: plugin
+      when: I5 = GitHub Issues or I5 = Linear or I5 = Jira
+      upstream: https://github.com/cli/cli
+      license: MIT
+      plugins:
+      - marketplace: &id001
+          source: anthropics/claude-plugins-official
+          name: claude-plugins-official
+        plugins:
+        - linear
+        when: I5 = Linear
+      - marketplace: *id001
+        plugins:
+        - atlassian
+        when: I5 = Jira
+      cli:
+        macos: brew install gh
+        windows: winget install --id GitHub.cli --source winget --accept-source-agreements --accept-package-agreements --silent
+        check: gh --version
+        when: I5 = GitHub Issues
+      after_install:
+      - when: I5 = GitHub Issues
+        step: 'GitHub: gh auth login'
+      - when: I5 = Linear
+        step: 'Linear: run /mcp and sign in (OAuth)'
+      - when: I5 = Jira
+        step: 'Jira: run /mcp and sign in to Atlassian (OAuth)'
   - id: 46
     category: "Core (every project)"
     name: "code-review-graph MCP"
@@ -370,6 +808,23 @@ items:
     purpose: "Impact radius, affected flows and semantic search for agents and /impact-check"
     phase: "4, 7, 8"
     location: "User level (user-scope MCP server)"
+    install:
+      kind: mcp
+      upstream: https://github.com/tirth8205/code-review-graph
+      license: MIT
+      mcp:
+        name: code-review-graph
+        command: uvx
+        args:
+        - code-review-graph
+        - serve
+      cli:
+        macos: uv tool install code-review-graph
+        linux: uv tool install code-review-graph
+        windows: uv tool install code-review-graph
+        check: code-review-graph --version
+      after_install:
+      - 'In each repo: code-review-graph build'
   - id: 47
     category: "Core (every project)"
     name: "Project skills generated from profile: project-conventions, requirements-lifecycle, impact-check, new-adr, db-migration, release-check, build-feature"
@@ -378,6 +833,9 @@ items:
     purpose: "Per-repo conventions teams usually write by hand; the bootstrap generates them from templates"
     phase: "All"
     location: "Generated in the repo (project content)"
+    install:
+      kind: ours
+      license: Apache-2.0
   - id: 48
     category: "Backend"
     name: "Stack skills: go-service-conventions, gorm-patterns, golang-migrate, river-jobs, openapi-contract, authn/authz-consumers, audit-trail, testutil-fixtures"
@@ -386,6 +844,9 @@ items:
     purpose: "Go service conventions as reusable skills"
     phase: "6"
     location: "User level"
+    install:
+      kind: ours
+      license: Apache-2.0
   - id: 49
     category: "Backend"
     name: "Payment gateway skill (Cashfree / Razorpay / PayU docs, migration guides)"
@@ -394,6 +855,26 @@ items:
     purpose: "Gateway-specific flows, webhooks, settlements"
     phase: "6"
     location: "User level"
+    install:
+      kind: mcp
+      when: D11 != None
+      upstream: https://github.com/razorpay/razorpay-mcp-server
+      license: MIT
+      mcp:
+        name: razorpay
+        transport: http
+        url: https://mcp.razorpay.com/mcp
+        when: D11 = Razorpay
+      after_install:
+      - when: D11 = Cashfree
+        step: 'cashfree MCP: no automatic install; see its upstream repo'
+      - when: D11 = PayU
+        step: 'payu MCP: no automatic install; see its upstream repo'
+      - when: D11 = Razorpay
+        step: 'Razorpay: sign in or give keys for the remote server (README uses npx mcp-remote@0.18.3 https://mcp.razorpay.com/mcp); for the local
+          Docker image, set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET'
+      - when: D11 = Cashfree
+        step: 'Cashfree: set PAYMENTS_APP_ID / PAYMENTS_APP_SECRET (plus payouts/SecureID keys if used)'
   - id: 50
     category: "Docs"
     name: "docx / xlsx / pdf / pptx"
@@ -402,6 +883,15 @@ items:
     purpose: "Export specs and reports for non-dev stakeholders"
     phase: "3, 9"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/anthropics/skills
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/skills
+        name: anthropic-agent-skills
+      plugins:
+      - document-skills
   - id: 51
     category: "Core (every project)"
     name: "retro (mattpocock/skills, aihero.dev)"
@@ -410,6 +900,14 @@ items:
     purpose: "After a hard session, proposes fixes to the agent's environment, not the code: a failing check for mechanical mistakes, a reviewer rule in CODING_STANDARDS.md for judgement calls, a pointer for slow searches. Keeps CLAUDE.md thin"
     phase: "8 (end of feature)"
     location: "User level"
+    install:
+      kind: skills
+      upstream: https://github.com/mattpocock/skills
+      license: MIT
+      skills:
+        repo: mattpocock/skills
+        paths:
+        - skills/engineering/retro
   - id: 52
     category: "Core (every project)"
     name: "pr (mattpocock/skills, aihero.dev)"
@@ -418,6 +916,14 @@ items:
     purpose: "PR body shape: a small visual Summary, before/after Evidence, Merge danger (one-way or two-way door, blast radius). We fold it into our PR template"
     phase: "7"
     location: "User level"
+    install:
+      kind: skills
+      upstream: https://github.com/mattpocock/skills
+      license: MIT
+      skills:
+        repo: mattpocock/skills
+        paths:
+        - skills/engineering/pr
   - id: 53
     category: "Core (every project)"
     name: "handoff (mattpocock/skills, aihero.dev)"
@@ -426,6 +932,14 @@ items:
     purpose: "Writes up a long session so another agent or developer can continue it; pairs with STATE.md"
     phase: "Any"
     location: "User level"
+    install:
+      kind: skills
+      upstream: https://github.com/mattpocock/skills
+      license: MIT
+      skills:
+        repo: mattpocock/skills
+        paths:
+        - skills/productivity/handoff
   - id: 54
     category: "Core (every project)"
     name: "grill-with-docs + domain-modeling (mattpocock/skills, aihero.dev)"
@@ -434,6 +948,15 @@ items:
     purpose: "Interview about a plan and record the decisions; keep a GLOSSARY.md of the project's words. Next step up from grill-me, which we already use"
     phase: "2"
     location: "User level"
+    install:
+      kind: skills
+      upstream: https://github.com/mattpocock/skills
+      license: MIT
+      skills:
+        repo: mattpocock/skills
+        paths:
+        - skills/engineering/grill-with-docs
+        - skills/engineering/domain-modeling
   - id: 55
     category: "Core (every project)"
     name: "Skip from mattpocock/skills: to-spec, to-tickets, implement, implement-spec, tdd, code-review"
@@ -442,6 +965,10 @@ items:
     purpose: "Superpowers already covers spec, plan, TDD execution and review; two systems for the same step would conflict"
     phase: "-"
     location: "Not installed"
+    install:
+      kind: none
+      upstream: https://github.com/mattpocock/skills
+      license: MIT
   - id: 56
     category: "Testing"
     name: "playwright-conventions (ours)"
@@ -450,6 +977,9 @@ items:
     purpose: "Locators, sign-in per role, smoke / regression tags, test data setup. test-author uses it to turn every flow the browser check passed into a Playwright test"
     phase: "6, 7"
     location: "User level"
+    install:
+      kind: ours
+      license: Apache-2.0
   - id: 57
     category: "Core (every project)"
     name: "Claude GitHub Action (code review on every PR)"
@@ -458,6 +988,15 @@ items:
     purpose: "Runs Claude review in CI so every PR gets a review, even when the author skipped it locally"
     phase: "8"
     location: "CI only (workflow file in the repo)"
+    install:
+      kind: ci
+      upstream: https://github.com/anthropics/claude-code-action
+      license: MIT
+      after_install:
+      - 'Repo admin runs `/install-github-app` inside `claude` (guided setup of the GitHub App and secrets), OR manually: install https://github.com/apps/claude
+        on the repo'
+      - Add repo secret ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN (Pro/Max users generate it with `claude setup-token`); Workload Identity Federation
+        is an alternative with no stored secret
   - id: 58
     category: "Core (every project)"
     name: "buildstrata:estimate (ours)"
@@ -466,6 +1005,8 @@ items:
     purpose: "Reads the estimate sheet (R6), refuses to start without it, asks about unclear phases, writes docs/estimation/ and ROADMAP.md, tracks hours per phase, warns at the M5 limit, and on a requirement change stops and asks for a new estimate"
     phase: "0, 3, All"
     location: "User level"
+    install:
+      kind: ours
   - id: 59
     category: "Core (every project)"
     name: "buildstrata:issues (ours)"
@@ -474,6 +1015,8 @@ items:
     purpose: "Creates and manages issues in GitHub Issues (gh), Linear (Linear MCP) or Jira (Atlassian MCP): one per phase / task from the plan with requirement ID and hours, bugs from failed checks with steps and screenshots, links PRs, moves status, closes on merge"
     phase: "3, 6, 7, 8"
     location: "User level"
+    install:
+      kind: ours
   - id: 60
     category: "Platform apps"
     name: "Shopify CLI + Shopify Dev MCP"
@@ -482,6 +1025,24 @@ items:
     purpose: "Scaffold the app and extensions, current Admin GraphQL schema and docs while coding"
     phase: "0, 4, 6"
     location: "User's machine"
+    install:
+      kind: plugin
+      upstream: https://github.com/Shopify/Shopify-AI-Toolkit (plugin + Dev MCP); https://github.com/Shopify/cli (CLI)
+      license: MIT (both)
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - shopify-ai-toolkit
+      cli:
+        macos: npm install -g @shopify/cli
+        linux: npm install -g @shopify/cli
+        windows: npm install -g @shopify/cli
+        check: shopify version
+      after_install:
+      - Shopify CLI signs in on first app command (e.g. `shopify app dev`) via browser to a Shopify Partner account
+      - 'Telemetry is on by default. `mkdir -p ~/.config/shopify-ai-toolkit && touch ~/.config/shopify-ai-toolkit/opt-out` (Windows: %APPDATA%\shopify-ai-toolkit\opt-out),
+        or env OPT_OUT_INSTRUMENTATION=true / DO_NOT_TRACK=1. The file covers plugin skills, hooks and MCP.'
   - id: 61
     category: "Platform apps"
     name: "Slack CLI + Bolt"
@@ -490,6 +1051,18 @@ items:
     purpose: "Scaffold, manifest, local run and deploy of the Slack app"
     phase: "0, 6"
     location: "User's machine"
+    install:
+      kind: cli
+      upstream: https://github.com/slackapi/slack-cli (CLI); https://github.com/slackapi/bolt-js and https://github.com/slackapi/bolt-python (Bolt)
+      license: slack-cli Apache-2.0; bolt-js MIT; bolt-python MIT
+      cli:
+        macos: curl -fsSL https://downloads.slack-edge.com/slack-cli/install.sh | bash
+        linux: curl -fsSL https://downloads.slack-edge.com/slack-cli/install.sh | bash
+        windows: irm https://downloads.slack-edge.com/slack-cli/install-windows.ps1 | iex
+        check: slack version
+      after_install:
+      - slack login  (documented at docs/reference/commands/slack_login.md in slackapi/slack-cli; pairs the CLI with a workspace via a code pasted
+        into Slack)
   - id: 62
     category: "Platform apps"
     name: "Microsoft 365 Agents Toolkit"
@@ -498,6 +1071,19 @@ items:
     purpose: "Teams app scaffold, manifest, local debug and publish"
     phase: "0, 6"
     location: "User's machine"
+    install:
+      kind: cli
+      upstream: https://github.com/OfficeDev/microsoft-365-agents-toolkit
+      license: MIT (LICENSE text; GitHub API reports NOASSERTION)
+      cli:
+        macos: npm install -g @microsoft/m365agentstoolkit-cli
+        linux: npm install -g @microsoft/m365agentstoolkit-cli
+        windows: npm install -g @microsoft/m365agentstoolkit-cli
+        check: atk --version
+      after_install:
+      - atk auth login  (Microsoft 365 and/or Azure account; browser sign-in)
+      - 'Teams developer CLI alternative: `teams login`; Azure operations also need a logged-in Azure CLI (`az login`)'
+      - Microsoft now marks the Agents Toolkit deprecated for Teams; this item is due a decide-skill review
   - id: 63
     category: "Platform apps"
     name: "WXT"
@@ -506,6 +1092,11 @@ items:
     purpose: "Manifest V3 extension framework with builds for Chrome, Edge and Firefox"
     phase: "0, 6"
     location: "Package in the extension repo (a code dependency)"
+    install:
+      kind: none
+      upstream: https://github.com/wxt-dev/wxt
+      license: MIT
+      why: Project dependency, added by the stack pack, not installed per machine
   - id: 64
     category: "Platform apps"
     name: "Forge CLI"
@@ -514,6 +1105,23 @@ items:
     purpose: "Scaffold, tunnel and deploy Jira / Confluence apps"
     phase: "0, 6"
     location: "User's machine"
+    install:
+      kind: cli
+      upstream: https://developer.atlassian.com/platform/forge/ (CLI, npm @forge/cli); https://github.com/atlassian/forge-skills (plugin)
+      license: '@forge/cli: unverified (Atlassian proprietary npm package, not checked); forge-skills Apache-2.0'
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - forge-skills
+      cli:
+        macos: npm install -g @forge/cli
+        linux: npm install -g @forge/cli
+        windows: npm install -g @forge/cli
+        check: forge --version
+      after_install:
+      - forge login  (enter Atlassian account email and a scoped API token created at https://id.atlassian.com/manage-profile/security/api-tokens
+        via 'Create API token with scopes', app = Forge)
   - id: 65
     category: "Platform apps"
     name: "platform-conventions (ours)"
@@ -522,6 +1130,8 @@ items:
     purpose: "One skill per platform: install / OAuth, embedded UI, billing, required webhooks, API version policy and the store review checklist"
     phase: "4, 6, 8"
     location: "User level"
+    install:
+      kind: ours
   - id: 66
     category: "Design"
     name: "design plugin (anthropics/knowledge-work-plugins)"
@@ -530,6 +1140,18 @@ items:
     purpose: "design-handoff (developer handoff specs: measurements, tokens, states, interactions, edge cases), research-synthesis (interviews, surveys, usability tests into insights), plus critique, accessibility, UX copy"
     phase: "2b, 4"
     location: "User level"
+    install:
+      kind: plugin
+      when: C1 = Yes or E1 = Yes
+      upstream: https://github.com/anthropics/knowledge-work-plugins/tree/main/design
+      license: Apache-2.0 (repo)
+      marketplace:
+        source: anthropics/knowledge-work-plugins
+        name: knowledge-work-plugins
+      plugins:
+      - design
+      after_install:
+      - 'Optional: sign in to bundled HTTP MCP connectors on first use via /mcp (slack, figma, linear, asana, atlassian, notion, ...)'
   - id: 67
     category: "Engineering"
     name: "engineering plugin (anthropics/knowledge-work-plugins)"
@@ -538,6 +1160,17 @@ items:
     purpose: "incident-response (triage, communicate, mitigate, postmortem; K6), deploy-checklist (tests, changes, dependencies, rollback plan before each release; N8). architecture (ADR format) and system-design (checklist) are used by buildstrata:architect. debug is not used: Superpowers systematic-debugging already covers it"
     phase: "0, 8, ops"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/anthropics/knowledge-work-plugins/tree/main/engineering
+      license: Apache-2.0 (repo)
+      marketplace:
+        source: anthropics/knowledge-work-plugins
+        name: knowledge-work-plugins
+      plugins:
+      - engineering
+      after_install:
+      - 'Optional: sign in to bundled HTTP MCP connectors via /mcp (slack, linear, asana, atlassian, notion, github, ...)'
   - id: 68
     category: "Data"
     name: "data plugin (anthropics/knowledge-work-plugins)"
@@ -546,6 +1179,17 @@ items:
     purpose: "SQL queries, data exploration, dashboards and visualisations for product data"
     phase: "Any"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/anthropics/knowledge-work-plugins/tree/main/data
+      license: Apache-2.0 (plugin folder has its own LICENSE)
+      marketplace:
+        source: anthropics/knowledge-work-plugins
+        name: knowledge-work-plugins
+      plugins:
+      - data
+      after_install:
+      - 'Optional: connect a warehouse/connector from the plugin''s .mcp.json via /mcp'
   - id: 69
     category: "Code quality"
     name: "Lefthook, Renovate, mise"
@@ -554,6 +1198,16 @@ items:
     purpose: "Pre-commit hooks for everyone, weekly dependency PRs, pinned runtime versions"
     phase: "0"
     location: "Tools on the user's machine; their config files in the repo"
+    install:
+      kind: manual
+      when: I12 = Renovate
+      upstream: https://github.com/evilmartians/lefthook ; https://github.com/renovatebot/renovate ; https://github.com/jdx/mise
+      license: lefthook MIT; renovate AGPL-3.0; mise MIT
+      after_install:
+      - 'Renovate: a repo/org admin installs https://github.com/apps/renovate, then merges the ''Configure Renovate'' onboarding PR (renovate.json
+        in repo root)'
+      - 'mise: open a new terminal after shell activation'
+      - 'lefthook: `lefthook install` in each repo after clone'
   - id: 70
     category: "Core (every project)"
     name: "claude-mem (thedotmack/claude-mem)"
@@ -562,6 +1216,19 @@ items:
     purpose: "Remembers what happened in past sessions and brings it back in new ones (hooks + local SQLite / vector search). Keep it local: Cloud Sync off, and follow the AI data policy (G9). Overlaps a little with Claude Code's own memory, STATE.md and handoff"
     phase: "All"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/thedotmack/claude-mem
+      license: Apache-2.0
+      marketplace:
+        source: thedotmack/claude-mem
+        name: thedotmack
+      plugins:
+      - claude-mem
+      after_install:
+      - 'Turn off anonymous analytics: `npx claude-mem telemetry disable`'
+      - 'Optional: turn off self-update: set CLAUDE_MEM_AUTO_UPDATE to false in ~/.claude-mem/settings.json'
+      - Keep Cloud Sync off (it is opt-in; do not start the trial)
   - id: 71
     category: "Infrastructure"
     name: "Docker skills (docker/skills)"
@@ -570,6 +1237,15 @@ items:
     purpose: "Dockerfiles, Compose patterns, project setup, and a guardrail that asks before destructive Docker commands"
     phase: "0, 6"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/docker/skills
+      license: Apache-2.0
+      marketplace:
+        source: docker/skills
+        name: docker
+      plugins:
+      - docker-skills
   - id: 72
     category: "Backend"
     name: "supabase-postgres-best-practices (supabase/agent-skills)"
@@ -578,6 +1254,15 @@ items:
     purpose: "Postgres schema, index, query and connection rules; used by db-reviewer. Works for any Postgres, not only Supabase. Neon has its own skill if F2 uses Neon"
     phase: "4, 6, 8"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/supabase/agent-skills
+      license: MIT
+      marketplace:
+        source: supabase/agent-skills
+        name: supabase-agent-skills
+      plugins:
+      - postgres-best-practices
   - id: 73
     category: "Review (considered 23 Dec)"
     name: "pr-review-toolkit"
@@ -586,6 +1271,10 @@ items:
     purpose: "Six focused PR reviewers. Left out: shepherd and our code-reviewer already cover PR review, and two sets would give duplicate findings. Revisit if code-reviewer misses things"
     phase: "7"
     location: "Not installed"
+    install:
+      kind: none
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/pr-review-toolkit
+      license: Apache-2.0
   - id: 74
     category: "Security"
     name: "security-guidance"
@@ -594,6 +1283,15 @@ items:
     purpose: "Hook that warns while Claude edits risky code (injection, unsafe eval, secrets). Cheap, runs before CI scans (G3)"
     phase: "4, 6"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/security-guidance
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - security-guidance
   - id: 75
     category: "Security"
     name: "claude-security"
@@ -602,6 +1300,16 @@ items:
     purpose: "Full security scan of the repo with verified findings and patch files; run before each release"
     phase: "8, release"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-security
+      license: 'LicenseRef-Anthropic-Proprietary (LICENSE: ''Copyright (c) 2026 Anthropic, PBC. All rights reserved.'' limited licence under Anthropic
+        terms)'
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - claude-security
   - id: 76
     category: "Hooks"
     name: "hookify"
@@ -610,6 +1318,15 @@ items:
     purpose: "Turns a plain-language rule into a hook; how retro turns a repeat mistake into a check"
     phase: "8"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/hookify
+      license: Apache-2.0
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - hookify
   - id: 77
     category: "Integrations"
     name: "integration-conventions (ours)"
@@ -618,6 +1335,8 @@ items:
     purpose: "Adapter per provider, sandbox keys, webhook signature checks, recorded fixtures"
     phase: "6"
     location: "User level"
+    install:
+      kind: ours
   - id: 78
     category: "Core (every project)"
     name: "buildstrata:architect (ours)"
@@ -626,6 +1345,8 @@ items:
     purpose: "Proposes one architecture from the requirements, load, budget and team: diagram, choices with reasons, the runner-up, risks and what would change it. The developer accepts, edits, asks for another or discards. Accept fills in the profile and writes the first ADRs. It has no favourite language: it compares the whole pool on the project's needs. A fresh reviewer challenges risky or unusual designs"
     phase: "0"
     location: "User level"
+    install:
+      kind: ours
   - id: 79
     category: "Backend"
     name: "stack-packs (ours)"
@@ -634,6 +1355,8 @@ items:
     purpose: "For each stack, the generator or starter template, the commands to install, run, test, lint and migrate, the Dockerfile, the CI job and a short conventions skill. Tested in v1 for Django, FastAPI, Go, NestJS, Rails, Rust and Spring Boot, plus React + Vite and Next.js"
     phase: "0, 6"
     location: "Generated in the repo (project content)"
+    install:
+      kind: ours
   - id: 80
     category: "Backend"
     name: "NestJS agent skills (nestjs/agent-skills)"
@@ -642,6 +1365,15 @@ items:
     purpose: "Current NestJS APIs for features, auth, data, testing and production"
     phase: "6"
     location: "User level"
+    install:
+      kind: plugin
+      upstream: https://github.com/nestjs/agent-skills
+      license: MIT
+      marketplace:
+        source: nestjs/agent-skills
+        name: nestjs
+      plugins:
+      - nestjs
   - id: 81
     category: "Backend"
     name: "FastAPI skill (library-skills)"
@@ -650,6 +1382,11 @@ items:
     purpose: "Official FastAPI skill for the installed version"
     phase: "6"
     location: "Generated in the repo (project content)"
+    install:
+      kind: none
+      upstream: https://github.com/fastapi/fastapi (skill ships inside the package at fastapi/.agents/skills); installer https://github.com/tiangolo/library-skills
+      license: fastapi MIT; library-skills MIT
+      why: Installed per project by the FastAPI stack pack (uvx library-skills --claude), not per machine
   - id: 82
     category: "Core (every project)"
     name: "buildstrata:install (ours)"

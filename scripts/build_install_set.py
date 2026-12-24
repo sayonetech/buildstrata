@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Build skills/install/install-set.json from defaults/plugins.yaml.
+
+defaults/plugins.yaml is the single source for what `buildstrata:install` puts on a machine.
+Each item's `install:` block says how; this script copies only the fields the installer reads,
+so the skill never parses YAML at run time (the installer is stdlib only).
+
+  scripts/build_install_set.py          write the JSON
+  scripts/build_install_set.py --check  exit 1 if the JSON is missing or out of date
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "defaults" / "plugins.yaml"
+QUESTIONNAIRE = ROOT / "data" / "questionnaire.yaml"
+TARGET = ROOT / "skills" / "install" / "install-set.json"
+
+KINDS = {"plugin", "mcp", "cli", "skills", "manual", "builtin", "ci", "ours", "none"}
+# Fields the installer reads for each kind (see skills/install/scripts/install.py).
+FIELDS = {
+    "plugin": ("plugins",),
+    "mcp": ("mcp",),
+    "cli": ("cli",),
+    "skills": ("skills",),
+}
+MCP_KEYS = ("name", "transport", "url", "command", "args", "env", "when")
+CLI_KEYS = ("macos", "linux", "windows", "check", "when")
+
+
+ALWAYS_WORDS = {"always", "must-have", "recommended", "each developer's machine"}
+CLAUSE = re.compile(r"\s*([A-Z]+\d+)\s*(!=|=|includes)\s*(.+?)\s*")
+
+
+def when_of(item: dict) -> str:
+    """The condition the installer evaluates: `always`, `never`, or `QID op value` clauses joined by ` or `.
+    `install.when` overrides the human wording in `install_when`."""
+    spec = item.get("install") or {}
+    text = str(spec.get("when") or item.get("install_when", "")).strip()
+    if item.get("location") == "Not installed" or text.lower().startswith("not used"):
+        return "never"
+    text = re.sub(r"\s*\([^)]*\)", "", text).strip()  # drop notes in brackets
+    low = text.lower()
+    if low.startswith("always") or low in ALWAYS_WORDS:
+        return "always"
+    if low == "optional":
+        return "never"  # installed only when asked for with --include
+    return text
+
+
+def when_errors(item: dict, when: str, qids: set[str]) -> list[str]:
+    if when in ("always", "never"):
+        return []
+    errs = []
+    for clause in when.split(" or "):
+        m = CLAUSE.fullmatch(clause)
+        if not m:
+            errs.append(f"id {item['id']}: cannot evaluate when '{clause}'; give install.when as `QID = value` clauses joined by ` or `")
+        elif m.group(1) not in qids:
+            errs.append(f"id {item['id']}: unknown question id {m.group(1)} in when")
+    return errs
+
+
+def entry(item: dict, qids: set[str]) -> tuple[dict | None, list[str]]:
+    errors: list[str] = []
+    spec = item.get("install")
+    when = when_of(item)
+    if spec is None:
+        if when != "never" and not str(item.get("source", "")).startswith("Buildstrata"):
+            errors.append(f"id {item['id']}: no install: block")
+        return None, errors
+    kind = spec.get("kind")
+    if kind not in KINDS:
+        return None, [f"id {item['id']}: unknown install kind {kind!r}"]
+    if kind not in ("none", "builtin", "ci", "ours"):
+        errors += when_errors(item, when, qids)
+    out = {"id": item["id"], "name": item["name"], "when": when, "kind": kind}
+    for key in ("upstream", "license"):
+        if spec.get(key):
+            out[key] = spec[key]
+    for field in FIELDS.get(kind, ()):
+        if field not in spec:
+            errors.append(f"id {item['id']}: kind {kind} needs {field}")
+    # An item may carry several parts (a plugin plus its MCP server and CLI); the installer installs each one present.
+    if kind not in ("none", "builtin", "ci", "ours", "manual"):
+        for field in ("marketplace", "plugins", "mcp", "cli", "skills"):
+            if field not in spec:
+                continue
+            value = spec[field]
+            if field == "mcp":
+                value = (
+                    [{k: m[k] for k in MCP_KEYS if k in m} for m in value]
+                    if isinstance(value, list)
+                    else {k: value[k] for k in MCP_KEYS if k in value}
+                )
+            elif field == "cli":
+                value = {k: value[k] for k in CLI_KEYS if k in value}
+            out[field] = value
+            parts = value if isinstance(value, list) else [value]
+            for part in parts:
+                if isinstance(part, dict) and part.get("when"):
+                    errors += when_errors(item, part["when"], qids)
+    if spec.get("after_install"):
+        out["after_install"] = list(spec["after_install"])
+        for step in out["after_install"]:
+            if isinstance(step, dict):
+                errors += when_errors(item, step.get("when", ""), qids)
+    return out, errors
+
+
+def build() -> tuple[dict, list[str]]:
+    data = yaml.safe_load(SOURCE.read_text())
+    qn = yaml.safe_load(QUESTIONNAIRE.read_text())
+    qids = {q["id"] for sec in qn["sections"] for q in sec.get("questions", [])}
+    items, errors = [], []
+    for item in data["items"]:
+        e, errs = entry(item, qids)
+        errors += errs
+        if e is not None:
+            items.append(e)
+    return {"version": 1, "generated_from": "defaults/plugins.yaml", "items": items}, errors
+
+
+def render(plan: dict) -> str:
+    return json.dumps(plan, indent=2, ensure_ascii=False) + "\n"
+
+
+def main() -> int:
+    plan, errors = build()
+    for e in errors:
+        print(f"install-set: {e}", file=sys.stderr)
+    text = render(plan)
+    if "--check" in sys.argv[1:]:
+        if not TARGET.exists() or TARGET.read_text() != text:
+            print("install-set: skills/install/install-set.json is out of date; run scripts/build_install_set.py", file=sys.stderr)
+            return 1
+        return 1 if errors else 0
+    TARGET.write_text(text)
+    print(f"wrote {TARGET.relative_to(ROOT)} ({len(plan['items'])} items)")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

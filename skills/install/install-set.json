@@ -1,0 +1,1235 @@
+{
+  "version": 1,
+  "generated_from": "defaults/plugins.yaml",
+  "items": [
+    {
+      "id": 2,
+      "name": "Superpowers plugin",
+      "when": "always",
+      "kind": "plugin",
+      "upstream": "https://github.com/obra/superpowers",
+      "license": "MIT",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "superpowers"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "GSD (Get Shit Done)",
+      "when": "never",
+      "kind": "none",
+      "upstream": "https://github.com/open-gsd/gsd-core",
+      "license": "MIT"
+    },
+    {
+      "id": 4,
+      "name": "deep-research",
+      "when": "always",
+      "kind": "builtin",
+      "upstream": "https://code.claude.com/docs/en/commands",
+      "license": "proprietary (part of Claude Code)"
+    },
+    {
+      "id": 5,
+      "name": "skill-creator",
+      "when": "always",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/skill-creator",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "skill-creator"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "claude-md-management",
+      "when": "always",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-md-management",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "claude-md-management"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "claude-code-setup (automation recommender)",
+      "when": "always",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-code-setup",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "claude-code-setup"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "/code-review and /security-review",
+      "when": "always",
+      "kind": "builtin",
+      "upstream": "https://code.claude.com/docs/en/commands",
+      "license": "proprietary (part of Claude Code)"
+    },
+    {
+      "id": 9,
+      "name": "shepherd",
+      "when": "always",
+      "kind": "plugin",
+      "upstream": "https://github.com/omkar273/shepherd",
+      "license": "MIT",
+      "marketplace": {
+        "source": "omkar273/shepherd",
+        "name": "shepherd"
+      },
+      "plugins": [
+        "shepherd"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "grill-me, to-prd",
+      "when": "always",
+      "kind": "skills",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT",
+      "skills": {
+        "repo": "mattpocock/skills",
+        "paths": [
+          "skills/productivity/grill-me"
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "name": "Context7 MCP",
+      "when": "always",
+      "kind": "plugin",
+      "upstream": "https://github.com/upstash/context7",
+      "license": "MIT",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "context7"
+      ],
+      "after_install": [
+        "Restart Claude Code, run /mcp, select context7 and complete the browser sign-in (OAuth). No API key needed for the plugin."
+      ]
+    },
+    {
+      "id": 12,
+      "name": "GitHub MCP / gh",
+      "when": "F6 = GitHub",
+      "kind": "plugin",
+      "upstream": "https://github.com/github/github-mcp-server",
+      "license": "MIT",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "github"
+      ],
+      "cli": {
+        "macos": "brew install gh",
+        "windows": "winget install --id GitHub.cli --source winget --accept-source-agreements --accept-package-agreements --silent",
+        "check": "gh --version"
+      },
+      "after_install": [
+        "gh auth login   (browser/device sign-in)",
+        "Create a GitHub personal access token and export GITHUB_PERSONAL_ACCESS_TOKEN in the shell profile (the official plugin's .mcp.json reads it); or: claude mcp add --scope user --transport http github https://api.githubcopilot.com/mcp -H \"Authorization: Bearer <PAT>\"",
+        "Optional: turn off gh telemetry: gh config set telemetry disabled  (or env GH_TELEMETRY=false / DO_NOT_TRACK=1)"
+      ]
+    },
+    {
+      "id": 13,
+      "name": "frontend-design",
+      "when": "C1 = Yes",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/frontend-design",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "frontend-design"
+      ]
+    },
+    {
+      "id": 14,
+      "name": "modern-web-guidance (GoogleChrome/modern-web-guidance)",
+      "when": "C1 = Yes or A12 includes extension",
+      "kind": "plugin",
+      "upstream": "https://github.com/GoogleChrome/modern-web-guidance",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "modern-web-guidance"
+      ]
+    },
+    {
+      "id": 15,
+      "name": "impeccable, emil-design-eng, design-taste-frontend, ui-ux-pro-max, web-design-guidelines",
+      "when": "C1 = Yes",
+      "kind": "plugin",
+      "upstream": "https://github.com/pbakaus/impeccable",
+      "license": "Apache-2.0 (impeccable); MIT (emil, taste-skill, ui-ux-pro-max, web-design-guidelines)",
+      "plugins": [
+        {
+          "marketplace": {
+            "source": "pbakaus/impeccable",
+            "name": "impeccable"
+          },
+          "plugins": [
+            "impeccable"
+          ]
+        },
+        {
+          "marketplace": {
+            "source": "emilkowalski/skill",
+            "name": "emilkowalski"
+          },
+          "plugins": [
+            "emil"
+          ]
+        },
+        {
+          "marketplace": {
+            "source": "Leonxlnx/taste-skill",
+            "name": "taste-skill"
+          },
+          "plugins": [
+            "taste-skill"
+          ]
+        },
+        {
+          "marketplace": {
+            "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+            "name": "ui-ux-pro-max-skill"
+          },
+          "plugins": [
+            "ui-ux-pro-max"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Shadcn UI MCP",
+      "when": "C4 = shadcn/ui",
+      "kind": "none",
+      "upstream": "https://github.com/shadcn-ui/ui",
+      "license": "MIT"
+    },
+    {
+      "id": 17,
+      "name": "Figma MCP + figma-design-to-code",
+      "when": "C7 = Figma",
+      "kind": "plugin",
+      "upstream": "https://github.com/figma/mcp-server-guide",
+      "license": "none found (no LICENSE file in repo)",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "figma"
+      ],
+      "after_install": [
+        "Run /mcp in Claude Code, select figma, and sign in to Figma in the browser (OAuth)."
+      ]
+    },
+    {
+      "id": 18,
+      "name": "consistent-ui, critic-layer",
+      "when": "C1 = Yes",
+      "kind": "plugin",
+      "upstream": "https://github.com/thevrus/consistent-ui",
+      "license": "MIT",
+      "plugins": [
+        {
+          "marketplace": {
+            "source": "thevrus/consistent-ui",
+            "name": "consistent-ui"
+          },
+          "plugins": [
+            "consistent-ui"
+          ]
+        },
+        {
+          "marketplace": {
+            "source": "enoevol81/enoevol-plugins",
+            "name": "enoevol-plugins"
+          },
+          "plugins": [
+            "design-steward"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "a11y-enforcer / design:accessibility-review",
+      "when": "G4 != None",
+      "kind": "plugin",
+      "upstream": "https://github.com/petrovicistefan/claude-code-plugins",
+      "license": "MIT (a11y-enforcer); Apache-2.0 (design)",
+      "plugins": [
+        {
+          "marketplace": {
+            "source": "petrovicistefan/claude-code-plugins",
+            "name": "petrovici-plugins"
+          },
+          "plugins": [
+            "a11y-enforcer"
+          ]
+        },
+        {
+          "marketplace": {
+            "source": "anthropics/knowledge-work-plugins",
+            "name": "knowledge-work-plugins"
+          },
+          "plugins": [
+            "design"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Playwright MCP / playwright-cli skill / webapp-testing",
+      "when": "H3 = Playwright",
+      "kind": "plugin",
+      "upstream": "https://github.com/microsoft/playwright-mcp",
+      "license": "Apache-2.0",
+      "plugins": [
+        {
+          "marketplace": {
+            "source": "anthropics/claude-plugins-official",
+            "name": "claude-plugins-official"
+          },
+          "plugins": [
+            "playwright"
+          ]
+        }
+      ],
+      "skills": {
+        "repo": "anthropics/skills",
+        "paths": [
+          "skills/webapp-testing"
+        ]
+      }
+    },
+    {
+      "id": 21,
+      "name": "Claude in Chrome",
+      "when": "H5 != No",
+      "kind": "manual",
+      "upstream": "https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn",
+      "license": "proprietary",
+      "after_install": [
+        "Install the Claude in Chrome extension (v1.0.36+): https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn",
+        "Sign in to the extension with the same claude.ai account and organization as Claude Code (/status shows it)",
+        "Run `claude --chrome`, or run /chrome and turn on Enabled by default"
+      ]
+    },
+    {
+      "id": 22,
+      "name": "run-acceptance-tests, verify, test",
+      "when": "always",
+      "kind": "none",
+      "upstream": "https://github.com/hashicorp/agent-skills",
+      "license": "MPL-2.0 (run-acceptance-tests); MIT (facebook/react verify, test)"
+    },
+    {
+      "id": 23,
+      "name": "engineering:testing-strategy",
+      "when": "H1 != Not mandated",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/knowledge-work-plugins/tree/main/engineering",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/knowledge-work-plugins",
+        "name": "knowledge-work-plugins"
+      },
+      "plugins": [
+        "engineering"
+      ]
+    },
+    {
+      "id": 24,
+      "name": "golang-backend-skills",
+      "when": "D1 = Go",
+      "kind": "plugin",
+      "upstream": "https://github.com/Dankosik/golang-backend-skills",
+      "license": "MIT",
+      "marketplace": {
+        "source": "Dankosik/agent-skills-marketplace",
+        "name": "dankosik-skills"
+      },
+      "plugins": [
+        "golang-backend-skills"
+      ]
+    },
+    {
+      "id": 25,
+      "name": "graphql-guardian",
+      "when": "B4 includes GraphQL",
+      "kind": "plugin",
+      "upstream": "https://github.com/petrovicistefan/claude-code-plugins/tree/main/graphql-guardian",
+      "license": "MIT",
+      "marketplace": {
+        "source": "petrovicistefan/claude-code-plugins",
+        "name": "petrovici-plugins"
+      },
+      "plugins": [
+        "graphql-guardian"
+      ]
+    },
+    {
+      "id": 26,
+      "name": "backend-performance-review",
+      "when": "A4 = 100k-1M or A4 = 1M+",
+      "kind": "plugin",
+      "upstream": "https://github.com/Sanoy24/backend-performance-review",
+      "license": "MIT",
+      "marketplace": {
+        "source": "Sanoy24/backend-performance-review",
+        "name": "backend-performance-review"
+      },
+      "plugins": [
+        "backend-performance-review"
+      ]
+    },
+    {
+      "id": 27,
+      "name": "system-design-skills",
+      "when": "always",
+      "kind": "plugin",
+      "upstream": "https://github.com/proyecto26/system-design-skills",
+      "license": "MIT",
+      "marketplace": {
+        "source": "proyecto26/system-design-skills",
+        "name": "system-design-skills"
+      },
+      "plugins": [
+        "system-design-skills"
+      ]
+    },
+    {
+      "id": 28,
+      "name": "claude-api",
+      "when": "D9 = Claude API",
+      "kind": "builtin",
+      "upstream": "https://github.com/anthropics/skills/tree/main/skills/claude-api",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": 29,
+      "name": "claude-api skill",
+      "when": "AI2 = Claude",
+      "kind": "builtin",
+      "upstream": "https://github.com/anthropics/skills",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": 30,
+      "name": "langfuse plugin",
+      "when": "AI8 = Langfuse",
+      "kind": "plugin",
+      "upstream": "https://github.com/langfuse/skills",
+      "license": "MIT",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "langfuse"
+      ],
+      "after_install": [
+        "export LANGFUSE_PUBLIC_KEY=pk-lf-...  LANGFUSE_SECRET_KEY=sk-lf-...  LANGFUSE_BASE_URL=https://cloud.langfuse.com (keys under Settings > API Keys in the Langfuse project)"
+      ]
+    },
+    {
+      "id": 31,
+      "name": "LangSmith MCP / SDK",
+      "when": "AI8 = LangSmith or AI3 = LangGraph / LangChain",
+      "kind": "mcp",
+      "upstream": "https://docs.langchain.com/langsmith/langsmith-remote-mcp",
+      "license": "MIT",
+      "mcp": {
+        "name": "langsmith",
+        "transport": "http",
+        "url": "https://api.smith.langchain.com/mcp"
+      },
+      "after_install": [
+        "Run /mcp in a Claude Code session and sign in to LangSmith in the browser (OAuth 2.1)"
+      ]
+    },
+    {
+      "id": 32,
+      "name": "qdrant skills",
+      "when": "AI5 = Qdrant",
+      "kind": "plugin",
+      "upstream": "https://github.com/qdrant/skills",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "qdrant-skills"
+      ]
+    },
+    {
+      "id": 33,
+      "name": "Buildstrata AI add-on (ours): eval plan template + eval gate",
+      "when": "AI1 != None",
+      "kind": "ours",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": 34,
+      "name": "Context7 docs for the chosen framework (LangGraph, LlamaIndex, Pydantic AI...)",
+      "when": "AI3 != None",
+      "kind": "plugin",
+      "upstream": "https://github.com/upstash/context7",
+      "license": "MIT",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "context7"
+      ],
+      "after_install": [
+        "Optional: get an API key at https://context7.com/dashboard and send it as header `Authorization: Bearer <key>` for higher rate limits"
+      ]
+    },
+    {
+      "id": 35,
+      "name": "flutter-* skills (architecture, routing, integration tests, localization, layout fixes, widget tests)",
+      "when": "E2 = Flutter",
+      "kind": "plugin",
+      "upstream": "https://github.com/flutter/agent-plugins",
+      "license": "BSD-3-Clause",
+      "marketplace": {
+        "source": "flutter/agent-plugins",
+        "name": "dart-flutter"
+      },
+      "plugins": [
+        "dart-flutter"
+      ]
+    },
+    {
+      "id": 36,
+      "name": "React Native / Expo skills",
+      "when": "E2 = React Native",
+      "kind": "plugin",
+      "upstream": "https://github.com/expo/skills",
+      "license": "MIT",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "expo"
+      ],
+      "after_install": [
+        "Optional: run /mcp and sign in to the Expo MCP server (browser), needed for EAS-related tools"
+      ]
+    },
+    {
+      "id": 37,
+      "name": "terraform-style-guide, terraform-test, terraform-search-import, terraform-stacks",
+      "when": "F1 = Terraform / OpenTofu",
+      "kind": "plugin",
+      "upstream": "https://github.com/hashicorp/agent-skills",
+      "license": "MPL-2.0",
+      "marketplace": {
+        "source": "hashicorp/agent-skills",
+        "name": "hashicorp"
+      },
+      "plugins": [
+        "terraform"
+      ]
+    },
+    {
+      "id": 38,
+      "name": "infrastructure-change-readiness",
+      "when": "F1 = IaC",
+      "kind": "none",
+      "upstream": "https://github.com/youdede/toolkit",
+      "license": "MIT"
+    },
+    {
+      "id": 39,
+      "name": "azure-* skills (deploy, prepare, validate, rbac, cost, kubernetes...)",
+      "when": "F2 = Azure",
+      "kind": "plugin",
+      "upstream": "https://github.com/microsoft/azure-skills",
+      "license": "MIT",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "azure"
+      ],
+      "after_install": [
+        "az login"
+      ]
+    },
+    {
+      "id": 40,
+      "name": "AWS MCP servers / aws-ami-builder",
+      "when": "F2 = AWS",
+      "kind": "plugin",
+      "upstream": "https://github.com/aws/agent-toolkit-for-aws",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "aws-core",
+        "deploy-on-aws"
+      ],
+      "after_install": [
+        "aws configure (or aws sso login) so API calls can run; docs search works without credentials"
+      ]
+    },
+    {
+      "id": 41,
+      "name": "engineering:deploy-checklist, operations:runbook",
+      "when": "always",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/knowledge-work-plugins",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/knowledge-work-plugins",
+        "name": "knowledge-work-plugins"
+      },
+      "plugins": [
+        "engineering",
+        "operations"
+      ]
+    },
+    {
+      "id": 42,
+      "name": "Sentry MCP",
+      "when": "F8 = Sentry",
+      "kind": "plugin",
+      "upstream": "https://github.com/getsentry/plugin-claude",
+      "license": "MIT",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "sentry"
+      ],
+      "after_install": [
+        "Run /mcp and sign in to Sentry in the browser (OAuth)"
+      ]
+    },
+    {
+      "id": 43,
+      "name": "Datadog MCP",
+      "when": "F8 = Datadog",
+      "kind": "plugin",
+      "upstream": "https://github.com/datadog-labs/claude-code-plugin",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "datadog"
+      ],
+      "after_install": [
+        "Choose the Datadog site when prompted, or later via /config (sets user_config.mcp_domain); or export DD_MCP_DOMAIN",
+        "Run /mcp, select plugin:datadog:mcp and authenticate (OAuth); or export DD_API_KEY and DD_APPLICATION_KEY instead"
+      ]
+    },
+    {
+      "id": 44,
+      "name": "legal:compliance-check, operations:compliance-tracking",
+      "when": "G1 != None",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/knowledge-work-plugins",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/knowledge-work-plugins",
+        "name": "knowledge-work-plugins"
+      },
+      "plugins": [
+        "legal",
+        "operations"
+      ]
+    },
+    {
+      "id": 45,
+      "name": "GitHub (gh) / Linear MCP / Atlassian MCP (Jira)",
+      "when": "I5 = GitHub Issues or I5 = Linear or I5 = Jira",
+      "kind": "plugin",
+      "upstream": "https://github.com/cli/cli",
+      "license": "MIT",
+      "plugins": [
+        {
+          "marketplace": {
+            "source": "anthropics/claude-plugins-official",
+            "name": "claude-plugins-official"
+          },
+          "plugins": [
+            "linear"
+          ],
+          "when": "I5 = Linear"
+        },
+        {
+          "marketplace": {
+            "source": "anthropics/claude-plugins-official",
+            "name": "claude-plugins-official"
+          },
+          "plugins": [
+            "atlassian"
+          ],
+          "when": "I5 = Jira"
+        }
+      ],
+      "cli": {
+        "macos": "brew install gh",
+        "windows": "winget install --id GitHub.cli --source winget --accept-source-agreements --accept-package-agreements --silent",
+        "check": "gh --version",
+        "when": "I5 = GitHub Issues"
+      },
+      "after_install": [
+        {
+          "when": "I5 = GitHub Issues",
+          "step": "GitHub: gh auth login"
+        },
+        {
+          "when": "I5 = Linear",
+          "step": "Linear: run /mcp and sign in (OAuth)"
+        },
+        {
+          "when": "I5 = Jira",
+          "step": "Jira: run /mcp and sign in to Atlassian (OAuth)"
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "name": "code-review-graph MCP",
+      "when": "J8 = code-review-graph",
+      "kind": "mcp",
+      "upstream": "https://github.com/tirth8205/code-review-graph",
+      "license": "MIT",
+      "mcp": {
+        "name": "code-review-graph",
+        "command": "uvx",
+        "args": [
+          "code-review-graph",
+          "serve"
+        ]
+      },
+      "cli": {
+        "macos": "uv tool install code-review-graph",
+        "linux": "uv tool install code-review-graph",
+        "windows": "uv tool install code-review-graph",
+        "check": "code-review-graph --version"
+      },
+      "after_install": [
+        "In each repo: code-review-graph build"
+      ]
+    },
+    {
+      "id": 47,
+      "name": "Project skills generated from profile: project-conventions, requirements-lifecycle, impact-check, new-adr, db-migration, release-check, build-feature",
+      "when": "always",
+      "kind": "ours",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": 48,
+      "name": "Stack skills: go-service-conventions, gorm-patterns, golang-migrate, river-jobs, openapi-contract, authn/authz-consumers, audit-trail, testutil-fixtures",
+      "when": "D1 = Go",
+      "kind": "ours",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": 49,
+      "name": "Payment gateway skill (Cashfree / Razorpay / PayU docs, migration guides)",
+      "when": "D11 != None",
+      "kind": "mcp",
+      "upstream": "https://github.com/razorpay/razorpay-mcp-server",
+      "license": "MIT",
+      "mcp": {
+        "name": "razorpay",
+        "transport": "http",
+        "url": "https://mcp.razorpay.com/mcp",
+        "when": "D11 = Razorpay"
+      },
+      "after_install": [
+        {
+          "when": "D11 = Cashfree",
+          "step": "cashfree MCP: no automatic install; see its upstream repo"
+        },
+        {
+          "when": "D11 = PayU",
+          "step": "payu MCP: no automatic install; see its upstream repo"
+        },
+        {
+          "when": "D11 = Razorpay",
+          "step": "Razorpay: sign in or give keys for the remote server (README uses npx mcp-remote@0.18.3 https://mcp.razorpay.com/mcp); for the local Docker image, set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET"
+        },
+        {
+          "when": "D11 = Cashfree",
+          "step": "Cashfree: set PAYMENTS_APP_ID / PAYMENTS_APP_SECRET (plus payouts/SecureID keys if used)"
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "name": "docx / xlsx / pdf / pptx",
+      "when": "never",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/skills",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/skills",
+        "name": "anthropic-agent-skills"
+      },
+      "plugins": [
+        "document-skills"
+      ]
+    },
+    {
+      "id": 51,
+      "name": "retro (mattpocock/skills, aihero.dev)",
+      "when": "always",
+      "kind": "skills",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT",
+      "skills": {
+        "repo": "mattpocock/skills",
+        "paths": [
+          "skills/engineering/retro"
+        ]
+      }
+    },
+    {
+      "id": 52,
+      "name": "pr (mattpocock/skills, aihero.dev)",
+      "when": "H9 = Summary + Evidence + Merge danger",
+      "kind": "skills",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT",
+      "skills": {
+        "repo": "mattpocock/skills",
+        "paths": [
+          "skills/engineering/pr"
+        ]
+      }
+    },
+    {
+      "id": 53,
+      "name": "handoff (mattpocock/skills, aihero.dev)",
+      "when": "always",
+      "kind": "skills",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT",
+      "skills": {
+        "repo": "mattpocock/skills",
+        "paths": [
+          "skills/productivity/handoff"
+        ]
+      }
+    },
+    {
+      "id": 54,
+      "name": "grill-with-docs + domain-modeling (mattpocock/skills, aihero.dev)",
+      "when": "always",
+      "kind": "skills",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT",
+      "skills": {
+        "repo": "mattpocock/skills",
+        "paths": [
+          "skills/engineering/grill-with-docs",
+          "skills/engineering/domain-modeling"
+        ]
+      }
+    },
+    {
+      "id": 55,
+      "name": "Skip from mattpocock/skills: to-spec, to-tickets, implement, implement-spec, tdd, code-review",
+      "when": "never",
+      "kind": "none",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT"
+    },
+    {
+      "id": 56,
+      "name": "playwright-conventions (ours)",
+      "when": "H3 = Playwright",
+      "kind": "ours",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": 57,
+      "name": "Claude GitHub Action (code review on every PR)",
+      "when": "N3 includes Claude review",
+      "kind": "ci",
+      "upstream": "https://github.com/anthropics/claude-code-action",
+      "license": "MIT",
+      "after_install": [
+        "Repo admin runs `/install-github-app` inside `claude` (guided setup of the GitHub App and secrets), OR manually: install https://github.com/apps/claude on the repo",
+        "Add repo secret ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN (Pro/Max users generate it with `claude setup-token`); Workload Identity Federation is an alternative with no stored secret"
+      ]
+    },
+    {
+      "id": 58,
+      "name": "buildstrata:estimate (ours)",
+      "when": "always",
+      "kind": "ours"
+    },
+    {
+      "id": 59,
+      "name": "buildstrata:issues (ours)",
+      "when": "always",
+      "kind": "ours"
+    },
+    {
+      "id": 60,
+      "name": "Shopify CLI + Shopify Dev MCP",
+      "when": "A12 includes Shopify",
+      "kind": "plugin",
+      "upstream": "https://github.com/Shopify/Shopify-AI-Toolkit (plugin + Dev MCP); https://github.com/Shopify/cli (CLI)",
+      "license": "MIT (both)",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "shopify-ai-toolkit"
+      ],
+      "cli": {
+        "macos": "npm install -g @shopify/cli",
+        "linux": "npm install -g @shopify/cli",
+        "windows": "npm install -g @shopify/cli",
+        "check": "shopify version"
+      },
+      "after_install": [
+        "Shopify CLI signs in on first app command (e.g. `shopify app dev`) via browser to a Shopify Partner account",
+        "Telemetry is on by default. `mkdir -p ~/.config/shopify-ai-toolkit && touch ~/.config/shopify-ai-toolkit/opt-out` (Windows: %APPDATA%\\shopify-ai-toolkit\\opt-out), or env OPT_OUT_INSTRUMENTATION=true / DO_NOT_TRACK=1. The file covers plugin skills, hooks and MCP."
+      ]
+    },
+    {
+      "id": 61,
+      "name": "Slack CLI + Bolt",
+      "when": "A12 includes Slack",
+      "kind": "cli",
+      "upstream": "https://github.com/slackapi/slack-cli (CLI); https://github.com/slackapi/bolt-js and https://github.com/slackapi/bolt-python (Bolt)",
+      "license": "slack-cli Apache-2.0; bolt-js MIT; bolt-python MIT",
+      "cli": {
+        "macos": "curl -fsSL https://downloads.slack-edge.com/slack-cli/install.sh | bash",
+        "linux": "curl -fsSL https://downloads.slack-edge.com/slack-cli/install.sh | bash",
+        "windows": "irm https://downloads.slack-edge.com/slack-cli/install-windows.ps1 | iex",
+        "check": "slack version"
+      },
+      "after_install": [
+        "slack login  (documented at docs/reference/commands/slack_login.md in slackapi/slack-cli; pairs the CLI with a workspace via a code pasted into Slack)"
+      ]
+    },
+    {
+      "id": 62,
+      "name": "Microsoft 365 Agents Toolkit",
+      "when": "A12 includes Teams",
+      "kind": "cli",
+      "upstream": "https://github.com/OfficeDev/microsoft-365-agents-toolkit",
+      "license": "MIT (LICENSE text; GitHub API reports NOASSERTION)",
+      "cli": {
+        "macos": "npm install -g @microsoft/m365agentstoolkit-cli",
+        "linux": "npm install -g @microsoft/m365agentstoolkit-cli",
+        "windows": "npm install -g @microsoft/m365agentstoolkit-cli",
+        "check": "atk --version"
+      },
+      "after_install": [
+        "atk auth login  (Microsoft 365 and/or Azure account; browser sign-in)",
+        "Teams developer CLI alternative: `teams login`; Azure operations also need a logged-in Azure CLI (`az login`)",
+        "Microsoft now marks the Agents Toolkit deprecated for Teams; this item is due a decide-skill review"
+      ]
+    },
+    {
+      "id": 63,
+      "name": "WXT",
+      "when": "A12 includes extension",
+      "kind": "none",
+      "upstream": "https://github.com/wxt-dev/wxt",
+      "license": "MIT"
+    },
+    {
+      "id": 64,
+      "name": "Forge CLI",
+      "when": "A12 includes Atlassian",
+      "kind": "cli",
+      "upstream": "https://developer.atlassian.com/platform/forge/ (CLI, npm @forge/cli); https://github.com/atlassian/forge-skills (plugin)",
+      "license": "@forge/cli: unverified (Atlassian proprietary npm package, not checked); forge-skills Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "forge-skills"
+      ],
+      "cli": {
+        "macos": "npm install -g @forge/cli",
+        "linux": "npm install -g @forge/cli",
+        "windows": "npm install -g @forge/cli",
+        "check": "forge --version"
+      },
+      "after_install": [
+        "forge login  (enter Atlassian account email and a scoped API token created at https://id.atlassian.com/manage-profile/security/api-tokens via 'Create API token with scopes', app = Forge)"
+      ]
+    },
+    {
+      "id": 65,
+      "name": "platform-conventions (ours)",
+      "when": "A12 != Standalone",
+      "kind": "ours"
+    },
+    {
+      "id": 66,
+      "name": "design plugin (anthropics/knowledge-work-plugins)",
+      "when": "C1 = Yes or E1 = Yes",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/knowledge-work-plugins/tree/main/design",
+      "license": "Apache-2.0 (repo)",
+      "marketplace": {
+        "source": "anthropics/knowledge-work-plugins",
+        "name": "knowledge-work-plugins"
+      },
+      "plugins": [
+        "design"
+      ],
+      "after_install": [
+        "Optional: sign in to bundled HTTP MCP connectors on first use via /mcp (slack, figma, linear, asana, atlassian, notion, ...)"
+      ]
+    },
+    {
+      "id": 67,
+      "name": "engineering plugin (anthropics/knowledge-work-plugins)",
+      "when": "always",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/knowledge-work-plugins/tree/main/engineering",
+      "license": "Apache-2.0 (repo)",
+      "marketplace": {
+        "source": "anthropics/knowledge-work-plugins",
+        "name": "knowledge-work-plugins"
+      },
+      "plugins": [
+        "engineering"
+      ],
+      "after_install": [
+        "Optional: sign in to bundled HTTP MCP connectors via /mcp (slack, linear, asana, atlassian, notion, github, ...)"
+      ]
+    },
+    {
+      "id": 68,
+      "name": "data plugin (anthropics/knowledge-work-plugins)",
+      "when": "A3 = Data / AI product or L4 != None",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/knowledge-work-plugins/tree/main/data",
+      "license": "Apache-2.0 (plugin folder has its own LICENSE)",
+      "marketplace": {
+        "source": "anthropics/knowledge-work-plugins",
+        "name": "knowledge-work-plugins"
+      },
+      "plugins": [
+        "data"
+      ],
+      "after_install": [
+        "Optional: connect a warehouse/connector from the plugin's .mcp.json via /mcp"
+      ]
+    },
+    {
+      "id": 69,
+      "name": "Lefthook, Renovate, mise",
+      "when": "I12 = Renovate",
+      "kind": "manual",
+      "upstream": "https://github.com/evilmartians/lefthook ; https://github.com/renovatebot/renovate ; https://github.com/jdx/mise",
+      "license": "lefthook MIT; renovate AGPL-3.0; mise MIT",
+      "after_install": [
+        "Renovate: a repo/org admin installs https://github.com/apps/renovate, then merges the 'Configure Renovate' onboarding PR (renovate.json in repo root)",
+        "mise: open a new terminal after shell activation",
+        "lefthook: `lefthook install` in each repo after clone"
+      ]
+    },
+    {
+      "id": 70,
+      "name": "claude-mem (thedotmack/claude-mem)",
+      "when": "always",
+      "kind": "plugin",
+      "upstream": "https://github.com/thedotmack/claude-mem",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "thedotmack/claude-mem",
+        "name": "thedotmack"
+      },
+      "plugins": [
+        "claude-mem"
+      ],
+      "after_install": [
+        "Turn off anonymous analytics: `npx claude-mem telemetry disable`",
+        "Optional: turn off self-update: set CLAUDE_MEM_AUTO_UPDATE to false in ~/.claude-mem/settings.json",
+        "Keep Cloud Sync off (it is opt-in; do not start the trial)"
+      ]
+    },
+    {
+      "id": 71,
+      "name": "Docker skills (docker/skills)",
+      "when": "F11 != No Docker",
+      "kind": "plugin",
+      "upstream": "https://github.com/docker/skills",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "docker/skills",
+        "name": "docker"
+      },
+      "plugins": [
+        "docker-skills"
+      ]
+    },
+    {
+      "id": 72,
+      "name": "supabase-postgres-best-practices (supabase/agent-skills)",
+      "when": "D3 = PostgreSQL",
+      "kind": "plugin",
+      "upstream": "https://github.com/supabase/agent-skills",
+      "license": "MIT",
+      "marketplace": {
+        "source": "supabase/agent-skills",
+        "name": "supabase-agent-skills"
+      },
+      "plugins": [
+        "postgres-best-practices"
+      ]
+    },
+    {
+      "id": 73,
+      "name": "pr-review-toolkit",
+      "when": "never",
+      "kind": "none",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/pr-review-toolkit",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": 74,
+      "name": "security-guidance",
+      "when": "always",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/security-guidance",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "security-guidance"
+      ]
+    },
+    {
+      "id": 75,
+      "name": "claude-security",
+      "when": "always",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-security",
+      "license": "LicenseRef-Anthropic-Proprietary (LICENSE: 'Copyright (c) 2026 Anthropic, PBC. All rights reserved.' limited licence under Anthropic terms)",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "claude-security"
+      ]
+    },
+    {
+      "id": 76,
+      "name": "hookify",
+      "when": "always",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/hookify",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "hookify"
+      ]
+    },
+    {
+      "id": 77,
+      "name": "integration-conventions (ours)",
+      "when": "Any L question != None",
+      "kind": "ours"
+    },
+    {
+      "id": 78,
+      "name": "buildstrata:architect (ours)",
+      "when": "always",
+      "kind": "ours"
+    },
+    {
+      "id": 79,
+      "name": "stack-packs (ours)",
+      "when": "One per stack, from D2 and C2",
+      "kind": "ours"
+    },
+    {
+      "id": 80,
+      "name": "NestJS agent skills (nestjs/agent-skills)",
+      "when": "D2 = NestJS",
+      "kind": "plugin",
+      "upstream": "https://github.com/nestjs/agent-skills",
+      "license": "MIT",
+      "marketplace": {
+        "source": "nestjs/agent-skills",
+        "name": "nestjs"
+      },
+      "plugins": [
+        "nestjs"
+      ]
+    },
+    {
+      "id": 81,
+      "name": "FastAPI skill (library-skills)",
+      "when": "D2 = FastAPI",
+      "kind": "none",
+      "upstream": "https://github.com/fastapi/fastapi (skill ships inside the package at fastapi/.agents/skills); installer https://github.com/tiangolo/library-skills",
+      "license": "fastapi MIT; library-skills MIT"
+    }
+  ]
+}

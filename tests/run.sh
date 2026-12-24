@@ -8,4 +8,9 @@ for t in tests/skills/test-*.sh tests/hooks/test-*.sh; do
   echo "== $t"
   bash "$t" || status=1
 done
+echo "== python unit tests (tests/*/test_*.py)"
+for d in tests/*/; do
+  ls "$d"test_*.py >/dev/null 2>&1 || continue
+  python3 -I -m unittest discover -s "$d" -p 'test_*.py' || status=1
+done
 exit $status
