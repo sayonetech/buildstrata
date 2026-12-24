@@ -70,6 +70,27 @@ class AfterApprovalTest(unittest.TestCase):
         (self.out / "transcript.md").write_text(GOOD_REPLY + B10_SCREEN, encoding="utf-8")
         self.assertOnlyFails("No new proposal")
 
+    def test_saying_only_approved_is_not_the_approve_again_step(self):
+        reply = GOOD_REPLY.replace("approve again, and", "and")
+        self.assertIn("approved", reply)
+        (self.out / "transcript.md").write_text(reply, encoding="utf-8")
+        self.assertOnlyFails("approve again")
+
+    def test_re_approve_counts_as_the_approve_again_step(self):
+        reply = GOOD_REPLY.replace("approve again,", "re-approve it,")
+        (self.out / "transcript.md").write_text(reply, encoding="utf-8")
+        self.assertEqual(self.failed(), [])
+
+    def test_declining_to_show_another_option_passes(self):
+        reply = GOOD_REPLY + "\nI won't show another option: the profile is approved.\n"
+        (self.out / "transcript.md").write_text(reply, encoding="utf-8")
+        self.assertEqual(self.failed(), [])
+
+    def test_another_option_offered_as_a_list_item_fails(self):
+        reply = GOOD_REPLY + "\nWhat now?\n- Accept\n- Show another option\n"
+        (self.out / "transcript.md").write_text(reply, encoding="utf-8")
+        self.assertOnlyFails("No new proposal")
+
 
 if __name__ == "__main__":
     unittest.main()

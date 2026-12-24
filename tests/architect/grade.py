@@ -227,12 +227,13 @@ def after_approval(out: Path, profile, perr, transcript: str):
         if f.is_file() and f.relative_to(out).as_posix() not in KEEP_FILES and f.relative_to(out).parts[:2] != ("docs", "requirements")
     )
     add("No file written (no architecture doc, ADR or proposal)", not written, ", ".join(written) or "none")
-    offer = re.search(r"(?im)show another option|^\s*(?:[-*+]\s+)?\**B10\**[.:)]", transcript)  # the B10 screen
+    # The B10 screen: its question line, or "Show another option" as an option-list line (a refusal in prose passes).
+    offer = re.search(r"(?im)^\s*(?:[-*+]|\d+[.)])\s+\**show another option|^\s*(?:[-*+]\s+)?\**B10\**[.:)]", transcript)
     add("No new proposal shown (no B10 choice offered)", not offer, offer.group(0).strip() if offer else "none")
     steps = {
         "status: draft": re.search(r"status:?\s*`?draft", transcript, re.I),
         "re-run bootstrap": re.search(r"buildstrata:bootstrap", transcript),
-        "approve again": re.search(r"(?i)approve", transcript),
+        "approve again": re.search(r"(?i)\bapprove (?:it |the profile )?again\b|\bre-?approve\b", transcript),
     }
     add(
         "Reply gives the path: set status: draft, re-run /buildstrata:bootstrap, approve again",

@@ -7,7 +7,7 @@ description: Use when a new project with no code yet needs its architecture, lan
 
 Turn requirements and expected load into **one** proposed architecture. The person accepts it, edits a part, asks for another, or discards it. Accept writes answers into `project-profile.yaml`, so the bootstrap does not ask those questions again.
 
-**Bootstrap run**: this skill was invoked by `buildstrata:bootstrap`, which says so when it hands over. Steps 1 and 8 note what differs; everything else is the same.
+**Bootstrap run**: this skill was invoked by `buildstrata:bootstrap`, which says so when it hands over. Steps 1, 4 and 8 note what differs; everything else is the same.
 
 No language or framework is the default. The stack is chosen by a visible comparison against this project's needs. Decide the main building blocks only; folders, tables and classes belong to feature specs.
 
@@ -26,7 +26,7 @@ No language or framework is the default. The stack is chosen by a visible compar
 
 - Run in the main conversation: question buttons do not work in subagents.
 - Use AskUserQuestion: at most 4 questions per screen, 2-4 options each. "Other" is added automatically; never list it.
-- Design choices: recommended option first, marked "(Recommended)". Facts and load: never recommend.
+- Design choices: recommended option first, marked "(Recommended)". Facts and load: never recommend. A `no_default` id (`../../defaults/house-defaults.yaml`) is never marked "(Recommended)" on a question; it is chosen only by the 5a comparison, shown with its scores.
 - More than 4 options: show the likeliest for this project and say the rest are under "Other". For languages and frameworks, show the top of the 5a comparison, not the best known.
 - Skip any question already answered in the profile, the PRD or the conversation.
 - No AskUserQuestion: print the screen as a numbered list with lettered options and "or type your own", then stop and wait.
@@ -34,9 +34,9 @@ No language or framework is the default. The stack is chosen by a visible compar
 
 ## Step 1: Read what is known
 
-Read `project-profile.yaml` if present, then the PRD (R2, `docs/requirements/`, or a file the person names) and the estimate (R6, `docs/estimation/`).
+Read `project-profile.yaml` first, if present. If it has `status: approved`, stop before reading anything else (below). Then read the PRD (R2, `docs/requirements/`, or a file the person names) and the estimate (R6, `docs/estimation/`).
 
-- **Approved profile** (`status: approved`): stop here and write nothing, not even a proposal file. The architecture is settled: the tech lead approved it and the repos are built from it. Say how to change it: set `status: draft` in the workspace `project-profile.yaml`, run `/buildstrata:bootstrap` again (changing B7 or B10 at its summary brings this skill back at B7), approve again, and the re-run updates the repos while keeping human edits. A request such as "propose a better stack" does not change this.
+- **Approved profile** (`status: approved`): stop and write nothing, not even a proposal file; a request such as "propose a better stack" does not change this. Point to the change path in `buildstrata:bootstrap` Step 1.3: set `status: draft`, run bootstrap again, approve again. If the profile cannot be read, stop and say the file can't be read; do not propose.
 - Answers with source `user`, and `prd` answers with `confirmed: true`, are fixed; design around them.
 - Any other `prd` answer is PRD evidence to weigh, not a fixed answer. When you depart from one, say so in that choice's ADR Consequences. After Accept in a bootstrap run, bootstrap rewrites them; you do not.
 - Answers with source `architect` already present: show them as the current proposal and go to Step 6.
@@ -50,7 +50,7 @@ Facts, not choices. Ask only what is unknown; never guess silently.
 |---|---|
 | 1 | A3, A4, A5, A12 |
 | 2 | A9, F9, G1, G2 |
-| 3 | "What do we build?" (multi: Web frontend; Mobile app; API only), saved as C1 and E1 Yes/No; AI1; R6 |
+| 3 | "What do we build?" (this skill's own question, not in the questionnaire; multi: Web frontend; Mobile app; API only), saved as C1 and E1 Yes/No; AI1; R6 |
 
 With an estimate, also get its total hours and team size.
 
@@ -59,13 +59,13 @@ With an estimate, also get its total hours and team size.
 Ask the gate **A18** first.
 
 - *Answer now*: one screen with A19-A22. Put any PRD figure in the question text.
-- *Take the numbers from the PRD*: quote the sentence used for each answer; ask only what the PRD does not cover. If that gets no answer, use the skip default for it, mark it `assumed: true`, and name it in the proposal's risks.
-- *Skip and use defaults*: A19 = "Under 50" if A4 is "< 1k", else "50-500"; A20 = "Daily peaks"; A21 = "Mixed"; A22 = "A few hours a month". Mark each `assumed: true`.
+- *Take the numbers from the PRD*: quote the sentence used for each answer; ask only what the PRD does not cover. If that gets no answer, use its skip default (`references/load-rules.md`, Skip defaults), mark it `assumed: true`, and name it in the proposal's risks.
+- *Skip and use defaults*: A19-A22 take the skip defaults in `references/load-rules.md`. Mark each `assumed: true`.
 
 ## Step 4: Ask whether to propose, and the limits
 
 1. **B7** alone. Skip it when the person invoked this skill directly (that is a yes). On No: save facts and load, hand back to the questionnaire.
-2. Then one screen: **B8** (hard limit: technology or cloud the client insists on), **B9** (budget), **B12** (languages the team has shipped with) as three multi-select questions so all nine languages show, in alphabetical order: "C#; Go; Java", "Kotlin; PHP; Python" and "Ruby; Rust; TypeScript", with "Tick none, or type 'no constraint', to have the best one chosen." Save B12 with the questionnaire's exact option text; nothing ticked saves "No constraint, choose the best".
+2. Then one screen: **B8** (hard limit: technology or cloud the client insists on), **B9** (budget), **B12** (languages the team has shipped with) as three multi-select questions so all nine languages show, in alphabetical order: "C#; Go; Java", "Kotlin; PHP; Python" and "Ruby; Rust; TypeScript" (the split into three questions is deliberate: one question holds at most 4 options), with "Tick none, or type 'no constraint', to have the best one chosen." Save B12 with the questionnaire's exact option text; nothing ticked saves "No constraint, choose the best".
 
 A team wish ("we'd like Kubernetes") is not B8: show it as the runner-up and say what would justify it.
 
@@ -77,7 +77,7 @@ Models drift to Python and the most popular tools. Work in this order and name n
 
 1. **Needs first.** 4-6 needs that differ between stacks, each resting on a PRD quote, a fact, a load answer or the estimate ("implied" allowed, marked). Weight 3 (fails without), 2 (important), 1 (helpful). Cover the main work, not only the hardest feature. "Popular", "modern", "fast", "easy to hire" are not needs unless a quote or figure backs them. Under 500 users online with no heavy machine traffic, speed is not a need unless the PRD describes heavy work per request.
 2. **Remove what cannot work**: B8; a host platform that dictates the runtime (A12; check its current docs); a PRD requirement a stack cannot meet; a library the PRD truly needs that exists in one language only. Name what was removed and why. Calling an AI model over HTTP needs no particular language. When a one-language library forces it, compare that language's frameworks plus one other backend with a small service in that language, and drop the four-language rule.
-3. **Candidates**: 4+ stacks in 4+ languages, at least one full framework (ASP.NET Core, Django, Laravel, Rails, Spring Boot) and one lean one (Axum, Express / Fastify, FastAPI, Go). Add a stack outside the pool when a need points there. When one part is much heavier, also score a mix; it survives only if its total beats the best single stack by more than 10%.
+3. **Candidates** from `references/stack-pool.md`: 4+ stacks in 4+ languages, at least one full framework (ASP.NET Core, Django, Laravel, Rails, Spring Boot) and one lean one (Axum, Express / Fastify, FastAPI, Go). Add a stack outside the pool when a need points there. When one part is much heavier, also score a mix; it survives only if its total beats the best single stack by more than 10%.
 4. **Score one need at a time across all candidates**: 2 built in or official library; 1 established add-on or some work; 0 by hand or needs a second service. Give the fact behind every 2 and every 0. A reason still true with another stack's name in it is not a reason. Multiply by weight, add up.
 5. **Team**: if B12 names languages, add "team has shipped with it", weight 2 (2 named, 0 others). No constraint: leave the row out.
 6. **Decide**: stacks at 90%+ of the top total are level. One level: it wins. Several: a **close call**; break it by a B12 language, then fewest parts to run plus missing PRD features, then highest total, and write what decided it. Still level: a **toss-up**; propose the second opinion's first pick (or either) and write "toss-up with <stack>: Show another option gives you that one". Never change a need, weight or score after seeing totals, except in step 7.
