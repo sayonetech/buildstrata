@@ -14,10 +14,13 @@ Template layout under `templates/`:
                            with the part. For files that must sit at the root (`.github/`) but belong to one part (E2E)
     adr/*.md.tmpl          into `docs/adr/` of every repo, only when the workspace has no `docs/adr/*.md` of its own;
                            when it has, those files are copied once instead (the architect's decisions, not skeletons).
+                           Only files directly in `docs/adr/` count: ADRs set aside in a subfolder (`docs/adr/superseded/`)
+                           are neither copied nor a reason to skip the skeletons.
                            Each skeleton renders only when I6 is "ADRs in repo" or "Both" and the answer it records is set,
                            so with I6 = "Confluence / Notion" no skeleton is written (copied workspace ADRs are not gated).
     a file name ending in `.tmpl` loses the suffix; a template with text that renders empty is skipped;
     a template that is empty to begin with (a `.gitkeep`) is written as an empty file.
+    Generated files get mode 0o755 when they start with `#!` and 0o644 otherwise, whatever the template's mode.
 
 Prose slots: `<!-- buildstrata:prose <slot>: <brief> -->` body `<!-- /buildstrata:prose -->`. Generation writes
 the body empty; Claude fills it later and a re-run keeps the filled body. The manifest hash of a file is the
@@ -38,7 +41,6 @@ import hashlib
 import json
 import os
 import re
-import stat
 import subprocess
 import sys
 import tempfile
@@ -130,6 +132,8 @@ def repo_path_problems(repos) -> list[str]:
         unsafe = any(part.rstrip(" .").casefold() in UNSAFE_PARTS for part in norm.parts)
         if path.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", path) or ".." in norm.parts or unsafe:
             problems.append(f"{label}: path {path!r} is outside the output folder (absolute, `..` or `.git`)")
+        elif any(part.startswith("-") for part in norm.parts):  # git and other tools would read it as an option
+            problems.append(f"{label}: path {path!r} has a part that starts with `-`; rename it")
         elif str(norm) == ".":
             problems.append(f"{label}: path {path!r} is the output folder itself")
         else:
@@ -249,9 +253,8 @@ def plan_repo(
         check_slots(out, name)
         if not out.strip() and text.strip():  # an empty template (`.gitkeep`) is meant to be an empty file
             skipped.append(rel)
-        else:
-            mode = stat.S_IMODE(f.stat().st_mode)
-            files[rel] = (normalize(out), mode | 0o111 if out.startswith("#!") else mode)  # a script (shebang) is executable
+        else:  # fixed modes, never the checkout's: a script (shebang) is executable, the rest is not
+            files[rel] = (normalize(out), 0o755 if out.startswith("#!") else 0o644)
     agent_files, agent_skipped = agents
     for rel in agent_files:
         if rel in files:
@@ -410,6 +413,8 @@ def preflight(out: Path, repo_dir: Path, rels: list[str]) -> list[str]:
                 if i < len(parts) - 1 and cur.exists() and not cur.is_dir():
                     problems.append(f"{cur}: is a file where a folder is needed")
                     break
+                if i == len(parts) - 1 and cur.is_dir():
+                    problems.append(f"{cur}: is a folder where a file is needed; move it, then re-run")
         dest = repo_dir / rel
         if dest.is_file() and not dest.is_symlink():
             try:
@@ -429,8 +434,8 @@ def preflight(out: Path, repo_dir: Path, rels: list[str]) -> list[str]:
 
 
 def git_init(repo_dir: Path) -> None:
-    try:
-        subprocess.run(["git", "init", "-q", str(repo_dir)], check=True, capture_output=True, text=True)
+    try:  # `--` and an absolute path: a path can never be read as an option
+        subprocess.run(["git", "init", "-q", "--", str(repo_dir.resolve())], check=True, capture_output=True, text=True)
     except FileNotFoundError as e:
         raise GenerateError("git is not installed or not on PATH") from e
     except subprocess.CalledProcessError as e:

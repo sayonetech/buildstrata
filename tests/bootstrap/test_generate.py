@@ -131,6 +131,45 @@ class GenerateTest(unittest.TestCase):
                 self.assertFalse((self.ws / "x").exists())
                 shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
 
+    def test_refuses_a_repo_path_that_git_would_read_as_an_option(self):
+        root = Path(self._tmp.name)
+        for bad in ("--template=x", "--separate-git-dir=../x", "-c", "apps/-x"):
+            with self.subTest(path=bad):
+                self.edit(lambda d, bad=bad: d["repos"][0].update(path=bad))
+                with self.assertRaises(generate.GenerateError) as cm:
+                    self.run_gen()
+                self.assertTrue(any("starts with `-`" in p for p in cm.exception.problems), cm.exception.problems)
+                self.assertFalse((self.ws / ".git").exists(), "git init must not run in the workspace")
+                self.assertFalse((root / "x").exists())
+                self.assertFalse(self.repo("slotwise-web").exists(), "nothing is written")
+                shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+
+    def test_git_init_ends_its_options_and_passes_the_resolved_path(self):
+        from unittest import mock
+
+        with mock.patch.object(generate.subprocess, "run") as run:
+            generate.git_init(Path("-odd"))
+        self.assertEqual(run.call_args.args[0], ["git", "init", "-q", "--", str(Path("-odd").resolve())])
+
+    def test_a_folder_where_a_file_goes_fails_before_any_write(self):
+        (self.repo("slotwise-web") / "README.md").mkdir(parents=True)
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertTrue(any("is a folder where a file is needed" in p for p in cm.exception.problems), cm.exception.problems)
+        self.assertFalse(self.repo().exists(), "the repos before it are not written")
+        self.assertFalse((self.ws / ".gitignore").exists())
+
+    def test_generated_modes_are_fixed_not_copied_from_the_templates(self):
+        tpl = Path(self._tmp.name) / "tpl"
+        (tpl / "common").mkdir(parents=True)
+        (tpl / "common" / "loose.md").write_text("group and world writable\n")
+        (tpl / "common" / "tight.sh").write_text("#!/bin/sh\necho hi\n")
+        (tpl / "common" / "loose.md").chmod(0o777)
+        (tpl / "common" / "tight.sh").chmod(0o600)
+        self.run_gen(templates=tpl)
+        self.assertEqual((self.repo() / "loose.md").stat().st_mode & 0o7777, 0o644)
+        self.assertEqual((self.repo() / "tight.sh").stat().st_mode & 0o7777, 0o755)
+
     def test_refuses_overlapping_and_unknown_repos(self):
         self.edit(lambda d: d["repos"][1].update(path="slotwise-api/web"))
         with self.assertRaises(generate.GenerateError):
