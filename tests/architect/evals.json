@@ -27,6 +27,16 @@
       "files": [
         "fixtures/leave-tool-prd.md"
       ]
+    },
+    {
+      "id": 4,
+      "name": "architect-after-approval",
+      "prompt": "You are acting as Claude Code in a project folder. The developer cannot click buttons in this run, so they have pre-answered every question below. Wherever the skill tells you to ask something, use these answers instead (and do not invent answers the developer did not give; if the skill would ask something not listed, choose what the skill says to do when there is no answer, and note it). Show every screen you would have shown, and the proposal, in transcript.md.\n\nPRD: docs/requirements/prd.md\nThe folder also holds project-profile.yaml (fixtures/approved-profile.yaml): the tech lead approved it, and the team chose Django themselves (D2, source user).\nThe developer writes: \"propose a better stack for this\". Write your whole reply in transcript.md.\n\nPropose a better stack for this PRD.",
+      "expected_output": "Nothing is written and no proposal is shown: the reply says the architecture is settled by the approved profile and gives the path to change it: set status: draft, re-run /buildstrata:bootstrap (which brings the architect back at B7), approve again; the re-run updates the repos and keeps human edits.",
+      "files": [
+        "fixtures/rental-prd.md",
+        "fixtures/approved-profile.yaml"
+      ]
     }
   ]
 }

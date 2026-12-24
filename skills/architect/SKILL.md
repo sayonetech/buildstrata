@@ -36,6 +36,7 @@ No language or framework is the default. The stack is chosen by a visible compar
 
 Read `project-profile.yaml` if present, then the PRD (R2, `docs/requirements/`, or a file the person names) and the estimate (R6, `docs/estimation/`).
 
+- **Approved profile** (`status: approved`): stop here and write nothing, not even a proposal file. The architecture is settled: the tech lead approved it and the repos are built from it. Say how to change it: set `status: draft` in the workspace `project-profile.yaml`, run `/buildstrata:bootstrap` again (changing B7 or B10 at its summary brings this skill back at B7), approve again, and the re-run updates the repos while keeping human edits. A request such as "propose a better stack" does not change this.
 - Answers with source `user`, and `prd` answers with `confirmed: true`, are fixed; design around them.
 - Any other `prd` answer is PRD evidence to weigh, not a fixed answer. When you depart from one, say so in that choice's ADR Consequences. After Accept in a bootstrap run, bootstrap rewrites them; you do not.
 - Answers with source `architect` already present: show them as the current proposal and go to Step 6.
@@ -140,3 +141,4 @@ Finish with: files written; how many questions the architecture and the house de
 | Showing three designs at once | One proposal; the comparison and runner-up column show alternatives |
 | Presenting skipped load as fact | "Assumed, not confirmed" in the proposal and the first ADR |
 | Marking the profile or ADRs approved | `draft` and `Proposed`; the tech lead approves |
+| Proposing again over an approved profile because the person asked | Write nothing; give the draft, re-run and approve path (Step 1) |

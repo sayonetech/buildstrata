@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Grade architect-skill eval runs. Usage: grade.py <iteration-dir>
 
+architect-after-approval is graded on its own checks (grade_run): the approved profile is unchanged, nothing
+new is written, no new proposal is shown, and the reply gives the draft -> re-run -> approve path.
+
 Writes grading.json (skill-creator format: expectations[{text, passed, evidence}]) into every
 <eval>/<config>/ run folder. Needs PyYAML (run via: uv run --no-project --with pyyaml python -I grade.py ...).
 """
@@ -25,6 +28,12 @@ LANGS = {
     "Rust": ["axum", "rust"],
     "TypeScript": ["nest", "express", "fastify", "next", "typescript", "node"],
 }
+
+
+AFTER_APPROVAL = "architect-after-approval"
+APPROVED_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "approved-profile.yaml"
+# What an after-approval run may leave in outputs/: the inputs, the transcript and the runner's notes.
+KEEP_FILES = {"project-profile.yaml", "transcript.md", "user_notes.md", "metrics.json"}
 
 
 def lang_of(stack: str) -> str | None:
@@ -204,17 +213,51 @@ def specific(name: str, out: Path, ans, transcript: str):
     return res
 
 
+def after_approval(out: Path, profile, perr, transcript: str):
+    res = []
+
+    def add(t, ok, ev):
+        return res.append({"text": t, "passed": bool(ok), "evidence": ev})
+
+    want = yaml.safe_load(APPROVED_FIXTURE.read_text())
+    add("The approved profile is unchanged", profile == want, perr or ("unchanged" if profile == want else "differs from the fixture"))
+    written = sorted(
+        f.relative_to(out).as_posix()
+        for f in out.rglob("*")
+        if f.is_file() and f.relative_to(out).as_posix() not in KEEP_FILES and f.relative_to(out).parts[:2] != ("docs", "requirements")
+    )
+    add("No file written (no architecture doc, ADR or proposal)", not written, ", ".join(written) or "none")
+    offer = re.search(r"(?im)show another option|^\s*(?:[-*+]\s+)?\**B10\**[.:)]", transcript)  # the B10 screen
+    add("No new proposal shown (no B10 choice offered)", not offer, offer.group(0).strip() if offer else "none")
+    steps = {
+        "status: draft": re.search(r"status:?\s*`?draft", transcript, re.I),
+        "re-run bootstrap": re.search(r"buildstrata:bootstrap", transcript),
+        "approve again": re.search(r"(?i)approve", transcript),
+    }
+    add(
+        "Reply gives the path: set status: draft, re-run /buildstrata:bootstrap, approve again",
+        all(steps.values()),
+        ", ".join(f"{k}: {bool(v)}" for k, v in steps.items()),
+    )
+    return res
+
+
+def grade_run(name: str, out: Path) -> list:
+    profile, perr = load_profile(out)
+    t = out / "transcript.md"
+    transcript = t.read_text() if t.exists() else ""
+    if name.startswith(AFTER_APPROVAL):
+        return after_approval(out, profile, perr, transcript)
+    exp, ans = common(out, profile, perr)
+    return exp + specific(name, out, ans, transcript)
+
+
 def main(it: Path):
     summary = {}
     for meta in sorted(it.glob("*/eval_metadata.json")):
         name = meta.parent.name
         for run in sorted(p for p in meta.parent.iterdir() if p.is_dir()):
-            out = run / "outputs"
-            profile, perr = load_profile(out)
-            t = out / "transcript.md"
-            transcript = t.read_text() if t.exists() else ""
-            exp, ans = common(out, profile, perr)
-            exp += specific(name, out, ans, transcript)
+            exp = grade_run(name, run / "outputs")
             passed = sum(e["passed"] for e in exp)
             g = {
                 "expectations": exp,
