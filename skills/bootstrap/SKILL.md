@@ -56,7 +56,7 @@ Follow the loop through section R.
 
 If R3 = "Yes, pre-fill and I confirm", read the PRD (and the estimate) and write a pre-fill for each question the PRD settles: `source: prd`, `quote` (the PRD's own sentence), `confirmed: false` (`references/profile.md`). Do not ask anything in this step. Each pre-fill comes back from `next` on its normal screen, shown as the recommended option with its quote. The person's confirmation sets `confirmed: true`; another choice becomes `source: user`.
 
-Unconfirmed pre-fills never open or close a section; only confirmed answers do.
+Unconfirmed pre-fills never open or close a section; only confirmed answers do. If the architect runs (Step 5), it may settle some of them first.
 
 ## Step 4: Follow-ups (R5)
 
@@ -67,10 +67,8 @@ When `next` returns R5, do not show its text. List what the PRD raises that no q
 Section A comes through the loop. Then:
 
 - **B7 alone.** When a screen holds B7, ask only B7, then run `next` again: B7 decides whether the rest of section B is asked or proposed.
-- **B7 = "Yes, propose it"**: `next` returns `{"action": "architect"}`. Run `buildstrata:architect` here, in the main conversation. It reads the profile, skips what is answered, asks the rest of A18-A22, B8, B9, B12 and B10, and writes its answers with `source: architect`, `docs/architecture.md` and ADRs (`Proposed`) in `docs/adr/`. On Accept it also asks B11. Then continue the loop; the engine skips every id now answered.
+- **B7 = "Yes, propose it"**: `next` returns `{"action": "architect"}`. Run `buildstrata:architect` here, in the main conversation. Tell it first that answers with `confirmed: false` are PRD evidence to weigh, not fixed answers. It reads the profile, skips what is answered, asks the rest of A18-A22, B8, B9, B12 and B10, and writes its answers with `source: architect`, `docs/architecture.md` and ADRs (`Proposed`) in `docs/adr/`. On Accept it also asks B11. On B10 = "Accept", every unconfirmed pre-fill whose id the proposal covers takes the proposal's value with `source: architect`; keep its `quote` as evidence, and the architect records whether it followed or departed from it. Pre-fills the proposal does not cover stay pre-fills and are asked when due. Then continue the loop; the engine skips every id now answered.
 - **Proposal discarded, or B7 = "No, ask me the questions"**: B11 is still due and comes through the loop. Show "Yes, use the defaults" first, marked (Recommended).
-
-If `next` ever returns `{"done": true}` with B11 unanswered (a hand-edited profile), ask B11 alone before Step 6.
 
 ## Step 6: The rest, then the house defaults
 
@@ -80,7 +78,7 @@ With B11 = "Yes, use the defaults", the engine leaves out the house-default ques
 
 ## Step 7: Summary
 
-1. Delete pre-fills still unconfirmed (their question was never due).
+1. Delete pre-fills that are still unconfirmed and whose question is not due: their `ask_if` is false on the confirmed answers, so they will never be asked.
 2. Run `summary` and show it as it prints: You / From the PRD / From the architect / House defaults / Defaults, not asked, then anything still due. Add the follow-ups and open questions, and the repos the profile will create (`references/profile.md`, Approval).
 3. Ask whether to change anything. A change is asked as that question's screen (exact options) and saved with `source: user`. A change to a gate can make new questions due: run the loop again, then show the summary again.
 4. Run `check`. It must print nothing and exit 0 before the approval question. Fix every line it prints (usually an option not copied exactly, a missing `other`, or a missing house default) and run it again.
