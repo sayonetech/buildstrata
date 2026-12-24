@@ -1,0 +1,25 @@
+# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md.
+id: nextjs
+matches: ["Next.js (React)", "Next.js (full-stack)"]
+toolchain:
+  name: node-pnpm
+  floor: [22.22.3, 24.15.0]
+  check: [node, --version]
+create:
+  kind: generator
+  run:
+    # Every option is passed: --yes would fill a missing one from the developer's saved preferences.
+    - [npx, --yes, create-next-app@16.5.3, "{name}", --ts, --eslint, --app, --tailwind, --no-src-dir, --no-react-compiler, --cache-components, --use-pnpm, --no-agents-md, --disable-git, --skip-install, --yes, --no-agent-feedback]
+  after:
+    - [pnpm, add, -D, vitest@5.1.2, --lockfile-only]
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", ".next/**"]
+# No formatter. No typecheck: `next build` checks types.
+commands:
+  install: [pnpm, install]
+  dev: [pnpm, run, dev]
+  build: [pnpm, run, build]
+  test: [pnpm, exec, vitest, run]
+  lint: [pnpm, run, lint]
+health:
+  path: /api/health
+  port: 3000

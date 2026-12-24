@@ -1,0 +1,209 @@
+"""Tests for packs.py: the stack-pack format, its loader and the first three packs."""
+
+import copy
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "skills" / "bootstrap" / "scripts"
+PACKS = ROOT / "stack-packs"
+sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import check  # noqa: E402
+import packs  # noqa: E402
+
+OURS = ["AGENTS.md", ".github/**", ".claude/**", "node_modules/**", ".venv/**"]
+OPTIONS = {"Demo"}
+
+
+def stack_options() -> set:
+    data = yaml.safe_load((ROOT / "data/questionnaire.yaml").read_text())
+    return {o for s in data["sections"] for q in s["questions"] if q["id"] in ("D2", "C2") for o in q["options"]}
+
+
+def fixture() -> dict:
+    return {
+        "id": "demo",
+        "matches": ["Demo"],
+        "toolchain": {"name": "python-uv", "floor": ["3.11"], "check": ["python3", "--version"]},
+        "create": {
+            "kind": "generator",
+            "run": [["uvx", "demo-new==1.0.0", "{name}"]],
+            "after": [["uv", "lock"]],
+            "drop": list(OURS),
+        },
+        "commands": {"test": ["uv", "run", "pytest"]},
+        "health": {"path": "/health", "port": 8000},
+    }
+
+
+class PackProblemsTest(unittest.TestCase):
+    def problems(self, change=None, options=OPTIONS):
+        pack = fixture()
+        if change:
+            change(pack)
+        return packs.pack_problems(pack, options)
+
+    def assertProblem(self, change, *words):
+        found = self.problems(change)
+        self.assertTrue(any(all(w in p for w in words) for p in found), f"{words} not in {found}")
+
+    def test_fixture_is_clean(self):
+        self.assertEqual(self.problems(), [])
+
+    def test_unsafe_argv_rejected(self):
+        for bad in ("a;b", "a b", "$(id)", "*", "test\n", ""):
+            self.assertProblem(lambda p, bad=bad: p["commands"]["test"].append(bad), "demo", "commands.test")
+        self.assertProblem(lambda p: p["create"]["after"][0].append("a;b"), "demo", "create.after")
+        self.assertProblem(lambda p: p["toolchain"]["check"].append("a|b"), "demo", "toolchain.check")
+        self.assertProblem(lambda p: p["commands"].update(test="uv run pytest"), "commands.test")
+        self.assertProblem(lambda p: p["commands"].update(test=[]), "commands.test")
+        self.assertProblem(lambda p: p["commands"].update(test=["pytest", 1]), "commands.test")
+
+    def test_name_placeholder(self):
+        self.assertEqual(self.problems(), [])
+        for bad in ("{names}", "x-{name}", "{name}x", "{", "{}"):
+            self.assertProblem(lambda p, bad=bad: p["create"]["run"][0].append(bad), "create.run")
+        self.assertProblem(lambda p: p["create"]["after"][0].append("{name}"), "create.after")
+        self.assertProblem(lambda p: p["commands"]["test"].append("{name}"), "commands.test")
+
+    def test_generator_must_pin(self):
+        def run(element):
+            return lambda p: p["create"].update(run=[["npx", element, "{name}"]])
+
+        for unpinned in ("demo-new", "demo-new@latest", "@nestjs/cli", "create_app"):
+            self.assertProblem(run(unpinned), "demo", "create.run", "pin")
+        for pinned in ("demo==1.0", "@nestjs/cli@12.1.0", "_8.1.4_"):
+            self.assertEqual(self.problems(run(pinned)), [])
+        self.assertProblem(lambda p: p["create"]["run"].append(["pnpm", "dlx", "extra"]), "create.run", "pin")
+
+    def test_drop_always_covers_ours(self):
+        for glob in OURS:
+            self.assertProblem(lambda p, glob=glob: p["create"]["drop"].remove(glob), "demo", "create.drop", glob)
+
+    def test_only_a_generator_runs(self):
+        for kind in ("template", "none"):
+            self.assertEqual(self.problems(lambda p, kind=kind: p.update(create={"kind": kind})), [])
+            self.assertProblem(lambda p, kind=kind: p["create"].update(kind=kind), "create.run")
+        self.assertProblem(lambda p: p["create"].pop("run"), "create.run")
+        self.assertProblem(lambda p: p["create"].update(run=[]), "create.run")
+        self.assertProblem(lambda p: p["create"].update(run=["uvx", "demo==1"]), "create.run")
+        self.assertProblem(lambda p: p["create"].update(kind="magic"), "create.kind")
+
+    def test_floor_shape(self):
+        def floor(value):
+            return lambda p: p["toolchain"].update(floor=value)
+
+        self.assertEqual(self.problems(floor(["22.22.3", "24.15.0"])), [])
+        for bad in ([], "3.11", [3.11], [">=3.11"], ["3."], None):
+            self.assertProblem(floor(bad), "toolchain.floor")
+
+    def test_unknown_and_missing_keys(self):
+        self.assertProblem(lambda p: p.update(extra=1), "extra")
+        self.assertProblem(lambda p: p["commands"].update(deploy=["x"]), "deploy")
+        self.assertProblem(lambda p: p["toolchain"].update(extra=1), "toolchain", "extra")
+        self.assertProblem(lambda p: p["create"].update(extra=1), "create", "extra")
+        self.assertProblem(lambda p: p["health"].update(extra=1), "health", "extra")
+        for key in fixture():
+            self.assertProblem(lambda p, key=key: p.pop(key), key)
+        for key in ("toolchain", "create", "commands", "health"):
+            self.assertProblem(lambda p, key=key: p.update({key: "x"}), key)
+
+    def test_toolchain_and_health_values(self):
+        self.assertProblem(lambda p: p["toolchain"].update(name="cargo"), "toolchain.name")
+        for port in ("8000", True, 0, 70000):
+            self.assertProblem(lambda p, port=port: p["health"].update(port=port), "health.port")
+        for path in ("health", "/a b", None):
+            self.assertProblem(lambda p, path=path: p["health"].update(path=path), "health.path")
+
+    def test_matches(self):
+        self.assertProblem(lambda p: p.update(matches=["demo"]), "matches", "demo")
+        self.assertProblem(lambda p: p.update(matches=[]), "matches")
+        self.assertProblem(lambda p: p.update(matches="Demo"), "matches")
+        self.assertEqual(self.problems(lambda p: p.update(matches=["anything"]), options=None), [])
+
+
+class LoadTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+
+    def write(self, folder, pack):
+        (self.root / folder).mkdir()
+        (self.root / folder / "pack.yaml").write_text(pack if isinstance(pack, str) else yaml.safe_dump(pack))
+
+    def test_load_without_options(self):
+        self.write("demo", fixture())
+        (self.root / "README.md").write_text("not a pack\n")
+        self.assertEqual(list(packs.load_packs(self.root)), ["demo"])
+
+    def test_every_problem_is_listed(self):
+        bad = fixture()
+        bad["health"]["port"] = "x"
+        bad["commands"]["test"] = ["a;b"]
+        self.write("other", bad)  # id != folder
+        self.write("broken", "id: [")
+        self.write("scalar", "just text\n")
+        (self.root / "empty").mkdir()
+        with self.assertRaises(packs.PackError) as cm:
+            packs.load_packs(self.root)
+        text = "\n".join(cm.exception.problems)
+        for word in ("health.port", "commands.test", "folder", "broken", "scalar", "empty"):
+            self.assertIn(word, text)
+
+    def test_two_packs_cannot_serve_one_stack(self):
+        self.write("demo", fixture())
+        second = copy.deepcopy(fixture())
+        second["id"] = "demo2"
+        self.write("demo2", second)
+        with self.assertRaises(packs.PackError) as cm:
+            packs.load_packs(self.root)
+        self.assertIn("Demo", str(cm.exception))
+
+    def test_missing_root(self):
+        with self.assertRaises(packs.PackError):
+            packs.load_packs(self.root / "nope")
+
+    def test_repo_check_reports_each_problem(self):
+        self.write("demo", fixture())  # "Demo" is no D2 / C2 option
+        self.addCleanup(check.errors.clear)
+        check.errors.clear()
+        check.check_packs(self.root)
+        self.assertTrue(any("demo" in e and "Demo" in e for e in check.errors), check.errors)
+
+
+class RealPacksTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.packs = packs.load_packs(PACKS, stack_options())
+
+    def test_real_packs_load(self):
+        self.assertEqual(sorted(self.packs), ["fastapi", "nestjs", "nextjs"])
+        for pack in self.packs.values():
+            self.assertTrue(set(pack["matches"]) <= stack_options(), pack["matches"])
+
+    def test_pack_for_exact_match(self):
+        self.assertEqual(packs.pack_for("FastAPI", self.packs)["id"], "fastapi")
+        self.assertEqual(packs.pack_for("NestJS", self.packs)["id"], "nestjs")
+        for stack in ("Next.js (React)", "Next.js (full-stack)"):
+            self.assertEqual(packs.pack_for(stack, self.packs)["id"], "nextjs")
+        self.assertIsNone(packs.pack_for("Django", self.packs))
+        self.assertIsNone(packs.pack_for("fastapi", self.packs))
+
+    def test_command_joins_argv(self):
+        fastapi, nextjs = self.packs["fastapi"], self.packs["nextjs"]
+        self.assertEqual(packs.command(fastapi, "test"), "uv run pytest")
+        self.assertEqual(packs.command(fastapi, "lint"), "uv run ruff check --extend-exclude .claude")
+        self.assertEqual(packs.command(fastapi, "build"), "")
+        self.assertEqual(packs.command(nextjs, "format"), "")
+        self.assertEqual(packs.command(nextjs, "typecheck"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

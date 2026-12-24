@@ -8,6 +8,7 @@ Checks
   ids         question ids cited in skills/defaults exist in data/questionnaire.yaml
   defaults    defaults/house-defaults.yaml values are real options
   templates   files under templates/ parse and use only known placeholder ids
+  packs       every stack-packs/<id>/pack.yaml is valid (skills/bootstrap/scripts/packs.py)
   privacy     no private terms, internal links, personal emails or secrets in tracked files
 
 Private terms (team names, client names) live in internal/private-terms.txt, which is
@@ -23,7 +24,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "skills/bootstrap/scripts"))  # conditions.py, render.py
+sys.path.insert(0, str(ROOT / "skills/bootstrap/scripts"))  # conditions.py, packs.py, render.py
 errors: list[str] = []
 
 
@@ -334,6 +335,20 @@ def check_templates(templates: Path | None = None) -> None:
             err(label, f"template: unknown placeholder {qid}")
 
 
+def check_packs(root: Path | None = None) -> None:
+    """Every stack-packs/<id>/pack.yaml is valid and serves real D2 / C2 options."""
+    qs = questionnaire()
+    if qs is None:
+        return
+    import packs
+
+    try:
+        packs.load_packs(root or ROOT / "stack-packs", {o for qid in ("D2", "C2") for o in qs[qid]["options"]})
+    except packs.PackError as e:
+        for p in e.problems:
+            err("stack-packs", p)
+
+
 def main(argv: list[str]) -> int:
     files = [ROOT / a for a in argv if not a.startswith("--")] or tracked_files()
     check_privacy([f for f in files if f.exists()])
@@ -345,6 +360,7 @@ def main(argv: list[str]) -> int:
         check_agents()
         check_install_set()
         check_templates()
+        check_packs()
     if errors:
         print("\n".join(f"✗ {e}" for e in errors), file=sys.stderr)
         print(f"\n{len(errors)} problem(s).", file=sys.stderr)

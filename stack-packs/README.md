@@ -21,6 +21,33 @@ stack-packs/<stack>/
                      # generator has none, conventions.md for the project-conventions skill
 ```
 
+## `pack.yaml` fields
+
+`skills/bootstrap/scripts/packs.py` reads and checks every pack, and `scripts/check.sh` runs it.
+All six top keys are required. An unknown key is a problem.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `id` | string | Same as the folder name |
+| `matches` | list of strings | D2 or C2 option texts, copied exactly. One pack per option |
+| `toolchain.name` | `python-uv` or `node-pnpm` | |
+| `toolchain.floor` | list of version strings | Lowest versions that work (see below). Quote two-part versions: `"3.11"` |
+| `toolchain.check` | argv | Prints the installed version |
+| `create.kind` | `generator`, `template` or `none` | |
+| `create.run` | list of argv | Generator only, required. Each argv pins a version: `==1.0`, `@1.0` or `_1.0` |
+| `create.after` | list of argv | Generator only, optional |
+| `create.drop` | list of globs | Generated files that are not copied |
+| `commands` | name to argv | `install`, `dev`, `build`, `test`, `lint`, `format`, `typecheck`, `migrate`. Leave out what the stack lacks |
+| `health.path` | string | Starts with `/` |
+| `health.port` | integer | |
+
+- **argv** is a list of strings, never a shell line. Each element matches `^[A-Za-z0-9_./:=@+,%-]+$`.
+- **`{name}`** is the project name. It is allowed only in `create.run`, and only as a whole element.
+- **Floor.** A found version passes if an entry has the same major and the found version is that entry or
+  higher. It also passes if its major is higher than every entry's major.
+- **Drop.** A generator pack must list `AGENTS.md`, `.github/**`, `.claude/**`, `node_modules/**` and
+  `.venv/**`, spelled like that.
+
 A pack has no CI file: the shared `ci.yml` template is filled from the pack's `commands`.
 The Go pack serves "Gin / Echo / chi" and starts with the standard library's `net/http`.
 
