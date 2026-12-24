@@ -23,6 +23,9 @@ SHA-256 of `normalize(text)`, so filling a slot is not a human edit.
 
 Re-runs, per file: unchanged since the manifest -> render again (filled prose carried over by slot name);
 changed by a person -> leave it and write `<file>.buildstrata-new` beside it; missing -> render it.
+
+Agents: when `agents/catalog.yaml` sits beside the templates folder, each agent named in J3 is written to
+`.claude/agents/<name>.md` in every repo if its `generate_if` holds; one that does not goes to `skipped`.
 """
 
 from __future__ import annotations
@@ -43,6 +46,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import yaml  # noqa: E402
+from conditions import evaluate  # noqa: E402
 from questionnaire import check_profile, confirmed_answers, load_defaults, load_questions, load_yaml_file  # noqa: E402
 from render import RenderError, render  # noqa: E402
 
@@ -190,7 +194,9 @@ def parts_of(repo: dict, profile: dict) -> list[tuple[str, str]]:
     return [(k, f"apps/{k}/") for k in kinds]
 
 
-def plan_repo(repo: dict, profile: dict, templates: Path, profile_text: str, skeletons: bool = True) -> tuple[dict, list[str]]:
+def plan_repo(
+    repo: dict, profile: dict, templates: Path, profile_text: str, skeletons: bool = True, agents: tuple[dict, list[str]] = ({}, [])
+) -> tuple[dict, list[str]]:
     """{relpath: (content, mode)} for one repo and the relpaths that rendered empty. Writes nothing.
 
     `skeletons` is False when the workspace brings its own ADRs: the ADR skeletons are then not rendered."""
@@ -217,8 +223,80 @@ def plan_repo(repo: dict, profile: dict, templates: Path, profile_text: str, ske
         if not out.strip() and text.strip():  # an empty template (`.gitkeep`) is meant to be an empty file
             skipped.append(rel)
         else:
-            files[rel] = (normalize(out), stat.S_IMODE(f.stat().st_mode))
+            mode = stat.S_IMODE(f.stat().st_mode)
+            files[rel] = (normalize(out), mode | 0o111 if out.startswith("#!") else mode)  # a script (shebang) is executable
+    agent_files, agent_skipped = agents
+    for rel in agent_files:
+        if rel in files:
+            raise GenerateError(f"{repo['name']}: a template and the agent catalog both produce {rel}")
+    files.update(agent_files)
     files["project-profile.yaml"] = (PROFILE_HEADER + profile_text, 0o644)
+    return files, skipped + agent_skipped
+
+
+# ---- agents -----------------------------------------------------------------------------------------------
+
+AGENTS_DIR = ".claude/agents/"
+TOOL_NAMES = {  # catalog wording -> tool names a subagent's `tools:` line accepts
+    "code-review-graph": ["mcp__code-review-graph__*"],
+    "Browser (Claude in Chrome / Playwright)": ["Read", "mcp__claude-in-chrome__*", "mcp__playwright__*"],
+}
+SINGLE_MODEL = "Single model"  # the J6 option that drops the model line (compared as a prefix, like ADR 0007)
+
+
+def agent_tools(text: str) -> str:
+    """The catalog's human `tools` wording as a `tools:` line: `A, B + x` -> `A, B, <x's tool names>`."""
+    names = []
+    for part in re.split(r"\s*\+\s*", text.strip()):
+        names += TOOL_NAMES.get(part, [t.strip() for t in part.split(",") if t.strip()])
+    return ", ".join(dict.fromkeys(names))
+
+
+def agent_file(agent: dict, single_model: bool) -> str:
+    description = f"{agent['role'].rstrip('.')}. Use {agent['trigger']}."
+    lines = [
+        "---",
+        f"name: {agent['name']}",
+        f"description: {json.dumps(description, ensure_ascii=False)}",
+        f"tools: {agent_tools(agent['tools'])}",
+    ]
+    if not single_model:
+        lines.append(f"model: {agent['model']}")
+    lines += [
+        "---",
+        "",
+        f"You are the {agent['name']} agent. Your job: {agent['role'][:1].lower() + agent['role'][1:].rstrip('.')}.",
+        "",
+        "Read `CLAUDE.md` first: it holds this project's rules, and the `project-conventions` skill holds this repo's stack,",
+        "folder rules, commands and naming. Follow both; report anything that contradicts them instead of working around it.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def plan_agents(profile: dict, catalog_path: Path) -> tuple[dict, list[str]]:
+    """({relpath: (content, mode)}, skipped relpaths) for the agents chosen in J3. No catalog file means no agents."""
+    if not catalog_path.is_file():
+        return {}, []
+    answers = confirmed_answers(profile)
+    chosen = (answers.get("J3") or {}).get("value") or []
+    chosen = chosen if isinstance(chosen, list) else [chosen]
+    catalog = {a["name"]: a for a in (load_yaml_file(catalog_path) or {}).get("agents", [])}
+    unknown = [n for n in chosen if n not in catalog]
+    if unknown:
+        raise GenerateError([f"J3: {n!r} is not an agent in {catalog_path.name}" for n in unknown])
+    single = evaluate(f"J6 = {SINGLE_MODEL}", answers)
+    files, skipped = {}, []
+    for name in chosen:
+        rel = f"{AGENTS_DIR}{name}.md"
+        try:
+            holds = evaluate(catalog[name].get("generate_if", "never"), answers)
+        except ValueError as e:
+            raise GenerateError(f"{catalog_path.name}: {name}: generate_if: {e}") from e
+        if holds:
+            files[rel] = (agent_file(catalog[name], single), 0o644)
+        else:
+            skipped.append(rel)
     return files, skipped
 
 
@@ -417,7 +495,8 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
         raise GenerateError(ws_problems)
     adrs, adr_skipped = adr_files(adr_dir)
     # Render everything first, so a bad template stops the run before any repo is touched.
-    plans = [(repo, *plan_repo(repo, profile, templates, profile_text, skeletons=not adrs)) for repo in profile["repos"]]
+    agents = plan_agents(profile, templates.parent / "agents" / "catalog.yaml")
+    plans = [(repo, *plan_repo(repo, profile, templates, profile_text, skeletons=not adrs, agents=agents)) for repo in profile["repos"]]
 
     req_files, req_skipped = requirement_files(requirements)
     req_files, req_skipped = req_files + adrs, req_skipped + adr_skipped  # the workspace ADRs are copied once, like requirements

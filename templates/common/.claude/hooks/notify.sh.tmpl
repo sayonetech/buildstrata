@@ -1,0 +1,13 @@
+{{#if J2 includes Notify}}
+#!/usr/bin/env bash
+# Notification: tell the person Claude needs them. Never fails, never blocks.
+cat >/dev/null
+if command -v osascript >/dev/null 2>&1; then
+  osascript -e 'display notification "Claude Code needs your attention" with title "Claude Code"' >/dev/null 2>&1
+elif command -v notify-send >/dev/null 2>&1; then
+  notify-send "Claude Code" "Claude Code needs your attention" >/dev/null 2>&1
+else
+  printf '\a' >&2
+fi
+exit 0
+{{/if}}

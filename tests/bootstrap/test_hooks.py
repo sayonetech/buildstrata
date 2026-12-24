@@ -1,0 +1,157 @@
+"""Tests for the generated `.claude/hooks/` scripts, run from a real generation of the clinic fixture."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "skills" / "bootstrap" / "scripts"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+sys.path.insert(0, str(SCRIPTS))
+
+import generate  # noqa: E402
+
+HAVE_GIT = shutil.which("git") is not None
+HAVE_BASH = shutil.which("bash") is not None
+
+# Test tokens are assembled at run time so this file holds no literal secret.
+AWS_KEY = "AKIA" + "IOSFODNN7EXAMPLE"
+PRIVATE_KEY = "-----BEGIN " + "RSA PRIVATE KEY-----"
+SAMPLES = {
+    "aws access key id": AWS_KEY,
+    "aws temporary key id": "ASIA" + "IOSFODNN7EXAMPLE",
+    "private key header": PRIVATE_KEY,
+    "openssh private key header": "-----BEGIN " + "OPENSSH PRIVATE KEY-----",
+    "github token": "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
+    "slack token": "xoxb-" + "1234567890-abcdefghij",
+    "stripe live key": "sk_live_" + "abcdefghijklmnopqrstuvwx",
+    "anthropic key": "sk-ant-" + "api03-abcdefghijklmnopqrstuv",
+    "google api key": "AIza" + "SyA1234567890abcdefghijklmnopqrstuv",
+}
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class HooksTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        ws = Path(cls._tmp.name) / "ws"
+        ws.mkdir()
+        profile = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
+        qs = yaml.safe_load((ROOT / "data" / "questionnaire.yaml").read_text())
+        j2 = next(q for s in qs["sections"] for q in s["questions"] if q["id"] == "J2")
+        profile["answers"]["J2"]["value"] = list(j2["options"])  # all five hooks, so every script is written
+        (ws / "project-profile.yaml").write_text(yaml.safe_dump(profile, sort_keys=False))
+        generate.generate(ws / "project-profile.yaml", ws, ROOT)
+        cls.repo = ws / "slotwise-api"
+        cls.hooks = cls.repo / ".claude" / "hooks"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def secrets(self, tool_input, tool="Write"):
+        event = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input}
+        return subprocess.run(
+            [sys.executable, "-I", str(self.hooks / "block-secrets.py")],
+            input=json.dumps(event),
+            capture_output=True,
+            text=True,
+        )
+
+    def test_block_secrets_blocks_aws_key_and_private_key_and_allows_plain_text(self):
+        for what in ("aws access key id", "private key header"):
+            with self.subTest(what):
+                p = self.secrets({"file_path": "/x/app.py", "content": f"key = '{SAMPLES[what]}'\n"})
+                self.assertEqual(p.returncode, 2, p.stderr)  # exit 2 blocks a PreToolUse hook; stderr goes back to Claude
+                self.assertIn(what, p.stderr)
+                self.assertNotIn(SAMPLES[what], p.stderr, "the secret must not be echoed back")
+        p = self.secrets({"file_path": "/x/notes.md", "content": "Rotate the access key every 90 days.\nSee docs/runbook.md\n"})
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+
+    def test_every_pattern_blocks_and_each_is_found_in_edits(self):
+        for what, token in SAMPLES.items():
+            with self.subTest(what):
+                self.assertEqual(self.secrets({"file_path": "/x/a.txt", "content": f"v={token}"}).returncode, 2)
+                self.assertEqual(
+                    self.secrets({"file_path": "/x/a.txt", "old_string": "a", "new_string": f"v={token}"}, "Edit").returncode, 2
+                )
+                multi = {
+                    "file_path": "/x/a.txt",
+                    "edits": [{"old_string": "a", "new_string": "b"}, {"old_string": "c", "new_string": token}],
+                }
+                self.assertEqual(self.secrets(multi, "MultiEdit").returncode, 2)
+
+    def test_lookalikes_and_plain_text_are_allowed(self):
+        for text in (
+            "AKIA is the prefix of an access key id",
+            "AKIAshort",
+            "-----BEGIN CERTIFICATE-----",
+            "-----BEGIN PUBLIC KEY-----",
+            "ghp_tooshort",
+            "sk-ant-x",
+            "xoxb-",
+            "",
+            "def f():\n    return 1\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.secrets({"file_path": "/x/a.txt", "content": text}).returncode, 0)
+
+    def test_env_files_are_protected_but_templates_are_not(self):
+        for name in (".env", ".env.local", ".env.production", "/a/b/.env"):
+            with self.subTest(name):
+                self.assertEqual(
+                    self.secrets({"file_path": name if name.startswith("/") else "/x/" + name, "content": "A=1"}).returncode, 2
+                )
+        for name in (".env.example", ".env.sample", ".env.template", "environment.md", ".envrc.md"):
+            with self.subTest(name):
+                self.assertEqual(self.secrets({"file_path": "/x/" + name, "content": "A=1"}).returncode, 0)
+
+    def test_unreadable_or_unrelated_input_never_blocks(self):
+        for stdin in ("", "not json", "[]", '{"tool_input": null}', '{"tool_name": "Bash", "tool_input": {"command": "ls"}}'):
+            with self.subTest(stdin=stdin):
+                p = subprocess.run(
+                    [sys.executable, "-I", str(self.hooks / "block-secrets.py")], input=stdin, capture_output=True, text=True
+                )
+                self.assertEqual(p.returncode, 0, p.stderr)
+
+    @unittest.skipUnless(HAVE_BASH, "bash is not installed")
+    def test_format_and_lint_are_noops_with_a_note_until_commands_are_set(self):
+        for script in ("format.sh", "lint.sh", "test.sh"):
+            with self.subTest(script):
+                p = subprocess.run(["bash", str(self.hooks / script)], input="{}", capture_output=True, text=True, cwd=self.repo)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertIn("in .claude/hooks/commands.sh", p.stdout)
+        p = subprocess.run(["bash", str(self.hooks / "format.sh")], input="{}", capture_output=True, text=True, cwd=self.repo)
+        self.assertEqual(p.stdout.strip(), "set the format command in .claude/hooks/commands.sh")
+
+    @unittest.skipUnless(HAVE_BASH, "bash is not installed")
+    def test_lint_runs_the_configured_command_and_blocks_stop_on_failure(self):
+        tmp = Path(self._tmp.name) / "copy"
+        shutil.copytree(self.repo / ".claude", tmp / ".claude")
+        (tmp / ".claude/hooks/commands.sh").write_text('FORMAT_CMD=""\nLINT_CMD="echo lint-failed >&2; exit 1"\nTEST_CMD=""\n')
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(tmp)}
+        run = lambda stdin: subprocess.run(  # noqa: E731
+            ["bash", str(tmp / ".claude/hooks/lint.sh")], input=stdin, capture_output=True, text=True, cwd=tmp, env=env
+        )
+        p = run("{}")
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("lint-failed", p.stderr)
+        self.assertEqual(run('{"stop_hook_active": true}').returncode, 0, "a second Stop must not loop")
+
+    def test_hook_scripts_are_executable_in_the_generated_repo(self):
+        for name in ("format.sh", "lint.sh", "test.sh", "notify.sh", "block-secrets.py"):
+            with self.subTest(name):
+                self.assertTrue(os.access(self.hooks / name, os.X_OK), name)
+        self.assertFalse(os.access(self.hooks / "commands.sh", os.X_OK), "commands.sh is sourced, not run")
+
+
+if __name__ == "__main__":
+    unittest.main()

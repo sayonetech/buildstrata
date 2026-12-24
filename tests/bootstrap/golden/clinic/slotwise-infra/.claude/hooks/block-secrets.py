@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""PreToolUse(Write|Edit|MultiEdit): block a write that holds a well-known secret, or that targets a .env file.
+
+Reads the hook JSON on stdin. Exit 2 blocks the tool call and sends stderr back to Claude (Claude Code hooks docs);
+anything else, including input it cannot read, lets the call go on. Standard library only. The patterns are
+deliberately narrow, so plain text is never blocked. The secret itself is never printed.
+"""
+
+import json
+import re
+import sys
+from pathlib import PurePosixPath
+
+PATTERNS = [
+    ("aws access key id", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    ("private key header", r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----"),
+    ("github token", r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
+    ("slack token", r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
+    ("stripe live key", r"\b[sr]k_live_[A-Za-z0-9]{20,}"),
+    ("anthropic key", r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
+    ("google api key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
+]
+ENV_FILE = re.compile(r"^\.env(?:\..+)?$")
+ENV_TEMPLATE = (".example", ".sample", ".template")
+
+
+def written_text(tool_input: dict) -> str:
+    """Everything the call would write: Write content, Edit new_string, each MultiEdit new_string."""
+    parts = [tool_input.get("content"), tool_input.get("new_string")]
+    parts += [e.get("new_string") for e in tool_input.get("edits") or [] if isinstance(e, dict)]
+    return "\n".join(p for p in parts if isinstance(p, str))
+
+
+def problems(tool_input: dict) -> list[str]:
+    found = [what for what, pattern in PATTERNS if re.search(pattern, written_text(tool_input))]
+    path = tool_input.get("file_path")
+    name = PurePosixPath(str(path).replace("\\", "/")).name if isinstance(path, str) else ""
+    if ENV_FILE.match(name) and not name.endswith(ENV_TEMPLATE):
+        found.append(f"protected file {name}")
+    return found
+
+
+def main() -> int:
+    try:
+        tool_input = json.load(sys.stdin).get("tool_input")
+    except (ValueError, AttributeError):
+        return 0
+    if not isinstance(tool_input, dict):
+        return 0
+    found = problems(tool_input)
+    if found:
+        print(
+            "Blocked: " + "; ".join(found) + ". Keep secrets out of files Claude writes: read them from the environment "
+            "or a secrets manager, and use a .env.example with placeholders.",
+            file=sys.stderr,
+        )
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

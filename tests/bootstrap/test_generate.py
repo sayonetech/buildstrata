@@ -1,6 +1,7 @@
 """Tests for generate.py: repos, manifest, re-runs and prose slots."""
 
 import hashlib
+import itertools
 import json
 import os
 import shutil
@@ -16,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "skills" / "bootstrap" / "scripts"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 import generate  # noqa: E402
 from render import RenderError  # noqa: E402
@@ -466,6 +468,7 @@ class RealTemplatesTest(unittest.TestCase):
                 for rel, data in tree(self.ws / name).items():
                     (GOLDEN / name / rel).parent.mkdir(parents=True, exist_ok=True)
                     (GOLDEN / name / rel).write_bytes(data)
+                    (GOLDEN / name / rel).chmod((self.ws / name / rel).stat().st_mode & 0o755)
         self.assertEqual(sorted(p.name for p in GOLDEN.iterdir()), sorted(REPOS))
         for name in REPOS:
             got, want = tree(self.ws / name), tree(GOLDEN / name)
@@ -473,6 +476,7 @@ class RealTemplatesTest(unittest.TestCase):
             for rel in want:
                 with self.subTest(repo=name, file=rel):
                     self.assertEqual(got[rel].decode(), want[rel].decode())
+                    self.assertEqual(os.access(self.ws / name / rel, os.X_OK), os.access(GOLDEN / name / rel, os.X_OK))
                     # nothing machine-specific may leak into a generated file
                     self.assertNotIn(self._tmp.name, got[rel].decode())
 
@@ -592,6 +596,186 @@ class RealTemplatesTest(unittest.TestCase):
         self.assertEqual((self.ws / "slotwise-api" / "docs/adr/.gitkeep").read_bytes(), b"")
         self.assertIn("docs/adr/.gitkeep", report["repos"][0]["written"])
         self.assertFalse((self.ws / "slotwise-api" / "note.md").exists())  # rendered empty: skipped, as before
+
+
+SETTINGS = ".claude/settings.json"
+J1_OPTIONS = [
+    "Conservative (ask for everything)",
+    "Standard allowlist (read/test/lint auto)",
+    "Auto mode in sandbox / devcontainer",
+]
+
+
+def questions() -> dict:
+    data = yaml.safe_load((ROOT / "data" / "questionnaire.yaml").read_text())
+    return {q["id"]: q for s in data["sections"] for q in s["questions"]}
+
+
+def rendered_settings(profile: dict) -> str:
+    from render import render
+
+    return render((ROOT / "templates/common" / (SETTINGS + ".tmpl")).read_text(), profile, name=SETTINGS)
+
+
+def hook_commands(settings: dict) -> dict:
+    return {event: [h["command"] for g in groups for h in g["hooks"]] for event, groups in settings.get("hooks", {}).items()}
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class ClaudeSetupTest(unittest.TestCase):
+    """`.claude/settings.json`, hooks and agents of the shipped templates."""
+
+    setUp = RealTemplatesTest.setUp
+    run_gen = RealTemplatesTest.run_gen
+    edit = RealTemplatesTest.edit
+
+    def profile_with(self, **answers):
+        data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
+        for qid, value in answers.items():
+            data["answers"][qid]["value"] = value
+        return data
+
+    def agents(self, name="slotwise-api"):
+        return sorted(p.stem for p in (self.ws / name / ".claude/agents").glob("*.md"))
+
+    def frontmatter(self, agent, name="slotwise-api"):
+        text = (self.ws / name / ".claude/agents" / f"{agent}.md").read_text()
+        head = text.split("---\n")[1]
+        return yaml.safe_load(head), text
+
+    def test_settings_json_is_valid_json_for_each_J1_option(self):
+        for option in J1_OPTIONS:
+            with self.subTest(option):
+                settings = json.loads(rendered_settings(self.profile_with(J1=option)))
+                perms = settings["permissions"]
+                self.assertIn("Read(./.env)", perms["deny"])
+                self.assertEqual(perms["allow"] == [], option.startswith("Conservative"))
+                self.assertEqual("sandbox" in settings, option.startswith("Auto"))
+                if "sandbox" in settings:
+                    self.assertIs(settings["sandbox"]["enabled"], True)
+                self.assertNotIn("defaultMode", perms, "auto and bypassPermissions do not take effect from a project file")
+
+    def test_j2_hooks_only_those_chosen(self):
+        j2 = questions()["J2"]["options"]
+        expect = {  # option -> (event, script)
+            "Format on edit": ("PostToolUse", "format.sh"),
+            "Lint + typecheck on stop": ("Stop", "lint.sh"),
+            "Block secrets / protected files": ("PreToolUse", "block-secrets.py"),
+            "Run affected tests on stop": ("Stop", "test.sh"),
+            "Notify on finish": ("Notification", "notify.sh"),
+        }
+        self.assertEqual(sorted(expect), sorted(j2), "update this test when J2 changes")
+        for r in range(len(j2) + 1):
+            for chosen in itertools.combinations(j2, r):
+                with self.subTest(chosen=chosen):
+                    profile = self.profile_with(J2=list(chosen)) if chosen else self.profile_with()
+                    if not chosen:
+                        profile["answers"].pop("J2")
+                    settings = json.loads(rendered_settings(profile))
+                    got = {(e, c.rsplit("/", 1)[1].rstrip('"')) for e, cmds in hook_commands(settings).items() for c in cmds}
+                    self.assertEqual(got, {expect[o] for o in chosen})
+
+    def test_hook_files_follow_j2_and_are_executable(self):
+        self.edit(lambda d: d["answers"]["J2"].update(value=["Format on edit", "Notify on finish"]))
+        self.run_gen()
+        hooks = self.ws / "slotwise-api/.claude/hooks"
+        self.assertEqual(sorted(p.name for p in hooks.iterdir()), ["commands.sh", "format.sh", "notify.sh"])
+        for name in ("format.sh", "notify.sh"):
+            self.assertTrue(os.access(hooks / name, os.X_OK), name)
+        self.assertFalse(os.access(hooks / "commands.sh", os.X_OK))
+        self.assertEqual(sorted(p.name for p in hooks.iterdir() if p.suffix == ".py"), [], "no block-secrets.py when it is not chosen")
+
+    def test_a_template_with_a_shebang_is_written_executable_and_one_without_is_not(self):
+        tpl = Path(self._tmp.name) / "tpl"
+        (tpl / "common").mkdir(parents=True)
+        (tpl / "common" / "run.sh.tmpl").write_text("#!/bin/sh\necho {{project.slug}}\n")
+        (tpl / "common" / "notes.txt.tmpl").write_text("not a script\n")
+        for f in tpl.rglob("*.tmpl"):
+            f.chmod(0o644)
+        generate.generate(self.profile, self.ws, ROOT, tpl)
+        self.assertTrue(os.access(self.ws / "slotwise-api/run.sh", os.X_OK))
+        self.assertFalse(os.access(self.ws / "slotwise-api/notes.txt", os.X_OK))
+
+    def test_hooks_and_settings_are_written_to_every_repo(self):
+        self.run_gen()
+        for name in REPOS:
+            self.assertTrue((self.ws / name / SETTINGS).is_file(), name)
+            json.loads((self.ws / name / SETTINGS).read_text())
+            self.assertTrue(os.access(self.ws / name / ".claude/hooks/block-secrets.py", os.X_OK), name)
+
+    def test_agents_follow_j3_and_generate_if(self):
+        self.run_gen()  # the fixture: Terraform, REST, single tenant, PostgreSQL, no AI
+        self.assertEqual(self.agents(), sorted(self.profile_j3()))
+        shutil.rmtree(self.ws / "slotwise-api")
+        # choose agents whose generate_if is false for this profile, and one that holds
+        self.edit(lambda d: d["answers"]["J3"].update(value=["code-reviewer", "tenant-security-auditor", "ai-engineer", "eval-auditor"]))
+        report = self.run_gen()
+        self.assertEqual(self.agents(), ["code-reviewer"])
+        skipped = report["repos"][0]["skipped"]
+        for name in ("tenant-security-auditor", "ai-engineer", "eval-auditor"):
+            self.assertIn(f".claude/agents/{name}.md", skipped)
+        self.assertNotIn(".claude/agents/code-reviewer.md", skipped)
+
+    def profile_j3(self):
+        return yaml.safe_load(self.profile.read_text())["answers"]["J3"]["value"]
+
+    def test_agent_that_generate_if_allows_is_written_when_chosen(self):
+        self.edit(lambda d: d["answers"]["A5"].update(value="Multi-tenant (shared DB, tenant id)"))
+        self.edit(lambda d: d["answers"]["J3"].update(value=["tenant-security-auditor"]))
+        self.run_gen()
+        self.assertEqual(self.agents(), ["tenant-security-auditor"])
+
+    def test_agent_file_shape(self):
+        self.run_gen()
+        fm, text = self.frontmatter("code-reviewer")
+        self.assertEqual(set(fm), {"name", "description", "tools", "model"})
+        self.assertEqual(fm["name"], "code-reviewer")
+        self.assertEqual(fm["model"], "sonnet")
+        self.assertIn("Use ", fm["description"])
+        self.assertIn("Bash", fm["tools"])
+        self.assertIn("mcp__code-review-graph__*", fm["tools"])
+        self.assertIn("CLAUDE.md", text)
+        self.assertIn("project-conventions", text)
+        fm, _ = self.frontmatter("architect")
+        self.assertEqual(fm["model"], "opus")
+        fm, _ = self.frontmatter("qa-tester")
+        self.assertIn("mcp__claude-in-chrome__*", fm["tools"])
+        self.assertNotIn("Browser", fm["tools"])
+
+    def test_single_model_drops_model_line(self):
+        self.edit(lambda d: d["answers"]["J6"].update(value="Single model everywhere"))
+        self.run_gen()
+        self.assertTrue(self.agents())
+        for agent in self.agents():
+            _, text = self.frontmatter(agent)
+            self.assertNotIn("model", self.frontmatter(agent)[0], agent)
+            self.assertNotIn("\nmodel:", text, agent)
+
+    def test_j3_name_missing_from_the_catalog_is_refused(self):
+        self.edit(lambda d: d["answers"]["J3"].update(value=["code-reviewer", "no-such-agent"]))
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertTrue(any("no-such-agent" in p for p in cm.exception.problems))
+        self.assertFalse((self.ws / "slotwise-api").exists())
+
+    def test_catalog_generate_if_parses(self):
+        import check
+
+        check.errors.clear()
+        check.check_agents()
+        self.assertEqual(check.errors, [])
+        bad = Path(self._tmp.name) / "catalog.yaml"
+        bad.write_text(
+            "agents:\n"
+            "  - {name: architect, role: r, trigger: t, model: opus, tools: Read, generate_if: 'A5 ~ x'}\n"
+            "  - {name: code-reviewer, role: r, trigger: t, model: opus, tools: Read, generate_if: 'F1 = Nope'}\n"
+            "  - {name: db-reviewer, role: r, trigger: t, model: opus, tools: Read}\n"
+        )
+        check.check_agents(bad)
+        text = "\n".join(check.errors)
+        check.errors.clear()
+        for needle in ("architect", "code-reviewer", "db-reviewer", "qa-tester"):  # the last: a J3 option with no entry
+            self.assertIn(needle, text)
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")

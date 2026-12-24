@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+{{#if J1 = Conservative}}
+{{else}}
+      "Bash(git status)",
+      "Bash(git status *)",
+      "Bash(git diff)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(ls *)",
+      "Bash(make test)",
+      "Bash(make lint)",
+      "Bash(make format)"
+{{/if}}
+    ],
+    "ask": [
+      "Bash(git push *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)"
+    ]
+  },
+{{#if J1 = Auto}}
+  "sandbox": {
+    "enabled": true
+  },
+{{/if}}
+  "hooks": {
+{{#if J2 includes Block secrets}}
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-secrets.py\""
+          }
+        ]
+      }
+    ]{{#if J2 includes Format or J2 includes Lint or J2 includes Run affected or J2 includes Notify}},{{/if}}
+{{/if}}
+{{#if J2 includes Format}}
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/format.sh\""
+          }
+        ]
+      }
+    ]{{#if J2 includes Lint or J2 includes Run affected or J2 includes Notify}},{{/if}}
+{{/if}}
+{{#if J2 includes Lint or J2 includes Run affected}}
+    "Stop": [
+      {
+        "hooks": [
+{{#if J2 includes Lint}}
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/lint.sh\""
+          }{{#if J2 includes Run affected}},{{/if}}
+{{/if}}
+{{#if J2 includes Run affected}}
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/test.sh\""
+          }
+{{/if}}
+        ]
+      }
+    ]{{#if J2 includes Notify}},{{/if}}
+{{/if}}
+{{#if J2 includes Notify}}
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/notify.sh\""
+          }
+        ]
+      }
+    ]
+{{/if}}
+  }
+}

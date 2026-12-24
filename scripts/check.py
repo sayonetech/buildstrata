@@ -198,34 +198,59 @@ def check_ids_and_defaults() -> None:
                     )
 
 
+def condition_problems(expr, qs) -> list[str]:
+    """Why `expr` is not a valid condition (grammar of ADR 0007) over the questions `qs`; [] when it is."""
+    sys.path.insert(0, str(ROOT / "skills/bootstrap/scripts"))
+    import conditions
+
+    if not isinstance(expr, str):
+        return ["is missing"]
+    try:
+        groups = conditions.parse(expr)
+    except ValueError as e:
+        return [f"is invalid: {e}"]
+    problems = []
+    for ref, op, value in (c for g in groups for c in g):
+        if ref not in qs:
+            problems.append(f"references unknown question {ref}")
+        elif op != "set":
+            options = [str(o).lower() for o in qs[ref].get("options", [])]
+            v = value.lower()
+            if not any(v in o if op == "includes" else o.startswith(v) for o in options):
+                problems.append(f"value {value!r} matches no option of {ref}")
+    return problems
+
+
 def check_ask_if() -> None:
     """Every question needs a parseable ask_if that references real ids and options."""
     qs = questionnaire()
     if qs is None:
         return
-    sys.path.insert(0, str(ROOT / "skills/bootstrap/scripts"))
-    import conditions
-
-    path = "data/questionnaire.yaml"
     for qid, q in qs.items():
-        expr = q.get("ask_if")
-        if not isinstance(expr, str):
-            err(path, f"{qid}: missing ask_if")
-            continue
-        try:
-            groups = conditions.parse(expr)
-        except ValueError as e:
-            err(path, f"{qid}: invalid ask_if: {e}")
-            continue
-        for ref, op, value in (c for g in groups for c in g):
-            if ref not in qs:
-                err(path, f"{qid}: ask_if references unknown question {ref}")
-            elif op != "set":
-                options = [str(o).lower() for o in qs[ref].get("options", [])]
-                v = value.lower()
-                ok = any(v in o if op == "includes" else o.startswith(v) for o in options)
-                if not ok:
-                    err(path, f"{qid}: ask_if value {value!r} matches no option of {ref}")
+        for p in condition_problems(q.get("ask_if"), qs):
+            err("data/questionnaire.yaml", f"{qid}: ask_if {p}")
+
+
+def check_agents(catalog: Path | None = None) -> None:
+    """Every catalog agent has what generation needs, its `generate_if` is valid, and every J3 option has an entry."""
+    catalog = catalog or ROOT / "agents/catalog.yaml"
+    qs = questionnaire()
+    if qs is None:
+        return
+    label = str(catalog.relative_to(ROOT)) if catalog.is_relative_to(ROOT) else catalog.name
+    agents = (load_yaml(catalog) or {}).get("agents") or []
+    names = set()
+    for a in agents:
+        name = a.get("name", "?")
+        names.add(name)
+        for field in ("role", "trigger", "model", "tools"):
+            if not isinstance(a.get(field), str) or not a[field].strip():
+                err(label, f"{name}: missing {field}")
+        for p in condition_problems(a.get("generate_if"), qs):
+            err(label, f"{name}: generate_if {p}")
+    for option in qs["J3"]["options"]:
+        if option not in names:
+            err(label, f"J3 option {option} has no catalog entry")
 
 
 def check_install_set() -> None:
@@ -271,6 +296,7 @@ def main(argv: list[str]) -> int:
         check_skills()
         check_ids_and_defaults()
         check_ask_if()
+        check_agents()
         check_install_set()
         check_templates()
     if errors:
