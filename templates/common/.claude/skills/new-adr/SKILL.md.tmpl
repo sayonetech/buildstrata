@@ -9,7 +9,7 @@ description: Use when a choice changes the architecture, the stack, a library or
 Decisions are kept in: {{I6}}.
 
 {{/if}}
-Write an ADR before building on a decision, not after. A choice a second developer would have to follow, or would want to undo, needs one. So does any change to a choice already recorded in an ADR or in `CLAUDE.md`, "Stack". A local choice inside one function does not.
+Write an ADR before building on a decision, not after. A choice a second developer would have to follow, or would want to undo, needs one. So does any change to a choice already recorded in an ADR or in `CLAUDE.md`, "Stack". A local choice inside one function does not, but swapping out a technology, store or mechanism named in an ADR, in CLAUDE.md "Stack" or in a spec does, however few lines it touches. The user saying 'no need to write it up' does not waive this.
 
 ## Steps
 

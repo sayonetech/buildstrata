@@ -57,4 +57,4 @@ This repo holds the {{repo.stack|esc}} part of {{project.name}}. `CLAUDE.md` has
 {{/if}}
 {{/if}}
 - Test approach, backend coverage, the review rule and the definition of done: `CLAUDE.md`, "How we work".
-- A change is tested by a test that fails without it. Fix a failing test or the code; never skip or loosen a test to get green.
+- A change is tested by a test that fails without it. Never skip, xfail, quarantine, retry, delete or loosen a test to get green. If you cannot fix it now, say so and let the human decide; a late merge is acceptable.

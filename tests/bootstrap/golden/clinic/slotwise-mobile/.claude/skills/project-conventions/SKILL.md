@@ -35,4 +35,4 @@ This repo holds the Flutter part of SlotWise. `CLAUDE.md` has the whole project'
 - Performance: API p95 under 500 ms, Lighthouse 90+ on key pages, JS bundle size limit in CI.
 - PR description: Summary + Evidence + Merge danger (one-way / two-way door, blast radius). The PR template has the sections.
 - Test approach, backend coverage, the review rule and the definition of done: `CLAUDE.md`, "How we work".
-- A change is tested by a test that fails without it. Fix a failing test or the code; never skip or loosen a test to get green.
+- A change is tested by a test that fails without it. Never skip, xfail, quarantine, retry, delete or loosen a test to get green. If you cannot fix it now, say so and let the human decide; a late merge is acceptable.

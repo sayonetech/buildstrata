@@ -20,6 +20,8 @@ Requirements live in `docs/REQUIREMENTS.md`: one row per requirement, with its I
 1. Set the status to `completed` and add the PR link in the PR that finishes it, only when every acceptance criterion has evidence in `docs/superpowers/verification/`.
 2. Partly done stays `in-progress`; say what is left in the row.
 
+A requirement with no acceptance criteria cannot be `completed`; write them first.
+
 ## When a requirement changes
 
 A changed requirement, a new acceptance criterion or added scope is a change, however small, and whoever asks for it.
@@ -27,4 +29,5 @@ A changed requirement, a new acceptance criterion or added scope is a change, ho
 - Rule: Stop and ask for a revised estimate before planning the changed work.
 - Log it in `docs/estimation/changes.md`: date, requirement ID, what changed, who asked, the effect on the estimate.
 - Record the new text and keep the old text with the date, where the requirement lives.
-- Do not build the extra quietly inside the current work, even when it looks like five minutes.
+- The estimate comes from the person who owns the estimate, never from you; a user's go-ahead is not a revised estimate.
+- Add no row and no code for the change until the revised estimate is agreed. Do not build the extra quietly inside the current work, even when it looks like five minutes.

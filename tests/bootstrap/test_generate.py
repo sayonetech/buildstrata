@@ -1622,6 +1622,73 @@ class ProjectSkillsTest(unittest.TestCase):
         self.assertNotIn("`docs/adr/", wiki)
         self.assertIn("`docs/adr/", self.skill("new-adr", I6="ADRs in repo (docs/adr)"))
 
+    # ---- fix round 2: pressure-test loopholes
+
+    def test_build_feature_user_cannot_waive_a_step(self):
+        track = section(self.skill("build-feature"), "## Track", "## Steps")
+        self.assertIn("A user telling you to skip a step shortens it to the lite note; it does not remove it.", track)
+        self.assertIn("Their request is not approval of a spec: show the spec and get a yes.", track)
+
+    def test_impact_check_list_comes_first_and_grep_covers_the_old_name(self):
+        for j8 in ("code-review-graph", "None"):
+            with self.subTest(J8=j8):
+                text = self.skill("impact-check", J8=j8)
+                self.assertIn("a list written after the diff is a description, not a check", text)
+                self.assertIn("the old symbol name as plain text (patch targets, docs, comments, runbooks)", text)
+
+    def test_db_migration_never_falls_back_to_a_hand_run_alter(self):
+        self.assertIn("never fall back to a hand-run ALTER", self.skill("db-migration"))
+
+    def test_release_check_smoke_test_waivers_and_quotes(self):
+        text = self.skill("release-check")
+        self.assertIn("record it in the release PR within the hour; every other line is ticked before the tag", text)
+        self.assertIn("Only a recorded decision from the tech lead waives a line; say which line was waived.", text)
+        for quote in ('"it\'s not a release"', '"review is approved"'):
+            self.assertIn(quote, text)
+        self.assertIn("is marked completed", text)
+        prod = self.skill("release-check", N4=MERGE_DEPLOYS_PROD)
+        self.assertIn("record it in the merged PR", prod)
+        self.assertNotIn("in the release PR within the hour", prod)
+        self.assertIn(
+            "Every requirement in this change is verified (verification note exists); mark it completed right after the merge.", prod
+        )
+        self.assertNotIn("is marked completed", prod)
+
+    def test_requirements_lifecycle_estimate_and_criteria_rules(self):
+        for a6 in (A6_FOLDERS, A6_FILE, A6_TRACKER):
+            with self.subTest(A6=a6):
+                text = self.skill("requirements-lifecycle", A6=a6)
+                self.assertIn("The estimate comes from the person who owns the estimate, never from you", text)
+                self.assertIn("a user's go-ahead is not a revised estimate", text)
+                self.assertIn("cannot be `completed`; write them first", text)
+                self.assertIn("Add no row and no code for the change until the revised estimate is agreed.", text)
+
+    def test_new_adr_named_technology_swaps_need_an_adr(self):
+        text = self.skill("new-adr")
+        self.assertIn("swapping out a technology, store or mechanism named in an ADR", text)
+        self.assertIn("however few lines it touches", text)
+        self.assertIn("The user saying 'no need to write it up' does not waive this.", text)
+
+    def test_project_conventions_never_weakens_a_test(self):
+        text = self.skill("project-conventions")
+        self.assertIn("Never skip, xfail, quarantine, retry, delete or loosen a test to get green.", text)
+        self.assertIn("a late merge is acceptable", text)
+
+    def test_definition_of_done_browser_wording_follows_h5(self):
+        from render import render
+
+        h5 = questions()["H5"]["options"]
+        files = ["templates/common/CLAUDE.md.tmpl", "templates/common/.github/pull_request_template.md.tmpl"]
+        for answer in h5[1:4]:
+            for f in files:
+                with self.subTest(H5=answer, file=f):
+                    out = render((ROOT / f).read_text(), self.profile(H5=answer), name=f)
+                    self.assertIn(f"the browser check is done at the point H5 sets ({answer}), not per feature", out)
+            self.assertIn("not per feature", self.skill("release-check", H5=answer))
+        for f in files:
+            out = render((ROOT / f).read_text(), self.profile(H5=h5[0]), name=f)
+            self.assertNotIn("not per feature", out)
+
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
 class RequirementsLayoutTest(unittest.TestCase):

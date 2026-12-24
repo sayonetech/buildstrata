@@ -5,7 +5,7 @@ description: Use when about to plan or edit existing code, including renames, si
 
 # Impact check
 
-Before planning a change, and before the first edit of any change, list what it touches. The size of the diff does not matter: a one-line change to a shared function can break every caller.
+Before planning a change, and before the first edit of any change, list what it touches. The list exists before the first edit; a list written after the diff is a description, not a check. The size of the diff does not matter: a one-line change to a shared function can break every caller.
 
 ## Find
 
@@ -16,7 +16,7 @@ This project uses the code-review-graph MCP server. Use its graph tools for code
 3. `query_graph_tool` with `tests_for` on each changed symbol: the tests that cover it.
 4. After the change, `detect_changes_tool` on the diff: anything it touches that is not on the list is either added to it or undone.
 
-The graph misses plain text: also grep for route paths, event names, column names, config keys and env vars you change. If the graph is empty or stale, run `build_or_update_graph_tool`; if that fails, use grep for everything and say so.
+The graph misses plain text: also grep for route paths, event names, column names, config keys and env vars you change, and for the old symbol name as plain text (patch targets, docs, comments, runbooks). If the graph is empty or stale, run `build_or_update_graph_tool`; if that fails, use grep for everything and say so.
 
 ## Write it down
 

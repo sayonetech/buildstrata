@@ -41,5 +41,5 @@ A rename is add, copy, switch, drop: never a one-step rename. `NOT NULL` and uni
 
 ## Red flags
 
-"Just add the column directly", "it's only dev", "we'll write the migration later", "rename it in place, nobody uses it yet": each one is a schema change without a migration file or without expand-then-contract. Write the migration first.
+"Just add the column directly", "it's only dev", "we'll write the migration later", "rename it in place, nobody uses it yet": each one is a schema change without a migration file or without expand-then-contract. Write the migration first. If the migration command is not in CLAUDE.md, add it to the Makefile and CLAUDE.md first; never fall back to a hand-run ALTER.
 {{/if}}

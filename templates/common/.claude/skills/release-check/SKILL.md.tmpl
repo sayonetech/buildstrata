@@ -9,15 +9,19 @@ description: Use when preparing, tagging or deploying a release to staging or pr
 Every merge to main deploys production here, so run this check before each merge to main, not only before a tagged release.
 
 {{/if}}
-Go through every line before a release, and write the result in the release PR or the release notes. Each tick needs evidence (a CI run, a link, a command's output), not memory. A line that cannot be ticked stops the release: say which line and why, and ask the tech lead.
+Go through every line before a release, and write the result in the release PR or the release notes. Each tick needs evidence (a CI run, a link, a command's output), not memory. A line that cannot be ticked stops the release: say which line and why, and ask the tech lead. Only a recorded decision from the tech lead waives a line; say which line was waived.
 
 ## Before
 
+{{#if N4 = Merge to main deploys prod}}
+- [ ] Every requirement in this change is verified (verification note exists); mark it completed right after the merge.
+{{else}}
 - [ ] Every requirement in this release is marked completed (`requirements-lifecycle`) and has a verification note in `docs/superpowers/verification/`.
+{{/if}}
 - [ ] CI is green on the exact commit being released.
 {{#if H11 set}}
 {{#if H5 != No}}
-- [ ] Every change meets the definition of done: {{H11}}.
+- [ ] Every change meets the definition of done: {{H11}}.{{#if H5 = Yes, after every phase or H5 = Only}} Here the browser check is done at the point H5 sets ({{H5}}), not per feature.{{/if}}
 {{else}}
 - [ ] Every change meets the definition of done: {{H11}}. This project runs no browser check, so the browser check part does not apply.
 {{/if}}
@@ -57,6 +61,10 @@ Go through every line before a release, and write the result in the release PR o
 {{#if K6 set or K1 includes Runbooks}}
 - [ ] The runbooks in `docs/runbooks/` match this release.
 {{/if}}
-- [ ] After the deploy, a smoke test on the target environment passed; write down what was checked.
+{{#if N4 = Merge to main deploys prod}}
+- [ ] Smoke test after the deploy: run it and record it in the merged PR within the hour; every other line is ticked before the merge.
+{{else}}
+- [ ] Smoke test after the deploy: run it and record it in the release PR within the hour; every other line is ticked before the tag.
+{{/if}}
 
-"It's a small release", "we did this last week" and "CI was green yesterday" are not evidence. Run the check.
+"It's a small release", "it's not a release", "review is approved", "we did this last week" and "CI was green yesterday" are not evidence. Run the check.

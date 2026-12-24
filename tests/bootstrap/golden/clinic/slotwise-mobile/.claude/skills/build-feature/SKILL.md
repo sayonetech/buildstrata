@@ -11,6 +11,7 @@ Every change follows these steps, in this order. Steps named `superpowers:…` a
 
 Full flow for features. Lite track for bug fixes and small changes: one module, under about a day. In doubt, take the full flow.
 The lite track shortens steps (the *Lite* notes); it never skips one.
+A user telling you to skip a step shortens it to the lite note; it does not remove it. Their request is not approval of a spec: show the spec and get a yes.
 
 ## Steps
 
