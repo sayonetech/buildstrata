@@ -350,6 +350,35 @@ class GenerateTest(unittest.TestCase):
         self.assertIn("'one'", str(cm.exception))
         self.assertFalse(self.repo().exists())
 
+    def test_planted_symlink_at_old_temp_name_is_not_written_through(self):
+        outside = Path(self._tmp.name) / "outside.txt"
+        outside.write_text("secret")
+        self.repo().mkdir()
+        (self.repo() / "README.md.buildstrata-tmp").symlink_to(outside)
+        (self.ws / ".gitignore.buildstrata-tmp").symlink_to(outside)
+        self.run_gen()
+        self.assertEqual(outside.read_text(), "secret")
+        self.assertTrue(self.readme().read_text().startswith("# SlotWise"))
+        self.assertIn("/slotwise-api/", (self.ws / ".gitignore").read_text())
+
+    def test_refuses_symlinked_docs_or_requirements_folder(self):
+        elsewhere = Path(self._tmp.name) / "elsewhere"
+        (elsewhere / "requirements").mkdir(parents=True)
+        (elsewhere / "requirements" / "leak.md").write_text("leak")
+        shutil.rmtree(self.ws / "docs")
+        (self.ws / "docs").symlink_to(elsewhere)
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertIn("symlink", str(cm.exception))
+        self.assertFalse(self.repo().exists())
+        (self.ws / "docs").unlink()
+        (self.ws / "docs").mkdir()
+        (self.ws / "docs" / "requirements").symlink_to(elsewhere / "requirements")
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertIn("symlink", str(cm.exception))
+        self.assertFalse(self.repo().exists())
+
     def test_workspace_gitignore_lists_repo_paths(self):
         self.run_gen()
         gi = self.ws / ".gitignore"

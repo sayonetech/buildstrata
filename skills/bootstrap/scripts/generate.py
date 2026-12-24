@@ -30,6 +30,7 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path, PurePosixPath
 
 HERE = Path(__file__).resolve().parent
@@ -207,10 +208,15 @@ def _write(path: Path, data, mode: int) -> None:
     if path.is_symlink():
         raise GenerateError(f"{path}: is a symlink; refusing to write through it")
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".buildstrata-tmp")
-    tmp.write_bytes(data.encode("utf-8") if isinstance(data, str) else data)
-    os.chmod(tmp, mode)
-    os.replace(tmp, path)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".buildstrata-tmp")  # O_EXCL: never follows a link
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data.encode("utf-8") if isinstance(data, str) else data)
+            os.fchmod(f.fileno(), mode)
+        os.replace(name, path)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
 
 
 def requirement_files(requirements: Path) -> tuple[list[tuple[str, Path]], list[str]]:
@@ -356,7 +362,15 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
         raise GenerateError(problems)
 
     profile_text = _read(profile_path)
-    requirements = profile_path.resolve().parent / "docs" / "requirements"
+    workspace = profile_path.resolve().parent
+    requirements = workspace / "docs" / "requirements"
+    ws_problems = [
+        f"{d}: is a symlink; the workspace requirements must be real folders" for d in (workspace / "docs", requirements) if d.is_symlink()
+    ]
+    if requirements.exists() and requirements.resolve() != requirements:
+        ws_problems.append(f"{requirements}: resolves elsewhere ({requirements.resolve()}); refusing to copy it")
+    if ws_problems:
+        raise GenerateError(ws_problems)
     # Render everything first, so a bad template stops the run before any repo is touched.
     plans = [(repo, *plan_repo(repo, profile, templates, profile_text)) for repo in profile["repos"]]
 
