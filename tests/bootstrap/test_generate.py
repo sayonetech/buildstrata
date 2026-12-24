@@ -648,12 +648,30 @@ class ClaudeSetupTest(unittest.TestCase):
             with self.subTest(option):
                 settings = json.loads(rendered_settings(self.profile_with(J1=option)))
                 perms = settings["permissions"]
-                self.assertIn("Read(./.env)", perms["deny"])
-                self.assertEqual(perms["allow"] == [], option.startswith("Conservative"))
+                self.assertEqual(
+                    perms["deny"], ["Read(.env)", "Read(.env.*)", "Read(!.env.example)", "Read(!.env.sample)", "Read(!.env.template)"]
+                )
+                self.assertEqual(perms["ask"], ["Bash(git push *)", "Edit(./.claude/hooks/**)", "Edit(./.claude/settings.json)"])
+                for rule in perms["allow"]:  # the built-in read-only check already runs these, and still prompts on risky forms
+                    for word in ("git diff", "git log", "git status", "ls", "make"):
+                        self.assertFalse(rule.startswith(f"Bash({word}"), rule)
+                self.assertEqual(perms["allow"], [])
                 self.assertEqual("sandbox" in settings, option.startswith("Auto"))
                 if "sandbox" in settings:
                     self.assertIs(settings["sandbox"]["enabled"], True)
                 self.assertNotIn("defaultMode", perms, "auto and bypassPermissions do not take effect from a project file")
+
+    def test_standard_allowlist_is_empty_of_commands_that_need_no_rule(self):
+        settings = json.loads(rendered_settings(self.profile_with(J1=J1_OPTIONS[1])))
+        self.assertEqual(settings["permissions"]["allow"], [])
+
+    def test_notification_hook_fires_only_for_prompts(self):
+        settings = json.loads(rendered_settings(self.profile_with(J2=["Notify on finish"])))
+        self.assertEqual(settings["hooks"]["Notification"][0]["matcher"], "idle_prompt|permission_prompt")
+
+    def test_pre_tool_use_matcher_covers_notebooks(self):
+        settings = json.loads(rendered_settings(self.profile_with(J2=["Block secrets / protected files"])))
+        self.assertEqual(settings["hooks"]["PreToolUse"][0]["matcher"], "Write|Edit|MultiEdit|NotebookEdit")
 
     def test_j2_hooks_only_those_chosen(self):
         j2 = questions()["J2"]["options"]
@@ -757,6 +775,12 @@ class ClaudeSetupTest(unittest.TestCase):
             self.run_gen()
         self.assertTrue(any("no-such-agent" in p for p in cm.exception.problems))
         self.assertFalse((self.ws / "slotwise-api").exists())
+
+    def test_j3_other_is_skipped_not_fatal(self):
+        self.edit(lambda d: d["answers"]["J3"].update(value=["code-reviewer", "Other"], other="my-auditor"))
+        report = self.run_gen()
+        self.assertEqual(self.agents(), ["code-reviewer"])
+        self.assertTrue(any("Other" in x and "my-auditor" in x for x in report["repos"][0]["skipped"]), report["repos"][0]["skipped"])
 
     def test_catalog_generate_if_parses(self):
         import check

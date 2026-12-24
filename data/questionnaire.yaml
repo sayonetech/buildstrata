@@ -1839,7 +1839,7 @@ sections:
         question: "Hooks (multi-select)"
         type: "multi"
         options: ["Format on edit", "Lint + typecheck on stop", "Block secrets / protected files", "Run affected tests on stop", "Notify on finish"]
-        default: "Format on edit, Block secrets / protected files, Lint + typecheck on stop, Requirements-sync on stop"
+        default: "Format on edit, Block secrets / protected files, Lint + typecheck on stop"
         ask_when: "Always; house default if B11 = Yes"
         ask_if: "always"
         b11_default: true

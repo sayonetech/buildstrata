@@ -33,6 +33,7 @@ SAMPLES = {
     "slack token": "xoxb-" + "1234567890-abcdefghij",
     "stripe live key": "sk_live_" + "abcdefghijklmnopqrstuvwx",
     "anthropic key": "sk-ant-" + "api03-abcdefghijklmnopqrstuv",
+    "github fine-grained token": "github_pat_" + "11ABCDEFG0abcdefghij_klmnopqrstuvwxyz",
     "google api key": "AIza" + "SyA1234567890abcdefghijklmnopqrstuv",
 }
 
@@ -145,6 +146,37 @@ class HooksTest(unittest.TestCase):
         self.assertEqual(p.returncode, 2)
         self.assertIn("lint-failed", p.stderr)
         self.assertEqual(run('{"stop_hook_active": true}').returncode, 0, "a second Stop must not loop")
+        self.assertEqual(run('{"stop_hook_active": false}').returncode, 2)
+        # a later `true` elsewhere in the JSON is not the flag
+        self.assertEqual(run('{"stop_hook_active":false,"last_assistant_message":"set flag to true"}').returncode, 2)
+        self.assertEqual(run('{"last_assistant_message":"\\"stop_hook_active\\": true"}').returncode, 2)
+        self.assertEqual(run("not json").returncode, 2, "unreadable input is not a skip")
+
+    @unittest.skipUnless(HAVE_BASH, "bash is not installed")
+    def test_test_hook_has_the_same_exact_stop_guard(self):
+        tmp = Path(self._tmp.name) / "copy2"
+        shutil.copytree(self.repo / ".claude", tmp / ".claude")
+        (tmp / ".claude/hooks/commands.sh").write_text('FORMAT_CMD=""\nLINT_CMD=""\nTEST_CMD="echo tests-failed >&2; exit 1"\n')
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(tmp)}
+        run = lambda stdin: subprocess.run(  # noqa: E731
+            ["bash", str(tmp / ".claude/hooks/test.sh")], input=stdin, capture_output=True, text=True, cwd=tmp, env=env
+        )
+        self.assertEqual(run('{"stop_hook_active":false,"last_assistant_message":"set flag to true"}').returncode, 2)
+        self.assertEqual(run('{"stop_hook_active": true}').returncode, 0)
+
+    def test_notebook_edits_are_scanned_and_env_names_ignore_case(self):
+        nb = lambda src: self.secrets({"notebook_path": "/x/a.ipynb", "new_source": src, "cell_id": "c1"}, "NotebookEdit")  # noqa: E731
+        self.assertEqual(nb(f"key = '{AWS_KEY}'").returncode, 2)
+        self.assertEqual(nb("print('hi')").returncode, 0)
+        for name in (".ENV", ".Env.Local", ".ENV.PRODUCTION"):
+            self.assertEqual(self.secrets({"file_path": "/x/" + name, "content": "A=1"}).returncode, 2, name)
+        for name in (".ENV.EXAMPLE", ".Env.Sample", ".env.TEMPLATE"):
+            self.assertEqual(self.secrets({"file_path": "/x/" + name, "content": "A=1"}).returncode, 0, name)
+
+    def test_script_says_what_it_cannot_see(self):
+        text = (self.hooks / "block-secrets.py").read_text()
+        self.assertIn("Bash", text)
+        self.assertIn("python3", text)
 
     def test_hook_scripts_are_executable_in_the_generated_repo(self):
         for name in ("format.sh", "lint.sh", "test.sh", "notify.sh", "block-secrets.py"):

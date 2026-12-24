@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "skills/bootstrap/scripts"))  # conditions.py, render.py
 errors: list[str] = []
 
 
@@ -200,7 +201,6 @@ def check_ids_and_defaults() -> None:
 
 def condition_problems(expr, qs) -> list[str]:
     """Why `expr` is not a valid condition (grammar of ADR 0007) over the questions `qs`; [] when it is."""
-    sys.path.insert(0, str(ROOT / "skills/bootstrap/scripts"))
     import conditions
 
     if not isinstance(expr, str):
@@ -248,7 +248,7 @@ def check_agents(catalog: Path | None = None) -> None:
                 err(label, f"{name}: missing {field}")
         for p in condition_problems(a.get("generate_if"), qs):
             err(label, f"{name}: generate_if {p}")
-    for option in qs["J3"]["options"]:
+    for option in (qs.get("J3") or {}).get("options", []):
         if option not in names:
             err(label, f"J3 option {option} has no catalog entry")
 
@@ -273,7 +273,6 @@ def check_templates(templates: Path | None = None) -> None:
     qs = questionnaire()
     if qs is None:
         return
-    sys.path.insert(0, str(ROOT / "skills/bootstrap/scripts"))
     import render
 
     known = set(qs) | {"project.name", "project.slug"}

@@ -282,11 +282,17 @@ def plan_agents(profile: dict, catalog_path: Path) -> tuple[dict, list[str]]:
     chosen = (answers.get("J3") or {}).get("value") or []
     chosen = chosen if isinstance(chosen, list) else [chosen]
     catalog = {a["name"]: a for a in (load_yaml_file(catalog_path) or {}).get("agents", [])}
+    other = [str(n) for n in chosen if str(n).strip().lower() == "other"]  # a typed-in agent: nothing to generate from
+    chosen = [n for n in chosen if str(n).strip().lower() != "other"]
     unknown = [n for n in chosen if n not in catalog]
     if unknown:
         raise GenerateError([f"J3: {n!r} is not an agent in {catalog_path.name}" for n in unknown])
     single = evaluate(f"J6 = {SINGLE_MODEL}", answers)
-    files, skipped = {}, []
+    typed = (answers.get("J3") or {}).get("other")
+    files, skipped = (
+        {},
+        [f"J3: {o}" + (f" ({typed})" if typed else "") + " has no catalog entry; add it with buildstrata:new-agent" for o in other],
+    )
     for name in chosen:
         rel = f"{AGENTS_DIR}{name}.md"
         try:
