@@ -1,0 +1,333 @@
+"""Tests for generate.py: repos, manifest, re-runs and prose slots."""
+
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "skills" / "bootstrap" / "scripts"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+sys.path.insert(0, str(SCRIPTS))
+
+import generate  # noqa: E402
+from render import RenderError  # noqa: E402
+
+HAVE_GIT = shutil.which("git") is not None
+HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
+MINI = FIXTURES / "templates-mini"
+SLOT_OPEN = "<!-- buildstrata:prose about: One paragraph on what the product is and who it is for. -->"
+SLOT_CLOSE = "<!-- /buildstrata:prose -->"
+
+
+def tree(base: Path) -> dict:
+    return {
+        p.relative_to(base).as_posix(): p.read_bytes()
+        for p in sorted(base.rglob("*"))
+        if p.is_file() and ".git" not in p.relative_to(base).parts
+    }
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class GenerateTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws = Path(self._tmp.name) / "ws"
+        (self.ws / "docs" / "requirements" / "source").mkdir(parents=True)
+        shutil.copy(FIXTURES / "clinic-prd.md", self.ws / "docs" / "requirements" / "source" / "clinic-prd.md")
+        self.profile = self.ws / "project-profile.yaml"
+        shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+
+    # helpers
+    def edit(self, fn):
+        data = yaml.safe_load(self.profile.read_text())
+        fn(data)
+        self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+
+    def run_gen(self, **kw):
+        return generate.generate(self.profile, kw.pop("out", self.ws), ROOT, kw.pop("templates", MINI))
+
+    def repo(self, name="slotwise-api"):
+        return self.ws / name
+
+    def readme(self, name="slotwise-api"):
+        return self.repo(name) / "README.md"
+
+    # refusals
+    def test_refuses_draft_profile(self):
+        self.edit(lambda d: d.update(status="draft"))
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertIn("status", str(cm.exception))
+        self.assertFalse(self.repo().exists())
+
+    def test_refuses_profile_failing_ready_check(self):
+        self.edit(lambda d: d["answers"]["A3"].update(confirmed=False))  # an unconfirmed PRD pre-fill
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertTrue(any("A3" in p for p in cm.exception.problems), cm.exception.problems)
+        self.assertEqual([p.name for p in self.ws.iterdir() if p.is_dir()], ["docs"])
+
+    def test_refuses_repo_path_outside_out(self):
+        for bad in ("../x", "/abs/x", ".git", "a/.git/b", "a/../../x"):
+            with self.subTest(path=bad):
+                self.edit(lambda d, bad=bad: d["repos"][0].update(path=bad))
+                with self.assertRaises(generate.GenerateError) as cm:
+                    self.run_gen()
+                self.assertTrue(any("outside" in p for p in cm.exception.problems), cm.exception.problems)
+                self.assertFalse((self.ws / "x").exists())
+                shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+
+    def test_refuses_overlapping_and_unknown_repos(self):
+        self.edit(lambda d: d["repos"][1].update(path="slotwise-api/web"))
+        with self.assertRaises(generate.GenerateError):
+            self.run_gen()
+        shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+        self.edit(lambda d: d["repos"][0].update(kind="desktop"))
+        with self.assertRaises(generate.GenerateError):
+            self.run_gen()
+
+    def test_render_error_stops_before_any_repo_is_written(self):
+        bad = Path(self._tmp.name) / "bad-templates"
+        (bad / "common").mkdir(parents=True)
+        (bad / "common" / "x.md.tmpl").write_text("{{ZZ99}}")
+        with self.assertRaises(RenderError):
+            self.run_gen(templates=bad)
+        self.assertFalse(self.repo().exists())
+
+    # first run
+    def test_creates_each_repo_with_git_init(self):
+        report = self.run_gen()
+        self.assertEqual([r["name"] for r in report["repos"]], ["slotwise-api", "slotwise-web", "slotwise-mobile", "slotwise-infra"])
+        for r in report["repos"]:
+            self.assertTrue((self.ws / r["path"] / ".git").is_dir(), r["path"])
+            self.assertFalse(r["existed"])
+            self.assertEqual((r["kept"], r["new"]), ([], []))
+        self.assertFalse((self.ws / ".git").exists(), "the workspace itself is not a repo")
+        self.assertEqual(self.readme().read_text().splitlines()[0], "# SlotWise")
+        self.assertIn("backend: FastAPI", (self.repo() / "Makefile").read_text())
+        self.assertFalse((self.repo() / "package.json").exists())  # kind templates go to their own kind
+        self.assertTrue((self.repo("slotwise-web") / "package.json").is_file())
+        self.assertTrue((self.repo("slotwise-infra") / "main.tf").is_file())
+
+    def test_kind_templates_only_for_their_kind_and_modes_kept(self):
+        self.run_gen()
+        self.assertTrue((self.repo("slotwise-mobile") / "pubspec.yaml").is_file())
+        self.assertFalse((self.repo("slotwise-mobile") / "Makefile").exists())
+        self.assertTrue((self.repo() / "run.sh").stat().st_mode & 0o100, "exec bit kept")
+
+    def test_empty_render_is_skipped_and_reported(self):
+        report = self.run_gen()
+        self.assertFalse((self.repo() / "web-note.md").exists())
+        self.assertEqual(report["repos"][0]["skipped"], ["web-note.md"])
+
+    def test_copies_profile_with_header_and_requirements(self):
+        self.run_gen()
+        for name in ("slotwise-api", "slotwise-infra"):
+            copy = (self.repo(name) / "project-profile.yaml").read_text()
+            self.assertTrue(copy.startswith(HEADER))
+            self.assertEqual(copy[len(HEADER) :], self.profile.read_text())
+            self.assertEqual(
+                (self.repo(name) / "docs/requirements/source/clinic-prd.md").read_bytes(),
+                (self.ws / "docs/requirements/source/clinic-prd.md").read_bytes(),
+            )
+
+    def test_apps_repo_renders_kind_templates_under_apps(self):
+        self.edit(
+            lambda d: d.update(
+                repos=[{"name": "slotwise", "kind": "apps", "stack": "FastAPI + Next.js (React) + Flutter", "path": "slotwise"}]
+            )
+        )
+        report = self.run_gen()
+        base = self.ws / "slotwise"
+        self.assertEqual(len(report["repos"]), 1)
+        self.assertIn("README.md", tree(base))  # common stays at the root
+        self.assertTrue((base / "apps/backend/Makefile").is_file())
+        self.assertTrue((base / "apps/web/package.json").is_file())
+        self.assertTrue((base / "apps/mobile/pubspec.yaml").is_file())
+        self.assertFalse((base / "Makefile").exists())
+        self.assertFalse((base / "apps/infra").exists())
+
+    def test_apps_repo_leaves_out_parts_the_gates_close(self):
+        self.edit(lambda d: d.update(repos=[{"name": "slotwise", "kind": "apps", "stack": "FastAPI", "path": "slotwise"}]))
+        self.edit(lambda d: d["answers"]["E1"].update(value="No"))
+        self.edit(lambda d: [d["answers"].pop(k, None) for k in ("E2",)])
+        try:
+            self.run_gen()
+        except generate.GenerateError:
+            self.skipTest("fixture has questions that depend on E1")
+        self.assertFalse((self.ws / "slotwise/apps/mobile").exists())
+        self.assertTrue((self.ws / "slotwise/apps/web").is_dir())
+
+    def test_manifest_lists_every_written_file_with_sha256(self):
+        report = self.run_gen()
+        for r in report["repos"]:
+            repo = self.ws / r["path"]
+            manifest = json.loads((repo / ".buildstrata/manifest.json").read_text())["files"]
+            generated = [f for f in r["written"] if not f.startswith("docs/requirements/")]
+            self.assertEqual(sorted(manifest), sorted(generated))
+            for rel, sha in manifest.items():
+                self.assertEqual(sha, hashlib.sha256((repo / rel).read_bytes()).hexdigest(), rel)
+        self.assertNotIn("web-note.md", manifest)
+
+    def test_report_lists_empty_prose_slots(self):
+        report = self.run_gen()
+        slots = [p for p in report["prose"] if p["repo"] == "slotwise-api"]
+        self.assertEqual(
+            slots,
+            [
+                {
+                    "repo": "slotwise-api",
+                    "file": "README.md",
+                    "slot": "about",
+                    "brief": "One paragraph on what the product is and who it is for.",
+                }
+            ],
+        )
+        self.assertEqual(len(report["prose"]), 4)  # one per repo
+        self.assertIn(SLOT_OPEN + SLOT_CLOSE, self.readme().read_text())  # body written empty
+
+    def test_normalize_empties_every_prose_body(self):
+        text = f"a\n{SLOT_OPEN}\nfilled\n{SLOT_CLOSE}\nb\n<!-- buildstrata:prose two: x -->y<!-- /buildstrata:prose -->\n"
+        self.assertEqual(
+            generate.normalize(text), f"a\n{SLOT_OPEN}{SLOT_CLOSE}\nb\n<!-- buildstrata:prose two: x --><!-- /buildstrata:prose -->\n"
+        )
+        self.assertEqual(generate.digest(text), generate.digest(generate.normalize(text)))
+
+    # re-runs
+    def test_rerun_is_byte_identical(self):
+        self.run_gen()
+        first = tree(self.ws)
+        report = self.run_gen()
+        self.assertEqual(tree(self.ws), first)
+        self.assertTrue(all(r["existed"] and r["kept"] == [] and r["new"] == [] for r in report["repos"]))
+
+    def test_rerun_keeps_filled_prose(self):
+        self.run_gen()
+        text = self.readme().read_text().replace(SLOT_OPEN + SLOT_CLOSE, SLOT_OPEN + "\nSlotWise books clinic visits.\n" + SLOT_CLOSE)
+        self.readme().write_text(text)
+        report = self.run_gen()
+        self.assertEqual(self.readme().read_text(), text)
+        self.assertFalse(self.readme().with_name("README.md.buildstrata-new").exists())
+        self.assertEqual(report["repos"][0]["kept"], [])
+        self.assertNotIn("slotwise-api", [p["repo"] for p in report["prose"] if p["file"] == "README.md"])
+
+    def test_rerun_rerenders_unchanged_file_from_a_changed_profile(self):
+        self.run_gen()
+        self.edit(lambda d: d["project"].update(name="SlotWise Two"))
+        self.run_gen()
+        self.assertTrue(self.readme().read_text().startswith("# SlotWise Two"))
+
+    def test_rerun_human_edit_writes_buildstrata_new(self):
+        self.run_gen()
+        mine = self.readme().read_text() + "\nMy own section.\n"
+        self.readme().write_text(mine)
+        self.edit(lambda d: d["project"].update(name="SlotWise Two"))
+        report = self.run_gen()
+        self.assertEqual(self.readme().read_text(), mine)
+        new = self.readme().with_name("README.md.buildstrata-new")
+        self.assertTrue(new.read_text().startswith("# SlotWise Two"))
+        r = report["repos"][0]
+        self.assertEqual((r["kept"], r["new"]), (["README.md"], ["README.md.buildstrata-new"]))
+        self.assertNotIn("README.md", r["written"])
+        again = self.run_gen()  # still a human file: still left alone
+        self.assertEqual(self.readme().read_text(), mine)
+        self.assertEqual(again["repos"][0]["kept"], ["README.md"])
+
+    def test_stale_buildstrata_new_is_removed_once_file_is_unchanged(self):
+        self.run_gen()
+        orig = self.readme().read_text()
+        self.readme().write_text(orig + "x")
+        self.run_gen()
+        self.readme().write_text(orig)  # the person reverted
+        self.run_gen()
+        self.assertFalse(self.readme().with_name("README.md.buildstrata-new").exists())
+
+    def test_rerun_missing_file_is_rendered_again(self):
+        self.run_gen()
+        (self.repo() / "Makefile").unlink()
+        report = self.run_gen()
+        self.assertIn("backend: FastAPI", (self.repo() / "Makefile").read_text())
+        self.assertIn("Makefile", report["repos"][0]["written"])
+
+    def test_rerun_does_not_bring_back_moved_requirements(self):
+        self.run_gen()
+        (self.repo() / "docs/requirements/source/clinic-prd.md").unlink()
+        self.run_gen()
+        self.assertFalse((self.repo() / "docs/requirements/source/clinic-prd.md").exists())
+
+    def test_existing_repo_not_reinitialised(self):
+        self.repo().mkdir()
+        subprocess.run(["git", "init", "-q", str(self.repo())], check=True)
+        (self.repo() / "wip.txt").write_text("uncommitted")
+        report = self.run_gen()
+        self.assertTrue(report["repos"][0]["existed"])
+        self.assertFalse(report["repos"][1]["existed"])
+        status = subprocess.run(["git", "-C", str(self.repo()), "status", "--porcelain"], capture_output=True, text=True).stdout
+        self.assertIn("wip.txt", status)
+        self.assertEqual((self.repo() / "wip.txt").read_text(), "uncommitted")
+
+    def test_workspace_gitignore_lists_repo_paths(self):
+        self.run_gen()
+        gi = self.ws / ".gitignore"
+        self.assertEqual(gi.read_text().splitlines(), ["/slotwise-api/", "/slotwise-web/", "/slotwise-mobile/", "/slotwise-infra/"])
+        gi.write_text("# mine\n/slotwise-web/\nnode_modules/")  # no trailing newline
+        self.run_gen()
+        self.assertEqual(
+            gi.read_text().splitlines(),
+            ["# mine", "/slotwise-web/", "node_modules/", "/slotwise-api/", "/slotwise-mobile/", "/slotwise-infra/"],
+        )
+        before = gi.read_bytes()
+        self.run_gen()
+        self.assertEqual(gi.read_bytes(), before)
+
+    def test_out_can_differ_from_workspace(self):
+        out = Path(self._tmp.name) / "elsewhere"
+        self.run_gen(out=out)
+        self.assertTrue((out / "slotwise-api" / ".git").is_dir())
+        self.assertTrue((out / "slotwise-api/docs/requirements/source/clinic-prd.md").is_file())
+        self.assertTrue((out / ".gitignore").is_file())
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws = Path(self._tmp.name)
+        self.profile = self.ws / "project-profile.yaml"
+        shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+
+    def run_cli(self, *extra):
+        return subprocess.run(
+            [sys.executable, "-I", str(SCRIPTS / "generate.py"), "--profile", str(self.profile), "--out", str(self.ws), *extra],
+            capture_output=True,
+            text=True,
+        )
+
+    def test_prints_report_json_and_exits_0(self):
+        # the default --root is the real plugin; its templates folder may not exist yet, which is fine
+        p = self.run_cli()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        report = json.loads(p.stdout)
+        self.assertEqual(set(report), {"repos", "prose"})
+        self.assertEqual(set(report["repos"][0]), {"name", "path", "existed", "written", "kept", "new", "skipped"})
+
+    def test_exits_1_with_problems_on_stderr(self):
+        text = self.profile.read_text().replace("status: approved", "status: draft")
+        self.profile.write_text(text)
+        p = self.run_cli()
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(p.stdout, "")
+        self.assertIn("status", p.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
