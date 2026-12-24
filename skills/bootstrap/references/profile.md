@@ -18,7 +18,7 @@ extra_questions:                 # R5: the follow-ups asked, at most 10
   - {question: "...", answer: "...", prd_ref: "4.2 Offline billing"}
 open_questions: ["..."]          # follow-ups past the 10th, for the first spec
 repos:                           # derived at approval (below), shown in the summary first
-  - {name: "<slug>-api", kind: backend, stack: "<D1/D2 option>", path: "<slug>-api"}
+  - {name: "<slug>-api", kind: backend, stack: "<D2 option>", path: "<slug>-api"}
 ```
 
 ## Values
@@ -33,15 +33,17 @@ repos:                           # derived at approval (below), shown in the sum
 |---|---|
 | `user` | The person chose or typed it, including changing a pre-fill or a default |
 | `prd` | A PRD pre-fill: always with `quote` (the sentence used) and `confirmed` |
-| `architect` | Written by `buildstrata:architect`, including pre-fills an accepted proposal settled (these keep their `quote`); bootstrap leaves these alone unless the person changes them |
+| `architect` | Written by `buildstrata:architect`, or by bootstrap for a pre-fill an accepted proposal settled (it keeps its `quote`); bootstrap leaves these alone unless the person changes them |
 | `default` | Written from the `b11` block because B11 = "Yes, use the defaults" |
 
 ## Pre-fills (R3 = "Yes, pre-fill and I confirm")
 
 1. Claude reads the PRD and, for each question the PRD settles, writes `{value, source: prd, quote, confirmed: false}`. The quote is the PRD's own sentence, copied. Unconfirmed pre-fills do not drive any `ask_if`, so they cannot open or close sections by themselves.
 2. The engine returns the question with `prefill` and `quote` on its normal screen. Confirmed: set `confirmed: true`. Another option chosen: write it as `source: user` and drop `quote` and `confirmed`.
-3. When `buildstrata:architect` runs, it is told that `confirmed: false` answers are PRD evidence to weigh, not fixed answers. On B10 = "Accept", each unconfirmed pre-fill whose id the proposal covers becomes `{value: <the proposal's value>, source: architect, quote: <kept>}`, and the architect records whether it followed or departed from the quote. Pre-fills the proposal does not cover stay as they are and are asked when due.
-4. Before the summary, delete pre-fills that are still unconfirmed and whose question is not due: their `ask_if` is false on the confirmed answers, so they will never be asked.
+3. When `buildstrata:architect` runs, bootstrap tells it that `confirmed: false` answers are PRD evidence to weigh, not fixed answers, and that a quoted PRD value it departs from goes into the Consequences of that choice's ADR. After B10 = "Accept", bootstrap rewrites each unconfirmed pre-fill whose id the proposal covers as `{value: <the proposal's value>, source: architect, quote: <kept>}`. Pre-fills the proposal does not cover wait for step 4.
+4. After the loop and before the summary (SKILL.md Step 7.1), for each pre-fill still unconfirmed:
+   - its `ask_if` is false on the confirmed answers: delete it. It can never be asked; this is the only deletion case.
+   - its `ask_if` is true but the question is not due (skipped by an accepted architecture, or covered by B11): ask for confirmation on a screen of at most 4, the PRD value marked recommended with its quote. Confirmed: `confirmed: true`, `source: prd`. Not confirmed: the proposal's value with `source: architect` if the proposal set one, else the `b11` value with `source: default`. I5, H8 and `no_default` ids never get here: they are always due.
 
 Pre-fill only questions whose `prefill` field in the questionnaire is "Yes" or "Partly" (R7 and R8 included). Never a question marked "No (always ask)" (A18, B7-B12, H8, I4, I5 and others).
 
@@ -56,7 +58,7 @@ Write once `next` returns `{"done": true}`, because the fitting rules need answe
 For every key in the `b11` block of `../../defaults/house-defaults.yaml` whose question's `ask_if` is true on the confirmed answers:
 
 - skip I5, H8 and every `no_default` id (today I4): they are asked, never defaulted;
-- skip ids already answered by the person, the PRD or the architect;
+- skip ids already answered by the person, the PRD or the architect, and ids holding an unconfirmed pre-fill (step 4 of Pre-fills settles those);
 - write `{value: <default>, source: default}`, fitted by the `b11_fitting` rules.
 
 Applying the fitting rules:
@@ -76,7 +78,7 @@ Every value written must be an option of its question: run `questionnaire.py che
 
 - `status: approved`, `approved_by` (the name the person types; offer `git config user.name` as the suggestion), `approved_at` (now, ISO 8601 UTC).
 - `project: {name: <A1 value>, slug: <slug>}`. Slug: A1 lower-cased, accents reduced to plain ASCII letters, every run of other characters turned into one `-`, no `-` at either end ("SlotWise" gives `slotwise`, "Café Orders 2" gives `cafe-orders-2`). If that leaves nothing (A1 has no Latin letters or digits), ask the person for the slug.
-- `repos`, from B2 and the gates: "Single repo (monorepo)" gives one repo `<slug>` with `apps/<kind>` folders; "Multi-repo (FE, BE, mobile, infra)" gives one repo per part present: backend `<slug>-api`, web `<slug>-web` if C1 = "Yes", mobile `<slug>-mobile` if E1 = "Yes", infra `<slug>-infra` if F1 is not "Manual (console)"; "Hybrid (apps monorepo + separate infra)" gives one apps repo `<slug>` plus `<slug>-infra`, the infra repo only if F1 is not "Manual (console)". `stack` is the option text that names the part's stack (D2, C2, E2, F1); for the single apps repo of a monorepo or hybrid it is those options joined with " + ", in the order backend, web, mobile. The list is shown in the summary; names the person changes there are kept and written into `repos` at approval.
+- `repos`, from B2 and the gates: "Single repo (monorepo)" gives one repo `<slug>` with `apps/<kind>` folders; "Multi-repo (FE, BE, mobile, infra)" gives one repo per part present: backend `<slug>-api`, web `<slug>-web` if C1 = "Yes", mobile `<slug>-mobile` if E1 = "Yes", infra `<slug>-infra` if F1 is not "Manual (console)"; "Hybrid (apps monorepo + separate infra)" gives one apps repo `<slug>` plus `<slug>-infra`, the infra repo only if F1 is not "Manual (console)". `stack` is the option text that names the part's stack (D2, C2, E2, F1); the single apps repo of a monorepo or hybrid has `kind: apps` and a `stack` of those options joined with " + ", in the order backend, web, mobile. The list is shown in the summary; names the person changes there are kept and written into `repos` at approval.
 - In the workspace's `docs/adr/`, every ADR whose status line says `Proposed` (`Status: Proposed`, `**Status:** Proposed`, or `Proposed` under a `## Status` heading) gets `Accepted` instead. Nothing else in the ADR changes.
 
 "Not yet: save the draft" changes nothing: `status` stays `draft`.

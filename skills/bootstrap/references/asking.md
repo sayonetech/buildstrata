@@ -15,7 +15,7 @@ Order and marks:
 
 | The question has | First option | Mark on it |
 |---|---|---|
-| `prefill` (a PRD pre-fill not yet confirmed, and not settled by an accepted architecture) | the pre-fill | "(Recommended, from the PRD)", with `PRD: "<quote>"` in the question text |
+| `prefill` (a PRD pre-fill not yet confirmed), on a loop screen or a Step 7.1 confirmation screen | the pre-fill | "(Recommended, from the PRD)", with `PRD: "<quote>"` in the question text |
 | `recommended` and no pre-fill | the recommended option | "(Recommended)" |
 | I4 while B11 = "Yes, use the defaults" | the chosen stack's package manager (see `b11_fitting` in `../../defaults/house-defaults.yaml`) | "(Suggested for <stack>)" |
 | neither (facts, limits, every `no_default` id) | the questionnaire's order, or the options this project's answers point to first | none |

@@ -56,7 +56,7 @@ Follow the loop through section R.
 
 If R3 = "Yes, pre-fill and I confirm", read the PRD (and the estimate) and write a pre-fill for each question the PRD settles: `source: prd`, `quote` (the PRD's own sentence), `confirmed: false` (`references/profile.md`). Do not ask anything in this step. Each pre-fill comes back from `next` on its normal screen, shown as the recommended option with its quote. The person's confirmation sets `confirmed: true`; another choice becomes `source: user`.
 
-Unconfirmed pre-fills never open or close a section; only confirmed answers do. If the architect runs (Step 5), it may settle some of them first.
+Unconfirmed pre-fills never open or close a section; only confirmed answers do. Pre-fills the loop never reaches are handled in Step 7.1.
 
 ## Step 4: Follow-ups (R5)
 
@@ -67,7 +67,7 @@ When `next` returns R5, do not show its text. List what the PRD raises that no q
 Section A comes through the loop. Then:
 
 - **B7 alone.** When a screen holds B7, ask only B7, then run `next` again: B7 decides whether the rest of section B is asked or proposed.
-- **B7 = "Yes, propose it"**: `next` returns `{"action": "architect"}`. Run `buildstrata:architect` here, in the main conversation. Tell it first that answers with `confirmed: false` are PRD evidence to weigh, not fixed answers. It reads the profile, skips what is answered, asks the rest of A18-A22, B8, B9, B12 and B10, and writes its answers with `source: architect`, `docs/architecture.md` and ADRs (`Proposed`) in `docs/adr/`. On Accept it also asks B11. On B10 = "Accept", every unconfirmed pre-fill whose id the proposal covers takes the proposal's value with `source: architect`; keep its `quote` as evidence, and the architect records whether it followed or departed from it. Pre-fills the proposal does not cover stay pre-fills and are asked when due. Then continue the loop; the engine skips every id now answered.
+- **B7 = "Yes, propose it"**: `next` returns `{"action": "architect"}`. Run `buildstrata:architect` here, in the main conversation. Tell it first that answers with `confirmed: false` are PRD evidence to weigh, not fixed answers, and that any quoted PRD value it departs from goes into the Consequences of the ADR for that choice. It reads the profile, skips what is answered, asks the rest of A18-A22, B8, B9, B12 and B10, and writes its answers with `source: architect`, `docs/architecture.md` and ADRs (`Proposed`) in `docs/adr/`. On Accept it also asks B11. After B10 = "Accept", bootstrap (not the architect) rewrites every unconfirmed pre-fill whose id the proposal covers: the proposal's value, `source: architect`, the `quote` kept as evidence. Pre-fills the proposal does not cover are left for Step 7.1. Then continue the loop; the engine skips every id now answered.
 - **Proposal discarded, or B7 = "No, ask me the questions"**: B11 is still due and comes through the loop. Show "Yes, use the defaults" first, marked (Recommended).
 
 ## Step 6: The rest, then the house defaults
@@ -78,9 +78,11 @@ With B11 = "Yes, use the defaults", the engine leaves out the house-default ques
 
 ## Step 7: Summary
 
-1. Delete pre-fills that are still unconfirmed and whose question is not due: their `ask_if` is false on the confirmed answers, so they will never be asked.
+1. Unconfirmed pre-fills the loop did not ask (`references/profile.md`, Pre-fills):
+   - `ask_if` false on the confirmed answers: delete the pre-fill. It can never be asked; this is the only reason to delete one.
+   - `ask_if` true but not due (skipped by an accepted architecture or covered by B11): show them on confirmation screens, at most 4 per screen, the PRD value marked recommended with its quote. Confirmed: `confirmed: true`, `source: prd`. Not confirmed: the proposal's value with `source: architect` if it set one, else the `b11` value with `source: default`.
 2. Run `summary` and show it as it prints: You / From the PRD / From the architect / House defaults / Defaults, not asked, then anything still due. Add the follow-ups and open questions, and the repos the profile will create (`references/profile.md`, Approval).
-3. Ask whether to change anything. A change is asked as that question's screen (exact options) and saved with `source: user`. A change to a gate can make new questions due: run the loop again, then show the summary again.
+3. Ask whether to change anything. A change is asked as that question's screen (exact options) and saved with `source: user`. A changed repo name is kept and written into `repos` at approval. A change to a gate can make new questions due: run the loop again, then show the summary again.
 4. Run `check`. It must print nothing and exit 0 before the approval question. Fix every line it prints (usually an option not copied exactly, a missing `other`, or a missing house default) and run it again.
 
 ## Step 8: Approval
