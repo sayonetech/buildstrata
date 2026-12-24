@@ -39,14 +39,21 @@ def load_yaml(path: Path):
 
 def tracked_files() -> list[Path]:
     try:
-        out = subprocess.run(
-            ["git", "ls-files", "-co", "--exclude-standard"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        return [ROOT / p for p in out.splitlines() if (ROOT / p).is_file()]
+
+        def git_paths(*args: str) -> list[str]:
+            out = subprocess.run(["git", "ls-files", "-z", *args], cwd=ROOT, capture_output=True, check=True).stdout
+            return [p for p in out.decode("utf-8", "surrogateescape").split("\0") if p]
+
+        deleted = set(git_paths("-d"))
+        files = []
+        for rel in git_paths("-co", "--exclude-standard"):
+            path = ROOT / rel
+            if path.is_file():
+                files.append(path)
+            elif rel not in deleted:
+                # Fail closed: a listed path we cannot read must not silently skip the privacy scan.
+                err(rel, "listed by git but not readable; the privacy scan cannot check it")
+        return files
     except (subprocess.CalledProcessError, FileNotFoundError):
         return [p for p in ROOT.rglob("*") if p.is_file() and "internal" not in p.parts and ".git" not in p.parts]
 
