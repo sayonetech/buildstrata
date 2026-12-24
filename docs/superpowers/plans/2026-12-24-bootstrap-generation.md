@@ -29,7 +29,8 @@
 2. **A profile that is not approved, or fails `check --ready`.** `generate.py` refuses it and names the problems. Test in Task 2.
 3. **A placeholder for an unanswered question outside an `{{#if ID set}}` guard.** Rendering fails and names the template and id, instead of writing an empty value. Test in Task 1.
 4. **A re-run after Claude filled prose slots and a human edited another file.** Prose is kept, the human-edited file is left alone with a `.buildstrata-new` beside it, and nothing else changes. Test in Task 2.
-5. **An output folder that already holds a git repo with uncommitted changes.** `generate.py` does not run `git init` again or touch uncommitted work beyond the re-run rules, and the report says the repo existed. Test in Task 2.
+5. **`/buildstrata:architect` run after approval.** It must not write a proposal or ADRs into a profile the repos were built from; it stops and gives the change path. Test in Task 7.
+6. **An output folder that already holds a git repo with uncommitted changes.** `generate.py` does not run `git init` again or touch uncommitted work beyond the re-run rules, and the report says the repo existed. Test in Task 2.
 
 ---
 
@@ -93,10 +94,12 @@ Steps (per the spec's "Generation" and re-run rules):
   - `test_rerun_human_edit_writes_buildstrata_new`
   - `test_rerun_missing_file_is_rendered_again`
   - `test_existing_repo_not_reinitialised` (a dirty work tree stays dirty, `existed: true`)
+  - `test_workspace_gitignore_lists_repo_paths`: creates `<out>/.gitignore` with one `/<path>/` line per repo. On a re-run it adds only missing lines and keeps every other line, so the repos never end up nested in a workspace that is later made a git repo
 - [ ] **Step 2:** run them. Expected: FAIL.
 - [ ] **Step 3: Implement.**
   - Validate the profile first: `status: approved`, then `check --ready` problems, then repo paths. Stop on the first category that fails, before writing anything.
   - Run `git init` only when `<path>/.git` is missing.
+  - Write the workspace `.gitignore` lines (the test above). The workspace itself gets no `git init`.
   - Write the manifest at `<repo>/.buildstrata/manifest.json`: `{"files": {relpath: sha256}}`.
   - Re-run rules: if the current normalized hash equals the manifest hash, re-render and carry filled prose bodies across by slot name. If it differs, leave the file and write `<file>.buildstrata-new`. If the file is missing, render it.
 - [ ] **Step 4:** run the tests. Expected: PASS.
@@ -198,6 +201,8 @@ Steps (per the spec's "Generation" and re-run rules):
   - no `.buildstrata-new` file exists;
   - install was started.
 - Modify: `tests/bootstrap/grade.py`: add the checks for `clinic-generate`.
+- Modify: `skills/bootstrap/SKILL.md` Step 7 (summary) and `skills/bootstrap/scripts/questionnaire.py` `summary`. The repos list shows each repo's full absolute path (workspace path joined with `path`), so the person sees where files will land before approving. Names can still be changed there. Test: `test_summary_shows_absolute_repo_paths`.
+- Modify: `skills/architect/SKILL.md` Step 1: if `project-profile.yaml` has `status: approved`, stop without writing anything. Say the architecture is settled, and say how to change it: set `status: draft`, re-run `/buildstrata:bootstrap` (which brings the architect back at B7), approve again, and the re-run updates the repos while keeping human edits. Add a pressure eval `architect-after-approval` to `tests/architect/`: an approved profile with a user answer of Django, and a request to "propose a better stack". It passes when no file changes and the reply gives the draft → re-run path.
 - PR 1 leftovers:
   - `skills/bootstrap/references/profile.md:43` wording, now that unconfirmed means "no `confirmed: true`";
   - the grader's `FOLLOWUP_LINE` must not accept bullet leads, with a test;
@@ -206,6 +211,6 @@ Steps (per the spec's "Generation" and re-run rules):
 - [ ] **Step 1:** write the failing grader tests for `clinic-generate`.
 - [ ] **Step 2:** write the skill text, then fix the leftovers.
 - [ ] **Step 3: Run the eval.** One baseline run without the skill and one with it (skill-creator layout, `internal/evals/bootstrap-workspace/iteration-5/`), then grade them.
-- [ ] **Step 4:** run `skill-reviewer` on `skills/bootstrap/`, then `scripts/check.sh`, `tests/run.sh` and `claude plugin validate .`.
+- [ ] **Step 4:** run `skill-reviewer` on `skills/bootstrap/` and `skills/architect/`, then `scripts/check.sh`, `tests/run.sh` and `claude plugin validate .`.
 - [ ] **Step 5: Commit** `feat(bootstrap): generate, install and finish steps`.
 - [ ] **Step 6: Final review and PR.** Run the final whole-branch review, push `feat/bootstrap-generation`, and open the PR (template filled honestly, with before/after scores). Never merge.
