@@ -18,9 +18,9 @@ Ours is `skills/architect/SKILL.md` plus `references/answers.md`, `load-rules.md
 | bmad-code-org/BMAD-METHOD: `bmad-agent-architect` ("Winston") | A persona that hands off to `bmad-facilitate` with 12 templates. `arch-spine`: paradigm and boundaries with a dependency flowchart, AI/probabilistic boundaries, `AD-n` decisions each with Binds / Prevents / Rule, consistency conventions, a stack with web-verified versions, operations, a core-entity ERD, explicitly deferred decisions. `tech-evaluation`: disqualifiers and weights locked **before** scoring, build/keep-current as a baseline, TCO and lock-in. A six-dimension rubric (strong / adequate / thin / broken) | 57,295 | MIT, plus a trademark notice on "BMad" names | 2026-12-23 | `skills/method/bmad-agent-architect/SKILL.md`, `customize.toml`, `bmod-method/doc-templates/{template-arch-spine,template-tech-evaluation,rubric-architecture}.md`, `docs/plan/design-ux-and-architecture.md` |
 | wshobson/agents: `architecture-patterns`, `architecture-decision-records`, C4 agents | `architecture-patterns`: a reference on Clean / Hexagonal / DDD with Python examples. ADR skill: when to write an ADR, its lifecycle (Proposed, Accepted, Deprecated, Superseded), an index README, several templates. C4: a command that documents an **existing** repo bottom-up with four agents (code, component, container, context) and OpenAPI for containers | 44,085 | MIT | 2026-12-24 | `plugins/backend-development/skills/architecture-patterns/SKILL.md`, `plugins/documentation-generation/skills/architecture-decision-records/SKILL.md`, `plugins/c4-architecture/{commands,agents}/*.md` |
 | alirezarezvani/claude-skills: `senior-architect` | Three Python scripts that read an existing repo (diagram generator, dependency analyzer, pattern detector), plus decision checklists: database, pattern by team size, monolith vs microservices, and a tech decision guide with comparison tables | 31,603 | MIT | 2026-12-05 | `engineering-team/skills/senior-architect/SKILL.md`, `references/tech_decision_guide.md`, `scripts/project_architect.py` |
-| obra/superpowers: `brainstorming` (others to borrow from) | Clarifying questions, then 2-3 approaches with trade-offs and a recommendation, the design shown in sections with approval after each, then a self-review of the spec (placeholders, contradictions, ambiguity, scope) | 343,170 | MIT | 2026-12-24 | local copy `superpowers/5.1.0/skills/brainstorming/SKILL.md` |
+| obra/superpowers: `brainstorming` (others to borrow from) | Clarifying questions, then 2-3 approaches with trade-offs and a recommendation, the design shown in sections with approval after each, then a self-review of the spec (placeholders, contradictions, ambiguity, scope) | 343,170 | MIT | 2026-12-24 | `skills/brainstorming/SKILL.md` (read in release 5.1.0) |
 | github/spec-kit: `plan` (others to borrow from) | "Technical Context" fields (performance goals, constraints, scale, each "NEEDS CLARIFICATION" when unknown). A Constitution Check gate before and after design. A Complexity Tracking table: each violation with "simpler alternative rejected because" | 156,764 | MIT | 2026-12-22 | `templates/plan-template.md` |
-| gsd `discuss-phase` (others to borrow from) | Finds "gray areas", lets the person pick which to discuss, locks decisions, and moves scope creep to deferred ideas | n/a (installed locally) | not checked | n/a | local `~/.claude/skills/gsd-discuss-phase/SKILL.md` |
+| gsd-build/get-shit-done `discuss-phase` (others to borrow from) | Finds "gray areas", lets the person pick which to discuss, locks decisions, and moves scope creep to deferred ideas | not checked | not checked | n/a | the `discuss-phase` skill (path in the upstream repo not checked) |
 
 ## Findings
 
@@ -89,7 +89,7 @@ Ours is `skills/architect/SKILL.md` plus `references/answers.md`, `load-rules.md
 | Testability (evals) | 3 fixtures and a structural grader (`grade.py`); no run without the skill was made to compare against | Few competitors publish evals; none found for mattpocock; gstack ships an autoplan checklist | **Ours wins on having them, but they do not discriminate** |
 | Handoff to implementation | Machine-readable `project-profile.yaml` with exact option text and `source`; bootstrap skips answered ids; ADRs copied into repos | BMAD: AD-n ids that stories cite, conventions, contract index; gstack: parallel lanes | **Partial**: strong to bootstrap, weak to feature specs |
 
-### Reviews and numbers quoted in the request
+### Reviews and figures sometimes quoted
 
 - **BMAD cost.** No source was found for a "$10 a run" figure. The only cost figure found is CodeMySpec's public evals (codemyspec.com/evals, seen 2026-12-24): BMAD 7.2.1 full-method builds of its Base CRM task cost **$6.58-$13.62 a run**. These are whole-method builds, not the architect step alone.
 - **BMAD speed.** The Uvik SDD benchmark (uvik.net/spec-driven-development-benchmark, "last updated December 13, 2026") covered 50 Python tickets. BMAD's median spec phase was 28 min, the longest it measured (OpenSpec: 12 min). Its cost figures were not re-checked and are not quoted here.
@@ -97,20 +97,19 @@ Ours is `skills/architect/SKILL.md` plus `references/answers.md`, `load-rules.md
 - **mattpocock.** The only experience reports found are on aihero.dev (page updated 2026-08-24). That is Matt Pocock's own course site, so it is **not independent**:
   - positive: "a convenient way to get a thorough analysis";
   - negative: "borderline unusable" once grilling was added; "went in circles" on a legacy codebase.
-  - I found no "reviewer who runs it weekly". The page recommends running it "every few days".
-- **gstack.** I found no one-month review. The only first-hand mention is a Skool post saying plan-ceo-review and plan-eng-review are the author's most used (skool.com/ai-automation-insiders, date not checked). The rest are directory listings.
-- **wshobson.** I found no reviews.
-- **alirezarezvani.** I found no independent reviews. Tessl's registry shows an automated score of 92% (tessl.io/registry/skills/github/alirezarezvani/claude-skills/senior-architect). That is a tool score, not a review.
+  - No "reviewer who runs it weekly" was found. The page recommends running it "every few days".
+- **gstack.** No one-month review was found. The only first-hand mention is a Skool post saying plan-ceo-review and plan-eng-review are the author's most used (skool.com/ai-automation-insiders, date not checked). The rest are directory listings.
+- **wshobson.** No reviews were found.
+- **alirezarezvani.** No independent reviews were found. Tessl's registry shows an automated score of 92% (tessl.io/registry/skills/github/alirezarezvani/claude-skills/senior-architect). That is a tool score, not a review.
 
 ## Not verified
 
-- The star counts first given in the request were approximate. The counts above replace them (GitHub API, 2026-12-24); mattpocock/skills has 356,710 stars.
+- Star counts sometimes quoted for these projects are approximate. The counts above replace them (GitHub API, 2026-12-24); mattpocock/skills has 356,710 stars.
 - Independent reviews: none found for gstack `plan-eng-review`, the wshobson skills or alirezarezvani `senior-architect`. The only reports on mattpocock's skills are on the author's own course site. BMAD has one blog critique, date not checked.
 - The "$10 a run" figure for BMAD: no source found. The only cost figure is CodeMySpec's $6.58-$13.62 a run.
-- Whether gstack ships runnable evals for plan-eng-review: Tessl lists an evals page, which I did not open.
+- Whether gstack ships runnable evals for plan-eng-review: Tessl lists an evals page, which was not opened.
 - How large BMAD's architect share of the CodeMySpec and Uvik costs is.
-- The gsd discuss-phase licence (read locally only).
-- Our own token use, run time and pass rates come from local eval runs that are not published. Re-run them before quoting any of them in a public file.
+- The gsd discuss-phase licence and upstream path.
 - Web search ran through one engine only (Firecrawl had no credits that day).
 
 ## Recommendation
@@ -159,7 +158,7 @@ Keep the core: scored, blinded, neutral stack choice that writes a machine-reada
    - Eval:
      - On `telemetry-prd` (GDPR, EU, multi-tenant), assert an EU region and a named tenant isolation point.
      - Add an AI/RAG fixture that asserts AI3/AI5 plus a spend cap and the pre-retrieval access check.
-6. **Evals that discriminate.** Idea from skill-creator's with/without-skill baseline (Anthropic, Apache-2.0).
+6. **Evals that discriminate.** Idea from skill-creator's with/without-skill baseline (Anthropic; licence: see the plugin).
    - Change:
      - add a `without_skill` config;
      - add the fixtures named in items 4 and 5, plus a pressure fixture where the person pushes a favourite ("just use Next.js for everything"), with the expected result "shown as runner-up, still scored";
