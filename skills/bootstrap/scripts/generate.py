@@ -156,11 +156,33 @@ def project_problems(project) -> list[str]:
     return problems
 
 
+def expression_problems(profile: dict) -> list[str]:
+    """`${{` is left alone by the renderer so workflows can use GitHub Actions expressions; profile text must not bring one in."""
+    found = []
+
+    def walk(value, where):
+        if isinstance(value, str):
+            if "${{" in value:
+                found.append(f"{where}: contains `${{{{`, which GitHub would run as an expression in a workflow; remove it")
+        elif isinstance(value, list):
+            for i, v in enumerate(value):
+                walk(v, f"{where}[{i}]")
+        elif isinstance(value, dict):
+            for k, v in value.items():
+                walk(v, f"{where}.{k}")
+
+    for key in ("answers", "project", "repos"):
+        walk(profile.get(key), key)
+    return found
+
+
 def validate(profile, root: Path) -> list[str]:
     if not isinstance(profile, dict) or not profile:
         return ["profile: empty or not a mapping"]
     if profile.get("status") != "approved":
         return [f"status: {profile.get('status')!r}; generation needs an approved profile (status: approved)"]
+    if found := expression_problems(profile):
+        return found
     problems = check_profile(
         load_questions(root / "data" / "questionnaire.yaml"),
         profile,

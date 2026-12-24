@@ -275,7 +275,7 @@ def check_templates(templates: Path | None = None) -> None:
         return
     import render
 
-    known = set(qs) | {"project.name", "project.slug", "repo.kind", "repo.stack"}
+    known = set(qs) | {"project.name", "project.slug", "repo.stack"}
     for f in sorted(p for p in templates.rglob("*") if p.is_file()):
         label = f"{templates.name}/{f.relative_to(templates)}"
         try:
@@ -283,6 +283,8 @@ def check_templates(templates: Path | None = None) -> None:
         except (render.RenderError, UnicodeDecodeError) as e:
             err(label, f"template: {e}")
             continue
+        if re.search(r"\{\{\s*repo\.stack\s*\}\}", f.read_text()):
+            err(label, "template: {{repo.stack}} is free text; write {{repo.stack|esc}}")
         for qid in sorted(used - known):
             err(label, f"template: unknown placeholder {qid}")
 

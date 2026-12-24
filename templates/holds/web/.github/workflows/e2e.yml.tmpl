@@ -4,7 +4,7 @@ name: E2E
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main{{#if I1 = GitFlow}}, develop{{/if}}]
 
 permissions:
   contents: read

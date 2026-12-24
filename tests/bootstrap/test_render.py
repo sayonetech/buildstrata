@@ -71,15 +71,24 @@ class RenderTest(unittest.TestCase):
 
     def test_repo_placeholders_print_the_repo_and_need_one(self):
         repo = {"name": "demo-api", "kind": "backend", "stack": 'Rails "7" \\ $(x)'}
-        self.assertEqual(render.render("{{repo.kind}}", ans(), repo=repo), "backend")
         self.assertEqual(render.render('"{{repo.stack|esc}}"', ans(), repo=repo), '"Rails \\"7\\" \\\\ $(x)"')
         self.assertEqual(render.render('"{{C2|esc}}"', ans("C2", 'a"b'), repo=repo), '"a\\"b"')
-        for text in ("{{repo.kind}}", "{{repo.stack|esc}}"):
+        for text in ("{{repo.stack|esc}}",):
             with self.assertRaises(render.RenderError, msg=text):
                 render.render(text, ans())  # no repo given
         with self.assertRaises(render.RenderError):
             render.render("{{repo.stack}}", ans(), repo=repo)  # free text must be escaped
-        self.assertEqual(render.placeholders("{{repo.kind}} {{repo.stack|esc}} {{C2|esc}}"), {"repo.kind", "repo.stack", "C2"})
+        self.assertEqual(render.placeholders("{{repo.stack|esc}} {{C2|esc}}"), {"repo.stack", "C2"})
+        with self.assertRaises(render.RenderError):
+            render.render("{{repo.kind}}", ans(), repo=repo)  # not a placeholder: nothing needs it
+
+    def test_esc_turns_every_control_and_non_ascii_character_into_a_u_escape(self):
+        import yaml
+
+        text = "a\x7fb\x85c\u2028d\u2603e\x1bf"
+        out = render.render('v: "{{C2|esc}}"', ans("C2", text))
+        self.assertTrue(out.isascii() and "\x7f" not in out and "\x1b" not in out, out)
+        self.assertEqual(yaml.safe_load(out), {"v": text})
 
     def test_unbalanced_and_unknown_tags_raise(self):
         for bad in ("{{#if C1 = Yes}}x", "x{{/if}}", "{{else}}", "{{#if C1 = Yes}}{{else}}{{else}}{{/if}}", "{{foo bar}}"):
@@ -113,6 +122,20 @@ class CheckTemplatesTest(unittest.TestCase):
             check.check_templates(tdir)
         self.assertEqual(len(check.errors), 1)
         self.assertIn("ZZ9", check.errors[0])
+        check.errors.clear()
+
+    def test_unescaped_repo_stack_fails_check(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import check
+
+        check.errors.clear()
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "bad.yml").write_text('m: "x {{repo.stack}} y"\n')
+            (Path(d) / "bad2.yml").write_text('m: "x {{ repo.stack }} y"\n')
+            (Path(d) / "good.yml").write_text('m: "x {{repo.stack|esc}} y"\n')
+            check.check_templates(Path(d))
+        self.assertEqual(len(check.errors), 2, check.errors)
+        self.assertTrue(all("|esc" in e for e in check.errors))
         check.errors.clear()
 
     def test_malformed_condition_fails_check(self):

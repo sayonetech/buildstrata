@@ -214,6 +214,33 @@ class HooksTest(unittest.TestCase):
                 self.assertIn("leak.txt", p.stderr)
                 self.assertNotIn(token, p.stderr + p.stdout, "the secret must not be echoed back")
 
+    def test_file_mode_finds_a_token_in_utf16_and_utf32_files(self):
+        d = Path(self._tmp.name) / "scan4"
+        d.mkdir()
+        text = f"v = {AWS_KEY}\n"
+        encoded = {
+            "utf-16 LE with BOM": b"\xff\xfe" + text.encode("utf-16-le"),
+            "utf-16 BE with BOM": b"\xfe\xff" + text.encode("utf-16-be"),
+            "utf-16 LE without BOM": text.encode("utf-16-le"),
+            "utf-16 BE without BOM": text.encode("utf-16-be"),
+            "utf-32 LE with BOM": b"\xff\xfe\x00\x00" + text.encode("utf-32-le"),
+            "utf-32 BE with BOM": b"\x00\x00\xfe\xff" + text.encode("utf-32-be"),
+            "utf-32 LE without BOM": text.encode("utf-32-le"),
+            "utf-8 with BOM": b"\xef\xbb\xbf" + text.encode(),
+        }
+        for what, data in encoded.items():
+            with self.subTest(what):
+                f = d / "leak.txt"
+                f.write_bytes(data)
+                p = self.scan(f)
+                self.assertEqual(p.returncode, 1, p.stderr)
+                self.assertIn("aws access key id", p.stderr)
+        (d / "clean.txt").write_bytes(b"\xff\xfe" + "nothing here\n".encode("utf-16-le"))
+        self.assertEqual(self.scan(d / "clean.txt").returncode, 0)
+
+    def test_docstring_says_lefthook_scans_the_working_tree_copy(self):
+        self.assertIn("working-tree copy", (self.hooks / "block-secrets.py").read_text())
+
     def test_file_mode_flags_env_files_but_not_templates_and_skips_folders_and_binaries(self):
         d = Path(self._tmp.name) / "scan2"
         d.mkdir()

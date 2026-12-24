@@ -96,6 +96,26 @@ class GenerateTest(unittest.TestCase):
                 self.assertTrue(any("project.name" in p for p in cm.exception.problems), cm.exception.problems)
                 self.assertEqual([p.name for p in self.ws.iterdir() if p.is_dir()], ["docs"])
 
+    def test_refuses_a_github_actions_expression_in_profile_text(self):
+        # `${{` passes through the renderer untouched (workflows need it), so profile text must not carry one into a workflow
+        cases = {
+            "answers.C2": lambda d: d["answers"]["C2"].update(value="Next ${{ secrets.TOKEN }}"),
+            "answers.I3 other": lambda d: d["answers"]["I3"].update(other="ruff ${{github.token}}"),
+            "answers.J4": lambda d: d["answers"]["J4"].update(value=["GitHub", "a ${{ x }}"]),
+            "project.name": lambda d: d["project"].update(name="Slot ${{ env.X }} Wise"),
+            "repos[0].stack": lambda d: d["repos"][0].update(stack="FastAPI ${{ x }}"),
+        }
+        for where, change in cases.items():
+            with self.subTest(where):
+                self.edit(change)
+                with self.assertRaises(generate.GenerateError) as cm:
+                    self.run_gen()
+                self.assertTrue(
+                    any("${{" in p and where.split()[0].split("[")[0] in p for p in cm.exception.problems), cm.exception.problems
+                )
+                self.assertEqual([p.name for p in self.ws.iterdir() if p.is_dir()], ["docs"])
+                shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+
     def test_accepts_a_plain_slug_and_a_name_with_punctuation(self):
         self.edit(lambda d: d["project"].update(name='Café & Co\'s "Orders" 2', slug="cafe-orders-2"))
         self.run_gen()
@@ -947,6 +967,18 @@ class CiTemplatesTest(unittest.TestCase):
                     self.assertIsInstance(yaml.safe_load(f.read_text()), dict)
         self.assertGreater(found, 4)
 
+    def test_push_branches_follow_i1(self):
+        self.run_gen()  # GitHub Flow
+        for repo, name in (("slotwise-api", "ci.yml"), ("slotwise-web", "e2e.yml")):
+            self.assertEqual(self.wf(name, repo)[True]["push"]["branches"], ["main"], name)
+        for flow, want in (("Trunk-based", ["main"]), ("GitFlow", ["main", "develop"])):
+            with self.subTest(flow):
+                shutil.rmtree(self.ws / "slotwise-api")
+                shutil.rmtree(self.ws / "slotwise-web")
+                self.gen(I1=flow)
+                for repo, name in (("slotwise-api", "ci.yml"), ("slotwise-web", "e2e.yml")):
+                    self.assertEqual(self.wf(name, repo)[True]["push"]["branches"], want, name)
+
     # ---- E2E placement: the repo that holds the web app
 
     def e2e_repos(self):
@@ -966,7 +998,7 @@ class CiTemplatesTest(unittest.TestCase):
         self.apps()
         self.run_gen()
         self.assertEqual(self.e2e_repos(), ["slotwise"])
-        self.assertFalse((self.ws / "slotwise/apps").rglob(".github") and any((self.ws / "slotwise/apps").rglob(".github")))
+        self.assertFalse(any((self.ws / "slotwise/apps").rglob(".github")))
         self.assertTrue(self.has(f"{WORKFLOWS}/ci.yml", "slotwise"))
 
     def test_hybrid_puts_e2e_in_the_apps_repo_not_the_infra_repo(self):
@@ -1081,12 +1113,17 @@ class CiTemplatesTest(unittest.TestCase):
     def test_issue_templates_only_for_github_issues(self):
         self.run_gen()
         found = sorted(p.name for p in (self.ws / "slotwise-api/.github/ISSUE_TEMPLATE").iterdir())
-        self.assertEqual(found, ["bug.yml", "config.yml", "task.yml"])
-        for name in ("bug.yml", "task.yml"):
+        self.assertEqual(found, ["bug.yml", "config.yml", "feature.yml", "task.yml"])
+        for name in ("bug.yml", "feature.yml", "task.yml"):
             form = yaml.safe_load((self.ws / "slotwise-api/.github/ISSUE_TEMPLATE" / name).read_text())
             self.assertTrue({"name", "description", "body"} <= set(form), name)
             self.assertTrue(all("type" in b for b in form["body"]), name)
         self.assertIn("requirement", (self.ws / "slotwise-api/.github/ISSUE_TEMPLATE/task.yml").read_text().lower())
+        labels = {
+            n: yaml.safe_load((self.ws / "slotwise-api/.github/ISSUE_TEMPLATE" / n).read_text()).get("labels")
+            for n in ("bug.yml", "feature.yml", "task.yml")
+        }
+        self.assertEqual(labels, {"bug.yml": ["bug"], "feature.yml": ["enhancement"], "task.yml": None})  # GitHub's default labels only
         for tracker in ("Linear", "Jira"):
             with self.subTest(tracker):
                 shutil.rmtree(self.ws / "slotwise-api")

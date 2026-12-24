@@ -2,8 +2,8 @@
 
     {{ID}}                       the confirmed answer (multi-select joined with ", "; `Other` prints the typed text)
     {{project.name}}             project name / slug from the profile's `project`
-    {{repo.kind}}                the repo being rendered (`repo=` argument); {{repo.stack|esc}} is its stack, which is free text
-    {{ID|esc}}                   any value with `|esc` is JSON-escaped, for a double-quoted YAML or JSON string:
+    {{repo.stack|esc}}           the stack of the repo being rendered (`repo=` argument); free text, so only with `|esc`
+    {{ID|esc}}                   any value with `|esc` is JSON-escaped (ASCII only), for a double-quoted YAML or JSON string:
                                  `"... {{repo.stack|esc}} ..."`; free text never goes into a YAML file without it
     {{#if EXPR}}..{{else}}..{{/if}}   EXPR is a conditions.py expression; blocks nest, `{{else}}` is optional
                                  and belongs to the nearest open `{{#if}}`
@@ -20,7 +20,7 @@ import re
 from conditions import evaluate, referenced_ids
 from questionnaire import confirmed_answers
 
-PLACEHOLDER = re.compile(r"(?:[A-Z]+\d+[a-z]?|project\.(?:name|slug)|repo\.(?:kind|stack))(?:\|esc)?")
+PLACEHOLDER = re.compile(r"(?:[A-Z]+\d+[a-z]?|project\.(?:name|slug)|repo\.stack)(?:\|esc)?")
 ESCAPED_ONLY = {"repo.stack"}  # free text: only printable with |esc
 TOKEN = re.compile(
     r"^[ \t]*(\{\{(?:#if [^{}]*|else|/if)\}\})[ \t]*(?:\n|\Z)"  # a block tag alone on its line
@@ -81,7 +81,7 @@ def _parse(text: str, name: str) -> list:
 def _value(qid: str, profile: dict, answers: dict, name: str, repo: dict | None = None) -> str:
     qid, _, flt = qid.partition("|")
     value = _plain(qid, profile, answers, name, repo, bool(flt))
-    return json.dumps(value, ensure_ascii=False)[1:-1] if flt else value
+    return json.dumps(value, ensure_ascii=True)[1:-1] if flt else value
 
 
 def _plain(qid: str, profile: dict, answers: dict, name: str, repo: dict | None, escaped: bool) -> str:
