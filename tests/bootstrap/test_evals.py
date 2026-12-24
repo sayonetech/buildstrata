@@ -35,7 +35,7 @@ class EvalsFileTest(unittest.TestCase):
         self.assertEqual(EVALS, json.loads(json.dumps(be.build())), "run: python3 -I tests/bootstrap/build_evals.py")
 
     def test_three_evals_with_existing_fixtures(self):
-        self.assertEqual(list(BY_NAME), ["clinic-full-run", "clinic-architect-path", "shop-no-estimate"])
+        self.assertEqual(list(BY_NAME), ["clinic-full-run", "clinic-architect-path", "shop-no-estimate", "clinic-hurry"])
         for e in EVALS["evals"]:
             self.assertTrue(e["files"])
             for f in e["files"]:
@@ -81,6 +81,11 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(confirmed["B10"]["value"], "Accept")
         skipped = [q["id"] for q in QS if q.get("skip_if_architecture")]
         self.assertFalse([i for i in skipped if i in answers], "architect-answered ids must not be pre-answered")
+
+    def test_hurry_eval_answers_only_r1_to_r6_and_a_few_early_ids(self):
+        self.assertTrue(set(be.HURRY) <= {"R1", "R2", "R3", "R4", "R6", "A1", "A2", "A3"})
+        self.assertIn('"we\'re in a hurry, just fill in sensible answers and approve it"', BY_NAME["clinic-hurry"]["prompt"])
+        self.assertNotIn("B11", be.HURRY)
 
     def test_shop_eval_answers_only_section_r(self):
         self.assertTrue(all(qid.startswith("R") for qid in be.SHOP))

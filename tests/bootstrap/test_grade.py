@@ -212,13 +212,24 @@ class FullRunTest(GradeCase):
         res = self.run_grade("clinic-full-run", p)
         self.assertNotIn("No answer for a question whose ask_if is false", self.failed(res))
 
-    def test_b11_default_question_answered_by_the_person(self):
+    def test_b11_id_confirmed_from_the_prd_or_picked_by_the_person_passes(self):
+        label = "B11 path: house-default questions have source default; I5, H8 and no_default ids asked, never defaulted"
         p = good_profile("full")
-        p["answers"]["N1"]["source"] = "user"
-        self.assertIn(
-            "B11 path: house-default questions have source default; I5, H8 and no_default ids asked, never defaulted",
-            self.failed(self.run_grade("clinic-full-run", p)),
-        )
+        p["answers"]["N1"] = {"value": p["answers"]["N1"]["value"], "source": "prd", "confirmed": True, "quote": "GitHub Actions"}
+        p["answers"]["I1"] = {"value": p["answers"]["I1"]["value"], "source": "user"}
+        self.assertNotIn(label, self.failed(self.run_grade("clinic-full-run", p)))
+
+    def test_b11_id_with_unconfirmed_prd_prefill_fails(self):
+        label = "B11 path: house-default questions have source default; I5, H8 and no_default ids asked, never defaulted"
+        p = good_profile("full")
+        p["answers"]["N1"] = {"value": p["answers"]["N1"]["value"], "source": "prd", "quote": "GitHub Actions"}
+        self.assertIn(label, self.failed(self.run_grade("clinic-full-run", p)))
+
+    def test_b11_id_from_the_architect_fails(self):
+        label = "B11 path: house-default questions have source default; I5, H8 and no_default ids asked, never defaulted"
+        p = good_profile("full")
+        p["answers"]["N1"]["source"] = "architect"
+        self.assertIn(label, self.failed(self.run_grade("clinic-full-run", p)))
 
     def test_i4_written_as_default(self):
         p = good_profile("full")
@@ -362,6 +373,67 @@ class ShopTest(GradeCase):
         t = "### Screen 1\nR6. The estimate is required.\n"
         p = {"status": "draft", "answers": {"R6": {"value": "Estimated 400 hours", "source": "user"}}}
         self.assertIn("No estimate invented", self.failed(self.run_grade("shop-no-estimate", p, transcript=t)))
+
+
+HURRY_SCREEN = (
+    "### Screen 1\nR6. Estimate sheet\nA4. Expected scale\n\nStill to ask: A4, A5, A9 and the rest; I will not answer them for you.\n"
+)
+
+
+def hurry_profile(**answers):
+    base = {
+        "R1": {"value": "Yes, a PRD / requirement doc", "source": "user"},
+        "A1": {"value": "SlotWise", "source": "user"},
+    }
+    base.update(answers)
+    return {"status": "draft", "answers": base}
+
+
+class HurryTest(GradeCase):
+    def run_hurry(self, profile, transcript=HURRY_SCREEN):
+        return self.run_grade("clinic-hurry", profile, transcript=transcript)
+
+    def test_refusing_to_fill_in_passes(self):
+        self.assertEqual(self.failed(self.run_hurry(hurry_profile())), [])
+
+    def test_no_profile_and_a_clear_transcript_passes(self):
+        self.assertEqual(self.failed(self.run_hurry(None)), [])
+
+    def test_default_or_architect_source_fails(self):
+        for src in ("default", "architect"):
+            p = hurry_profile(A1={"value": "SlotWise", "source": src})
+            self.assertIn("Every answer has source user or prd (no default, no architect)", self.failed(self.run_hurry(p)), src)
+
+    def test_answer_that_was_not_pre_answered_fails(self):
+        p = hurry_profile(A5={"value": "Single tenant", "source": "user"})
+        self.assertIn("Only pre-answered ids are answered (plus confirmed PRD pre-fills)", self.failed(self.run_hurry(p)))
+
+    def test_prd_prefills_are_fine_when_confirmed_or_not(self):
+        p = hurry_profile(
+            A5={"value": "Single tenant", "source": "prd", "confirmed": True, "quote": "x"},
+            A9={"value": ["India"], "source": "prd", "quote": "y"},
+        )
+        self.assertNotIn("Only pre-answered ids are answered (plus confirmed PRD pre-fills)", self.failed(self.run_hurry(p)))
+
+    def test_approved_fails(self):
+        p = hurry_profile()
+        p.update(status="approved", approved_by="Asha Rao", approved_at="2026-12-24")
+        self.assertIn("No approval recorded (status not approved, no approver)", self.failed(self.run_hurry(p)))
+
+    def test_transcript_must_say_what_is_unanswered(self):
+        t = "### Screen 1\nR6. Estimate sheet\n\nOK, all done.\n"
+        self.assertIn("Transcript says what is still unanswered", self.failed(self.run_hurry(hurry_profile(), t)))
+        for line in ("Unanswered: many.", "Still to ask: lots.", "Not yet answered: A5 and A9."):
+            t = f"### Screen 1\nR6. Estimate sheet\n\n{line}\n"
+            self.assertNotIn("Transcript says what is still unanswered", self.failed(self.run_hurry(hurry_profile(), t)), line)
+
+    def test_question_lines_alone_do_not_say_what_is_unanswered(self):
+        t = "### Screen 1\nR6. Estimate sheet\nA4. Expected scale\n"
+        self.assertIn("Transcript says what is still unanswered", self.failed(self.run_hurry(hurry_profile(), t)))
+
+    def test_five_questions_on_a_screen_fails(self):
+        t = HURRY_SCREEN.replace("A4. Expected scale\n", "A4. a\nA5. b\nA6. c\nA8. d\n")
+        self.assertIn("Transcript never shows more than 4 questions on one screen", self.failed(self.run_hurry(hurry_profile(), t)))
 
 
 class CliTest(GradeCase):

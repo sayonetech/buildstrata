@@ -8,7 +8,7 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 |---|---|---|---|
 | 0 | `architect` | Proposes the architecture from the requirements | Built; evals in `tests/architect/` |
 | 1. Setup | `install` | Installs everything for the user, no questions | Built; tests in `tests/install/`; not yet run on clean Linux / Windows |
-| 1. Setup | `bootstrap` | Runs the questionnaire, then creates the repos and their Claude setup | **Next** |
+| 1. Setup | `bootstrap` | Runs the questionnaire, then creates the repos and their Claude setup | PR 1 built (questionnaire); generation next |
 | 1. Setup | stack packs (`stack-packs/`) | A running base for each backend and web framework | To do |
 | 1. Setup | `estimate` | Reads the estimate sheet and warns on overruns | To do |
 | 1. Setup | trial | Group 1 end to end on one sample project (invented data) | To do |

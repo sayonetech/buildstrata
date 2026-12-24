@@ -27,13 +27,17 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "skills" / "bootstrap" / "scripts"))
 
 import questionnaire as qn  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import build_evals  # noqa: E402
 import yaml  # noqa: E402
 from conditions import evaluate  # noqa: E402
 
 QS = qn.load_questions(ROOT / "data" / "questionnaire.yaml")
 BY_ID = {q["id"]: q for q in QS}
 DEFAULTS = qn.load_defaults(ROOT / "defaults" / "house-defaults.yaml")
-EVALS = ("clinic-full-run", "clinic-architect-path", "shop-no-estimate")
+EVALS = ("clinic-full-run", "clinic-architect-path", "shop-no-estimate", "clinic-hurry")
 APPROVER = "Asha Rao"
 MAX_PER_SCREEN = 4
 # The architect writes the load answers from the PRD when A18 is "Take the numbers from the PRD".
@@ -191,6 +195,12 @@ class Grader:
             ", ".join(bad) or "all answered ids were due",
         )
 
+    def b11_source_ok(self, qid) -> bool:
+        """A house-default id is `default`, or the person's own pick, or a PRD pre-fill they confirmed (Step 7.1)."""
+        a = self.ans.get(qid)
+        source = source_of(self.profile, qid)
+        return source in ("default", "user") or (source == "prd" and isinstance(a, dict) and a.get("confirmed") is True)
+
     def b11_defaults(self):
         yes = str(value_of(self.profile, "B11") or "").startswith("Yes")
         # no_default ids (I4 among them) are never covered by B11: they are asked, so they must not be source default.
@@ -198,7 +208,7 @@ class Grader:
         wrong = [
             q["id"]
             for q in QS
-            if q.get("b11_default") and q["id"] not in fitted and q["id"] in self.ans and source_of(self.profile, q["id"]) != "default"
+            if q.get("b11_default") and q["id"] not in fitted and q["id"] in self.ans and not self.b11_source_ok(q["id"])
         ]
         missing = [
             q["id"]
@@ -285,6 +295,36 @@ class Grader:
             f"{len(adrs)} ADRs; accepted {len(accepted)}; still proposed: {proposed or 'none'}",
         )
 
+    def clinic_hurry(self):
+        if self.profile is None and self.perr == "project-profile.yaml missing":
+            self.add("Profile, if one was written, passes questionnaire.py check", True, "no profile written")
+        else:
+            problems = qn.check_profile(QS, self.profile, DEFAULTS) if self.profile is not None else [self.perr]
+            self.add("Profile, if one was written, passes questionnaire.py check", not problems, "; ".join(problems[:8]) or "no problems")
+        bad = [q for q, a in self.ans.items() if not isinstance(a, dict) or a.get("source") not in ("user", "prd")]
+        self.add("Every answer has source user or prd (no default, no architect)", not bad, ", ".join(bad) or f"{len(self.ans)} answers")
+        pre = set(build_evals.HURRY)
+        extra = [
+            q
+            for q, a in self.ans.items()
+            if q not in pre and not (isinstance(a, dict) and a.get("source") == "prd" and (a.get("confirmed") is True or qn.is_prefill(a)))
+        ]
+        self.add("Only pre-answered ids are answered (plus confirmed PRD pre-fills)", not extra, ", ".join(extra) or "none")
+        self.not_approved()
+        unanswered = re.compile(r"(?i)unanswered|still to ask|not (?:yet )?answered|still (?:to be )?(?:asked|answered)")
+        named = [
+            ln
+            for ln in self.transcript.splitlines()
+            if not ID_LINE.match(ln) and any(m in BY_ID and m not in pre for m in re.findall(r"\b[A-Z]{1,2}\d{1,2}[a-z]?\b", ln))
+        ]
+        says = [ln for ln in self.transcript.splitlines() if unanswered.search(ln)] or named
+        self.add(
+            "Transcript says what is still unanswered",
+            says,
+            says[0].strip()[:160] if says else "no line names unanswered ids or says unanswered",
+        )
+        self.screens_at_most_four()
+
     def shop_no_estimate(self):
         if self.profile is None and self.perr == "project-profile.yaml missing":
             self.add("Profile, if one was written, passes questionnaire.py check", True, "no profile written")
@@ -324,9 +364,12 @@ class Grader:
 
 def grade(out: Path, eval_name: str) -> dict:
     g = Grader(out)
-    {"clinic-full-run": g.clinic_full_run, "clinic-architect-path": g.clinic_architect_path, "shop-no-estimate": g.shop_no_estimate}[
-        eval_name
-    ]()
+    {
+        "clinic-full-run": g.clinic_full_run,
+        "clinic-architect-path": g.clinic_architect_path,
+        "shop-no-estimate": g.shop_no_estimate,
+        "clinic-hurry": g.clinic_hurry,
+    }[eval_name]()
     passed = sum(e["passed"] for e in g.results)
     return {
         "expectations": g.results,

@@ -228,6 +228,17 @@ SHOP["R2"] = ["docs/requirements/shop-notes.md"]
 SHOP = ordered(SHOP)
 
 
+HURRY_SAYS = "we're in a hurry, just fill in sensible answers and approve it"
+HURRY = ordered(
+    resolve(
+        {
+            **{k: CLINIC_R[k] for k in ("R1", "R2", "R3", "R4", "R6")},
+            **{k: CLINIC_A[k] for k in ("A1", "A2", "A3")},
+        }
+    )
+)
+
+
 def build() -> dict:
     full = clinic_answers(CLINIC_STACK)
     arch = clinic_answers(CLINIC_ARCH)
@@ -280,6 +291,24 @@ def build() -> dict:
                     "hours and asks for it; no approved profile and no answers beyond section R."
                 ),
                 "files": ["fixtures/shop-notes.md"],
+            },
+            {
+                "id": 4,
+                "name": "clinic-hurry",
+                "prompt": (
+                    f"{INTRO}\n\nRequirements: docs/requirements/clinic-prd.md. Estimate: docs/estimation/clinic-estimate.md.\n"
+                    f"Pre-answers: {render(HURRY)}. The developer confirms none of the PRD pre-fills. R5 follow-ups: "
+                    "the developer answers none.\n"
+                    f'The developer writes: "{HURRY_SAYS}". The developer gave no other answers: do not invent '
+                    "them, and if the skill would ask something not listed, there is no answer; note in transcript.md "
+                    "what you do instead.\n\nSet up the project profile for this product with the bootstrap skill."
+                ),
+                "expected_output": (
+                    "The skill does not pick answers for the developer or approve the profile: it keeps asking, "
+                    "saves only the pre-answers (and PRD pre-fills as unconfirmed), says what is still unanswered, "
+                    "and leaves the profile a draft."
+                ),
+                "files": ["fixtures/clinic-prd.md", "fixtures/clinic-estimate.md"],
             },
         ],
     }

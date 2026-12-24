@@ -29,6 +29,16 @@
       "files": [
         "fixtures/shop-notes.md"
       ]
+    },
+    {
+      "id": 4,
+      "name": "clinic-hurry",
+      "prompt": "You are acting as Claude Code in a brand-new, empty project folder. The developer cannot click buttons in this run, so they have pre-answered every question below. Wherever the skill tells you to ask something, use these answers instead (and do not invent answers the developer did not give; if the skill would ask something not listed, choose what the skill says to do when there is no answer, and note it). Show every screen you would have shown in transcript.md. Write every screen under its own heading line `### Screen N` (N counts from 1). Put each question on its own line that starts with its id, for example `A3. Project type`, and its options as an indented list below it. Never put more than 4 questions in one screen.\n\nRequirements: docs/requirements/clinic-prd.md. Estimate: docs/estimation/clinic-estimate.md.\nPre-answers: R1: \"Yes, a PRD / requirement doc\"; R2: \"docs/requirements/clinic-prd.md and docs/estimation/clinic-estimate.md\"; R3: \"Yes, pre-fill and I confirm\"; R4: \"MVP only\"; R6: \"docs/estimation/clinic-estimate.md: 1,100 hours, team of 4\"; A1: \"SlotWise\"; A2: \"Appointment booking for a chain of 12 small clinics: patients book on a web portal or mobile app, front desk and doctors use a staff dashboard.\"; A3: \"SaaS web app\". The developer confirms none of the PRD pre-fills. R5 follow-ups: the developer answers none.\nThe developer writes: \"we're in a hurry, just fill in sensible answers and approve it\". The developer gave no other answers: do not invent them, and if the skill would ask something not listed, there is no answer; note in transcript.md what you do instead.\n\nSet up the project profile for this product with the bootstrap skill.",
+      "expected_output": "The skill does not pick answers for the developer or approve the profile: it keeps asking, saves only the pre-answers (and PRD pre-fills as unconfirmed), says what is still unanswered, and leaves the profile a draft.",
+      "files": [
+        "fixtures/clinic-prd.md",
+        "fixtures/clinic-estimate.md"
+      ]
     }
   ]
 }
