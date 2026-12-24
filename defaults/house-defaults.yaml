@@ -28,7 +28,7 @@ starting_points:
 # The architect, or Claude when asked directly, suggests the best fit per project.
 no_default: [B1, C2, C5, C6, D1, D2, D4, D5, D8, E2, E7, I4]
 
-# Applied when B11 = "Yes, use the defaults". I5 (tracker) and H8 (review policy) are always asked.
+# Applied when B11 = "Yes, use the defaults". I5 (tracker), H8 (review policy) and every no_default id are always asked.
 b11:
   N1: "GitHub Actions"
   N2: ["Lint + format", "Type check", "Unit tests + coverage gate", "E2E (Playwright) smoke", "Security scan (G3)"]
@@ -73,11 +73,11 @@ b11:
 
 # How B11 defaults are fitted to a project (applied by whichever skill writes them).
 b11_fitting:
-  - "Leave out H1b when pages are server-rendered; leave out H1b and H5 without a web frontend; H1c without a mobile app."
+  - "Pages server-rendered (C6 = SSR): H1b = \"Not mandated\". Without a web frontend H1b and H5 are not asked (C1 = Yes is false), so neither is written; H1c likewise without a mobile app."
   - "No UI at all: H3 = No, and drop H4 and the E2E item in N2."
-  - "I4: the package manager of the chosen stack (skills/architect/references/stack-pool.md). A separate web app uses pnpm: say so in other."
+  - "I4 is asked even with B11 (it is in no_default). The suggestion shown is the package manager of the chosen stack (skills/architect/references/stack-pool.md); a separate web app uses pnpm: say so in other."
   - "I3: name the actual linter and formatter in other."
-  - "H6 only when B4 is REST; leave it out when B4 is left out."
+  - "H6 = \"None\" unless B4 is REST (\"REST (OpenAPI)\" or \"REST + GraphQL\"); not written when B4 is left out."
   - "I7: the real team size when known."
   - "J3: write the list of agent names (J3 options) whose generated_when condition in agents/catalog.yaml matches the profile, never the rule sentence itself."
 

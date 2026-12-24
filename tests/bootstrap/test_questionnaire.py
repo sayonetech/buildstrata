@@ -1,0 +1,544 @@
+"""Tests for questionnaire.py next: which screen of questions comes next."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "skills" / "bootstrap" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import questionnaire as qn  # noqa: E402
+
+MINI = qn.load_questions(Path(__file__).parent / "fixtures" / "questionnaire-mini.yaml")
+REAL = qn.load_questions(ROOT / "data" / "questionnaire.yaml")
+REAL_DEFAULTS = qn.load_defaults(ROOT / "defaults" / "house-defaults.yaml")
+
+
+def ans(*pairs, **extra):
+    """ans("R1", "Yes, a PRD", ...) -> profile with user answers."""
+    answers = {pairs[i]: {"value": pairs[i + 1], "source": "user"} for i in range(0, len(pairs), 2)}
+    answers.update(extra)
+    return {"answers": answers}
+
+
+def ids(step):
+    return [q["id"] for q in step["screen"]["questions"]]
+
+
+class NextStepTest(unittest.TestCase):
+    def test_empty_profile_starts_with_r1(self):
+        step = qn.next_step(MINI, {}, {})
+        self.assertEqual(step["screen"]["section"], "R")
+        self.assertEqual(ids(step), ["R1"])
+        self.assertEqual(step["screen"]["kind"], "choice")
+
+    def test_resume_continues_at_first_unanswered(self):
+        p = ans("R1", "No", "A1", "x", "A2", "y", "A3", "Internal")
+        step = qn.next_step(MINI, p, {})
+        self.assertEqual(ids(step)[0], "A4")
+
+    def test_screen_has_at_most_four_same_section_same_kind(self):
+        p = ans("R1", "No", "A1", "x", "A2", "y")
+        step = qn.next_step(MINI, p, {})
+        self.assertEqual(ids(step), ["A3", "A4", "A5", "A6"])
+        self.assertEqual({q["id"][0] for q in step["screen"]["questions"]}, {"A"})
+        multi = {q["id"]: q["multi"] for q in step["screen"]["questions"]}
+        self.assertTrue(multi["A5"])
+        self.assertFalse(multi["A3"])
+
+    def test_text_questions_are_not_mixed_with_choices(self):
+        p = ans("R1", "No")
+        step = qn.next_step(MINI, p, {})
+        self.assertEqual(step["screen"]["kind"], "text")
+        self.assertEqual(ids(step), ["A1", "A2"])
+        self.assertEqual(step["screen"]["questions"][0]["options"], [])
+
+    def test_unconfirmed_prefill_is_due_with_prefill_value(self):
+        p = ans("R1", "No", "A1", "x", "A2", "y", "A3", "Internal")
+        p["answers"]["A4"] = {"value": "Live", "source": "prd", "quote": "already in production"}
+        step = qn.next_step(MINI, p, {})
+        q = step["screen"]["questions"][0]
+        self.assertEqual(q["id"], "A4")
+        self.assertEqual(q["prefill"], "Live")
+        self.assertEqual(q["recommended"], "MVP")  # the design default, never the pre-fill
+        self.assertEqual(q["quote"], "already in production")
+        p["answers"]["A4"]["confirmed"] = True
+        self.assertNotIn("A4", ids(qn.next_step(MINI, p, {})))
+
+    def test_recommended_is_default_unless_no_default(self):
+        p = ans("R1", "No", "A1", "x", "A2", "y")
+        step = qn.next_step(MINI, p, {"no_default": ["A4"]})
+        rec = {q["id"]: q["recommended"] for q in step["screen"]["questions"]}
+        self.assertEqual(rec["A3"], "Internal")
+        self.assertIsNone(rec["A4"])
+        self.assertIsNone(rec["A5"])  # a multi takes its recommendation from the house b11 list only
+        self.assertIsNone(step["screen"]["questions"][0]["prefill"])
+        step = qn.next_step(MINI, p, {"b11": {"A5": ["Web", "iOS"]}})
+        self.assertEqual({q["id"]: q["recommended"] for q in step["screen"]["questions"]}["A5"], ["Web", "iOS"])
+        step = qn.next_step(MINI, p, {"b11": {"A5": ["Web", "Desktop"]}})
+        self.assertIsNone({q["id"]: q["recommended"] for q in step["screen"]["questions"]}["A5"])
+
+    def test_single_default_that_is_not_an_option_is_not_recommended(self):
+        qs = [dict(q) for q in MINI]
+        next(q for q in qs if q["id"] == "A3")["default"] = "No fixed default: best fit"
+        step = qn.next_step(qs, ans("R1", "No", "A1", "x", "A2", "y"), {})
+        self.assertIsNone(step["screen"]["questions"][0]["recommended"])
+
+    def test_prd_prefill_of_a_no_default_id_is_not_recommended(self):
+        p = {"answers": {}}
+        p["answers"]["D1"] = {"value": "Python", "source": "prd", "quote": "the team writes Python"}
+        q = qn.build_question(next(q for q in REAL if q["id"] == "D1"), p, REAL_DEFAULTS)
+        self.assertIsNone(q["recommended"])
+        self.assertEqual(q["prefill"], "Python")
+
+    def test_b7_yes_hands_over_to_architect(self):
+        p = ans("R1", "No", "A1", "x", "A2", "y", "A3", "Internal", "A4", "MVP", "A5", ["Web"], "A6", "1-3", "A7", "EU", "A8", "Cloud")
+        p["answers"]["B7"] = {"value": "Yes, propose it", "source": "user"}
+        self.assertEqual(qn.next_step(MINI, p, {}), {"action": "architect"})
+
+    def test_b7_yes_does_not_hand_over_while_in_section_a(self):
+        p = ans("R1", "No", "B7", "Yes, propose it")
+        self.assertIn("screen", qn.next_step(MINI, p, {}))
+
+    def test_b10_accept_skips_architecture_questions(self):
+        p = ans("R1", "No", "A1", "x", "A2", "y", "A3", "Internal", "A4", "MVP", "A5", ["Web"], "A6", "1-3", "A7", "EU", "A8", "Cloud")
+        p["answers"]["B7"] = {"value": "Yes, propose it", "source": "user"}
+        p["answers"]["B10"] = {"value": "Accept", "source": "architect"}
+        step = qn.next_step(MINI, p, {})
+        self.assertEqual(ids(step), ["B8"])
+
+    def test_b11_yes_skips_b11_default_questions(self):
+        p = ans("R1", "No", "B7", "No, ask me the questions", "B11", "Yes, use the defaults")
+        due = [q["id"] for q in qn.due_questions(MINI, p, {})]
+        self.assertNotIn("J1", due)
+        self.assertIn("A1", due)
+
+    def test_defaults_are_required(self):
+        with self.assertRaises(TypeError):
+            qn.due_questions(REAL, {})
+
+    def test_b11_yes_still_asks_no_default_ids(self):
+        due = {q["id"] for q in qn.due_questions(REAL, ans("B11", "Yes, use the defaults"), REAL_DEFAULTS)}
+        self.assertIn("I4", due)
+        self.assertTrue({q["id"] for q in REAL if q.get("b11_default")} & set(REAL_DEFAULTS["no_default"]))
+
+    def test_extra_questions_count_as_answering_r5(self):
+        p = ans("R1", "Yes, a PRD / requirement doc", "R6", "docs/estimation/e.md: 1,100 hours")
+        self.assertIn("R5", [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)])
+        p["extra_questions"] = [{"question": "q", "answer": "a", "prd_ref": "1"}]
+        self.assertNotIn("R5", [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)])
+        p["extra_questions"] = []
+        self.assertIn("R5", [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)])
+
+    def test_r5_is_not_due_until_r6_is_answered(self):
+        p = ans(
+            "R1", "Yes, a PRD / requirement doc", "R2", "docs/requirements/prd.md", "R3", "Yes, pre-fill and I confirm", "R4", "MVP only"
+        )
+        due = [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)]
+        self.assertNotIn("R5", due)
+        step = qn.next_step(REAL, p, REAL_DEFAULTS)
+        self.assertIn("R6", ids(step))
+        self.assertNotIn("R5", ids(step))
+        p["answers"]["R6"] = {"value": "docs/estimation/e.md: 1,100 hours", "source": "user"}
+        self.assertEqual(ids(qn.next_step(REAL, p, REAL_DEFAULTS)), ["R5"])
+
+    def test_after_architect_discard_b11_comes_next(self):
+        p = {"answers": {}}
+        for q in REAL:
+            if q["section"] == "B":
+                break
+            p["answers"][q["id"]] = {"value": (q.get("options") or ["x"])[0], "source": "user"}
+        p["extra_questions"] = [{"question": "q", "answer": "a", "prd_ref": "1"}]
+        for qid, v in (("B7", "Yes, propose it"), ("B10", "Discard")):
+            p["answers"][qid] = {"value": v, "source": "user"}
+        for qid, v in (("B8", "Under $100 / month"), ("B9", "Under 1 month"), ("B12", ["None"])):
+            q = next(x for x in REAL if x["id"] == qid)
+            v = (q.get("options") or [v])[0] if q["type"] != "multi" else [q["options"][0]]
+            p["answers"][qid] = {"value": v, "source": "user"}
+        due = [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)]
+        self.assertEqual(due[0], "B11", due[:5])
+        self.assertEqual(ids(qn.next_step(REAL, p, REAL_DEFAULTS))[0], "B11")
+
+    def test_b11_yes_skips_b11_default_questions_except_i5_h8(self):
+        p = ans("B11", "Yes, use the defaults")
+        due = {q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)}
+        fitted = set(REAL_DEFAULTS["no_default"])
+        flagged = {q["id"] for q in REAL if q.get("b11_default")} - fitted
+        self.assertTrue(flagged)
+        self.assertFalse(due & flagged)
+        self.assertNotIn("I5", flagged)
+        self.assertNotIn("H8", flagged)
+        # a flagged question that is always due is asked unless B11 = Yes
+        always = {q["id"] for q in REAL if q.get("b11_default") and q["ask_if"] == "always"}
+        self.assertTrue(always)
+        self.assertTrue(always <= {q["id"] for q in qn.due_questions(REAL, {}, REAL_DEFAULTS)})
+
+    def test_no_default_ids_are_never_recommended(self):
+        banned = set(REAL_DEFAULTS["no_default"]) | {"A18", "A19", "A20", "A21", "A22", "B8", "B9", "B12"}
+        profile = {"answers": {}}
+        seen = set()
+        for _ in range(300):
+            step = qn.next_step(REAL, profile, REAL_DEFAULTS)
+            if "done" in step:
+                break
+            if "action" in step:
+                profile["answers"]["B10"] = {"value": "Discard", "source": "user"}
+                continue
+            for q in step["screen"]["questions"]:
+                seen.add(q["id"])
+                if q["id"] in banned:
+                    self.assertIsNone(q["recommended"], q["id"])
+                value = q["options"][0] if q["options"] else "text"
+                profile["answers"][q["id"]] = {"value": [value] if q["multi"] else value, "source": "user"}
+        else:
+            self.fail("walk did not finish")
+        self.assertTrue(banned & seen)
+
+    def test_screen_is_the_first_due_questions_in_file_order(self):
+        step = qn.next_step(REAL, {}, REAL_DEFAULTS)
+        due = [q["id"] for q in qn.due_questions(REAL, {}, REAL_DEFAULTS)]
+        got = ids(step)
+        self.assertEqual(got, due[: len(got)])
+        self.assertGreater(len(got), 0)
+        # a profile where text and choice questions interleave in section R: still exactly a prefix of the due list
+        p = ans("R1", "Yes, a PRD / requirement doc")
+        due = [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)]
+        got = ids(qn.next_step(REAL, p, REAL_DEFAULTS))
+        self.assertEqual(got, due[: len(got)])
+
+    def test_screen_stops_at_the_first_question_of_the_other_kind(self):
+        p = ans("R1", "No")  # MINI: A1, A2 text then A3.. choices; a text question later must not be pulled up
+        step = qn.next_step(MINI, p, {})
+        self.assertEqual(ids(step), ["A1", "A2"])
+        p = ans("R1", "No", "A1", "x", "A2", "y", "A3", "Internal", "A4", "MVP", "A5", ["Web"], "A6", "1-3", "A7", "EU", "A8", "Cloud")
+        p["answers"]["B1"] = {"value": "Monorepo", "source": "user"}
+        p["answers"]["B7"] = {"value": "No, ask me the questions", "source": "user"}
+        # B8 is text, B11 is a choice: B8 comes alone
+        self.assertEqual(ids(qn.next_step(MINI, p, {})), ["B8"])
+
+    def test_unconfirmed_prefill_does_not_hand_over_to_architect(self):
+        p = ans("R1", "No", "A1", "x", "A2", "y", "A3", "Internal", "A4", "MVP", "A5", ["Web"], "A6", "1-3", "A7", "EU", "A8", "Cloud")
+        p["answers"]["B7"] = {"value": "Yes, propose it", "source": "prd", "quote": "let Claude propose"}
+        step = qn.next_step(MINI, p, {})
+        self.assertNotEqual(step, {"action": "architect"})
+        self.assertEqual(ids(step), ["B1", "B7"])
+
+    def test_unconfirmed_prefill_does_not_drive_conditions(self):
+        p = ans("R1", "No")
+        p["answers"]["R1"] = {"value": "Yes, a PRD", "source": "prd"}
+        due = [q["id"] for q in qn.due_questions(MINI, p, {})]
+        self.assertIn("R1", due)
+        self.assertNotIn("R2", due)  # R2 is gated on R1 = Yes
+        p["answers"]["R1"]["confirmed"] = True
+        self.assertIn("R2", [q["id"] for q in qn.due_questions(MINI, p, {})])
+
+    def test_unconfirmed_b10_accept_and_b11_yes_do_not_skip(self):
+        p = ans()
+        p["answers"]["B10"] = {"value": "Accept", "source": "prd"}
+        p["answers"]["B11"] = {"value": "Yes, use the defaults", "source": "prd"}
+        due = [q["id"] for q in qn.due_questions(MINI, p, {})]
+        self.assertIn("B1", due)
+        self.assertIn("J1", due)
+
+    def test_a18_hands_over_to_architect_on_real_questionnaire(self):
+        p = {"answers": {}}
+        for q in REAL:
+            if q["id"] == "A18":
+                break
+            p["answers"][q["id"]] = {"value": (q.get("options") or ["x"])[0], "source": "user"}
+        p["answers"]["B7"] = {"value": "Yes, propose it", "source": "user"}
+        self.assertEqual(qn.due_questions(REAL, p, REAL_DEFAULTS)[0]["id"], "A18")
+        self.assertEqual(qn.next_step(REAL, p, REAL_DEFAULTS), {"action": "architect"})
+
+    def test_done_when_nothing_due(self):
+        p = ans("R1", "No", "A1", "x", "A2", "y", "A3", "Internal", "A4", "MVP", "A5", ["Web"], "A6", "1-3", "A7", "EU", "A8", "Cloud")
+        p["answers"].update(
+            {
+                "B1": {"value": "Monorepo", "source": "user"},
+                "B7": {"value": "No, ask me the questions", "source": "user"},
+                "B8": {"value": "5k", "source": "user"},
+                "B11": {"value": "No, ask me", "source": "user"},
+                "J1": {"value": "Free", "source": "user"},
+            }
+        )
+        self.assertEqual(qn.next_step(MINI, p, {}), {"done": True})
+
+
+class CliTest(unittest.TestCase):
+    def test_cli_prints_json(self):
+        out = subprocess.run(
+            [sys.executable, "-I", str(SCRIPTS / "questionnaire.py"), "next", "--profile", "/nonexistent/profile.yaml"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        data = json.loads(out.stdout)
+        self.assertIn("screen", data)
+        self.assertEqual(data["screen"]["questions"][0]["id"], "R1")
+
+    def test_next_stops_on_unquoted_yes_no(self):
+        # YAML 1.1 reads an unquoted Yes/No as true/false; `C1 = Yes` would then be false and
+        # the web-frontend questions would be skipped without a word. `next` must stop instead.
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "project-profile.yaml"
+            profile.write_text("answers:\n  C1: {value: Yes, source: user}\n", encoding="utf-8")
+            out = subprocess.run(
+                [sys.executable, "-I", str(SCRIPTS / "questionnaire.py"), "next", "--profile", str(profile)],
+                capture_output=True,
+                text=True,
+            )
+        self.assertEqual(out.returncode, 1)
+        self.assertEqual(out.stdout, "")
+        self.assertIn("C1", out.stderr)
+        self.assertIn('"Yes"', out.stderr)
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def check(profile):
+    return qn.check_profile(REAL, profile, REAL_DEFAULTS)
+
+
+def mention(problems, qid):
+    return [p for p in problems if qid in p]
+
+
+class CheckProfileTest(unittest.TestCase):
+    def test_good_profile_passes(self):
+        self.assertEqual(check(qn.load_yaml_file(FIXTURES / "profile-good.yaml")), [])
+
+    def test_free_text_value_fails_with_allowed_options(self):
+        problems = check(ans("D3", "Postgres"))
+        hit = mention(problems, "D3")
+        self.assertTrue(hit, problems)
+        self.assertIn("PostgreSQL", hit[0])
+
+    def test_default_on_no_default_id_fails(self):
+        p = {"answers": {"D1": {"value": "Go", "source": "default"}}}
+        self.assertTrue(mention(check(p), "D1"))
+
+    def test_default_on_i5_and_h8_fails(self):
+        p = {"answers": {"I5": {"value": "Linear", "source": "default"}, "H8": {"value": "2 human approvals", "source": "default"}}}
+        problems = check(p)
+        self.assertTrue(mention(problems, "I5"))
+        self.assertTrue(mention(problems, "H8"))
+
+    def test_default_on_other_ids_is_fine(self):
+        p = {"answers": {"D3": {"value": "PostgreSQL", "source": "default"}}}
+        self.assertEqual(check(p), [])
+
+    def test_approved_needs_who_and_when(self):
+        problems = check({"status": "approved", "answers": {}})
+        self.assertTrue(any("approved_by" in x for x in problems), problems)
+        self.assertTrue(any("approved_at" in x for x in problems), problems)
+        ok = check({"status": "approved", "approved_by": "Lee", "approved_at": "2026-12-24", "answers": {}})
+        self.assertFalse([x for x in ok if "approved_" in x], ok)
+
+    def test_bad_status_and_source_fail(self):
+        self.assertTrue(check({"status": "final", "answers": {}}))
+        self.assertTrue(mention(check({"answers": {"D3": {"value": "PostgreSQL", "source": "guess"}}}), "D3"))
+
+    def test_unknown_id_fails(self):
+        self.assertTrue(mention(check(ans("ZZ99", "x")), "ZZ99"))
+
+    def test_single_must_be_string_and_multi_must_be_list(self):
+        multi = next(q for q in REAL if q["type"] == "multi")
+        single = next(q for q in REAL if q["type"] == "single" and q["id"] != "B11")
+        self.assertTrue(mention(check(ans(single["id"], [single["options"][0]])), single["id"]))
+        self.assertTrue(mention(check(ans(multi["id"], multi["options"][0])), multi["id"]))
+        self.assertEqual(check(ans(multi["id"], [multi["options"][0]])), [])
+
+    def test_other_needs_text(self):
+        bad = {"answers": {"D3": {"value": "Other", "source": "user"}}}
+        good = {"answers": {"D3": {"value": "Other", "other": "CockroachDB", "source": "user"}}}
+        self.assertTrue(mention(check(bad), "D3"))
+        self.assertEqual(check(good), [])
+
+    def test_text_question_takes_any_nonempty_string(self):
+        self.assertEqual(check(ans("A1", "Acme portal")), [])
+        self.assertTrue(mention(check(ans("A1", "  ")), "A1"))
+
+    def test_b11_yes_needs_its_answers(self):
+        profile = ans("R1", "No, write them now (grill-me / to-prd)", "B11", "Yes, use the defaults")
+        problems = check(profile)
+        needed = [
+            q["id"]
+            for q in REAL
+            if q.get("b11_default")
+            and q["id"] not in ("I5", "H8", "I4")
+            and qn.evaluate(q.get("ask_if", "always"), qn.confirmed_answers(profile))
+        ]
+        self.assertTrue(needed)
+        for qid in needed:
+            self.assertTrue(mention(problems, qid), qid)
+        self.assertFalse(mention(problems, "I5"))
+        self.assertFalse(mention(problems, "H8"))
+        self.assertFalse(mention(problems, "I4"))  # no_default ids are asked, never required as B11 defaults
+
+    def test_b11_yes_passes_when_all_answered(self):
+        profile = ans("R1", "No, write them now (grill-me / to-prd)", "B11", "Yes, use the defaults")
+        for q in REAL:
+            if (
+                q.get("b11_default")
+                and q["id"] not in ("I5", "H8", "I4")
+                and qn.evaluate(q.get("ask_if", "always"), qn.confirmed_answers(profile))
+            ):
+                profile["answers"][q["id"]] = {"value": q["default"] if q["type"] != "multi" else [q["options"][0]], "source": "default"}
+        self.assertEqual([p for p in check(profile) if "B11" in p], [])
+
+    def test_unconfirmed_prd_b11_yes_does_not_require_house_defaults(self):
+        profile = ans("R1", "No, write them now (grill-me / to-prd)")
+        profile["answers"]["B11"] = {"value": "Yes, use the defaults", "source": "prd", "quote": "use the usual setup"}
+        self.assertFalse([x for x in check(profile) if "B11 is Yes" in x], check(profile))
+
+    def test_other_inside_a_multi_answer_with_text_passes(self):
+        multi = next(q for q in REAL if q["type"] == "multi" and q["id"] == "G1")
+        good = {"answers": {"G1": {"value": [multi["options"][0], "Other"], "other": "SOC 2", "source": "user"}}}
+        self.assertEqual(check(good), [])
+        bad = {"answers": {"G1": {"value": [multi["options"][0], "Other"], "source": "user"}}}
+        self.assertTrue(mention(check(bad), "G1"))
+
+
+def complete_profile():
+    """Every due question answered by the person (first option), walking the engine; B7 = No, B11 = No."""
+    profile = {"answers": {}, "extra_questions": [{"question": "q", "answer": "a", "prd_ref": "1"}]}
+    picks = {"B7": "No, ask me the questions", "B11": "No, ask me", "R1": "Yes, a PRD / requirement doc"}
+    for _ in range(300):
+        step = qn.next_step(REAL, profile, REAL_DEFAULTS)
+        if "done" in step:
+            return profile
+        for q in step["screen"]["questions"]:
+            value = picks.get(q["id"]) or (q["options"][0] if q["options"] else "text")
+            profile["answers"][q["id"]] = {"value": [value] if q["multi"] else value, "source": "user"}
+    raise AssertionError("walk did not finish")
+
+
+class ReadyCheckTest(unittest.TestCase):
+    def test_complete_profile_is_ready(self):
+        self.assertEqual(qn.check_profile(REAL, complete_profile(), REAL_DEFAULTS, ready=True), [])
+
+    def test_unconfirmed_prefill_is_not_ready(self):
+        profile = complete_profile()
+        profile["answers"]["A3"]["source"] = "prd"
+        profile["answers"]["A3"]["quote"] = "a web app"
+        problems = qn.check_profile(REAL, profile, REAL_DEFAULTS, ready=True)
+        self.assertIn("A3: PRD pre-fill not confirmed", problems)
+        self.assertEqual(qn.check_profile(REAL, profile, REAL_DEFAULTS), [])  # a draft may hold pre-fills
+        profile["answers"]["A3"]["confirmed"] = True
+        self.assertEqual(qn.check_profile(REAL, profile, REAL_DEFAULTS, ready=True), [])
+
+    def test_due_question_is_not_ready(self):
+        profile = complete_profile()
+        del profile["answers"]["A1"]
+        problems = qn.check_profile(REAL, profile, REAL_DEFAULTS, ready=True)
+        self.assertIn("A1: still to ask", problems)
+        self.assertEqual(qn.check_profile(REAL, profile, REAL_DEFAULTS), [])
+
+    def test_approved_status_applies_the_ready_rules(self):
+        profile = complete_profile()
+        profile.update({"status": "approved", "approved_by": "Lee", "approved_at": "2026-12-24"})
+        self.assertEqual(qn.check_profile(REAL, profile, REAL_DEFAULTS), [])
+        del profile["answers"]["A1"]
+        profile["answers"]["A3"]["source"] = "prd"
+        problems = qn.check_profile(REAL, profile, REAL_DEFAULTS)
+        self.assertIn("A1: still to ask", problems)
+        self.assertIn("A3: PRD pre-fill not confirmed", problems)
+
+
+class SummaryTest(unittest.TestCase):
+    def test_summary_groups_by_source_and_lists_not_asked(self):
+        profile = {
+            "answers": {
+                "A1": {"value": "Acme portal", "source": "user"},
+                "D3": {"value": "PostgreSQL", "source": "architect"},
+                "R1": {"value": "No, write them now (grill-me / to-prd)", "source": "prd", "confirmed": True},
+                "I5": {"value": "Linear", "source": "default"},
+            }
+        }
+        s = qn.summary(REAL, profile, REAL_DEFAULTS)
+        self.assertEqual(set(s), {"you", "prd", "architect", "default", "not_asked", "unanswered_due"})
+        self.assertEqual([e["id"] for e in s["you"]], ["A1"])
+        self.assertEqual(s["you"][0]["value"], "Acme portal")
+        self.assertIn("question", s["you"][0])
+        self.assertEqual([e["id"] for e in s["architect"]], ["D3"])
+        self.assertEqual([e["id"] for e in s["prd"]], ["R1"])
+        self.assertEqual([e["id"] for e in s["default"]], ["I5"])
+        never = [q["id"] for q in REAL if q.get("ask_if") == "never"]
+        self.assertEqual([e["id"] for e in s["not_asked"]], never)
+        self.assertTrue(s["unanswered_due"])
+        self.assertNotIn("A1", s["unanswered_due"])
+
+    def test_not_asked_value_falls_back_to_default_then_house_unasked(self):
+        s = qn.summary(REAL, {}, REAL_DEFAULTS)
+        by_id = {e["id"]: e["value"] for e in s["not_asked"]}
+        for q in REAL:
+            if q.get("ask_if") != "never":
+                continue
+            expected = q.get("default") or REAL_DEFAULTS["unasked"].get(q["id"])
+            self.assertEqual(by_id[q["id"]], expected, q["id"])
+
+    def test_not_asked_prefers_profile_value(self):
+        qid = next(q["id"] for q in REAL if q.get("ask_if") == "never")
+        s = qn.summary(REAL, ans(qid, "custom"), REAL_DEFAULTS)
+        self.assertEqual({e["id"]: e["value"] for e in s["not_asked"]}[qid], "custom")
+
+
+class CheckSummaryCliTest(unittest.TestCase):
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, "-I", str(SCRIPTS / "questionnaire.py"), *args], capture_output=True, text=True)
+
+    def test_check_good_exits_zero(self):
+        r = self.run_cli("check", "--profile", str(FIXTURES / "profile-good.yaml"))
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
+    def test_check_bad_exits_one_and_prints_problems(self):
+        r = self.run_cli("check", "--profile", str(FIXTURES / "profile-bad.yaml"))
+        self.assertEqual(r.returncode, 1)
+        for qid in ("D3", "D1", "ZZ99", "approved_by"):
+            self.assertIn(qid, r.stdout)
+
+    def test_check_ready_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "project-profile.yaml"
+            profile = complete_profile()
+            path.write_text(yaml.safe_dump(profile), encoding="utf-8")
+            self.assertEqual(self.run_cli("check", "--ready", "--profile", str(path)).returncode, 0)
+            del profile["answers"]["A1"]
+            path.write_text(yaml.safe_dump(profile), encoding="utf-8")
+            r = self.run_cli("check", "--ready", "--profile", str(path))
+            self.assertEqual((r.returncode, r.stdout), (1, "A1: still to ask\n"))
+            self.assertEqual(self.run_cli("check", "--profile", str(path)).returncode, 0)
+
+    def test_summary_prints_none_for_a_missing_value(self):
+        text = qn.format_summary(
+            {
+                "you": [{"id": "A1", "question": "Project name", "value": None}],
+                "prd": [],
+                "architect": [],
+                "default": [],
+                "not_asked": [],
+                "unanswered_due": [],
+            }
+        )
+        self.assertIn("A1 Project name: (none)", text)
+        self.assertNotIn("None", text)
+
+    def test_summary_text_and_json(self):
+        good = str(FIXTURES / "profile-good.yaml")
+        r = self.run_cli("summary", "--profile", good)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for head in ("You", "From the PRD", "From the architect", "House defaults", "Defaults, not asked"):
+            self.assertIn(head, r.stdout)
+        j = json.loads(self.run_cli("summary", "--profile", good, "--json").stdout)
+        self.assertEqual([e["id"] for e in j["architect"]], ["D1", "D3"])
+
+
+if __name__ == "__main__":
+    unittest.main()

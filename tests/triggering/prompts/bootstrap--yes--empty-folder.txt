@@ -1,0 +1,1 @@
+I just made an empty folder for a new client project and started Claude here. The PRD is in docs/requirements/prd.md and the estimate sheet is in docs/estimation/. Set up the new project: run the questionnaire with me.

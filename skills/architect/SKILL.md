@@ -7,6 +7,8 @@ description: Use when a new project with no code yet needs its architecture, lan
 
 Turn requirements and expected load into **one** proposed architecture. The person accepts it, edits a part, asks for another, or discards it. Accept writes answers into `project-profile.yaml`, so the bootstrap does not ask those questions again.
 
+**Bootstrap run**: this skill was invoked by `buildstrata:bootstrap`, which says so when it hands over. Steps 1 and 8 note what differs; everything else is the same.
+
 No language or framework is the default. The stack is chosen by a visible comparison against this project's needs. Decide the main building blocks only; folders, tables and classes belong to feature specs.
 
 ## Files this skill uses
@@ -34,7 +36,8 @@ No language or framework is the default. The stack is chosen by a visible compar
 
 Read `project-profile.yaml` if present, then the PRD (R2, `docs/requirements/`, or a file the person names) and the estimate (R6, `docs/estimation/`).
 
-- Answers with source `user` or `prd` are fixed; design around them.
+- Answers with source `user`, and `prd` answers with `confirmed: true`, are fixed; design around them.
+- Any other `prd` answer is PRD evidence to weigh, not a fixed answer. When you depart from one, say so in that choice's ADR Consequences. After Accept in a bootstrap run, bootstrap rewrites them; you do not.
 - Answers with source `architect` already present: show them as the current proposal and go to Step 6.
 - No PRD: ask in plain text for two or three lines on what the product does and for whom.
 
@@ -117,9 +120,13 @@ Write the three outputs described in `references/output.md`: `project-profile.ya
 
 ## Step 8: Offer house defaults (B11)
 
-Ask B11 with "Yes, use the defaults" first, marked (Recommended). On Yes, write the `b11` block from `house-defaults.yaml` with source `default`, fitted by its `b11_fitting` rules. Never write I5 or H8.
+| Run | Do |
+|---|---|
+| Bootstrap run, proposal discarded | Skip this step: `buildstrata:bootstrap` asks B11 itself |
+| Bootstrap run, after Accept | Ask B11 with "Yes, use the defaults" first, marked (Recommended). Save the answer in `answers` with `source: user`. Do not write the `b11` block: bootstrap writes it when its questionnaire is done |
+| Standalone | Ask B11 with "Yes, use the defaults" first, marked (Recommended). On Yes, write the `b11` block from `house-defaults.yaml` with source `default`, fitted by its `b11_fitting` rules. Never write I5 or H8 |
 
-Finish with: files written; how many questions the architecture and the house defaults answered; what is still assumed; that the tech lead approves the profile. In a bootstrap run, hand back to the questionnaire, which skips every id now in `answers`.
+Finish with: files written; how many questions the architecture and the house defaults (not in a bootstrap run) answered; what is still assumed; that the tech lead approves the profile. In a bootstrap run, hand back to the questionnaire, which skips every id now in `answers`.
 
 ## Common mistakes
 

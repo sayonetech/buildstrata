@@ -1,0 +1,25 @@
+status: draft
+approved_by: null
+approved_at: null
+answers:
+  R1:
+    value: "No, write them now (grill-me / to-prd)"
+    source: user
+  A1:
+    value: "Acme portal"
+    source: user
+  D1:
+    value: "Go"
+    source: architect
+  D3:
+    value: "PostgreSQL"
+    source: architect
+  I5:
+    value: "Linear"
+    source: user
+  H8:
+    value: "2 human approvals"
+    source: user
+  B11:
+    value: "No, ask me"
+    source: user
