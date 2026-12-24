@@ -531,6 +531,22 @@ answers:
   H4:
     value: Critical paths + features Claude tested in the browser
     source: default
+  D16:
+    value: RFC 9457 problem details with an error code and request id
+    source: default
+  K1:
+    value:
+    - API reference (OpenAPI + Scalar / Redoc)
+    - Technical handover guide
+    - Glossary (GLOSSARY.md)
+    - Architecture decisions (ADRs)
+    - Runbooks (deploy, rollback, incidents)
+    - Release notes
+    - CHANGELOG
+    source: default
+  M6:
+    value: Stop and ask for a revised estimate before planning the changed work
+    source: default
 extra_questions:
 - question: (PRD 4.4 Offline staff booking) Staff must see and book appointments during a clinic power or network cut. How should the staff dashboard behave offline?
   answer: Cached day view plus bookings queued on the device and synced later

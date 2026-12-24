@@ -11,7 +11,9 @@ Template layout under `templates/`:
     common/**              into every repo
     kind/<kind>/**         into the repo root, or into `apps/<kind>/` of a `kind: apps` repo (one per part)
     adr/*.md.tmpl          into `docs/adr/` of every repo, only when the workspace has no `docs/adr/*.md` of its own;
-                           when it has, those files are copied once instead (the architect's decisions, not skeletons)
+                           when it has, those files are copied once instead (the architect's decisions, not skeletons).
+                           Each skeleton renders only when I6 is "ADRs in repo" or "Both" and the answer it records is set,
+                           so with I6 = "Confluence / Notion" no skeleton is written (copied workspace ADRs are not gated).
     a file name ending in `.tmpl` loses the suffix; a template with text that renders empty is skipped;
     a template that is empty to begin with (a `.gitkeep`) is written as an empty file.
 
@@ -34,6 +36,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path, PurePosixPath
 
 HERE = Path(__file__).resolve().parent
@@ -47,6 +50,7 @@ DEFAULT_ROOT = HERE.parents[2]
 KINDS = ("backend", "web", "mobile", "infra")
 PROFILE_HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
 MANIFEST = ".buildstrata/manifest.json"
+SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 PROSE = re.compile(
     r"(?P<open><!-- buildstrata:prose (?P<slot>[^\s:]+): (?P<brief>[^\n]*?) -->)"
@@ -131,6 +135,21 @@ def repo_path_problems(repos) -> list[str]:
     return problems
 
 
+def project_problems(project) -> list[str]:
+    """The slug names folders and goes into recipe lines, so it is strictly [a-z0-9-]; the name may not hold control characters."""
+    if not isinstance(project, dict):
+        return ["project: the profile has no `project` with a name and a slug"]
+    problems = []
+    slug, name = project.get("slug"), project.get("name")
+    if not isinstance(slug, str) or not SLUG.fullmatch(slug):
+        problems.append(f"project.slug: {slug!r} must be lower-case letters and digits joined by single hyphens (like `my-app`)")
+    if not isinstance(name, str) or not name.strip():
+        problems.append("project.name: is missing")
+    elif any(unicodedata.category(c) == "Cc" for c in name):
+        problems.append("project.name: must not contain control characters or line breaks")
+    return problems
+
+
 def validate(profile, root: Path) -> list[str]:
     if not isinstance(profile, dict) or not profile:
         return ["profile: empty or not a mapping"]
@@ -144,7 +163,7 @@ def validate(profile, root: Path) -> list[str]:
     )
     if problems:
         return problems
-    return repo_path_problems(profile.get("repos"))
+    return project_problems(profile.get("project")) + repo_path_problems(profile.get("repos"))
 
 
 # ---- templates --------------------------------------------------------------------------------------------

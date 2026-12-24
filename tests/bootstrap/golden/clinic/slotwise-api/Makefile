@@ -1,11 +1,14 @@
-# SlotWise: common tasks. `make setup` is the one command a new teammate runs.
+# slotwise: common tasks. `make setup` is the one command a new teammate runs.
+# Nothing free-text from the profile may appear in a recipe line (only the validated slug).
 .PHONY: setup
 
 setup:
-	@echo "Setting up SlotWise"
+	@echo "Setting up slotwise"
 	@# TODO: stack setup. Add the install command for this repo's dependencies and tools here.
 	lefthook install
-	@path=$$(claude plugin list --json 2>/dev/null | python3 -c 'import json,sys; print(next((p["installPath"] for p in json.load(sys.stdin) if p.get("id") == "buildstrata@buildstrata"), ""))' 2>/dev/null); \
+	@# The shape of `claude plugin list --json` (a list of objects with `id` and `installPath`) was checked on Claude Code 2.1.333.
+	@# The plugins reference does not document it, so if it changes the lookup finds nothing and the fallback below prints the install commands.
+	@path=$$(claude plugin list --json 2>/dev/null | python3 -c 'import json,sys; print(next((p["installPath"] for p in json.load(sys.stdin) if p.get("id") == "buildstrata@buildstrata" and p.get("installPath")), ""))' 2>/dev/null); \
 	if [ -n "$$path" ] && [ -f "$$path/skills/install/scripts/install.py" ]; then \
 		python3 "$$path/skills/install/scripts/install.py" --profile project-profile.yaml || echo "The Buildstrata install reported problems (see above). Setup carries on."; \
 	else \

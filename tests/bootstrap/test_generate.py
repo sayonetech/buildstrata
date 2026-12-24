@@ -76,6 +76,29 @@ class GenerateTest(unittest.TestCase):
         self.assertTrue(any("A3" in p for p in cm.exception.problems), cm.exception.problems)
         self.assertEqual([p.name for p in self.ws.iterdir() if p.is_dir()], ["docs"])
 
+    def test_refuses_unsafe_project_slug(self):
+        for bad in ("Bad Slug", "a--b", "-a", "a-", "a/b", "a;b", "A", "a\nb", "", "../x", "$(x)"):
+            with self.subTest(slug=bad):
+                self.edit(lambda d, bad=bad: d["project"].update(slug=bad))
+                with self.assertRaises(generate.GenerateError) as cm:
+                    self.run_gen()
+                self.assertTrue(any("slug" in p for p in cm.exception.problems), cm.exception.problems)
+                self.assertEqual([p.name for p in self.ws.iterdir() if p.is_dir()], ["docs"])
+
+    def test_refuses_control_characters_in_project_name(self):
+        for bad in ("Slot\nWise", "Slot\x1b[31mWise", "Slot\rWise", "Slot\x00Wise", "Slot\x7fWise"):
+            with self.subTest(name=bad):
+                self.edit(lambda d, bad=bad: d["project"].update(name=bad))
+                with self.assertRaises(generate.GenerateError) as cm:
+                    self.run_gen()
+                self.assertTrue(any("project.name" in p for p in cm.exception.problems), cm.exception.problems)
+                self.assertEqual([p.name for p in self.ws.iterdir() if p.is_dir()], ["docs"])
+
+    def test_accepts_a_plain_slug_and_a_name_with_punctuation(self):
+        self.edit(lambda d: d["project"].update(name='Café & Co\'s "Orders" 2', slug="cafe-orders-2"))
+        self.run_gen()
+        self.assertTrue(self.repo().is_dir())
+
     def test_refuses_repo_path_outside_out(self):
         for bad in ("../x", "/abs/x", ".git", "a/.git/b", "a/../../x", ".GIT", "a/.Git/b", ".git.", ".git ", "git~1", "a/GIT~1"):
             with self.subTest(path=bad):
@@ -492,15 +515,51 @@ class RealTemplatesTest(unittest.TestCase):
         self.run_gen()
         self.assertEqual((self.ws / "slotwise-api/docs/adr/0001-x.md").read_text(), "edited\n")
 
-    def test_k1_documents_only_when_chosen(self):
+    def test_k1_documents_follow_the_k1_answer(self):
+        self.run_gen()  # the fixture holds K1's house default
+        api = self.ws / "slotwise-api"
+        for rel in ("GLOSSARY.md", "CHANGELOG.md", "docs/release-notes.md", "docs/api-reference.md"):
+            self.assertTrue((api / rel).is_file(), rel)
+        self.assertFalse((api / "docs" / "user-manual.md").exists())
+        shutil.rmtree(api)
+        self.edit(lambda d: d["answers"]["K1"].update(value=["Glossary (GLOSSARY.md)"]))
+        self.run_gen()
+        self.assertTrue((api / "GLOSSARY.md").is_file())
+        for rel in ("CHANGELOG.md", "docs/release-notes.md", "docs/api-reference.md"):
+            self.assertFalse((api / rel).exists(), rel)
+
+    def test_k1_unanswered_writes_no_stubs(self):
+        self.edit(lambda d: d["answers"].pop("K1"))
         self.run_gen()
         self.assertFalse((self.ws / "slotwise-api" / "GLOSSARY.md").exists())
-        shutil.rmtree(self.ws / "slotwise-api")
-        self.edit(lambda d: d["answers"].update(K1={"value": ["Glossary (GLOSSARY.md)", "CHANGELOG"], "source": "user"}))
+
+    def test_m6_rule_prints_the_answer_and_vanishes_without_it(self):
+        m6 = yaml.safe_load((ROOT / "data" / "questionnaire.yaml").read_text())
+        text = next(q for s in m6["sections"] for q in s["questions"] if q["id"] == "M6")["options"][0]
         self.run_gen()
-        self.assertTrue((self.ws / "slotwise-api" / "GLOSSARY.md").is_file())
-        self.assertTrue((self.ws / "slotwise-api" / "CHANGELOG.md").is_file())
-        self.assertFalse((self.ws / "slotwise-api" / "docs" / "release-notes.md").exists())
+        self.assertIn(text, (self.ws / "slotwise-api" / "CLAUDE.md").read_text())
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.edit(lambda d: d["answers"].pop("M6"))
+        self.run_gen()
+        self.assertNotIn("revised estimate", (self.ws / "slotwise-api" / "CLAUDE.md").read_text())
+
+    def test_makefile_holds_no_free_text_from_the_profile(self):
+        self.edit(lambda d: d["project"].update(name="Bob's $(touch pwned) `whoami` clinic"))
+        self.run_gen()
+        make = (self.ws / "slotwise-api" / "Makefile").read_text()
+        for bad in ("Bob", "pwned", "whoami"):
+            self.assertNotIn(bad, make)
+        self.assertIn("slotwise", make)  # the slug is allowed: it is validated to [a-z0-9-]
+
+    def test_hook_wording_only_with_lefthook(self):
+        self.run_gen()
+        for f in ("CLAUDE.md", "CONTRIBUTING.md"):
+            self.assertIn("git hooks", (self.ws / "slotwise-api" / f).read_text(), f)
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.edit(lambda d: d["answers"]["I9"].update(value="None"))
+        self.run_gen()
+        for f in ("CLAUDE.md", "CONTRIBUTING.md"):
+            self.assertNotIn("git hooks", (self.ws / "slotwise-api" / f).read_text(), f)
 
     def test_non_v1_ci_and_hook_choices_get_a_todo_note(self):
         self.run_gen()

@@ -41,7 +41,7 @@ The whole project, across its repos (every repo carries this file):
 
 ## Commands
 
-- `make setup`: first-time setup of this repo (tools, git hooks, Buildstrata plugins).
+- `make setup`: first-time setup of this repo (tools,{{#if I9 = Lefthook}} git hooks,{{/if}} Buildstrata plugins).
 - Every command people need (run, test, lint, build) goes into the `Makefile` and into this list. Claude can only run what is written down.
 
 ## How we work
@@ -64,7 +64,9 @@ The whole project, across its repos (every repo carries this file):
 {{#if I5 set}}
 - Tracker: {{I5}}. Put the requirement ID in every issue and PR.
 {{/if}}
-- When requirements change: stop and ask for a revised estimate before planning the changed work. Log the change in `docs/estimation/changes.md`.
+{{#if M6 set}}
+- Rule for changed requirements: {{M6}}. Log the change in `docs/estimation/changes.md`.
+{{/if}}
 - `project-profile.yaml` records the answers this repo was generated from. Do not edit the copy here; change the workspace copy and re-run bootstrap.
 
 {{#if J7 = Thin}}
