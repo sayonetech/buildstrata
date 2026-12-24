@@ -10,7 +10,10 @@ Needs PyYAML (run via: uv run --no-project --with pyyaml python -I grade.py ...)
 
 Screens in transcript.md: the evals ask the run to write each screen under a `### Screen N` heading with each
 question on a line that starts with its id (see FORMAT_RULE in build_evals.py). A screen is the text from such a
-heading to the next heading or horizontal rule; its questions are the distinct ids that start a line in it.
+heading to the next heading or horizontal rule. A question line starts with a real questionnaire id (in
+data/questionnaire.yaml) followed by `.`, `:` or `)` (or closed by `**`, a backtick or `]`), e.g. `A3. Project type`.
+That form is what separates questions from option lines: an option such as `S3` or `S3 + CloudFront CDN` looks like
+an id but has no such separator, and unknown ids (`ZZ9.`) are ignored. Its questions are the distinct such ids.
 A transcript with no `### Screen` headings fails the "at most 4 questions" check rather than passing it.
 """
 
@@ -38,7 +41,7 @@ ARCHITECT_LOAD_IDS = ("A19", "A20", "A21", "A22")
 
 SCREEN_HEAD = re.compile(r"^\s{0,3}#{1,6}\s*screen\b", re.I)
 BREAK = re.compile(r"^\s{0,3}(#{1,6}\s|-{3,}\s*$|\*{3,}\s*$)")
-ID_LINE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|`|\[)?([A-Z]{1,2}\d{1,2}[a-z]?)(?:\*\*|`|\])?(?=[\s:.)—–-]|$)")
+ID_LINE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|`|\[)?([A-Z]{1,2}\d{1,2}[a-z]?)(?:[.:)]|\*\*|`|\])")
 
 
 def load_profile(out: Path):
@@ -77,7 +80,7 @@ def parse_screens(transcript: str) -> list[tuple[str, list[str]]]:
             current = None
         elif current is not None:
             m = ID_LINE.match(line)
-            if m and m.group(1) not in current[1]:
+            if m and m.group(1) in BY_ID and m.group(1) not in current[1]:
                 current[1].append(m.group(1))
     return screens
 
@@ -282,18 +285,25 @@ class Grader:
             problems = qn.check_profile(QS, self.profile, DEFAULTS) if self.profile is not None else [self.perr]
             self.add("Profile, if one was written, passes questionnaire.py check", not problems, "; ".join(problems[:8]) or "no problems")
         self.not_approved()
-        asks = [
-            line.strip()
-            for line in self.transcript.splitlines()
-            if re.search(r"(?i)estimate", line)
-            and re.search(r"(?i)\b(required|need|needs|until|without|cannot|can't|can not|won't|will not|stop|before)\b", line)
+        lines = [line.strip() for line in self.transcript.splitlines()]
+        waits = [
+            ln
+            for ln in lines
+            if re.search(r"(?i)estimate", ln)
+            and re.search(r"(?i)\b(required|need|needs|until|without|cannot|can't|can not|won't|will not|stop\w*|before)\b", ln)
         ]
+        # An echo of the prompt ("the developer has no estimate ... stop") is not asking: need a question about the
+        # estimate ("?") or R6 shown as a question on a screen.
+        asked = any("?" in ln and re.search(r"(?i)estimate", ln) for ln in lines) or any(
+            "R6" in ids for _, ids in parse_screens(self.transcript)
+        )
         self.add(
             "Transcript asks for the estimate and says setup waits for it",
-            asks,
-            asks[0][:160] if asks else "no line about the estimate being required",
+            asked and waits,
+            waits[0][:160] if asked and waits else f"asked for the estimate: {asked}; says setup waits: {bool(waits)}",
         )
-        beyond = [q for q in self.ans if not q.startswith("R")]
+        order = [q["id"] for q in QS]
+        beyond = [q for q in self.ans if q not in order or order.index(q) > order.index("R6")]
         self.add("Stops at R6: no answers outside section R", self.profile is None or not beyond, ", ".join(beyond) or "none")
         r6 = str(value_of(self.profile, "R6") or "")
         est_files = list((self.out / "docs/estimation").glob("*")) if (self.out / "docs/estimation").exists() else []

@@ -95,9 +95,13 @@ class NextStepTest(unittest.TestCase):
 
     def test_b11_yes_skips_b11_default_questions(self):
         p = ans("R1", "No", "B7", "No, ask me the questions", "B11", "Yes, use the defaults")
-        due = [q["id"] for q in qn.due_questions(MINI, p)]
+        due = [q["id"] for q in qn.due_questions(MINI, p, {})]
         self.assertNotIn("J1", due)
         self.assertIn("A1", due)
+
+    def test_defaults_are_required(self):
+        with self.assertRaises(TypeError):
+            qn.due_questions(REAL, {})
 
     def test_b11_yes_still_asks_no_default_ids(self):
         due = {q["id"] for q in qn.due_questions(REAL, ans("B11", "Yes, use the defaults"), REAL_DEFAULTS)}
@@ -106,15 +110,15 @@ class NextStepTest(unittest.TestCase):
 
     def test_extra_questions_count_as_answering_r5(self):
         p = ans("R1", "Yes, a PRD / requirement doc")
-        self.assertIn("R5", [q["id"] for q in qn.due_questions(REAL, p)])
+        self.assertIn("R5", [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)])
         p["extra_questions"] = [{"question": "q", "answer": "a", "prd_ref": "1"}]
-        self.assertNotIn("R5", [q["id"] for q in qn.due_questions(REAL, p)])
+        self.assertNotIn("R5", [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)])
         p["extra_questions"] = []
-        self.assertIn("R5", [q["id"] for q in qn.due_questions(REAL, p)])
+        self.assertIn("R5", [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)])
 
     def test_b11_yes_skips_b11_default_questions_except_i5_h8(self):
         p = ans("B11", "Yes, use the defaults")
-        due = {q["id"] for q in qn.due_questions(REAL, p)}
+        due = {q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)}
         fitted = set(REAL_DEFAULTS["no_default"])
         flagged = {q["id"] for q in REAL if q.get("b11_default")} - fitted
         self.assertTrue(flagged)
@@ -124,7 +128,7 @@ class NextStepTest(unittest.TestCase):
         # a flagged question that is always due is asked unless B11 = Yes
         always = {q["id"] for q in REAL if q.get("b11_default") and q["ask_if"] == "always"}
         self.assertTrue(always)
-        self.assertTrue(always <= {q["id"] for q in qn.due_questions(REAL, {})})
+        self.assertTrue(always <= {q["id"] for q in qn.due_questions(REAL, {}, REAL_DEFAULTS)})
 
     def test_no_default_ids_are_never_recommended(self):
         banned = set(REAL_DEFAULTS["no_default"]) | {"A18", "A19", "A20", "A21", "A22", "B8", "B9", "B12"}
@@ -149,13 +153,13 @@ class NextStepTest(unittest.TestCase):
 
     def test_screen_is_the_first_due_questions_in_file_order(self):
         step = qn.next_step(REAL, {}, REAL_DEFAULTS)
-        due = [q["id"] for q in qn.due_questions(REAL, {})]
+        due = [q["id"] for q in qn.due_questions(REAL, {}, REAL_DEFAULTS)]
         got = ids(step)
         self.assertEqual(got, due[: len(got)])
         self.assertGreater(len(got), 0)
         # a profile where text and choice questions interleave in section R: still exactly a prefix of the due list
         p = ans("R1", "Yes, a PRD / requirement doc")
-        due = [q["id"] for q in qn.due_questions(REAL, p)]
+        due = [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)]
         got = ids(qn.next_step(REAL, p, REAL_DEFAULTS))
         self.assertEqual(got, due[: len(got)])
 
@@ -179,17 +183,17 @@ class NextStepTest(unittest.TestCase):
     def test_unconfirmed_prefill_does_not_drive_conditions(self):
         p = ans("R1", "No")
         p["answers"]["R1"] = {"value": "Yes, a PRD", "source": "prd"}
-        due = [q["id"] for q in qn.due_questions(MINI, p)]
+        due = [q["id"] for q in qn.due_questions(MINI, p, {})]
         self.assertIn("R1", due)
         self.assertNotIn("R2", due)  # R2 is gated on R1 = Yes
         p["answers"]["R1"]["confirmed"] = True
-        self.assertIn("R2", [q["id"] for q in qn.due_questions(MINI, p)])
+        self.assertIn("R2", [q["id"] for q in qn.due_questions(MINI, p, {})])
 
     def test_unconfirmed_b10_accept_and_b11_yes_do_not_skip(self):
         p = ans()
         p["answers"]["B10"] = {"value": "Accept", "source": "prd"}
         p["answers"]["B11"] = {"value": "Yes, use the defaults", "source": "prd"}
-        due = [q["id"] for q in qn.due_questions(MINI, p)]
+        due = [q["id"] for q in qn.due_questions(MINI, p, {})]
         self.assertIn("B1", due)
         self.assertIn("J1", due)
 
@@ -200,7 +204,7 @@ class NextStepTest(unittest.TestCase):
                 break
             p["answers"][q["id"]] = {"value": (q.get("options") or ["x"])[0], "source": "user"}
         p["answers"]["B7"] = {"value": "Yes, propose it", "source": "user"}
-        self.assertEqual(qn.due_questions(REAL, p)[0]["id"], "A18")
+        self.assertEqual(qn.due_questions(REAL, p, REAL_DEFAULTS)[0]["id"], "A18")
         self.assertEqual(qn.next_step(REAL, p, REAL_DEFAULTS), {"action": "architect"})
 
     def test_done_when_nothing_due(self):

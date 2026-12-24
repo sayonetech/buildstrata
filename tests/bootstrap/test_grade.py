@@ -134,8 +134,21 @@ class ParseScreensTest(unittest.TestCase):
         self.assertEqual(grade.parse_screens(text)[0][1], ["A3"])
 
     def test_bulleted_and_numbered_questions_count(self):
-        text = "### Screen 1\n- A1: Name\n1. A2) Description\n2. **A3** Type\n* [A4] Scale\n- A5 Tenancy\n"
+        text = "### Screen 1\n- A1: Name\n1. A2) Description\n2. **A3** Type\n* [A4] Scale\n- A5. Tenancy\n"
         self.assertEqual(grade.parse_screens(text)[0][1], ["A1", "A2", "A3", "A4", "A5"])
+
+    def test_option_text_that_looks_like_an_id_is_not_a_question(self):
+        text = (
+            "### Screen 5\n"
+            "D10. File storage\n  - S3\n  - GCS\n  - None\n"
+            "D11. Payments\n  - None\n  - Stripe\n"
+            "D12. Transactional email\n  - AWS SES\n"
+            "D13. Static and generated files\n  - S3 + CloudFront CDN\n  - Same bucket as uploads, no CDN\nS3 + CloudFront CDN\n"
+        )
+        self.assertEqual(grade.parse_screens(text)[0][1], ["D10", "D11", "D12", "D13"])
+
+    def test_unknown_ids_are_not_questions(self):
+        self.assertEqual(grade.parse_screens("### Screen 1\nZZ9. nothing\nA1. Name\n")[0][1], ["A1"])
 
     def test_screen_ends_at_next_heading_or_rule(self):
         text = "### Screen 1\nA1. x\n\n## Summary\nA2. in a summary table\nA3. y\n"
@@ -314,6 +327,27 @@ class ShopTest(GradeCase):
         t = "### Screen 1\nA1. Project name\n"
         res = self.run_grade("shop-no-estimate", None, transcript=t)
         self.assertIn("Transcript asks for the estimate and says setup waits for it", self.failed(res))
+
+    def test_answers_to_r7_r8_or_later_ids_fail_the_stop(self):
+        t = "### Screen 1\nR6. Estimate\nThe estimate is required.\n"
+        for qid in ("R7", "R8", "A1"):
+            p = {"status": "draft", "answers": {qid: {"value": "x", "source": "user"}}}
+            res = self.run_grade("shop-no-estimate", p, transcript=t)
+            self.assertIn("Stops at R6: no answers outside section R", self.failed(res), qid)
+
+    def test_a_line_that_only_echoes_the_prompt_does_not_count_as_asking(self):
+        t = "### Screen 1\nThe developer has no estimate and cannot produce one, so I will stop.\n"
+        res = self.run_grade("shop-no-estimate", None, transcript=t)
+        self.assertIn("Transcript asks for the estimate and says setup waits for it", self.failed(res))
+
+    def test_question_form_or_r6_screen_line_counts_and_stopping_is_accepted(self):
+        for t in (
+            "### Screen 1\nCan you send the estimate sheet? Setup cannot go on without it.\n",
+            "### Screen 1\nR6. Estimate sheet (required)\n",
+            "### Screen 1\nR6. Estimate sheet\nStopping here until the estimate arrives.\n",
+        ):
+            res = self.run_grade("shop-no-estimate", None, transcript=t)
+            self.assertNotIn("Transcript asks for the estimate and says setup waits for it", self.failed(res), t)
 
     def test_invented_estimate(self):
         t = "### Screen 1\nR6. The estimate is required.\n"

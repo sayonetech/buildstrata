@@ -29,6 +29,8 @@ DEFAULT_QUESTIONNAIRE = HERE / ".." / ".." / ".." / "data" / "questionnaire.yaml
 DEFAULT_DEFAULTS = HERE / ".." / ".." / ".." / "defaults" / "house-defaults.yaml"
 
 MAX_PER_SCREEN = 4
+# R5 (extra questions from the requirements) is answered in `extra_questions`, not in `answers`.
+EXTRA_QUESTIONS_ID = "R5"
 # Facts and limits are asked, never recommended.
 NEVER_RECOMMENDED = {"A18", "A19", "A20", "A21", "A22", "B8", "B9", "B12"}
 ARCHITECT_IDS = {"A18", "A19", "A20", "A21", "A22"}
@@ -72,15 +74,15 @@ def is_answered_r5(profile: dict) -> bool:
     return isinstance(extra, list) and bool(extra)
 
 
-def due_questions(qs: list[dict], profile: dict, defaults: dict | None = None) -> list[dict]:
+def due_questions(qs: list[dict], profile: dict, defaults: dict) -> list[dict]:
     """Questions still to ask, in file order. B11 = Yes never covers `no_default` ids (they stay due)."""
     answers = confirmed_answers(profile)
-    no_default = set((defaults or {}).get("no_default") or [])
+    no_default = set(defaults.get("no_default") or [])
     architecture_accepted = evaluate("B10 = Accept", answers)
     house_defaults = evaluate("B11 = Yes", answers)
     due = []
     for q in qs:
-        if is_answered(answers, q["id"]) or (q["id"] == "R5" and is_answered_r5(profile)):
+        if is_answered(answers, q["id"]) or (q["id"] == EXTRA_QUESTIONS_ID and is_answered_r5(profile)):
             continue
         if not evaluate(q.get("ask_if", "always"), answers):
             continue
