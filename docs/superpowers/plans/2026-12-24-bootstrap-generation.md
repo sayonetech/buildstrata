@@ -167,6 +167,27 @@ Steps (per the spec's "Generation" and re-run rules):
 - [ ] **Step 4:** run the tests. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(bootstrap): CI, pre-commit and GitHub templates`.
 
+### Task 5b: Engineering-practice files (requirements 12, 16, 18)
+
+Only files that need no stack and no new tool choice. Renovate and Lefthook are named in the requirements; everything else listed under "Later" needs a stack pack or a `decide` ADR first.
+
+**Files:**
+- Create in `templates/common/`:
+  - `CODEOWNERS.tmpl` (I10; owners as a placeholder line to fill, since no question asks for names);
+  - `.editorconfig` (I11);
+  - `renovate.json.tmpl` (I12: grouped weekly; patch updates merge automatically when CI is green; only when I12 says Renovate);
+  - `docs/runbooks/incident.md.tmpl` and `docs/runbooks/postmortem-template.md.tmpl` (K6);
+  - `docs/handover.md.tmpl` (A13 != "Our own product": who owns code, cloud, store accounts, domains, DNS and SSL, from A14 and A16, and the support period from A17).
+- Modify: `templates/common/CLAUDE.md.tmpl`: one line each for the AI data policy (G9), the platform's rules pointer (A12 when not standalone), and the definition of done (H11).
+- Modify: `README.md` of the plugin (requirement 12): what to have ready (PRD, prototype, API handoff, estimate), what bootstrap generates, and how to re-run or update a project.
+- Test: golden tree update; `test_handover_only_for_client_projects`; `test_renovate_json_parses`.
+
+- [ ] **Step 1:** write the failing tests.
+- [ ] **Step 2:** write the templates and the README section.
+- [ ] **Step 3:** update the golden tree and read it.
+- [ ] **Step 4:** run the tests and `scripts/check.sh`. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(bootstrap): engineering-practice files`.
+
 ### Task 6: The 7 project skills
 
 **Files:**
@@ -215,3 +236,17 @@ Steps (per the spec's "Generation" and re-run rules):
 - [ ] **Step 4:** run `skill-reviewer` on `skills/bootstrap/` and `skills/architect/`, then `scripts/check.sh`, `tests/run.sh` and `claude plugin validate .`.
 - [ ] **Step 5: Commit** `feat(bootstrap): generate, install and finish steps`.
 - [ ] **Step 6: Final review and PR.** Run the final whole-branch review, push `feat/bootstrap-generation`, and open the PR (template filled honestly, with before/after scores). Never merge.
+
+## Later (not in this PR, recorded so nothing is lost)
+
+| Requirement | Why not now | Goes to |
+|---|---|---|
+| Dockerfile, `.tool-versions` (mise), `.env.example`, seed command (F16) | Depend on the stack | Stack packs |
+| Local stand-ins in `docker-compose.yml` (requirement 6) | Which images to use is a tool choice | `decide`, then stack packs |
+| Licence gate and SBOM in CI (G6) | Which scanner is a tool choice | `decide`, then CI template |
+| Performance budgets in CI (H10) | Need a running app | Stack packs |
+| Cloud cost budget and alerts (F15) | Infrastructure code | Infra stack pack |
+| Branch protection (I10) | Needs the repo on GitHub | The optional "create on GitHub" step, later |
+| PM report schedule (M) | Needs the `report` skill | Group 3 |
+| CLAUDE.md kept current after each feature | Needs the `archive` skill | Group 2 |
+| API contract and handoff (workflow step 2c) | Tools and cross-repo spec location open | `decide` (after this PR), then `api-contract` in group 2 |
