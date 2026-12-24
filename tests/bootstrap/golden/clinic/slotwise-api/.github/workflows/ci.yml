@@ -27,7 +27,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install
         run: |
-          uv sync
+          uv sync --locked
       - name: Lint
         run: |
           uv run ruff check --extend-exclude .claude
@@ -46,7 +46,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install
         run: |
-          uv sync
+          uv sync --locked
       - name: Type check
         run: |
           uv run mypy .
@@ -61,7 +61,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install
         run: |
-          uv sync
+          uv sync --locked
       - name: Unit tests
         run: |
           uv run pytest

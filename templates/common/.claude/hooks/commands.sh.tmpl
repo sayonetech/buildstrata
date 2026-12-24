@@ -5,7 +5,12 @@
 {{#if pack.id set}}
 # From the {{pack.id}} stack pack. The Makefile has the same commands.
 {{else}}
+{{#if pack.parts set}}
+# This repo holds {{pack.parts}}: repo-level commands are not set for a repo with several apps.
+# Each app's commands and conventions are under apps/<kind>/ (see its docs/stack-conventions.md).
+{{else}}
 # TODO: set these when the stack is chosen (the stack pack names the formatter, linter and test runner).
+{{/if}}
 {{/if}}
 {{#if pack.format set}}
 FORMAT_CMD="{{pack.format}}"

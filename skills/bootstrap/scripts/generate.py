@@ -21,7 +21,8 @@ Template layout under `templates/`:
     stack-packs/<id>/files/**  (beside `templates/`, not in it) with our layer, for a backend or web part whose stack
                            has a pack: the repo root, or `apps/<kind>/`. The stack is the repo's `stack`, or for an apps
                            repo D2 (backend part) and C2 (web part). A pack's own files see its `{{pack.<name>}}` values;
-                           the other templates see them in a backend or web repo, never in a `kind: apps` repo.
+                           the other templates see them in a backend or web repo. A `kind: apps` repo's shared templates see
+                           only `{{pack.parts}}`, the apps that have a pack.
     a file name ending in `.tmpl` loses the suffix; a template with text that renders empty is skipped;
     a template that is empty to begin with (a `.gitkeep`) is written as an empty file.
     Generated files get mode 0o755 when they start with `#!` and 0o644 otherwise, whatever the template's mode.
@@ -264,7 +265,14 @@ def plan_repo(
         folders.append((templates / "adr", "docs/adr/"))
     served = packs_of(repo, profile, packs or {})
     # Root templates of an apps repo get no `pack.*`: they run from the repo root, a pack's project is in apps/<kind>/.
-    repo_values = pack_values(served[0][0]) if served and repo["kind"] != "apps" else None
+    # Such a repo gets only `pack.parts`, so those templates can say where each app's commands are.
+    repo_values = None
+    if served and repo["kind"] != "apps":
+        repo_values = pack_values(served[0][0])
+    elif served:
+        answers = confirmed_answers(profile)
+        parts_text = (f"{p.rstrip('/')} ({answers[STACK_QUESTION[p.split('/')[1]]]['value']})" for _, p in served)
+        repo_values = {"pack.parts": ", ".join(parts_text)}
     folders = [(base, prefix, templates, "", repo_values) for base, prefix in folders]
     # A pack's files are our layer too, so they share the collision check below: the same path from a pack and
     # from a template is a bug in one of the two, and neither may silently win.

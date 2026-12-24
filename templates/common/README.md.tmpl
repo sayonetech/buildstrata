@@ -22,6 +22,15 @@ No `package.json` here yet means the project generator was not run: create the a
 {{/if}}
 
 {{/if}}
+{{#if pack.parts set}}
+## Apps
+
+This repo holds {{pack.parts}}. Note that repo-level commands are not set for a repo with several apps: each app's commands and conventions are under `apps/<kind>/` (see its `docs/stack-conventions.md`).
+{{#if J1 = Standard}}
+The Standard allowlist is empty here, so Claude asks before it runs tests or a linter.
+{{/if}}
+
+{{/if}}
 ## How we build a feature
 
 Every feature follows the same steps. Each step is a Superpowers skill; start it by describing the work to Claude, or type `/` and its name. The Buildstrata skills named under a step join it when they are installed.
@@ -59,7 +68,7 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 ## Licence
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
-{{#if pack.id set}}
+{{#if pack.id set or pack.parts set}}
 {{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None}}
 
 ## Not generated yet
@@ -78,7 +87,7 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 {{#if I9 != Lefthook and I9 != None}}
 - TODO: git hooks for {{I9}} are not generated. Add format, lint and secret-scan hooks by hand.
 {{/if}}
-{{#if pack.id set}}
+{{#if pack.id set or pack.parts set}}
 {{else}}
 {{#if J1 = Standard}}
 - The Standard allowlist in `.claude/settings.json` is empty for now: a stack pack adds `make test` and `make lint` targets and allows them; until then Claude asks before it runs the tests or the linter, as with Conservative.

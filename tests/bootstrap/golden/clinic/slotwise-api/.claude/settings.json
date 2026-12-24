@@ -5,7 +5,15 @@
     "ask": [
       "Bash(git push *)",
       "Edit(./.claude/hooks/**)",
-      "Edit(./.claude/settings*.json)"
+      "Edit(./.claude/settings*.json)",
+      "Edit(./GNUmakefile)",
+      "Edit(./makefile)",
+      "Edit(./Makefile)",
+      "Edit(./pyproject.toml)",
+      "Edit(./conftest.py)",
+      "Edit(./pytest.ini)",
+      "Edit(./ruff.toml)",
+      "Edit(./lefthook.yml)"
     ],
     "deny": [
       "Read(.env)",

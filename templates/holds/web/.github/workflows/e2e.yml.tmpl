@@ -27,7 +27,11 @@ jobs:
 {{#if pack.id set}}
           MESSAGE: "not set for this stack: the {{pack.id}} pack has no E2E test, add one here"
 {{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{C2|esc}} yet"
+{{/if}}
 {{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2

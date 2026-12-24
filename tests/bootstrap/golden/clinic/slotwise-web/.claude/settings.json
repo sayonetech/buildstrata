@@ -5,7 +5,14 @@
     "ask": [
       "Bash(git push *)",
       "Edit(./.claude/hooks/**)",
-      "Edit(./.claude/settings*.json)"
+      "Edit(./.claude/settings*.json)",
+      "Edit(./GNUmakefile)",
+      "Edit(./makefile)",
+      "Edit(./Makefile)",
+      "Edit(./package.json)",
+      "Edit(./eslint.config.mjs)",
+      "Edit(./vitest.config.ts)",
+      "Edit(./lefthook.yml)"
     ],
     "deny": [
       "Read(.env)",

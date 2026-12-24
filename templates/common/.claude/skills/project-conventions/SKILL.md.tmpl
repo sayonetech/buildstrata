@@ -20,7 +20,11 @@ This repo holds the {{repo.stack|esc}} part of {{project.name}}. `CLAUDE.md` has
 {{#if pack.id set}}
 - Source and test folders, the health check and the stack's commands: `docs/stack-conventions.md`.
 {{else}}
+{{#if pack.parts set}}
+- This repo holds {{pack.parts}}: repo-level commands are not set for a repo with several apps. Each app's commands, source and test folders are under `apps/<kind>/` (see its `docs/stack-conventions.md`).
+{{else}}
 - Source and test folders: no stack pack sets them yet. Follow the layout already in the repo; the first feature that sets one records it here.
+{{/if}}
 {{/if}}
 - Never commit secrets, real personal data or files that can be rebuilt.
 

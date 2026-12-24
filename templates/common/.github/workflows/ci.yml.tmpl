@@ -44,7 +44,7 @@ jobs:
 {{#if pack.install set}}
       - name: Install
         run: |
-          {{pack.install}}
+          {{pack.install}}{{#if pack.toolchain = python-uv}} --locked{{/if}}
 {{/if}}
       - name: Lint
         run: |
@@ -61,7 +61,11 @@ jobs:
 {{#if pack.id set}}
           MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
 {{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
 {{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
@@ -94,7 +98,7 @@ jobs:
 {{#if pack.install set}}
       - name: Install
         run: |
-          {{pack.install}}
+          {{pack.install}}{{#if pack.toolchain = python-uv}} --locked{{/if}}
 {{/if}}
       - name: Type check
         run: |
@@ -117,7 +121,7 @@ jobs:
 {{#if pack.install set}}
       - name: Install
         run: |
-          {{pack.install}}
+          {{pack.install}}{{#if pack.toolchain = python-uv}} --locked{{/if}}
 {{/if}}
       - name: Type check (next build checks the types)
         run: |
@@ -128,7 +132,11 @@ jobs:
 {{#if pack.id set}}
           MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
 {{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
 {{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
@@ -162,7 +170,7 @@ jobs:
 {{#if pack.install set}}
       - name: Install
         run: |
-          {{pack.install}}
+          {{pack.install}}{{#if pack.toolchain = python-uv}} --locked{{/if}}
 {{/if}}
       - name: Unit tests
         run: |
@@ -173,7 +181,11 @@ jobs:
 {{#if pack.id set}}
           MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
 {{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
 {{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
@@ -194,7 +206,11 @@ jobs:
 {{#if pack.id set}}
           MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
 {{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
 {{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
@@ -219,7 +235,11 @@ jobs:
 {{#if pack.id set}}
           MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
 {{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
 {{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
@@ -244,7 +264,11 @@ jobs:
 {{#if pack.id set}}
           MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
 {{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
 {{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
@@ -265,7 +289,11 @@ jobs:
 {{#if pack.id set}}
           MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
 {{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
 {{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
