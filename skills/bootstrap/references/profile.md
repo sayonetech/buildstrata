@@ -65,7 +65,7 @@ For every key in the `b11` block of `../../defaults/house-defaults.yaml` whose q
 
 - skip I5, H8 and every `no_default` id (today I4): they are asked, never defaulted;
 - skip ids already answered by the person, the PRD or the architect, and ids holding an unconfirmed pre-fill (step 4 of Pre-fills settles those);
-- write `{value: <default>, source: default}`, fitted by the `b11_fitting` rules.
+- write `{value: <default>, source: default}` under `answers` (never a top-level `b11:` key), fitted by the `b11_fitting` rules.
 
 Applying the fitting rules:
 
@@ -85,6 +85,13 @@ Every value written must be an option of its question: run `questionnaire.py che
 - `status: approved`, `approved_by` (the name the person types; offer `git config user.name` as the suggestion), `approved_at` (now, ISO 8601 UTC).
 - `project: {name: <A1 value>, slug: <slug>}`. Slug: A1 lower-cased, accents reduced to plain ASCII letters, every run of other characters turned into one `-`, no `-` at either end ("SlotWise" gives `slotwise`, "Café Orders 2" gives `cafe-orders-2`). If that leaves nothing (A1 has no Latin letters or digits), ask the person for the slug.
 - `repos`, from B2 and the gates: "Single repo (monorepo)" gives one repo `<slug>` with `apps/<kind>` folders; "Multi-repo (FE, BE, mobile, infra)" gives one repo per part present: backend `<slug>-api`, web `<slug>-web` if C1 = "Yes", mobile `<slug>-mobile` if E1 = "Yes", infra `<slug>-infra` if F1 is not "Manual (console)"; "Hybrid (apps monorepo + separate infra)" gives one apps repo `<slug>` plus `<slug>-infra`, the infra repo only if F1 is not "Manual (console)". `stack` is the option text that names the part's stack (D2, C2, E2, F1); the single apps repo of a monorepo or hybrid has `kind: apps` and a `stack` of those options joined with " + ", in the order backend, web, mobile. Write `repos` into the draft before the summary (SKILL.md Step 7.2), which shows each repo's absolute path; names and paths the person changes there are kept, also when a changed gate means deriving the list again.
-- In the workspace's `docs/adr/`, every ADR whose status line says `Proposed` (`Status: Proposed`, `**Status:** Proposed`, or `Proposed` under a `## Status` heading) gets `Accepted` instead. Nothing else in the ADR changes.
+- In the workspace's `docs/adr/` (not `docs/adr/superseded/`), an ADR whose status line says `Proposed` (`Status: Proposed`, `**Status:** Proposed`, or `Proposed` under a `## Status` heading) gets `Accepted` instead only when every answer its Decision records still has `source: architect` (architecture style B1, stack D1/D2, database D3, hosting F1-F3, others by the ids they name). An ADR whose answer the person replaced stays `Proposed`; name it in the approval message. Nothing else in the ADR changes.
 
 "Not yet: save the draft" changes nothing: `status` stays `draft`.
+
+## Set-aside proposal files (Step 7.3)
+
+When B7 changes to "No, ask me the questions" after an accepted proposal, its files describe a design the profile no longer holds. List them: every `docs/adr/*.md` (the README index too) and `docs/architecture.md` or `docs/architecture-proposal.md`. Ask the set-aside question (`references/asking.md`):
+
+- **Set them aside**: `git mv` (or move, when the workspace is not a repo) each file into `docs/adr/superseded/`, keeping its name. Never delete one. The generator copies only `docs/adr/*.md`, so set-aside files reach no repo, and with none left it writes ADR skeletons from the person's answers.
+- **Keep them as they are**: leave them. At approval only the ADRs the profile still holds turn `Accepted` (Approval, above); the generator copies every file in `docs/adr/` into each repo, `Proposed` ones too.

@@ -42,17 +42,18 @@ Up to 10 questions Claude writes from the PRD (SKILL.md, Step 4). Ask them in th
 
 ## The skill's own screens
 
-Four questions are the skill's, not the questionnaire's: three here, and the GitHub question in `generation.md`. Ask them with exactly this text and these options; they are design-neutral, so mark no option, never "(Recommended)". Each is a screen of its own.
+Five questions are the skill's, not the questionnaire's: four here, and the GitHub question in `generation.md`. Ask them with exactly this text and these options; they are design-neutral, so mark no option, never "(Recommended)". Each is a screen of its own.
 
 | When | Question (exact) | Options (exact) |
 |---|---|---|
 | SKILL.md Step 7.3, after the summary | `Change anything before approval?` | `No changes`; `Change an answer` |
+| Step 7.3, B7 changed to "No" and the proposal's files exist | `Set aside the discarded proposal's architecture and ADR files?` | `Set them aside in docs/adr/superseded/`; `Keep them as they are` |
 | SKILL.md Step 8 | `Approve this profile and generate the repos?` | `Approve and generate (I am the tech lead)`; `Not yet: save the draft` |
 | Step 8, after "Approve" | `Who is approving (suggestion: your git config user.name)?` | none: plain text |
 
 "Change an answer": ask which answer in plain text, then show that question's own screen.
 
-The fourth, after generation in Step 11, follows the same rules: the GitHub question in `generation.md` (Then offer GitHub).
+The fifth, after generation in Step 11, follows the same rules: the GitHub question in `generation.md` (Then offer GitHub).
 
 In a transcript they have no id: the question line is the exact text (it ends in `?`), the options are indented below it, and nothing else on that screen ends in `?`:
 

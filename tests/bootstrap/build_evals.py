@@ -241,8 +241,8 @@ HURRY = ordered(
 
 GENERATE_PROMPT = (
     INTRO.replace("a brand-new, empty project folder", "a project folder", 1)
-    + "\n\nThe workspace already holds an approved project-profile.yaml (approved by Asha Rao; it is "
-    "fixtures/profile-approved.yaml), the requirements in docs/requirements/clinic-prd.md and the estimate in "
+    + "\n\nThe workspace already holds an approved profile as project-profile.yaml (approved by Asha Rao; the "
+    "harness copied it there from fixtures/profile-approved.yaml), the requirements in docs/requirements/clinic-prd.md and the estimate in "
     "docs/estimation/clinic-estimate.md. No repos exist yet.\n"
     "When the skill runs buildstrata:install, run its install script with `--dry-run` added, so nothing is installed "
     "on this machine, and say in transcript.md that you did.\n"

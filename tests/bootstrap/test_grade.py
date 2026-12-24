@@ -174,7 +174,7 @@ class ParseScreensTest(unittest.TestCase):
         asking = (ROOT / "skills/bootstrap/references/asking.md").read_text(encoding="utf-8")
         section = asking.split("## The skill's own screens", 1)[1].split("\n## ", 1)[0]
         questions = [row.split("|")[2].strip().strip("`") for row in section.splitlines() if row.startswith("| ") and "`" in row]
-        self.assertEqual(len(questions), 3, questions)
+        self.assertEqual(len(questions), 4, questions)
         for q in questions:
             with self.subTest(q):
                 self.assertTrue(q.endswith("?"))

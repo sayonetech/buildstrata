@@ -15,7 +15,7 @@ Run the technical questionnaire for a new project, get the profile approved, the
 | `../../defaults/house-defaults.yaml` | `b11`, `b11_fitting`, `no_default`, `unasked`: the only source of defaults |
 | `scripts/questionnaire.py` | The engine: `next`, `check` (`--ready` adds the approval rules), `summary`. Decides what is due; never writes the profile |
 | `references/asking.md` | How to show a screen: marks, more than 4 options, text questions, follow-ups, the skill's own screens, the transcript form |
-| `references/profile.md` | The profile format: sources, the pre-fill lifecycle, follow-ups, the B11 block and J3, approval fields |
+| `references/profile.md` | The profile format: sources, the pre-fill lifecycle, follow-ups, the B11 block and J3, approval fields, set-aside proposal files |
 | `scripts/generate.py`, `references/generation.md` | Steps 9-11: generating the repos, prose slots, the first commit, re-runs, install, the finish message |
 
 Run the engine by its full path from the workspace (the folder bootstrap started in):
@@ -78,14 +78,14 @@ Whatever B11 says, write every question whose `ask_if` is `never` ("Default, not
 
 1. Settle the pre-fills still unconfirmed (`references/profile.md`, Pre-fills, step 4).
 2. Write `repos` into the profile, derived as `references/profile.md` (Approval) says. Run `summary` and show it as it prints, plus the follow-ups and open questions. Its repos list gives each repo's absolute path, so the person sees where the files will land.
-3. Ask whether to change anything, with the change question in `references/asking.md` (The skill's own screens). A change is asked as that question's screen and saved with `source: user`. A repo name or path change is written into `repos`. A changed gate: run the loop again, then step 1 on the affected pre-fills, derive `repos` again keeping the person's names, then show the summary again. A change to B7 or B10: delete the B10 answer and run the loop; with B7 = "Yes, propose it" the engine hands back to the architect (Step 5), which shows its current proposal. With B7 = "No, ask me the questions", answers with `source: architect` stop counting (the engine leaves them out) and come back as normal questions; replace each with the person's answer.
+3. Ask whether to change anything, with the change question in `references/asking.md` (The skill's own screens). A change is asked as that question's screen and saved with `source: user`. A repo name or path change is written into `repos`. A changed gate: run the loop again, then step 1 on the affected pre-fills, derive `repos` again keeping the person's names, then show the summary again. A change to B7 or B10: delete the B10 answer and run the loop; with B7 = "Yes, propose it" the engine hands back to the architect (Step 5), which shows its current proposal. With B7 = "No, ask me the questions", answers with `source: architect` stop counting (the engine leaves them out) and come back as normal questions; replace each with the person's answer. The proposal's files stay in the workspace: list each `docs/adr/*.md` and `docs/architecture.md` (or `docs/architecture-proposal.md`) and ask whether to set them aside (`references/asking.md`). Set aside moves them into `docs/adr/superseded/`, which the generator never copies; never delete them (`references/profile.md`, Set-aside proposal files).
 4. Run `check --ready`. It must print nothing and exit 0 before the approval question. Fix every line it prints (settle a pre-fill, ask what is still due) and run it again.
 
 ## Step 8: Approval
 
 Ask the approval question exactly as `references/asking.md` (The skill's own screens) gives it: "Approve this profile and generate the repos?" with "Approve and generate (I am the tech lead)" and "Not yet: save the draft". Mark neither option.
 
-**Approve**: ask the approver-name question (`references/asking.md`). Write `status`, `approved_by`, `approved_at` and `project`, keep `repos` as shown, and turn the architect's ADRs from `Proposed` to `Accepted` (`references/profile.md`, Approval). Run `check` once more: with `status: approved` it applies the `--ready` rules too. Say how many answers came from the person, the PRD, the architect and the house defaults, then go to Step 9.
+**Approve**: ask the approver-name question (`references/asking.md`). Write `status`, `approved_by`, `approved_at` and `project`, keep `repos` as shown, and turn from `Proposed` to `Accepted` only the architect's ADRs whose decisions the profile still holds with `source: architect` (`references/profile.md`, Approval). Run `check` once more: with `status: approved` it applies the `--ready` rules too. Say how many answers came from the person, the PRD, the architect and the house defaults, then go to Step 9.
 
 **Not yet**: keep `status: draft` and stop; running bootstrap again comes back to the summary.
 

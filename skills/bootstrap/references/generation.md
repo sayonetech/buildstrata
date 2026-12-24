@@ -57,7 +57,7 @@ The report says what happened to each file. Tell the person what to do with each
 
 Never delete a stale file or a `.buildstrata-new` file, and never overwrite a kept file.
 
-Requirements are copied into each repo on the first run only, and so are the workspace ADRs: the repos move their requirements between folders, and a second copy would undo that. A requirement or ADR added to the workspace later needs a manual copy into each repo, at the same path under `docs/`.
+Requirements are copied into each repo on the first run only, and so are the workspace ADRs (only `docs/adr/*.md`; files set aside in `docs/adr/superseded/` are never copied, and when no ADR is left the repos get ADR skeletons, `Accepted` with the approval day): the repos move their requirements between folders, and a second copy would undo that. A requirement or ADR added to the workspace later needs a manual copy into each repo, at the same path under `docs/`.
 
 ## Step 10: Install
 
