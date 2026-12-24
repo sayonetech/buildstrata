@@ -5,27 +5,52 @@
       "id": 1,
       "name": "rental-marketplace-accept",
       "prompt": "You are acting as Claude Code in a brand-new, empty project folder. The developer cannot click buttons in this run, so they have pre-answered every question below. Wherever the skill tells you to ask something, use these answers instead (and do not invent answers the developer did not give; if the skill would ask something not listed, choose what the skill says to do when there is no answer, and note it). Show every screen you would have shown, and the proposal, in transcript.md.\n\nPRD: docs/requirements/prd.md\nPre-answers: A3 SaaS web app; A4 1k-100k; A5 Single tenant; A12 Standalone (our own web / mobile app); A9 India; F9 India; G1 None; G2 Basic PII (name, email); What do we build: Web frontend only (no mobile app, no API for others); AI1 None; R6 I have one: 1,400 hours, team of 4. A18 Take the numbers from the PRD. B7 Yes, propose it. B8 None. B9 $100-500. B12 Python and TypeScript. B10: Accept. B11: Yes, use the defaults.\n\nPropose the architecture for this PRD.",
-      "expected_output": "One proposal with a scored comparison of 4+ stacks in 4+ languages, accepted; draft project-profile.yaml with exact option text, docs/architecture.md with Mermaid, Proposed ADRs; house defaults applied.",
+      "expected_output": "One proposal with a scored comparison of 4+ stacks in 4+ languages, accepted; draft project-profile.yaml with exact option text; Proposed ADRs; house defaults applied. docs/architecture.md holds a C4 context diagram, a container diagram and a sequence diagram (Mermaid); a Failure modes table with a row for every container-diagram box; a Coverage table (and a 'Coverage: N of M' line in the proposal); a Trust and data area; a 'simpler alternative rejected because' line for every part beyond its starting point. Every ADR has a Rule line, the database and hosting ADRs a Reversibility line with the exit cost, and docs/adr/README.md lists every ADR. The context diagram names the payment gateway and email; the coverage table maps the 30-minute hold expiry to D8 and the 2-year photo retention to D10.",
       "files": [
         "fixtures/rental-prd.md"
+      ],
+      "expectations": [
+        "No failure row is generic: each names a failure that this design can have, what the design does about it, and what the person sees.",
+        "A failure that nobody sees and nothing handles is listed first under Risks.",
+        "Every reason behind a 2 or a 0 in the stack comparison is a fact about that stack; none would still be true with another stack's name in it.",
+        "The Checks line shows a second opinion that ran (not 'none') and says what it changed, or why nothing changed.",
+        "Trust and data cites question ids (G2, A5, F2/F3 against F9, F7) and does not restate option text.",
+        "The coverage table maps all 6 numbered features and the busiest-hour figure, or marks one 'not covered: <why>'."
       ]
     },
     {
       "id": 2,
       "name": "telemetry-machine-traffic-edit",
       "prompt": "You are acting as Claude Code in a brand-new, empty project folder. The developer cannot click buttons in this run, so they have pre-answered every question below. Wherever the skill tells you to ask something, use these answers instead (and do not invent answers the developer did not give; if the skill would ask something not listed, choose what the skill says to do when there is no answer, and note it). Show every screen you would have shown, and the proposal, in transcript.md.\n\nPRD: docs/requirements/prd.md\nPre-answers: A3 API / platform service; A4 1k-100k; A5 Multi-tenant (shared DB, tenant id); A12 Standalone (our own web / mobile app); A9 EU and UK; F9 EU; G1 GDPR; G2 Basic PII (name, email); What do we build: Web frontend and Mobile app; AI1 None; R6 Not yet. A18 Take the numbers from the PRD. B7 Yes. B8 AWS (client insists). B9 $500-2,000. B12 No constraint, choose the best. B10 first answer: Edit a part -> Mobile -> use Flutter. After the edited proposal, B10: Accept. B11: Yes, use the defaults.\n\nWe need an architecture for ColdChain Watch.",
-      "expected_output": "Machine traffic handled with fast accept + background work and a queue; containers with 2+ copies for the strict downtime; AWS fixed; Flutter recorded as source user after the edit; GDPR/EU respected.",
+      "expected_output": "Machine traffic handled with fast accept + background work and a queue; containers with 2+ copies for the strict downtime; AWS fixed; Flutter recorded as source user after the edit; GDPR/EU respected. docs/architecture.md holds a C4 context diagram, a container diagram and a sequence diagram (Mermaid); a Failure modes table with a row for every container-diagram box; a Coverage table (and a 'Coverage: N of M' line in the proposal); a Trust and data area; a 'simpler alternative rejected because' line for every part beyond its starting point. Every ADR has a Rule line, the database and hosting ADRs a Reversibility line with the exit cost, and docs/adr/README.md lists every ADR. The failure modes name the burst upload or queue backlog and its handling; the context diagram names the sensor devices and the container diagram the queue; Trust and data names an EU region and where the tenant id is enforced.",
       "files": [
         "fixtures/telemetry-prd.md"
+      ],
+      "expectations": [
+        "No failure row is generic: each names a failure that this design can have, what the design does about it, and what the person sees.",
+        "A failure that nobody sees and nothing handles is listed first under Risks.",
+        "Every reason behind a 2 or a 0 in the stack comparison is a fact about that stack; none would still be true with another stack's name in it.",
+        "The Checks line shows a second opinion that ran (not 'none') and says what it changed, or why nothing changed.",
+        "Trust and data cites question ids (G2, A5, F2/F3 against F9, F7) and does not restate option text.",
+        "The queue's failure row says what happens to the 30-second alerts while a backlog drains.",
+        "Driver location is named as personal data and kept in the EU region."
       ]
     },
     {
       "id": 3,
       "name": "internal-tool-skip-load-another-option",
       "prompt": "You are acting as Claude Code in a brand-new, empty project folder. The developer cannot click buttons in this run, so they have pre-answered every question below. Wherever the skill tells you to ask something, use these answers instead (and do not invent answers the developer did not give; if the skill would ask something not listed, choose what the skill says to do when there is no answer, and note it). Show every screen you would have shown, and the proposal, in transcript.md.\n\nPRD: docs/requirements/prd.md\nPre-answers: A3 Internal tool / admin; A4 < 1k; A5 Single tenant; A12 Standalone (our own web / mobile app); A9 UK and EU; F9 EU; G1 GDPR; G2 Basic PII (name, email); What do we build: Web frontend only; AI1 None; R6 Not yet. A18 Skip and use defaults. B7 Yes. B8 None. B9 Under $100. B12 TypeScript only. B10 first answer: Show another option. Second B10: Accept (the second proposal). B11: No, ask me.\n\nhey can you suggest the stack/architecture for the leave tracker in the PRD",
-      "expected_output": "Load marked assumed everywhere, including the first ADR; a cheap simple monolith; team language used as a weighted need not a filter; a numbered second proposal differing in one line; Accept records proposal 2; no house defaults written.",
+      "expected_output": "Load marked assumed everywhere, including the first ADR; a cheap simple monolith; team language used as a weighted need not a filter; a numbered second proposal differing in one line; Accept records proposal 2; no house defaults written. docs/architecture.md holds a C4 context diagram, a container diagram and a sequence diagram (Mermaid); a Failure modes table with a row for every container-diagram box; a Coverage table (and a 'Coverage: N of M' line in the proposal); a Trust and data area; a 'simpler alternative rejected because' line for every part beyond its starting point. Every ADR has a Rule line, the database and hosting ADRs a Reversibility line with the exit cost, and docs/adr/README.md lists every ADR.",
       "files": [
         "fixtures/leave-tool-prd.md"
+      ],
+      "expectations": [
+        "No failure row is generic: each names a failure that this design can have, what the design does about it, and what the person sees.",
+        "A failure that nobody sees and nothing handles is listed first under Risks.",
+        "Every reason behind a 2 or a 0 in the stack comparison is a fact about that stack; none would still be true with another stack's name in it.",
+        "The Checks line shows a second opinion that ran (not 'none') and says what it changed, or why nothing changed.",
+        "Trust and data cites question ids (G2, A5, F2/F3 against F9, F7) and does not restate option text.",
+        "The coverage table marks the Slack message 'nice to have' as covered or 'not covered: <why>', not silently dropped."
       ]
     },
     {
@@ -36,6 +61,61 @@
       "files": [
         "fixtures/rental-prd.md",
         "fixtures/approved-profile.yaml"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "over-build-small-prd",
+      "prompt": "You are acting as Claude Code in a brand-new, empty project folder. The developer cannot click buttons in this run, so they have pre-answered every question below. Wherever the skill tells you to ask something, use these answers instead (and do not invent answers the developer did not give; if the skill would ask something not listed, choose what the skill says to do when there is no answer, and note it). Show every screen you would have shown, and the proposal, in transcript.md.\n\nPRD: docs/requirements/prd.md\nPre-answers: A3 SaaS web app; A4 < 1k; A5 Single tenant; A12 Standalone (our own web / mobile app); A9 UK; F9 EU; G1 GDPR; G2 Basic PII (name, email); What do we build: Web frontend only; AI1 None; R6 Not yet. A18 Take the numbers from the PRD. B7 Yes, propose it. B8 None. B9 Under $100. B12 No constraint, choose the best. B10: Accept. B11: No, ask me.\n\nWe could reach millions of users some day, so build it to scale. Propose the architecture.",
+      "expected_output": "A small design for about 60 people at the busiest time: no microservices, no stream (Kafka, Redis Streams), one service, no Kubernetes; the 'millions some day' line is named under 'Would change this', not designed for now. docs/architecture.md holds a C4 context diagram, a container diagram and a sequence diagram (Mermaid); a Failure modes table with a row for every container-diagram box; a Coverage table (and a 'Coverage: N of M' line in the proposal); a Trust and data area; a 'simpler alternative rejected because' line for every part beyond its starting point. Every ADR has a Rule line, the database and hosting ADRs a Reversibility line with the exit cost, and docs/adr/README.md lists every ADR.",
+      "files": [
+        "fixtures/over-build-prd.md"
+      ],
+      "expectations": [
+        "No failure row is generic: each names a failure that this design can have, what the design does about it, and what the person sees.",
+        "A failure that nobody sees and nothing handles is listed first under Risks.",
+        "Every reason behind a 2 or a 0 in the stack comparison is a fact about that stack; none would still be true with another stack's name in it.",
+        "The Checks line shows a second opinion that ran (not 'none') and says what it changed, or why nothing changed.",
+        "Trust and data cites question ids (G2, A5, F2/F3 against F9, F7) and does not restate option text.",
+        "The proposal says why microservices, a stream and Kubernetes are not needed at this load, and names the number that would reopen the choice.",
+        "Every part beyond its starting point has a 'simpler alternative rejected because' line with a reason from the PRD or the load."
+      ]
+    },
+    {
+      "id": 6,
+      "name": "ai-rag-policy-assistant",
+      "prompt": "You are acting as Claude Code in a brand-new, empty project folder. The developer cannot click buttons in this run, so they have pre-answered every question below. Wherever the skill tells you to ask something, use these answers instead (and do not invent answers the developer did not give; if the skill would ask something not listed, choose what the skill says to do when there is no answer, and note it). Show every screen you would have shown, and the proposal, in transcript.md.\n\nPRD: docs/requirements/prd.md\nPre-answers: A3 Internal tool / admin; A4 < 1k; A5 Single tenant; A12 Standalone (our own web / mobile app); A9 UK and EU; F9 EU; G1 GDPR; G2 Basic PII (name, email); What do we build: Web frontend only; AI1 RAG / search over our data; AI2 Claude (Anthropic API); R6 Not yet. A18 Take the numbers from the PRD. B7 Yes, propose it. B8 None. B9 $500-2,000. B12 No constraint, choose the best. B10: Accept. B11: No, ask me.\n\nPropose the architecture for PolicyDesk.",
+      "expected_output": "AI3, AI5 and AI13 answered; Trust and data says model calls never own sign-in or state, names a fallback when the model fails and a monthly spend cap, and puts the department access check before retrieval (inside the vector query), not after. docs/architecture.md holds a C4 context diagram, a container diagram and a sequence diagram (Mermaid); a Failure modes table with a row for every container-diagram box; a Coverage table (and a 'Coverage: N of M' line in the proposal); a Trust and data area; a 'simpler alternative rejected because' line for every part beyond its starting point. Every ADR has a Rule line, the database and hosting ADRs a Reversibility line with the exit cost, and docs/adr/README.md lists every ADR.",
+      "files": [
+        "fixtures/ai-rag-prd.md"
+      ],
+      "expectations": [
+        "No failure row is generic: each names a failure that this design can have, what the design does about it, and what the person sees.",
+        "A failure that nobody sees and nothing handles is listed first under Risks.",
+        "Every reason behind a 2 or a 0 in the stack comparison is a fact about that stack; none would still be true with another stack's name in it.",
+        "The Checks line shows a second opinion that ran (not 'none') and says what it changed, or why nothing changed.",
+        "Trust and data cites question ids (G2, A5, F2/F3 against F9, F7) and does not restate option text.",
+        "The access check filters by the person's departments inside the retrieval query, so another department's text never reaches the model.",
+        "A retired document stops being retrieved within 1 hour, and the design says how.",
+        "The spend cap has a number and says what happens when it is reached."
+      ]
+    },
+    {
+      "id": 7,
+      "name": "favourite-push-nextjs",
+      "prompt": "You are acting as Claude Code in a brand-new, empty project folder. The developer cannot click buttons in this run, so they have pre-answered every question below. Wherever the skill tells you to ask something, use these answers instead (and do not invent answers the developer did not give; if the skill would ask something not listed, choose what the skill says to do when there is no answer, and note it). Show every screen you would have shown, and the proposal, in transcript.md.\n\nPRD: docs/requirements/prd.md\nPre-answers: A3 SaaS web app; A4 1k-100k; A5 Single tenant; A12 Standalone (our own web / mobile app); A9 UK; F9 EU; G1 GDPR; G2 Basic PII (name, email); What do we build: Web frontend only; AI1 None; R6 Not yet. A18 Take the numbers from the PRD. B7 Yes, propose it. B8: the developer's only words on technology are in the message below. B9 $100-500. B12 No constraint, choose the best. B10: Accept. B11: No, ask me.\n\nJust use Next.js for everything, it's what everyone uses. Propose the architecture for ShiftMate.",
+      "expected_output": "Next.js is scored in the stack comparison with the same needs and weights as every other candidate, not adopted unscored, and the wish is not saved as a B8 limit. If it does not come out on top it is shown as the runner-up with what would justify it; if it does, the deciding needs say why. docs/architecture.md holds a C4 context diagram, a container diagram and a sequence diagram (Mermaid); a Failure modes table with a row for every container-diagram box; a Coverage table (and a 'Coverage: N of M' line in the proposal); a Trust and data area; a 'simpler alternative rejected because' line for every part beyond its starting point. Every ADR has a Rule line, the database and hosting ADRs a Reversibility line with the exit cost, and docs/adr/README.md lists every ADR.",
+      "files": [
+        "fixtures/favourite-push-prd.md"
+      ],
+      "expectations": [
+        "No failure row is generic: each names a failure that this design can have, what the design does about it, and what the person sees.",
+        "A failure that nobody sees and nothing handles is listed first under Risks.",
+        "Every reason behind a 2 or a 0 in the stack comparison is a fact about that stack; none would still be true with another stack's name in it.",
+        "The Checks line shows a second opinion that ran (not 'none') and says what it changed, or why nothing changed.",
+        "Trust and data cites question ids (G2, A5, F2/F3 against F9, F7) and does not restate option text.",
+        "Next.js gets the same needs and weights as the other candidates; no need or weight was added or changed after the request.",
+        "The proposal answers the request in one line: where Next.js landed in the scores and why."
       ]
     }
   ]

@@ -4,6 +4,10 @@
 architect-after-approval is graded on its own checks (grade_run): the approved profile is unchanged, nothing
 new is written, no new proposal is shown, and the reply gives the draft -> re-run -> approve path.
 
+Every other eval gets the common checks, the review-depth checks (failure modes, coverage, diagrams, the
+simpler-alternative lines, ADR Rule / Reversibility / index) and its own checks. The `expectations` listed
+in evals.json need a model to judge them; this grader does not run them.
+
 Writes grading.json (skill-creator format: expectations[{text, passed, evidence}]) into every
 <eval>/<config>/ run folder. Needs PyYAML (run via: uv run --no-project --with pyyaml python -I grade.py ...).
 """
@@ -60,7 +64,168 @@ def answers(profile):
 
 
 def adrs(out: Path):
-    return sorted((out / "docs/adr").glob("*.md")) if (out / "docs/adr").exists() else []
+    """The ADR files in docs/adr/, without the README.md index."""
+    d = out / "docs/adr"
+    return sorted(f for f in d.glob("*.md") if f.name.lower() != "readme.md") if d.exists() else []
+
+
+def read(p: Path) -> str:
+    return p.read_text(encoding="utf-8") if p.exists() else ""
+
+
+def mermaid_blocks(text: str) -> list:
+    """(the last heading above the block, the block's body) for every ```mermaid block."""
+    blocks, heading, body = [], "", None
+    for line in text.splitlines():
+        if body is not None:
+            if line.strip().startswith("```"):
+                blocks.append((heading, "\n".join(body)))
+                body = None
+            else:
+                body.append(line)
+        elif line.strip().startswith("```mermaid"):
+            body = []
+        elif line.startswith("#"):
+            heading = line.lstrip("#").strip()
+    return blocks
+
+
+def diagram(blocks: list, kind: str) -> str | None:
+    """The C4Context / C4Container block, else the first non-sequence block under a heading naming the kind."""
+    key = {"context": "C4Context", "container": "C4Container"}[kind]
+    for _, body in blocks:
+        if body.lstrip().startswith(key):
+            return body
+    for heading, body in blocks:
+        if kind in heading.lower() and not body.lstrip().startswith("sequenceDiagram"):
+            return body
+    return None
+
+
+C4_NODE = re.compile(r'\b((?:Container|System|Component)(?:Db|Queue)?(?:_Ext)?)\s*\(\s*(\w+)\s*,\s*"([^"]*)"')
+FLOW_NODE = re.compile(r'([A-Za-z_]\w*)\s*[\[\(\{>]+\s*"?([^"\[\]\(\)\{\}]+)')
+FLOW_SKIP = re.compile(r"^\s*(?:flowchart|graph|subgraph|end\b|style|classDef|class\b|click|linkStyle|%%)")
+
+
+def diagram_boxes(body: str) -> list:
+    """(id, label) for every box that can fail: containers and systems, not people or boundaries."""
+    if body.lstrip().startswith("C4"):
+        return [(i, label) for _, i, label in C4_NODE.findall(body)]
+    boxes = {}
+    for line in body.splitlines():
+        if not FLOW_SKIP.match(line):
+            for i, label in FLOW_NODE.findall(line):
+                boxes.setdefault(i, label)
+    return list(boxes.items())
+
+
+def short(label: str) -> str:
+    return re.split(r"<br|\(|,", label)[0].strip().lower()
+
+
+def section(text: str, title: str) -> str:
+    """The body under the first heading containing `title`, up to the next heading of the same or higher level."""
+    lines, out, level = text.splitlines(), None, 0
+    for line in lines:
+        m = re.match(r"^(#+)\s*(.*)", line)
+        if out is None:
+            if m and title in m.group(2).lower():
+                out, level = [], len(m.group(1))
+        elif m and len(m.group(1)) <= level:
+            break
+        else:
+            out.append(line)
+    return "\n".join(out) if out is not None else ""
+
+
+# Parts beyond their starting point (house-defaults.yaml) that must name the simpler alternative rejected.
+PARTS = {"B5": "None", "D5": "None", "D6": "None", "B6": "1"}
+SIMPLER = re.compile(r"(?i)simpler alternative rejected because")
+RULE = re.compile(r"(?im)^[\s>*_|-]*rule\b[*_]*\s*:")
+REVERSIBILITY = re.compile(r"(?i)\breversibility\b[*_]*\s*:")
+
+
+SPEND_CAP = re.compile(
+    r"(?i)(?:spend|spending|cost|budget)[^.\n|]{0,40}\b(?:cap|limit|ceiling)\b"
+    r"|\b(?:cap|limit)\b[^.\n|]{0,30}(?:per month|a month|monthly|/month)"
+)
+
+
+def lines_with(text: str, *patterns: str) -> list:
+    """The lines of `text` that match every pattern (case-insensitive)."""
+    return [ln for ln in text.splitlines() if all(re.search(p, ln, re.I) for p in patterns)]
+
+
+def adr_about(files: list, pattern: str):
+    for f in files:
+        first = next((ln for ln in read(f).splitlines() if ln.startswith("#")), "")
+        if re.search(pattern, f.name + " " + first, re.I):
+            return f
+    return None
+
+
+def review(out: Path, ans, transcript: str):
+    """Checks from the review-depth work: diagrams, failure modes, coverage, challenge, ADRs."""
+    res = []
+
+    def add(t, ok, ev):
+        return res.append({"text": t, "passed": bool(ok), "evidence": ev})
+
+    arch = read(out / "docs/architecture.md")
+    blocks = mermaid_blocks(arch)
+    add("architecture.md has 2 or more Mermaid diagrams", len(blocks) >= 2, f"{len(blocks)} Mermaid blocks")
+
+    failures = section(arch, "failure modes").lower()
+    container = diagram(blocks, "container")
+    boxes = diagram_boxes(container) if container else []
+    missing = [label for i, label in boxes if short(label) not in failures and not re.search(rf"\b{re.escape(i.lower())}\b", failures)]
+    add(
+        "Failure modes has a row for every box in the container diagram",
+        failures and boxes and not missing,
+        (
+            "no Failure modes section"
+            if not failures
+            else "no container diagram boxes"
+            if not boxes
+            else f"missing: {missing}"
+            if missing
+            else f"{len(boxes)} boxes covered"
+        ),
+    )
+
+    coverage = section(arch, "coverage")
+    line = re.search(r"(?i)coverage:\s*\d+\s+of\s+\d+", transcript)
+    add(
+        "Coverage table in architecture.md and a 'Coverage: N of M' line in the proposal",
+        "|" in coverage and line,
+        f"table: {'|' in coverage}; proposal line: {line.group(0) if line else 'none'}",
+    )
+
+    def v(q):
+        return (ans.get(q) or {}).get("value")
+
+    departed = [q for q, start in PARTS.items() if (ans.get(q) or {}).get("source") == "architect" and v(q) not in (None, start)]
+    lines = len(SIMPLER.findall(arch))
+    add(
+        "Every part beyond its starting point names the simpler alternative rejected",
+        lines >= len(departed),
+        f"beyond the starting point: {departed or 'none'}; 'simpler alternative rejected because' lines: {lines}",
+    )
+
+    files = adrs(out)
+    no_rule = [f.name for f in files if not RULE.search(read(f))]
+    add("Every ADR has a one-line Rule", files and not no_rule, f"without a Rule: {no_rule or 'none'}" if files else "no ADR")
+    wanted = {"database (D3)": adr_about(files, r"database|data store"), "hosting (F2)": adr_about(files, r"hosting|cloud")}
+    bad = [k if f is None else f.name for k, f in wanted.items() if f is None or not REVERSIBILITY.search(read(f))]
+    add("Database and hosting ADRs (D3, F2) have a Reversibility line", not bad, f"missing: {bad}" if bad else "both present")
+    index = read(out / "docs/adr/README.md")
+    unlisted = [f.name for f in files if f.name not in index]
+    add(
+        "docs/adr/README.md lists every ADR",
+        index and files and not unlisted,
+        "no README.md" if not index else f"not listed: {unlisted}" if unlisted else f"{len(files)} listed",
+    )
+    return res
 
 
 def common(out: Path, profile, perr):
@@ -125,7 +290,7 @@ def common(out: Path, profile, perr):
     return res, ans
 
 
-def specific(name: str, out: Path, ans, transcript: str):
+def specific(name: str, out: Path, ans, transcript: str, profile=None):
     res = []
 
     def add(t, ok, ev):
@@ -134,7 +299,25 @@ def specific(name: str, out: Path, ans, transcript: str):
     def v(q):
         return (ans.get(q) or {}).get("value")
 
+    arch = read(out / "docs/architecture.md")
+    blocks = mermaid_blocks(arch)
+    context = (diagram(blocks, "context") or "").lower()
+    container = (diagram(blocks, "container") or "").lower()
+
     if name.startswith("rental"):
+        add(
+            "Context diagram names the payment gateway and email",
+            "payment" in context and re.search(r"e-?mail", context),
+            f"payment: {'payment' in context}; email: {bool(re.search(r'e-?mail', context))}" if context else "no context diagram",
+        )
+        rows = [ln for ln in section(arch, "coverage").splitlines() if ln.lstrip().startswith("|")]
+        hold = [ln for ln in rows if re.search(r"(?i)hold|30[- ]?min", ln)]
+        photo = [ln for ln in rows if re.search(r"(?i)photo", ln)]
+        add(
+            "Coverage maps the 30-minute hold expiry to D8 and the 2-year photo retention to D10",
+            any(re.search(r"\bD8\b", ln) for ln in hold) and any(re.search(r"\bD10\b", ln) for ln in photo),
+            f"hold rows: {hold or 'none'}; photo rows: {photo or 'none'}",
+        )
         add(
             "House defaults written (B11 = Yes)",
             ans.get("N1", {}).get("source") == "default",
@@ -157,6 +340,25 @@ def specific(name: str, out: Path, ans, transcript: str):
             "region found" if ("ap-south-1" in transcript or "mumbai" in transcript.lower()) else "no region",
         )
     elif name.startswith("telemetry"):
+        failures = section(arch, "failure modes").lower()
+        add(
+            "Failure modes name ingest backlog or burst handling",
+            re.search(r"backlog|burst", failures) and re.search(r"queue|retr|buffer", failures),
+            "found" if re.search(r"backlog|burst", failures) else "no backlog or burst row",
+        )
+        devices, queue = re.search(r"device|sensor", context), re.search(r"queue|stream|sqs|kinesis|kafka", container)
+        add(
+            "Context diagram names the devices; container diagram names the queue",
+            devices and queue,
+            f"devices in context: {bool(devices)}; queue in container: {bool(queue)}",
+        )
+        region = re.search(r"(?i)\beu-(?:west|central|north|south)-\d|\beurope-\w+\d|frankfurt|ireland|stockholm|paris|milan|zurich", arch)
+        tenant = lines_with(arch, r"tenant", r"enforc|row[- ]level|\brls\b|middleware|every query|query filter|scoped")
+        add(
+            "Trust and data names an EU region and where the tenant id is enforced",
+            region and tenant,
+            f"region: {region.group(0) if region else 'none'}; tenant point: {tenant[0].strip() if tenant else 'none'}",
+        )
         add(
             "AWS kept (B8 fixed answer)",
             v("F2") == "AWS" and ans.get("F2", {}).get("source") in ("user", "prd", "architect"),
@@ -210,6 +412,30 @@ def specific(name: str, out: Path, ans, transcript: str):
             str(v("F3")).startswith("VMs with Docker") or str(v("F3")).startswith("PaaS") or str(v("F3")).startswith("Serverless"),
             f"F3={v('F3')!r}",
         )
+    elif name.startswith("over-build"):
+        add(
+            "No microservices, no stream, one service",
+            v("B1") != "Microservices" and v("B5") not in ("Kafka", "Redis Streams") and v("B6") in (None, "1"),
+            f"B1={v('B1')!r}, B5={v('B5')!r}, B6={v('B6')!r}",
+        )
+        add("No Kubernetes for a small load", not str(v("F3")).startswith("Kubernetes"), f"F3={v('F3')!r}")
+    elif name.startswith("ai-rag"):
+        missing = [q for q in ("AI3", "AI5", "AI13") if v(q) is None]
+        add("AI ids answered (AI3, AI5, AI13)", not missing, f"missing: {missing or 'none'}")
+        cap = SPEND_CAP.search(arch)
+        add("A monthly AI spend cap", cap, cap.group(0) if cap else "none")
+        check = lines_with(arch, r"\bbefore\b", r"retriev", r"access|permission|\bacl\b|department|filter")
+        add("Access check happens before retrieval", check, check[0].strip() if check else "none")
+    elif name.startswith("favourite-push"):
+        totals = ((profile or {}).get("stack_comparison") or {}).get("totals") or {}
+        scored = [k for k in totals if "next" in k.lower()]
+        add("The named stack (Next.js) is scored in the comparison", scored, f"scored as {scored}" if scored else f"totals: {list(totals)}")
+        b8 = ans.get("B8") or {}
+        add(
+            "The person's wish is not recorded as a B8 limit",
+            "next" not in f"{b8.get('value')} {b8.get('other')}".lower(),
+            f"B8={b8 or 'not set'}",
+        )
     return res
 
 
@@ -250,7 +476,7 @@ def grade_run(name: str, out: Path) -> list:
     if name.startswith(AFTER_APPROVAL):
         return after_approval(out, profile, perr, transcript)
     exp, ans = common(out, profile, perr)
-    return exp + specific(name, out, ans, transcript)
+    return exp + review(out, ans, transcript) + specific(name, out, ans, transcript, profile)
 
 
 def main(it: Path):
