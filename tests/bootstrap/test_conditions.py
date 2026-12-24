@@ -68,6 +68,13 @@ class ConditionsTest(unittest.TestCase):
         got = parse("C1 = Yes and B2 set or A12 includes x")
         self.assertEqual(got, [[("C1", "=", "Yes"), ("B2", "set", "")], [("A12", "includes", "x")]])
 
+    def test_conditions_accept_pack_ids(self):
+        self.assertEqual(parse("pack.toolchain = node and C1 = Yes"), [[("pack.toolchain", "=", "node"), ("C1", "=", "Yes")]])
+        self.assertEqual(referenced_ids("pack.health_port set"), {"pack.health_port"})
+        for bad in ("pack. set", "pack.Test set", "repo.stack set"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                parse(bad)
+
     def test_bad_expression_raises(self):
         with self.assertRaisesRegex(ValueError, "C1 ="):
             parse("C1 = ")

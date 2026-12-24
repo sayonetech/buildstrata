@@ -204,6 +204,26 @@ class RealPacksTest(unittest.TestCase):
         self.assertEqual(packs.command(nextjs, "format"), "")
         self.assertEqual(packs.command(nextjs, "typecheck"), "")
 
+    def test_command_rejects_an_unknown_name(self):
+        with self.assertRaises(ValueError):
+            packs.command(self.packs["fastapi"], "tests")
+
+    def test_pack_values(self):
+        self.assertEqual(
+            packs.pack_values(self.packs["nextjs"]),
+            {
+                "pack.id": "nextjs",
+                "pack.toolchain": "node-pnpm",
+                "pack.health_path": "/api/health",
+                "pack.health_port": "3000",
+                "pack.install": "pnpm install",
+                "pack.dev": "pnpm run dev",
+                "pack.build": "pnpm run build",
+                "pack.test": "pnpm exec vitest run",
+                "pack.lint": "pnpm run lint",
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,15 @@
+# Test-only pack: the real files/ templates come with the shipped packs.
+id: fastapi
+matches: ["FastAPI"]
+toolchain:
+  name: python-uv
+  floor: ["3.11"]
+  check: [python3, --version]
+create:
+  kind: none
+commands:
+  test: [uv, run, pytest]
+  lint: [uv, run, ruff, check]
+health:
+  path: /health
+  port: 8000

@@ -18,6 +18,10 @@ Template layout under `templates/`:
                            are neither copied nor a reason to skip the skeletons.
                            Each skeleton renders only when I6 is "ADRs in repo" or "Both" and the answer it records is set,
                            so with I6 = "Confluence / Notion" no skeleton is written (copied workspace ADRs are not gated).
+    stack-packs/<id>/files/**  (beside `templates/`, not in it) with our layer, for a backend or web part whose stack
+                           has a pack: the repo root, or `apps/<kind>/`. The stack is the repo's `stack`, or for an apps
+                           repo D2 (backend part) and C2 (web part). Templates see the pack's `{{pack.<name>}}` values
+                           when exactly one part of the repo has a pack.
     a file name ending in `.tmpl` loses the suffix; a template with text that renders empty is skipped;
     a template that is empty to begin with (a `.gitkeep`) is written as an empty file.
     Generated files get mode 0o755 when they start with `#!` and 0o644 otherwise, whatever the template's mode.
@@ -52,11 +56,13 @@ sys.path.insert(0, str(HERE))
 
 import yaml  # noqa: E402
 from conditions import evaluate  # noqa: E402
+from packs import PackError, load_packs, pack_for, pack_values  # noqa: E402
 from questionnaire import check_profile, confirmed_answers, load_defaults, load_questions, load_yaml_file  # noqa: E402
 from render import RenderError, render  # noqa: E402
 
 DEFAULT_ROOT = HERE.parents[2]
 KINDS = ("backend", "web", "mobile", "infra")
+STACK_QUESTION = {"backend": "D2", "web": "C2"}  # the parts a stack pack can serve, and who names an apps repo's stack
 PROFILE_HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
 MANIFEST = ".buildstrata/manifest.json"
 SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
@@ -223,33 +229,59 @@ def parts_of(repo: dict, profile: dict) -> list[tuple[str, str]]:
     return [(k, f"apps/{k}/") for k in kinds]
 
 
+def packs_of(repo: dict, profile: dict, packs: dict) -> list[tuple[dict, str]]:
+    """(pack, destination prefix) for each part of this repo whose stack has a pack."""
+    answers = confirmed_answers(profile) if repo["kind"] == "apps" else {}
+    found = []
+    for kind, prefix in parts_of(repo, profile):
+        if kind not in STACK_QUESTION:
+            continue
+        # an apps repo's `stack` is one line for all parts, so each part's stack is the answer that chose it
+        stack = (answers.get(STACK_QUESTION[kind]) or {}).get("value") if repo["kind"] == "apps" else repo.get("stack")
+        if pack := pack_for(stack, packs):
+            found.append((pack, prefix))
+    return found
+
+
 def plan_repo(
-    repo: dict, profile: dict, templates: Path, profile_text: str, skeletons: bool = True, agents: tuple[dict, list[str]] = ({}, [])
+    repo: dict,
+    profile: dict,
+    templates: Path,
+    profile_text: str,
+    skeletons: bool = True,
+    agents: tuple[dict, list[str]] = ({}, []),
+    packs: dict | None = None,
 ) -> tuple[dict, list[str]]:
     """{relpath: (content, mode)} for one repo and the relpaths that rendered empty. Writes nothing.
 
-    `skeletons` is False when the workspace brings its own ADRs: the ADR skeletons are then not rendered."""
-    sources: dict[str, Path] = {}
+    `skeletons` is False when the workspace brings its own ADRs: the ADR skeletons are then not rendered.
+    `packs` is what load_packs returns; None means no stack packs."""
+    sources: dict[str, tuple[Path, str]] = {}  # relpath -> (template file, its name in errors)
     parts = parts_of(repo, profile)
     folders = [(templates / "common", "")] + [(templates / "kind" / k, prefix) for k, prefix in parts]
     folders += [(templates / "holds" / k, "") for k, _ in parts]
     if skeletons:
         folders.append((templates / "adr", "docs/adr/"))
-    for base, prefix in folders:
+    folders = [(base, prefix, templates, "") for base, prefix in folders]
+    served = packs_of(repo, profile, packs or {})
+    # A pack's files are our layer too, so they share the collision check below: the same path from a pack and
+    # from a template is a bug in one of the two, and neither may silently win.
+    folders += [(pack["dir"] / "files", prefix, pack["dir"], f"stack-packs/{pack['id']}/") for pack, prefix in served]
+    values = pack_values(served[0][0]) if len(served) == 1 else None  # with two packs `pack.*` would be ambiguous
+    for base, prefix, top, label in folders:
         if not base.is_dir():
             continue
         for rel, f in _tree(base, prefix):
             if rel in sources:
-                raise GenerateError(f"{repo['name']}: two templates produce {rel}: {sources[rel]} and {f}")
-            sources[rel] = f
+                raise GenerateError(f"{repo['name']}: two templates produce {rel}: {sources[rel][0]} and {f}")
+            sources[rel] = (f, label + f.relative_to(top).as_posix())
     files, skipped = {}, []
-    for rel, f in sources.items():
+    for rel, (f, name) in sources.items():
         try:
             text = f.read_text(encoding="utf-8")
         except UnicodeDecodeError as e:
             raise GenerateError(f"{f}: templates must be UTF-8 text ({e})") from e
-        name = f.relative_to(templates).as_posix()
-        out = render(text, profile, name=name, repo=repo)
+        out = render(text, profile, name=name, repo=repo, pack_values=values)
         check_slots(out, name)
         if not out.strip() and text.strip():  # an empty template (`.gitkeep`) is meant to be an empty file
             skipped.append(rel)
@@ -541,7 +573,16 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
     adrs, adr_skipped = adr_files(adr_dir)
     # Render everything first, so a bad template stops the run before any repo is touched.
     agents = plan_agents(profile, templates.parent / "agents" / "catalog.yaml")
-    plans = [(repo, *plan_repo(repo, profile, templates, profile_text, skeletons=not adrs, agents=agents)) for repo in profile["repos"]]
+    questions = load_questions(root / "data" / "questionnaire.yaml")
+    try:
+        options = {o for q in questions if q["id"] in STACK_QUESTION.values() for o in q["options"]}
+        packs = load_packs(root / "stack-packs", options)
+    except PackError as e:
+        raise GenerateError(e.problems) from e
+    plans = [
+        (repo, *plan_repo(repo, profile, templates, profile_text, skeletons=not adrs, agents=agents, packs=packs))
+        for repo in profile["repos"]
+    ]
 
     req_files, req_skipped = requirement_files(requirements)
     req_files, req_skipped = req_files + adrs, req_skipped + adr_skipped  # the workspace ADRs are copied once, like requirements
@@ -573,7 +614,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Generate the repos of an approved Buildstrata profile")
     ap.add_argument("--profile", required=True, help="the workspace's project-profile.yaml")
     ap.add_argument("--out", required=True, help="folder the repos are created in (normally the workspace)")
-    ap.add_argument("--root", default=str(DEFAULT_ROOT), help="plugin root (data/, defaults/, templates/)")
+    ap.add_argument("--root", default=str(DEFAULT_ROOT), help="plugin root (data/, defaults/, templates/, stack-packs/)")
     args = ap.parse_args(argv)
     try:
         report = generate(args.profile, args.out, args.root)

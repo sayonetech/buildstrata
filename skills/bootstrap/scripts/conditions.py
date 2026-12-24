@@ -3,6 +3,9 @@
     always | never | clause (( and | or ) clause)*      -- `and` binds tighter than `or`
     clause: QID = v | QID != v | QID includes v | QID set
 
+In templates a clause may also name a stack-pack value, `pack.<name>`; it compares like an answer. The
+questionnaire and the agent catalog take question ids only (scripts/check.py).
+
 Matching is case-insensitive. `=` is true when any answer starts with v, `includes` when any answer
 contains v, `!=` when the question is answered and any answer does not start with v, `set` when it is
 answered. Every clause on an unanswered question is false.
@@ -12,7 +15,7 @@ from __future__ import annotations
 
 import re
 
-CLAUSE = re.compile(r"([A-Z]+\d+[a-z]?)\s*(!=|=|includes|set)(?:\s+(.+?))?")
+CLAUSE = re.compile(r"([A-Z]+\d+[a-z]?|pack\.[a-z_]+)\s*(!=|=|includes|set)(?:\s+(.+?))?")
 
 
 def parse(expr: str) -> list[list[tuple[str, str, str]]]:

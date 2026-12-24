@@ -319,9 +319,11 @@ def check_templates(templates: Path | None = None) -> None:
     qs = questionnaire()
     if qs is None:
         return
+    import packs
     import render
 
     known = set(qs) | {"project.name", "project.slug", "approved.date", "repo.stack"}
+    known |= {f"pack.{n}" for n in packs.VALUE_NAMES}
     for f in sorted(p for p in templates.rglob("*") if p.is_file()):
         label = f"{templates.name}/{f.relative_to(templates)}"
         try:

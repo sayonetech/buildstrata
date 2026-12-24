@@ -41,6 +41,10 @@ All six top keys are required. An unknown key is a problem.
 | `health.path` | string | Starts with `/` |
 | `health.port` | integer | |
 
+Templates read a pack as `{{pack.<name>}}` and `{{#if pack.<name> set}}`: `id`, `toolchain` (the toolchain
+name), `health_path`, `health_port` and one per command the pack sets (`{{pack.test}}`). In a repo where two
+parts have a pack (`kind: apps`), no `pack.*` value is set, in pack files too.
+
 - **argv** is a list of strings, never a shell line. Each element matches `^[A-Za-z0-9_./:=@+,%-]+$`.
 - **`{name}`** is the project name. It is allowed only in `create.run`, and only as a whole element.
 - **Floor.** A found version passes if an entry has the same major and the found version is that entry or

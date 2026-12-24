@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -20,6 +21,7 @@ sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import generate  # noqa: E402
+import packs  # noqa: E402
 from render import RenderError  # noqa: E402
 
 HAVE_GIT = shutil.which("git") is not None
@@ -487,6 +489,7 @@ class GenerateTest(unittest.TestCase):
 
 
 GOLDEN = Path(__file__).resolve().parent / "golden" / "clinic"
+NO_PACK_GOLDEN = Path(__file__).resolve().parent / "golden" / "no-pack"
 REPOS = ["slotwise-api", "slotwise-web", "slotwise-mobile", "slotwise-infra"]
 ADR_SKELETONS = [
     "docs/adr/0001-architecture-style.md",
@@ -538,6 +541,22 @@ class RealTemplatesTest(unittest.TestCase):
                     self.assertEqual(os.access(self.ws / name / rel, os.X_OK), os.access(GOLDEN / name / rel, os.X_OK))
                     # nothing machine-specific may leak into a generated file
                     self.assertNotIn(self._tmp.name, got[rel].decode())
+
+    def test_stack_without_pack_unchanged(self):
+        def django(d):
+            d["repos"][0]["stack"] = "Django"
+            d["answers"]["D2"]["value"] = "Django"
+
+        self.edit(django)
+        self.run_gen()
+        for rel in (".claude/hooks/commands.sh", ".github/workflows/ci.yml"):
+            got = (self.ws / "slotwise-api" / rel).read_bytes()
+            want = NO_PACK_GOLDEN / Path(rel).name
+            if os.environ.get("UPDATE_GOLDEN"):
+                want.parent.mkdir(parents=True, exist_ok=True)
+                want.write_bytes(got)
+            with self.subTest(file=rel):
+                self.assertEqual(got.decode(), want.read_text())
 
     def test_adr_skeletons_rendered_when_workspace_has_none(self):
         self.run_gen()
@@ -927,6 +946,83 @@ H11_TEXT = "Acceptance criteria pass, tests added, docs + CHANGELOG updated, bro
 
 def stack_message(stack: str) -> str:
     return f"set this up: no stack pack for {stack} yet"
+
+
+class PackFilesTest(unittest.TestCase):
+    """plan_repo with test-only packs; nothing is written to disk."""
+
+    PROBE = "{{#if pack.test set}}{{pack.test}}{{else}}none{{/if}}\n"
+
+    def setUp(self):
+        self.profile = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
+        self.packs = packs.load_packs(FIXTURES / "packs")
+
+    def plan(self, repo, templates=ROOT / "templates", packs=None):
+        files, _ = generate.plan_repo(repo, self.profile, templates, "", packs=self.packs if packs is None else packs)
+        return {rel: content for rel, (content, _) in files.items()}
+
+    def apps(self):
+        return {"name": "slotwise", "kind": "apps", "stack": "FastAPI + Next.js (React) + Flutter", "path": "slotwise"}
+
+    def probe_templates(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        (Path(tmp.name) / "common").mkdir()
+        (Path(tmp.name) / "common" / "probe.txt.tmpl").write_text(self.PROBE)
+        return Path(tmp.name)
+
+    def test_backend_repo_gets_pack_files(self):
+        files = self.plan(self.profile["repos"][0])
+        for rel in ("Dockerfile", "main.py", "tests/test_health.py"):
+            self.assertIn(rel, files)
+        self.assertIn("SlotWise", files["main.py"])
+        self.assertNotIn("Dockerfile", self.plan(self.profile["repos"][2]))  # mobile has no pack
+
+    def test_repo_templates_and_pack_files_see_the_pack_values(self):
+        templates = self.probe_templates()
+        self.assertEqual(self.plan(self.profile["repos"][0], templates)["probe.txt"], "uv run pytest\n")
+        self.assertEqual(self.plan(self.profile["repos"][3], templates)["probe.txt"], "none\n")
+
+    def test_monorepo_pack_files_under_apps(self):
+        files = self.plan(self.apps())
+        self.assertIn("apps/backend/Dockerfile", files)
+        self.assertIn("apps/web/Dockerfile", files)
+        self.assertIn("apps/backend/main.py", files)
+        self.assertNotIn("Dockerfile", files)
+        self.assertNotIn("apps/mobile/Dockerfile", files)
+        self.assertIn('TEST_CMD=""', files[".claude/hooks/commands.sh"])
+        self.assertEqual(self.plan(self.apps(), self.probe_templates())["probe.txt"], "none\n")  # two packs: no values
+
+    def test_monorepo_with_one_pack_gets_its_values(self):
+        only = {"fastapi": self.packs["fastapi"]}
+        self.assertEqual(self.plan(self.apps(), self.probe_templates(), only)["probe.txt"], "uv run pytest\n")
+
+    def test_pack_file_colliding_with_a_template_is_refused(self):
+        templates = self.probe_templates()
+        (templates / "common" / "Dockerfile").write_text("FROM ours\n")
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.plan(self.profile["repos"][0], templates)
+        self.assertIn("two templates produce Dockerfile", str(cm.exception))
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class GeneratePacksTest(unittest.TestCase):
+    setUp = RealTemplatesTest.setUp
+    run_gen = RealTemplatesTest.run_gen
+
+    def test_generate_loads_the_shipped_packs_with_the_stack_options(self):
+        with mock.patch.object(generate, "load_packs", wraps=generate.load_packs) as load:
+            self.run_gen()
+        root, options = load.call_args.args
+        self.assertEqual(root, ROOT / "stack-packs")
+        self.assertLessEqual({"FastAPI", "Next.js (React)"}, options)
+
+    def test_a_bad_pack_is_a_generate_error_before_any_write(self):
+        with mock.patch.object(generate, "load_packs", side_effect=packs.PackError(["x/pack.yaml: broken"])):
+            with self.assertRaises(generate.GenerateError) as cm:
+                self.run_gen()
+        self.assertEqual(cm.exception.problems, ["x/pack.yaml: broken"])
+        self.assertFalse((self.ws / "slotwise-api").exists())
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")

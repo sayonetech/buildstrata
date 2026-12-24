@@ -121,11 +121,50 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(render.render(t, ans("C1", "Yes")), "x")
         self.assertEqual(render.render(t, ans()), "")
 
+    def test_pack_value_renders(self):
+        self.assertEqual(render.render("{{pack.test}}", ans(), pack_values={"pack.test": "uv run pytest"}), "uv run pytest")
+        self.assertEqual(render.render('"{{pack.test|esc}}"', ans(), pack_values={"pack.test": 'a"b'}), '"a\\"b"')
+        self.assertEqual(render.placeholders("{{pack.health_port}}{{#if pack.lint set}}x{{/if}}"), {"pack.health_port", "pack.lint"})
+
+    def test_pack_if_set(self):
+        t = "{{#if pack.lint set}}x{{else}}y{{/if}}"
+        self.assertEqual(render.render(t, ans()), "y")
+        self.assertEqual(render.render(t, ans(), pack_values={"pack.lint": "ruff check"}), "x")
+        self.assertEqual(render.render(t, ans("pack.lint", "typed into a profile")), "y")  # only the pack sets pack.*
+
+    def test_pack_condition_compares_like_an_answer(self):
+        t = "{{#if pack.toolchain = node and C1 = Yes}}n{{else}}p{{/if}}"
+        self.assertEqual(render.render(t, ans("C1", "Yes"), pack_values={"pack.toolchain": "node-pnpm"}), "n")
+        self.assertEqual(render.render(t, ans("C1", "Yes"), pack_values={"pack.toolchain": "python-uv"}), "p")
+
+    def test_pack_value_missing_raises(self):
+        for values in (None, {"pack.lint": "x"}):
+            with self.subTest(values=values), self.assertRaises(render.RenderError) as cm:
+                render.render("{{pack.test}}", ans(), name="Makefile", pack_values=values)
+            self.assertIn("pack.test", str(cm.exception))
+
     def test_blank_result_is_empty_string_for_skip(self):
         self.assertEqual(render.render("{{#if C1 = Yes}}\nx\n{{/if}}\n", ans("C1", "No")).strip(), "")
 
 
 class CheckTemplatesTest(unittest.TestCase):
+    def test_templates_may_use_only_known_pack_names(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import check
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "a.tmpl").write_text("{{pack.id}}{{pack.test}}{{#if pack.health_path set}}x{{/if}}{{pack.nope}}")
+            check.errors.clear()
+            self.addCleanup(check.errors.clear)
+            check.check_templates(Path(d))
+            self.assertEqual([e.rsplit(" ", 1)[1] for e in check.errors], ["pack.nope"], check.errors)
+
+    def test_ask_if_may_not_use_pack_ids(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import check
+
+        self.assertEqual(check.condition_problems("pack.test set", {}), ["references unknown question pack.test"])
+
     def test_template_naming_unknown_id_fails_check(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         import check

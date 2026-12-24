@@ -17,6 +17,8 @@ TOP_KEYS = ("id", "matches", "toolchain", "create", "commands", "health")
 TOOLCHAINS = ("python-uv", "node-pnpm")
 KINDS = ("generator", "template", "none")
 COMMANDS = ("install", "dev", "build", "test", "lint", "format", "typecheck", "migrate")
+# The `pack.<name>` values templates may use (see pack_values).
+VALUE_NAMES = ("id", "toolchain", "health_path", "health_port") + COMMANDS
 DROP_ALWAYS = ("AGENTS.md", ".github/**", ".claude/**", "node_modules/**", ".venv/**")
 NAME = "{name}"  # the project name; only as a whole element of create.run
 SAFE = re.compile(r"[A-Za-z0-9_./:=@+,%-]+")
@@ -135,7 +137,8 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
 def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:
     """Every pack under `root`, the folder that holds the pack folders (the repo's `stack-packs/`).
 
-    Returns id to pack. Pass `options` (D2 and C2 option texts) to check `matches` against them.
+    Returns id to pack; each pack also gets `dir`, its folder, where generation finds `files/`.
+    Pass `options` (D2 and C2 option texts) to check `matches` against them.
     Raises PackError listing every problem in every pack.
     """
     root = Path(root)
@@ -164,7 +167,7 @@ def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:
             if match in served:
                 problems.append(f"{where}: {match!r} is already served by {served[match]}")
             served[match] = folder.name
-        found[folder.name] = pack
+        found[folder.name] = {**pack, "dir": folder}
     if problems:
         raise PackError(problems)
     return found
@@ -176,5 +179,22 @@ def pack_for(stack: str, packs: dict) -> dict | None:
 
 
 def command(pack: dict, name: str) -> str:
-    """The pack's command `name` as one shell-safe line; "" when the pack does not set it."""
+    """The pack's command `name` as one shell-safe line; "" when the pack does not set it.
+
+    Raises ValueError for a name that is not one of COMMANDS.
+    """
+    if name not in COMMANDS:
+        raise ValueError(f"unknown command {name!r}; must be one of {', '.join(COMMANDS)}")
     return shlex.join(pack["commands"].get(name, []))
+
+
+def pack_values(pack: dict) -> dict[str, str]:
+    """The `pack.<name>` values templates see for a valid pack. A command the pack does not set is absent."""
+    values = {
+        "pack.id": pack["id"],
+        "pack.toolchain": pack["toolchain"]["name"],
+        "pack.health_path": pack["health"]["path"],
+        "pack.health_port": str(pack["health"]["port"]),
+    }
+    values.update({f"pack.{n}": command(pack, n) for n in COMMANDS if pack["commands"].get(n)})
+    return values
