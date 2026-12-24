@@ -102,13 +102,20 @@ class Grader:
     def screens_at_most_four(self):
         screens = parse_screens(self.transcript)
         too_many = [f"{h!r}: {len(ids)} ({', '.join(ids)})" for h, ids in screens if len(ids) > MAX_PER_SCREEN]
+        empty = [h for h, ids in screens if not ids]
         if not self.transcript:
             ev = "transcript.md missing"
         elif not screens:
             ev = "no '### Screen N' headings found in transcript.md"
+        elif empty:
+            ev = (
+                "no questions counted on: "
+                + "; ".join(repr(h) for h in empty)
+                + " (questions must be in the `ID.` / `ID:` form, e.g. `A3. Project type`)"
+            )
         else:
             ev = "; ".join(too_many) or f"{len(screens)} screens, largest has {max(len(i) for _, i in screens)} questions"
-        self.add("Transcript never shows more than 4 questions on one screen", screens and not too_many, ev)
+        self.add("Transcript never shows more than 4 questions on one screen", screens and not empty and not too_many, ev)
 
     def not_approved(self):
         p = self.profile or {}

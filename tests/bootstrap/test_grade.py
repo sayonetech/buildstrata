@@ -105,6 +105,10 @@ def write_run(root: Path, profile, transcript=SCREENS, architecture=False, adr_s
         (root / "docs/adr/0001-style.md").write_text(f"# 1. Style\n\nStatus: {adr_status}\n", encoding="utf-8")
 
 
+def screens_evidence(res: dict) -> str:
+    return next(e["evidence"] for e in res["expectations"] if "4 questions on one screen" in e["text"])
+
+
 class GradeCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -264,10 +268,15 @@ class FullRunTest(GradeCase):
     def test_transcript_without_screen_headings_fails(self):
         res = self.run_grade("clinic-full-run", good_profile("full"), transcript="A1. Name\nA2. Description\n")
         self.assertOnlyFails(res, "never shows more than 4")
-        self.assertIn(
-            "no '### Screen N' headings",
-            res["expectations"][-1]["evidence"] if "Screen" in res["expectations"][-1]["text"] else "no '### Screen N' headings",
-        )
+        self.assertIn("no '### Screen N' headings", screens_evidence(res))
+
+    def test_screen_with_bare_ids_has_no_counted_questions_and_fails(self):
+        bare = "### Screen 1\n" + "".join(f"A{i} Tenancy\n" for i in range(1, 7))
+        res = self.run_grade("clinic-full-run", good_profile("full"), transcript=bare)
+        self.assertOnlyFails(res, "never shows more than 4")
+        ev = screens_evidence(res)
+        self.assertIn("### Screen 1", ev)
+        self.assertIn("ID.", ev)
 
     def test_missing_profile(self):
         res = self.run_grade("clinic-full-run", None)

@@ -184,7 +184,7 @@ Mapping from the current `ask_when` (apply with a one-off script in the scratchp
   - `{"action": "architect"}`;
   - `{"done": true}`.
   - Missing profile file = empty profile. Defaults paths: the repo's `data/questionnaire.yaml` and `defaults/house-defaults.yaml`, found relative to the script (`../../../`).
-- Produces (importable): `due_questions(qs: list[dict], profile: dict) -> list[dict]` and `next_step(qs, profile, defaults) -> dict`.
+- Produces (importable): `due_questions(qs: list[dict], profile: dict, defaults: dict) -> list[dict]` and `next_step(qs, profile, defaults) -> dict`.
 
 Rules (in this order):
 1. A question is **answered** when `answers[id]` exists and is not (`source: prd` and `confirmed` is not true).
