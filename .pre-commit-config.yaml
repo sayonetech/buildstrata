@@ -4,6 +4,7 @@
 # them locally only moves the failure to the pull request.
 # Idea from Superpowers' .pre-commit-config.yaml (MIT): local hooks that call the repo's own tools.
 exclude: ^internal/
+default_stages: [pre-commit]
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0

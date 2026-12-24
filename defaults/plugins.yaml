@@ -1,4 +1,4 @@
-# What `buildstrata:setup` installs on a developer's machine (user level), and when.
+# What `buildstrata:install` installs on a developer's machine (user level), and when.
 # Third-party items are fetched from their own source at install time; nothing here is vendored.
 # 'install_when' uses question ids from data/questionnaire.yaml. 'phase' refers to docs/workflow.md steps.
 items:

@@ -28,7 +28,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Buildstrata never copies third-party work into this repo; the `setup` skill installs it from upstream. Please give us what we need to check it.
+        Buildstrata never copies third-party work into this repo; the `install` skill installs it from upstream. Please give us what we need to check it.
   - type: dropdown
     id: action
     attributes:

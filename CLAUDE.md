@@ -2,7 +2,7 @@
 
 *Built layer by layer.* An open source Claude Code plugin (Apache-2.0) that sets up a new project the same way every time. It asks a technical questionnaire, proposes an architecture, generates the repos with their Claude setup, and runs a spec-driven feature workflow. Think of it as Spring Boot for Claude Code projects: a configurator over many open source skills, plus our own. It targets Claude Code and Anthropic models only (v1).
 
-This repo is both the plugin and its marketplace. We are in **build step 1-2** of `docs/roadmap.md`.
+This repo is both the plugin and its marketplace. We are building **group 1 (setup)** of `docs/roadmap.md`.
 
 ## Layout
 
@@ -12,7 +12,7 @@ This repo is both the plugin and its marketplace. We are in **build step 1-2** o
 | `skills/<name>/SKILL.md` | Plugin skills, invoked as `buildstrata:<name>`. Big tables go in `references/` |
 | `data/questionnaire.yaml` | Every question id, its exact option text, default, ask-when. **Single source for option text** |
 | `defaults/house-defaults.yaml` | Every house default and starting point. **The one place another team edits** |
-| `defaults/plugins.yaml` | What the `setup` skill puts on a machine, and when |
+| `defaults/plugins.yaml` | What the `install` skill puts on a machine, and when |
 | `agents/catalog.yaml` | Subagents generated into user projects (not this repo's agents) |
 | `stack-packs/`, `templates/`, `hooks/` | Generator inputs and the plugin's own hooks (build steps 2-3) |
 | `docs/workflow.md`, `docs/roadmap.md`, `docs/adr/`, `docs/research/` | How the flow works, build order, decisions, research notes |
@@ -27,7 +27,7 @@ This repo is both the plugin and its marketplace. We are in **build step 1-2** o
 ## Rules
 
 - **Decisions need research.** Any choice of tool, plugin, default, format or distribution goes through the `decide` skill: research note in `docs/research/` with dated sources, then an ADR. No defaults from memory.
-- **Never vendor third-party skills or plugins.** Reference them in `defaults/plugins.yaml`; the `setup` skill installs them from upstream. If we adapt a file, keep its licence and credit it.
+- **Never vendor third-party skills or plugins.** Reference them in `defaults/plugins.yaml`; the `install` skill installs them from upstream. If we adapt a file, keep its licence and credit it.
 - **Nothing private.** Buildstrata is developed by SayOne Technologies (credited in NOTICE, README, manifests). Beyond that credit: no client, internal project or people names, internal links, emails or keys. The privacy hook blocks them; `internal/private-terms.txt` holds the terms.
 - **Option text is copied, never paraphrased.** Skills cite ids (`D2`, `F3`) and point to `data/questionnaire.yaml`. Defaults live only in `defaults/house-defaults.yaml`.
 - **No favoured stack.** Do not add a default to a question listed under `no_default`.

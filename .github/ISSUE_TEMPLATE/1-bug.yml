@@ -61,7 +61,7 @@ body:
     attributes:
       label: Area
       options:
-        - Machine setup (buildstrata:setup)
+        - Machine install (buildstrata:install)
         - Questionnaire / bootstrap
         - Architecture proposal (architect)
         - Generated repo (CLAUDE.md, hooks, agents, CI, Docker)

@@ -2,22 +2,41 @@
 
 Each step is tested before the next starts. Full QA comes at the end.
 
-| Step | Scope | Status |
-|---|---|---|
-| 1. Plan | Spec and plan; repo with licence and contributor files; sample PRD and estimate (invented data) in `examples/`; stack pack format | **In progress**: repo, licence, contributor files, data files done |
-| 2. Core skill | Questionnaire (`bootstrap`), requirements reading, PRD follow-ups, estimate intake (`estimate`), load questions, setup skill, README | `architect` drafted; rest to do |
-| 3. Repo generation | CLAUDE.md, docs, ADRs, hooks; architect wired into the questionnaire; same running base for 7 backends + React/Vite and Next.js | To do |
-| 4. Mobile, infra, CI/CD | Flutter and React Native starters, Terraform on AWS, pipelines | To do |
-| 5. Workflow skills | `using-buildstrata`, `research`, `spec-template`, `discuss`, `ui-spec`, `plan-check`, `chrome-verify`, `archive`, `next`, `status`, `report` | To do |
-| 6. Integrations | `issues` (GitHub, Linear, Jira); platform conventions (Shopify, Slack, Teams, extensions, WordPress, CRM, Atlassian) | To do |
-| 7. Full QA | From an empty folder on three sample projects (web, mobile, Shopify); every stack generates, starts, passes its first test and CI; installer on a clean machine | To do |
-| 8. Release | Fix, re-run, privacy and licence check, publish | To do |
+Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. Names carry no prefix inside the plugin (`buildstrata:install`, `buildstrata:discuss`), which also avoids the trademark risk of the old working name. **Build group 1 first and try it on one sample project before starting the rest.**
+
+| Group | Skill (`buildstrata:<name>`) | What it does | Status |
+|---|---|---|---|
+| 0 | `architect` | Proposes the architecture from the requirements | Built; evals in `tests/architect/` |
+| 1. Setup | `install` | Installs everything for the user, no questions | **Next** |
+| 1. Setup | `bootstrap` | Runs the questionnaire, then creates the repos and their Claude setup | To do |
+| 1. Setup | stack packs (`stack-packs/`) | A running base for each backend and web framework | To do |
+| 1. Setup | `estimate` | Reads the estimate sheet and warns on overruns | To do |
+| 1. Setup | trial | Group 1 end to end on one sample project (invented data) | To do |
+| 2. Feature | `using-buildstrata` | Tells Claude which of our skills to run at each workflow step | To do |
+| 2. Feature | `research` | Research before design | To do |
+| 2. Feature | `spec-template` | Our spec format | To do |
+| 2. Feature | `discuss` | Settles open questions before planning | To do |
+| 2. Feature | `ui-spec` | The design contract for screens | To do |
+| 2. Feature | `plan-check` | Checks the plan covers every acceptance criterion | To do |
+| 2. Feature | `chrome-verify` | Tests the feature in a real browser | To do |
+| 2. Feature | `archive` | Updates docs and tickets when a feature is done | To do |
+| 3. Tracking | `next` | Suggests the next step | To do |
+| 3. Tracking | `status` | Shows where every feature is | To do |
+| 3. Tracking | `issues` | Works with GitHub Issues, Linear or Jira | To do |
+| 3. Tracking | `report` | Scheduled report to the PM | To do |
+| 4. House rules | `platform-conventions` | Shopify, Slack, Teams and similar | To do |
+| 4. House rules | `playwright-conventions` | How browser tests are written | To do |
+| 4. House rules | `integration-conventions` | Third-party services | To do |
+
+The bootstrap also generates 7 small skills inside each project (`project-conventions`, `requirements-lifecycle`, `impact-check`, `new-adr`, `db-migration`, `release-check`, `build-feature`); we write templates for those, not plugin skills.
+
+Every skill is built test-first (docs/contributing/writing-a-skill.md): evals in `tests/<skill>/`, a baseline run, then the skill.
 
 ## Open questions (decide with the `decide` skill)
 
 Release, distribution and CI for Buildstrata itself are not covered by the requirements yet:
 
-1. ~~Distribution~~ — decided: Git marketplace only, like Superpowers; machine setup is the `buildstrata:setup` skill, no npm (ADR 0006).
+1. ~~Distribution~~ — decided: Git marketplace only, like Superpowers; machine setup is the `buildstrata:install` skill, no npm (ADR 0006).
 2. ~~Versioning and release~~ — decided: release-please (ADR 0005, docs/maintainers/releasing.md).
 3. **Buildstrata's own CI** — basics done (docs/maintainers/ci.md). Still open: how skills are tested (scenario runs with `claude -p` on sample PRDs, `claude plugin eval`); generator smoke tests per stack pack; installer test on clean macOS / Linux / Windows runners.
 4. **Pinning third parties** — marketplace entries by `url` + `sha`; who bumps them (Renovate?) and how an upstream break is caught before users see it.

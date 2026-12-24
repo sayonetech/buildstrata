@@ -16,4 +16,4 @@ Buildstrata ships skills, hooks, agent templates, stack packs and the questionna
 
 ## Consequences
 - `scripts/check.sh` enforces that skills cite valid ids and that defaults are real options.
-- Third-party pins go into `marketplace.json` by `url` + `sha` once the setup skill exists.
+- Third-party pins go into `marketplace.json` by `url` + `sha` once the install skill exists.

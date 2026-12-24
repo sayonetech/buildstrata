@@ -9,7 +9,7 @@ ADR 0002 proposed an npm package so that `npx buildstrata install` could set up 
 
 ## Decision
 - Buildstrata is installed only from this repository's marketplace: `/plugin marketplace add sayonetech/buildstrata`, `/plugin install buildstrata@buildstrata`. Later also from Anthropic's official marketplace if accepted.
-- Machine setup (the requirement: one run, user level, no questions, safe to re-run) is a skill, `buildstrata:setup`, that reads `defaults/plugins.yaml` and runs Claude Code's own commands (`claude plugin marketplace add`, `claude plugin install`, `claude mcp add --scope user`) plus each CLI's official install command, then lists the sign-ins a person must do.
+- Machine setup (the requirement: one run, user level, no questions, safe to re-run) is a skill, `buildstrata:install`, that reads `defaults/plugins.yaml` and runs Claude Code's own commands (`claude plugin marketplace add`, `claude plugin install`, `claude mcp add --scope user`) plus each CLI's official install command, then lists the sign-ins a person must do.
 - For teammates and CI, generated repos get a setup script that runs the same `claude plugin` commands non-interactively.
 - No npm package, no npm credentials, no publish job.
 - Releases stay automated with release-please (ADR 0005), which also removes Superpowers' manual "bump the marketplace" step, since the marketplace lives in this repo.
@@ -20,5 +20,5 @@ ADR 0002 proposed an npm package so that `npx buildstrata install` could set up 
 
 ## Consequences
 - Users need Claude Code installed first; everything else happens inside it.
-- The setup skill must run correctly on macOS, Linux and Windows; that is its test plan (roadmap step 7).
+- The install skill must run correctly on macOS, Linux and Windows; that is its test plan (roadmap step 7).
 - The npm name `buildstrata` is not reserved. Reserve it later only if a CLI is ever needed.

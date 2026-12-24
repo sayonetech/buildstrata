@@ -29,4 +29,4 @@ The contributor hooks in `.claude/settings.json` run `scripts/check.sh` while yo
 
 - Skill scenario tests: run each skill headless (`claude -p`) against the sample PRDs in `examples/` and compare the profile it writes. Needs an `ANTHROPIC_API_KEY` secret and runs on a schedule and on `release-please` PRs, not on every PR (cost).
 - Generator smoke tests per stack pack: generate, start, run the first test.
-- Setup-skill tests on clean macOS, Linux and Windows runners.
+- Install-skill tests on clean macOS, Linux and Windows runners.

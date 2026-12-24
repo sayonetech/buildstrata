@@ -6,7 +6,7 @@
     "url": "https://www.sayonetech.com"
   },
   "metadata": {
-    "description": "Buildstrata plugin. Third-party plugins it relies on are pinned by sha here once the setup skill lands (see docs/roadmap.md).",
+    "description": "Buildstrata plugin. Third-party plugins it relies on are pinned by sha here once the install skill lands (see docs/roadmap.md).",
     "version": "0.1.0"
   },
   "plugins": [

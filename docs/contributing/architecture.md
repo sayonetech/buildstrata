@@ -12,7 +12,7 @@ flowchart LR
   A --> P[project-profile.yaml<br>docs/architecture.md<br>docs/adr/]
   P --> G[generator<br>stack packs + templates]
   G --> R[the new repos<br>CLAUDE.md, hooks, agents, CI]
-  I[defaults/plugins.yaml] --> N[setup skill]
+  I[defaults/plugins.yaml] --> N[install skill]
   N --> M[developer machine<br>third-party plugins, MCP servers]
 ```
 
@@ -26,7 +26,7 @@ The **project profile** (`project-profile.yaml` in the user's project) is the co
 | `skills/<name>/` | Plugin skills, invoked as `buildstrata:<name>` | Only what ships to users: no evals or fixtures here |
 | `data/questionnaire.yaml` | Every question id, its exact option text, default and when it is asked | The only place option text is written |
 | `defaults/house-defaults.yaml` | Starting points, house defaults, questions with no default | The one file another team edits to make Buildstrata theirs |
-| `defaults/plugins.yaml` | What the `setup` skill puts on a machine, and when | Third-party work is referenced, never copied |
+| `defaults/plugins.yaml` | What the `install` skill puts on a machine, and when | Third-party work is referenced, never copied |
 | `agents/catalog.yaml` | Subagents generated into user projects | Not this repo's own agents (those are in `.claude/agents/`) |
 | `stack-packs/`, `templates/`, `hooks/` | Generator inputs and the plugin's hooks | Build steps 2-3 of the [roadmap](../roadmap.md) |
 | `tests/` | Static tests, trigger tests, skill evals and fixtures | See [Testing](testing.md) |

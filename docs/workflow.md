@@ -10,7 +10,7 @@ Buildstrata reuses [Superpowers](https://github.com/obra/superpowers) skills for
 
 | # | Base step | Buildstrata adds | Skill / agents | Output | Gate |
 |---|---|---|---|---|---|
-| 0 | One-time setup | Machine setup skill (no questions), requirements and estimate intake, questionnaire with PRD follow-ups, architecture proposal, profile, repo generation | `install`, `bootstrap`, `architect`, `estimate`, `issues` | `project-profile.yaml`, CLAUDE.md, `.claude/`, `docs/requirements/`, `docs/estimation/`, `docs/adr/`, ROADMAP.md | Tech lead approves the profile |
+| 0 | One-time setup | Machine install skill (no questions), requirements and estimate intake, questionnaire with PRD follow-ups, architecture proposal, profile, repo generation | `install`, `bootstrap`, `architect`, `estimate`, `issues` | `project-profile.yaml`, CLAUDE.md, `.claude/`, `docs/requirements/`, `docs/estimation/`, `docs/adr/`, ROADMAP.md | Tech lead approves the profile |
 | 1 | `using-superpowers` (SessionStart) | Second SessionStart hook injects `using-buildstrata`: which add-on fires at which step | `using-buildstrata` | - | - |
 | 2 | `brainstorming` | Research for new areas; spec template: requirement id, exact copy, states, roles, numbered acceptance criteria (EARS / Given-When-Then), compliance notes, eval plan for AI | `research`, `spec-template`, architect + spec-shape-reviewer agents | `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` | Human approves the spec |
 | 2a | - | **Discuss**: list the gray areas, ask clickable questions until each has a decision | `discuss` | `...-decisions.md` next to the spec | Every gray area answered |
@@ -45,4 +45,4 @@ docs/system/  docs/adr/  docs/architecture.md  docs/estimation/
 STATE.md  ROADMAP.md
 ```
 
-No plugin list and no `.mcp.json` in generated repos: plugins and MCP servers are installed at user level by the `setup` skill.
+No plugin list and no `.mcp.json` in generated repos: plugins and MCP servers are installed at user level by the `install` skill.

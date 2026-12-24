@@ -29,7 +29,7 @@ Restart Claude Code after installing.
 Then, once per machine (coming in 0.2):
 
 ```text
-/buildstrata:setup
+/buildstrata:install
 ```
 
 This installs the plugins and tools Buildstrata works with into your own Claude Code setup (user level, so they work in every project). It asks no questions, skips whatever is already installed, and ends with a short list of the sign-ins only you can do. Run it again any time to update.

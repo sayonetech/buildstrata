@@ -19,7 +19,7 @@ Include the affected skill, template or file, the version, how to reproduce, and
 
 ## Scope
 
-In scope: this repository's skills, hooks, templates, generated files and the `buildstrata:setup` machine setup. Third-party plugins and skills the installer fetches belong to their own projects; report to them (and tell us if we should unpin or drop one).
+In scope: this repository's skills, hooks, templates, generated files and the `buildstrata:install` machine setup. Third-party plugins and skills the installer fetches belong to their own projects; report to them (and tell us if we should unpin or drop one).
 
 ## Supported versions
 

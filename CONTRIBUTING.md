@@ -40,7 +40,7 @@ The [contributor guide](docs/contributing/README.md) covers the architecture, wr
 ## How we work
 
 - **Decisions need sources.** A new default, plugin, format or dependency comes with a research note in `docs/research/` and a decision record in `docs/adr/`. The `decide` skill walks you through it.
-- **Never copy third-party skills or plugins in.** Add them to `defaults/plugins.yaml` with their upstream URL and license; the `setup` skill installs them. If you adapt a file, keep its license header and credit it in ACKNOWLEDGMENTS.md.
+- **Never copy third-party skills or plugins in.** Add them to `defaults/plugins.yaml` with their upstream URL and license; the `install` skill installs them. If you adapt a file, keep its license header and credit it in ACKNOWLEDGMENTS.md.
 - **One home for each fact.** Question and option text: `data/questionnaire.yaml`. Defaults: `defaults/house-defaults.yaml`. Skills cite question ids instead of repeating text.
 - **No favoured stack.** Recommendations must come from a project's needs, never from habit.
 - **Skills.** Frontmatter `name` matches the folder; `description` starts with "Use when…" and names the triggers. Keep `SKILL.md` lean and move big tables to `references/`. Build and test skills with skill-creator: write the pressure scenarios first, watch them fail without the skill, then pass with it.
