@@ -55,7 +55,7 @@ The questionnaire follows the same split: a script decides which questions are d
 |---|---|---|
 | Skill | `skills/bootstrap/SKILL.md` + `references/` | The flow below; how to ask; when to call `architect`, `install`, a stack pack |
 | Conditions | `data/questionnaire.yaml`, new field `ask_if` per question | Machine-readable form of `ask_when` (grammar below). `ask_when` stays as the human wording |
-| Questionnaire engine | `skills/bootstrap/scripts/questionnaire.py` | `next` (the next screen of due questions), `check` (validate a profile), `summary` (what was answered how). It does not write house defaults: B11 values are written by Claude from `house-defaults.yaml` with its `b11_fitting` rules, the same way `architect` Step 8 does, so there is one way of writing them |
+| Questionnaire engine | `skills/bootstrap/scripts/questionnaire.py` | `next` (the next screen of due questions), `check` (validate a profile; `--ready`, and any approved profile, adds: no unconfirmed pre-fill, nothing still due), `summary` (what was answered how). It does not write house defaults: B11 values are written by Claude from `house-defaults.yaml` with its `b11_fitting` rules, the same way `architect` Step 8 does, so there is one way of writing them |
 | Templates | `templates/` | The fixed files of our layer, rendered per repo |
 | Generator | `skills/bootstrap/scripts/generate.py` | Renders `templates/` from the approved profile into each repo; writes a manifest; never overwrites a changed file |
 | Checks | `scripts/check.py` | Every question has a valid `ask_if`; every template placeholder names a known profile id |

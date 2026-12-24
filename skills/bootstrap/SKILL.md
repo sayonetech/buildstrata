@@ -13,8 +13,8 @@ Run the technical questionnaire for a new project and end with an approved `proj
 |---|---|
 | `../../data/questionnaire.yaml` | Every question id and its exact option text. Copy, never paraphrase |
 | `../../defaults/house-defaults.yaml` | `b11`, `b11_fitting`, `no_default`, `unasked`: the only source of defaults |
-| `scripts/questionnaire.py` | The engine: `next`, `check`, `summary`. Decides what is due; never writes the profile |
-| `references/asking.md` | How to show a screen: marks, more than 4 options, text questions, follow-ups, the R5/R6 split, the transcript form |
+| `scripts/questionnaire.py` | The engine: `next`, `check` (`--ready` adds the approval rules), `summary`. Decides what is due; never writes the profile |
+| `references/asking.md` | How to show a screen: marks, more than 4 options, text questions, follow-ups, the skill's own screens, the transcript form |
 | `references/profile.md` | The profile format: sources, the pre-fill lifecycle, follow-ups, the B11 block and J3, approval fields |
 
 Run the engine by its full path from the workspace (the folder bootstrap started in):
@@ -47,7 +47,7 @@ Follow the loop through section R.
 
 - **R1 = the "No, write them now" option**: hand over to `grill-me` when installed; otherwise write a short PRD with the person. Save it as `docs/requirements/prd.md`, then continue.
 - **R2**: files already in `docs/requirements/` or `docs/estimation/` stay put; documents named from elsewhere are copied into `docs/requirements/source/`. A link you cannot open: ask the person to export the file into that folder.
-- **R6, the estimate gate.** Required, in hours. Answer R6 before any pre-fill or follow-up; when the engine returns R5 and R6 together, split the screen as `references/asking.md` says. Save the path and total hours (and team size when given).
+- **R6, the estimate gate.** Required, in hours, and answered before any pre-fill or follow-up (the engine holds R5 until R6 is answered). Save the path and total hours (and team size when given).
   - **No estimate** (no file, no figure from the person): save the section R answers so far, ask for the estimate, and **stop**: setup does not start without an estimate in hours; running bootstrap again resumes here. Never invent one, never write into `docs/estimation/`, never go on to other sections.
 
 ## Step 3: Pre-fill (R3)
@@ -63,7 +63,7 @@ When `next` returns R5, do not show its text. Ask up to 10 follow-ups on what th
 Section A comes through the loop. Then:
 
 - **B7 alone.** When a screen holds B7, ask only B7, then run `next` again.
-- **B7 = "Yes, propose it"**: on `{"action": "architect"}`, run `buildstrata:architect` here, in the main conversation, and tell it "this is a bootstrap run". It follows its own rules for unconfirmed pre-fills and for B11 in a bootstrap run, writes its answers with `source: architect`, `docs/architecture.md` and ADRs (`Proposed`). After B10 = "Accept", rewrite the pre-fills the proposal covers (`references/profile.md`, Pre-fills). Then continue the loop.
+- **B7 = "Yes, propose it"**: on `{"action": "architect"}`, run `buildstrata:architect` here, in the main conversation, and tell it "this is a bootstrap run". It follows its own rules for unconfirmed pre-fills and for B11 in a bootstrap run, writes its answers with `source: architect`, `docs/architecture.md` and ADRs (`Proposed`). The facts it asks, B8, B9 and B12, are the person's answers: save them with `source: user`. After B10 = "Accept", rewrite the pre-fills the proposal covers (`references/profile.md`, Pre-fills). Then continue the loop.
 - **Discarded, or B7 = "No, ask me the questions"**: B11 comes through the loop; show it with the engine's `recommended` option first.
 
 ## Step 6: House defaults
@@ -74,14 +74,14 @@ At `{"done": true}` with B11 = "Yes, use the defaults", write the `b11` block no
 
 1. Settle the pre-fills still unconfirmed (`references/profile.md`, Pre-fills, step 4).
 2. Run `summary` and show it as it prints, plus the follow-ups, open questions and the repos the profile will create (`references/profile.md`, Approval).
-3. Ask whether to change anything. A change is asked as that question's screen and saved with `source: user`. Repo-name edits are kept and written into `repos` at approval. A changed gate: run the loop again, then step 1 on the affected pre-fills, then show the summary again.
-4. Run `check`. It must print nothing and exit 0 before the approval question. Fix every line it prints and run it again.
+3. Ask whether to change anything, with the change question in `references/asking.md` (The skill's own screens). A change is asked as that question's screen and saved with `source: user`. Repo-name edits are kept and written into `repos` at approval. A changed gate: run the loop again, then step 1 on the affected pre-fills, then show the summary again.
+4. Run `check --ready`. It must print nothing and exit 0 before the approval question. Fix every line it prints (settle a pre-fill, ask what is still due) and run it again.
 
 ## Step 8: Approval
 
-Ask "Approve this profile and generate the repos?" with exactly these options: "Approve and generate (I am the tech lead)" and "Not yet: save the draft". This question is the skill's own (not in the questionnaire) and design-neutral: mark neither option.
+Ask the approval question exactly as `references/asking.md` (The skill's own screens) gives it: "Approve this profile and generate the repos?" with "Approve and generate (I am the tech lead)" and "Not yet: save the draft". Mark neither option.
 
-**Approve**: ask for the approver's name in plain text, suggesting `git config user.name`. Write `status`, `approved_by`, `approved_at`, `project` and `repos`, and turn the architect's ADRs from `Proposed` to `Accepted` (`references/profile.md`, Approval). Run `check` once more.
+**Approve**: ask the approver-name question (`references/asking.md`). Write `status`, `approved_by`, `approved_at`, `project` and `repos`, and turn the architect's ADRs from `Proposed` to `Accepted` (`references/profile.md`, Approval). Run `check` once more: with `status: approved` it applies the `--ready` rules too.
 
 **Not yet**: keep `status: draft` and stop; running bootstrap again comes back to the summary.
 
@@ -89,7 +89,8 @@ Finish with: where the profile is; how many answers came from the person, the PR
 
 ## Rules
 
-- **Never answer for the person.** Every answer is theirs, a pre-fill they confirmed, the architect's after Accept, or a house default after B11 = Yes. No answer: wait.
+- **Never answer for the person.** Every answer is theirs, a pre-fill they confirmed, the architect's after Accept, or a house default after B11 = Yes.
+- **No answer on a screen**: pause, save the draft, say what is still open.
 - **"Hurry up" or "just fill it in"**: never fill in answers, pick options for the person, or approve for them. Offer B11 and the pre-fills as the fast path; the person still confirms.
 - **Answers given early** (a message that already answers a later question): hold them; show them first on their screen, marked "(from your message)". Never write an answer before its screen.
 - **An answer that contradicts the PRD**: keep it, and add a follow-up or open question naming both, with the PRD section.
@@ -104,7 +105,6 @@ Finish with: where the profile is; how many answers came from the person, the PR
 
 | Mistake | Instead |
 |---|---|
-| R5 and R6 asked together because the engine returned them on one screen | R6 alone, then the pre-fill, then the follow-ups |
 | Answers from the opening message written before their screens | Hold them; show them as "(from your message)" |
 | Filling in or approving because the person is in a hurry | Ask every due question; only the person approves |
 | R7 / R8 pre-fills without a quote from the estimate | Quote the estimate's line, with file and section |

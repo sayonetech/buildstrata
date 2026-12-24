@@ -168,6 +168,17 @@ class ParseScreensTest(unittest.TestCase):
         counts = [len(ids) for _, ids in grade.parse_screens(text)]
         self.assertEqual(counts, [1, 1, 1])
 
+    def test_the_skill_own_screens_in_asking_md_count_as_one_question_each(self):
+        asking = (ROOT / "skills/bootstrap/references/asking.md").read_text(encoding="utf-8")
+        section = asking.split("## The skill's own screens", 1)[1].split("\n## ", 1)[0]
+        questions = [row.split("|")[2].strip().strip("`") for row in section.splitlines() if row.startswith("| ") and "`" in row]
+        self.assertEqual(len(questions), 3, questions)
+        for q in questions:
+            with self.subTest(q):
+                self.assertTrue(q.endswith("?"))
+                self.assertNotIn("(Recommended)", q)
+                self.assertEqual(len(grade.parse_screens(f"### Screen 1\n{q}\n  - x\n")[0][1]), 1)
+
     def test_question_lines_are_not_counted_when_the_screen_has_ids(self):
         text = "### Screen 1\nA1. Project name\nIs this right?\n"
         self.assertEqual(grade.parse_screens(text)[0][1], ["A1"])

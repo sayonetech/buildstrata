@@ -36,8 +36,8 @@ No language or framework is the default. The stack is chosen by a visible compar
 
 Read `project-profile.yaml` if present, then the PRD (R2, `docs/requirements/`, or a file the person names) and the estimate (R6, `docs/estimation/`).
 
-- Answers with source `user`, and `prd` answers without `confirmed: false`, are fixed; design around them.
-- `prd` answers with `confirmed: false` are PRD evidence to weigh, not fixed answers. When you depart from one, say so in that choice's ADR Consequences. After Accept in a bootstrap run, bootstrap rewrites them; you do not.
+- Answers with source `user`, and `prd` answers with `confirmed: true`, are fixed; design around them.
+- Any other `prd` answer is PRD evidence to weigh, not a fixed answer. When you depart from one, say so in that choice's ADR Consequences. After Accept in a bootstrap run, bootstrap rewrites them; you do not.
 - Answers with source `architect` already present: show them as the current proposal and go to Step 6.
 - No PRD: ask in plain text for two or three lines on what the product does and for whom.
 

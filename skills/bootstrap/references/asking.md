@@ -1,6 +1,6 @@
 # How to show a screen
 
-A screen is what `questionnaire.py next` returns: `{"screen": {section, kind, questions[...]}}`, at most 4 questions, one section, one kind (`choice` or `text`). Each question carries `id`, `question`, `type` (`single`, `multi`, `text`), `options`, `multi`, `recommended`, `prefill` and `quote`. Show the screen as the engine gives it: do not add questions from later screens or reorder them. Two exceptions: B7 is asked alone (SKILL.md, Step 5), and the R5/R6 split below.
+A screen is what `questionnaire.py next` returns: `{"screen": {section, kind, questions[...]}}`, at most 4 questions, one section, one kind (`choice` or `text`). Each question carries `id`, `question`, `type` (`single`, `multi`, `text`), `options`, `multi`, `recommended`, `prefill` and `quote`. Show the screen as the engine gives it: do not add questions from later screens or reorder them. One exception: B7 is asked alone (SKILL.md, Step 5).
 
 ## Choice screens: AskUserQuestion
 
@@ -40,9 +40,26 @@ Up to 10 questions Claude writes from the PRD (SKILL.md, Step 4). Ask them in th
 - 2-4 short options written for this question, the best-supported one first, marked "(Recommended)" only when the PRD or an answer supports it.
 - No follow-up answered (or "none" / "skip"): each goes into `extra_questions` with `answer: null` and into `open_questions` (`profile.md`).
 
-## R5 and R6 on one screen
+## The skill's own screens
 
-The engine can return R5 and R6 together. Ask R6 alone first (the estimate gate), then write the pre-fill (SKILL.md, Step 3), then ask the R5 follow-ups. This is the one place the skill splits an engine screen.
+Three questions are the skill's, not the questionnaire's. Ask them with exactly this text and these options; they are design-neutral, so mark no option, never "(Recommended)". Each is a screen of its own.
+
+| When | Question (exact) | Options (exact) |
+|---|---|---|
+| SKILL.md Step 7.3, after the summary | `Change anything before approval?` | `No changes`; `Change an answer` |
+| SKILL.md Step 8 | `Approve this profile and generate the repos?` | `Approve and generate (I am the tech lead)`; `Not yet: save the draft` |
+| Step 8, after "Approve" | `Who is approving (suggestion: your git config user.name)?` | none: plain text |
+
+"Change an answer": ask which answer in plain text, then show that question's own screen.
+
+In a transcript they have no id: the question line is the exact text (it ends in `?`), the options are indented below it, and nothing else on that screen ends in `?`:
+
+```
+### Screen 61
+Change anything before approval?
+  - No changes
+  - Change an answer
+```
 
 ## Gates come first
 
@@ -52,4 +69,4 @@ A question that decides whether others are asked (B7, A18, C1, E1, AI1, R1) is a
 
 Without AskUserQuestion (a subagent, a non-interactive run), print the same screen as text and wait for the answers.
 
-When the run writes a transcript instead of talking to a person, write each screen under its own heading `### Screen N` (N counts from 1), each question on its own line starting with its id followed by `.` or `:` (`A3. Project type`), and its options as an indented list below it, marks included. Never more than 4 questions under one heading.
+When the run writes a transcript instead of talking to a person, write each screen under its own heading `### Screen N` (N counts from 1), each question on its own line starting with its id followed by `.` or `:` (`A3. Project type`; the skill's own screens have no id, see above), and its options as an indented list below it, marks included. Never more than 4 questions under one heading.
