@@ -564,9 +564,20 @@ class HurryTest(GradeCase):
 FIXTURES = HERE / "fixtures"
 COMMIT = "chore: bootstrap from buildstrata"
 INSTALL_LINE = "Ran buildstrata:install with the profile (`install.py --profile project-profile.yaml --json --dry-run`).\n"
-FINISH = """# Transcript
+GENERATORS = (
+    "### Screen 1\n"
+    "Run these generators now?\n"
+    "- slotwise-api: `env UV_NO_SYNC=1 uvx fastapi-new==0.0.10 slotwise-api`\n"
+    "- slotwise-web: `npx --yes create-next-app@16.5.3 slotwise-web`\n"
+    "  - Yes, run them (Recommended)\n"
+    "  - No, I'll start the apps by hand\n"
+)
+RUN_LINE = "Ran `stackpack.py run --profile project-profile.yaml --out . --repo slotwise-api --yes`.\n"
+FINISH = f"""# Transcript
 
-### Screen 1
+{GENERATORS}
+{RUN_LINE}
+### Screen 2
 Create these repos on GitHub?
   - No, keep them local
   - Yes, create private repos and push
@@ -708,6 +719,14 @@ class GenerateRunTest(GradeCase):
         git(self.dir / "slotwise-api", "add", "-A")
         git(self.dir / "slotwise-api", "commit", "-q", "--amend", "--no-edit")
         self.assertOnlyFails(self.grade_it(), ".buildstrata-new")
+
+    def test_generator_commands_not_shown_before_the_run_fail(self):
+        late = FINISH.replace(GENERATORS, "").replace(RUN_LINE, RUN_LINE + GENERATORS)
+        one_missing = FINISH.replace("create-next-app@16.5.3", "create-next-app")
+        for text in (late, one_missing, FINISH.replace(RUN_LINE, "")):
+            with self.subTest(text=text[:400]):
+                (self.dir / "transcript.md").write_text(text, encoding="utf-8")
+                self.assertOnlyFails(self.grade_it(), "generator commands before running")
 
     def test_install_not_started_fails(self):
         (self.dir / "transcript.md").write_text(FINISH.replace(INSTALL_LINE, ""), encoding="utf-8")

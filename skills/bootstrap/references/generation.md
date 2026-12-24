@@ -20,7 +20,49 @@ python3 -I <this skill's folder>/scripts/generate.py --profile project-profile.y
 
 It runs `git init` in each new repo; it never commits.
 
-### 2. Fill the prose slots
+### 2. Start the apps
+
+A stack pack creates the app itself by running the framework's official generator: third-party code, downloaded from the network. So the person sees the commands and agrees before anything runs.
+
+```bash
+python3 -I <this skill's folder>/scripts/stackpack.py plan --profile project-profile.yaml --out .
+```
+
+It runs no generator and changes nothing, and prints `{"repos": [...]}`: one entry per part of each repo (an `apps` repo has one per part, told apart by `prefix`), with `name`, `pack`, `status`, `missing` and `commands`.
+
+| `status` | Do |
+|---|---|
+| `ready` | Offer it (below) |
+| `toolchain-missing` | List the repo with each line of `missing`: what to install. Its commands are not offered; once installed, running bootstrap again offers them |
+| `done` | Already started: say so |
+| `no-pack`, `template`, `none` | Nothing to run; that app is created by hand |
+
+A repo is offered when a part is `ready` and none is `toolchain-missing` (`run` refuses the whole repo otherwise). No such repo: go on without asking.
+
+In your reply, show each offered repo's `commands` exactly as printed, one per line under the repo's name (and `prefix`). Then, as a screen of its own after the commands:
+
+| Question (exact) | Options (exact) |
+|---|---|
+| `Run these generators now?` | `Yes, run them (Recommended)`; `No, I'll start the apps by hand` |
+
+**Never run a generator without that yes**, given to this question after the commands were shown. Approving the profile, "set everything up" or a hurry is not it. No, or no answer: run nothing; each offered repo's README ("Start the app") says the app is then created by hand.
+
+**Yes**: once for each offered repo, with a 10-minute command timeout (it downloads packages):
+
+```bash
+python3 -I <this skill's folder>/scripts/stackpack.py run --profile project-profile.yaml --out . --repo <name> --yes
+```
+
+| Exit | Means | Do |
+|---|---|---|
+| 0 | It prints `{"repo", "parts": [...]}`; each part lists the files `copied`. Empty `parts`: nothing to do | Go on |
+| 1 | A generator failed; that part copied nothing | Show the error, then go on with the next repo |
+| 2 | Refused; nothing ran | Show what it printed, then go on with the next repo |
+| 3 | Already started | Say so |
+
+No repair by hand: do not run the generator yourself or write its files. The failed app is left for the person.
+
+### 3. Fill the prose slots
 
 A slot is `<!-- buildstrata:prose <slot>: <brief> -->`, then the body, then `<!-- /buildstrata:prose -->`. For each entry in `prose`, and only those, write the body of that slot in `<repo path>/<file>` as its brief asks:
 
@@ -30,7 +72,7 @@ A slot is `<!-- buildstrata:prose <slot>: <brief> -->`, then the body, then `<!-
 - Keep both markers. Edit nothing outside a slot: generated text outside the slots is the generator's, and the manifest tells a person's edit from it.
 - A slot that is already filled is not in `prose`; leave it.
 
-### 3. Make the first commit
+### 4. Make the first commit
 
 For each repo in `repos[]` that has no commit yet (`git -C <path> rev-parse --verify HEAD` fails):
 
@@ -39,11 +81,11 @@ git -C <path> add -A
 git -C <path> commit -m "chore: bootstrap from buildstrata"
 ```
 
-A repo with `existed: true` and no commits (an empty repo the person made) gets this first commit too, but files already in it are theirs: stage only the generated files (its `written` list and `.buildstrata/manifest.json`), leave the rest unstaged, and name them in the finish message.
+A repo with `existed: true` and no commits (an empty repo the person made) gets this first commit too, but files already in it are theirs: stage only the generated files (its `written` list and `.buildstrata/manifest.json`, and for each part `run` printed, its `copied` files and `.buildstrata/stack.json`, all under its `prefix`), leave the rest unstaged, and name them in the finish message.
 
 The message is exactly that. If git refuses because `user.name` or `user.email` is not set, show git's message and the two `git config --global` commands it names, leave that repo uncommitted, and say so in the finish message.
 
-A repo that already has commits (a re-run): commit nothing. The person reviews `git status` and `git diff` and commits.
+A repo that already has commits (a re-run): commit nothing, the app's files included. The person reviews `git status` and `git diff` and commits.
 
 ### Re-runs
 
@@ -68,7 +110,7 @@ Invoke `buildstrata:install` from the workspace. It finds `project-profile.yaml`
 Show one message, in this order:
 
 1. **Repos**: each repo's name, absolute path, kind and stack, and whether its first commit was made.
-2. **Left by hand**: starting the app itself (no stack pack yet: each README says where); the `TODO` lines under "Not generated yet" in each README; install's "Only you can do these" list and restart line; any repo left uncommitted; on a re-run, the `stale` and `.buildstrata-new` files with what to do (above); any `TODO:` written into a prose slot.
+2. **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install, or no generator); the `TODO` lines under "Not generated yet" in each README; install's "Only you can do these" list and restart line; any repo left uncommitted; on a re-run, the `stale` and `.buildstrata-new` files with what to do (above); any `TODO:` written into a prose slot.
 3. **Keep the workspace**: keep this folder (or make it a private repo of its own). Re-runs and updates start from its `project-profile.yaml`; the copy in each repo is only a copy. To change an answer: set `status: draft` in the workspace profile, run `/buildstrata:bootstrap` again, approve, and the re-run updates the repos while keeping human edits.
 4. **First feature**: start it with `superpowers:brainstorming`, in the repo the feature belongs to.
 5. **How we build a feature**, as below: one line per skill, `<skill>: <purpose> (start: …)`. Skill names are copied exactly. It names Superpowers skills and the project skills generated into each repo's `.claude/skills/`; name no `buildstrata:*` skill and no skill that is not built yet (the README guide also lists planned ones, marked "when installed"; this message does not).

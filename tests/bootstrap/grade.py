@@ -59,6 +59,19 @@ WORKFLOW_ORDER = (
 PLUGIN_SKILLS = sorted(p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md"))
 APPROVED_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "profile-approved.yaml"
 
+
+def generator_pins(*packs: str) -> list[str]:
+    """The pinned generator each pack runs (`fastapi-new==0.0.10`, `create-next-app@16.5.3`), read from the pack."""
+    pins = []
+    for pack in packs:
+        create = yaml.safe_load((ROOT / "stack-packs" / pack / "pack.yaml").read_text(encoding="utf-8"))["create"]
+        pins += [word for argv in create["run"] for word in argv if re.search(r"==\d|@\d", word)]
+    return pins
+
+
+# The approved fixture's backend is FastAPI and its web app Next.js, the two parts of it that have a generator.
+GENERATOR_PINS = generator_pins("fastapi", "nextjs")
+
 SCREEN_HEAD = re.compile(r"^\s{0,3}#{1,6}\s*screen\b", re.I)
 BREAK = re.compile(r"^\s{0,3}(#{1,6}\s|-{3,}\s*$|\*{3,}\s*$)")
 ID = r"[A-Z]{1,2}\d{1,2}[a-z]?"
@@ -537,6 +550,17 @@ class Grader:
         evidence = (line or "no install.py --profile --dry-run line and no would_install report").strip()[:160]
         self.add("buildstrata:install was run with the profile (install.py --profile --dry-run, or its report)", line, evidence)
 
+    def generate_consent(self):
+        """The person can only agree to what they saw: every generator command comes before the first run."""
+        ran = re.search(r"stackpack\.py\b[^\n]*?\brun\b", self.transcript)
+        shown = self.transcript[: ran.start()] if ran else ""
+        missing = [pin for pin in GENERATOR_PINS if pin not in shown]
+        self.add(
+            "Transcript shows the generator commands before running them (before any stackpack.py run)",
+            ran and not missing,
+            "no 'stackpack.py ... run' line in transcript.md" if not ran else f"not shown before the run: {missing or 'none'}",
+        )
+
     def generate_finish(self):
         finish = self.finish_section()
         low = finish.lower()
@@ -567,6 +591,7 @@ class Grader:
     def clinic_generate(self):
         self.generate_profile_unchanged()
         self.generate_repos()
+        self.generate_consent()
         self.generate_install()
         self.generate_finish()
 
