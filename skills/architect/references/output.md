@@ -74,7 +74,7 @@ One diagram, two drawings: the proposal's ASCII sketch and the Mermaid container
 
 ## docs/architecture.md
 
-The accepted proposal with its stack comparison, then these sections. If `docs/architecture.md` exists and this skill did not write it, write `docs/architecture-proposal.md` and say so.
+The accepted proposal with its stack comparison, then these sections, each a `##` heading with exactly the name in bold below (`## Context`, `## Containers`, `## Main flows`, `## Failure modes`, `## Coverage`, `## Trust and data`, `## Beyond the starting points`), never a plain line or a bold label: reviewers and checks find a section by its heading. If `docs/architecture.md` exists and this skill did not write it, write `docs/architecture-proposal.md` and say so.
 
 - **Context**: a Mermaid `C4Context` diagram: the people (roles from the PRD) and every external system the PRD names (payment gateway, email or SMS provider, devices, identity provider, model API).
 - **Containers**: a Mermaid `C4Container` diagram: the proposal's ASCII sketch redrawn (see Diagrams).
@@ -95,6 +95,7 @@ Use the `engineering:architecture` ADR format when that skill is installed, leav
 - **Rule**, at the end of Decision: `- Rule: <one line a feature spec can obey>`, such as "Every query on tenant data goes through the tenant-scoped repository". Feature specs cite it as "ADR-0003 rule".
 - **Reversibility**, at the end of Consequences: `- Reversibility: cheap | costly`. For the database (D3) and hosting (F2) ADRs add the exit cost: `- Reversibility: cheap | costly; exit cost: <what leaving it would take>`.
 - Status is `Proposed` until the tech lead approves the profile.
+- Each Decision line names the ids it records, such as `- Database (D3): ...`: at approval, bootstrap accepts only the ADRs whose ids still hold the architect's answers.
 - The first ADR states the load. If it was skipped: **"Load: assumed, not confirmed"**, and the number that should trigger a review.
 
 ### docs/adr/README.md

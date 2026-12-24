@@ -102,7 +102,7 @@ When the answers point to microservices, A4 of "100k-1M" or more, or A19 "Over 5
 - **Second opinion**, every run, from fresh subagents. Do not repeat after an edit.
   - **Stack**, for a close call, B1 = Microservices, or D3/F2 leaving its starting point without a fixed answer, B8 or load rule forcing it: give one the facts, load, limits, B12, needs and the candidates in shuffled order, **without scores or your pick**, and ask for a ranking with reasons. Report a different first pick with its reason; change yours only for a fact you missed.
   - **Challenge**, always: give one the proposal and ask "Find what is over-built, what requirement is missed, and what simpler design would do. Be specific." Every part beyond its starting point (a cache, queue, search, extra service or extra repo) gets the line `simpler alternative rejected because <fact>`; drop the part when no fact holds.
-  - No subagent available: list "no second opinion" as a risk.
+  - No subagent available: run both yourself, inline, as a separate pass over the finished proposal (the ranking from the shuffled candidates before looking at your scores); the challenge is never skipped, and every part beyond its starting point still gets its `simpler alternative rejected because` line. In Checks write "inline, no subagent", never "not run".
 - **Skeleton** (after the choice, never a reason for it): `official generator` (name the command), `template` (Go, Rust, when the bootstrap ships one) or `by hand` per part. See `../../stack-packs/README.md`.
 
 Show the proposal in the layout from `references/output.md`. Every id whose condition applies (see `references/answers.md`) appears in it, so nothing is accepted unseen.
@@ -126,7 +126,7 @@ Write the outputs exactly as `references/output.md` describes them: `project-pro
 |---|---|
 | Bootstrap run, proposal discarded | Skip this step: `buildstrata:bootstrap` asks B11 itself |
 | Bootstrap run, after Accept | Ask B11 with "Yes, use the defaults" first, marked (Recommended). Save the answer in `answers` with `source: user`. Do not write the `b11` block: bootstrap writes it when its questionnaire is done |
-| Standalone | Ask B11 with "Yes, use the defaults" first, marked (Recommended). On Yes, write the `b11` block from `house-defaults.yaml` with source `default`, fitted by its `b11_fitting` rules. Never write I5 or H8 |
+| Standalone | Ask B11 with "Yes, use the defaults" first, marked (Recommended). On Yes, write each key of the `b11` block of `house-defaults.yaml` into `answers` as `{value: ..., source: default}`, fitted by its `b11_fitting` rules; never a top-level `b11:` key, which nothing reads. Never write I5 or H8 |
 
 Finish with: files written; how many questions the architecture and the house defaults (not in a bootstrap run) answered; what is still assumed; that the tech lead approves the profile. In a bootstrap run, hand back to the questionnaire, which skips every id now in `answers`.
 
