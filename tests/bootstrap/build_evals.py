@@ -115,6 +115,7 @@ CLINIC_REST = {  # asked after B7 on both paths (not covered by the architecture
     "G8": "Retention period per data type",
     "G9": "None of the client's production data",
     "H8": "Claude review + 1 human approval",
+    "I4": "pnpm",  # in no_default, so asked even with B11
     "I5": "GitHub Issues",
     "L1": "Sentry",
     "L2": "Sentry Performance",

@@ -199,15 +199,33 @@ class FullRunTest(GradeCase):
         p = good_profile("full")
         p["answers"]["N1"]["source"] = "user"
         self.assertIn(
-            "B11 path: house-default questions have source default; I5 and H8 asked, never defaulted",
+            "B11 path: house-default questions have source default; I5, H8 and no_default ids asked, never defaulted",
             self.failed(self.run_grade("clinic-full-run", p)),
+        )
+
+    def test_i4_written_as_default(self):
+        p = good_profile("full")
+        p["answers"]["I4"]["source"] = "default"
+        res = self.run_grade("clinic-full-run", p)
+        self.assertIn(
+            "B11 path: house-default questions have source default; I5, H8 and no_default ids asked, never defaulted", self.failed(res)
+        )
+
+    def test_i4_never_answered_on_the_b11_path(self):
+        p = good_profile("full")
+        del p["answers"]["I4"]
+        res = self.run_grade("clinic-full-run", p)
+        self.assertIn(
+            "B11 path: house-default questions have source default; I5, H8 and no_default ids asked, never defaulted", self.failed(res)
         )
 
     def test_h8_written_as_default(self):
         p = good_profile("full")
         p["answers"]["H8"]["source"] = "default"
         res = self.run_grade("clinic-full-run", p)
-        self.assertIn("B11 path: house-default questions have source default; I5 and H8 asked, never defaulted", self.failed(res))
+        self.assertIn(
+            "B11 path: house-default questions have source default; I5, H8 and no_default ids asked, never defaulted", self.failed(res)
+        )
 
     def test_not_approved_or_wrong_approver(self):
         p = good_profile("full")

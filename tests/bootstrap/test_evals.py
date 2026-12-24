@@ -62,7 +62,7 @@ class CoverageTest(unittest.TestCase):
     def check_path(self, name: str, answers: dict, architect: bool):
         profile = profile_of(answers, architect)
         confirmed = qn.confirmed_answers(profile)
-        due = [q["id"] for q in qn.due_questions(QS, profile)]
+        due = [q["id"] for q in qn.due_questions(QS, profile, qn.load_defaults(ROOT / "defaults" / "house-defaults.yaml"))]
         self.assertEqual([d for d in due if d != "R5"], [], f"{name}: questions asked but not pre-answered")
         for qid in answers:  # answers nobody would be asked for would let a run drift
             self.assertTrue(conditions.evaluate(BY_ID[qid].get("ask_if", "always"), confirmed), f"{name}: {qid} is not asked on this path")
@@ -71,6 +71,7 @@ class CoverageTest(unittest.TestCase):
     def test_full_run_answers_exactly_what_is_asked(self):
         confirmed = self.check_path("clinic-full-run", be.clinic_answers(be.CLINIC_STACK), False)
         self.assertNotIn("B10", confirmed)
+        self.assertIn("I4", confirmed)
         self.assertIn("I5", confirmed)
         self.assertIn("H8", confirmed)
 

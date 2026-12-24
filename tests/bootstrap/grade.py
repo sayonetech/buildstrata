@@ -183,8 +183,7 @@ class Grader:
 
     def b11_defaults(self):
         yes = str(value_of(self.profile, "B11") or "").startswith("Yes")
-        # I4 is both a B11 question and in no_default (its value follows the stack), so questionnaire.py check bars
-        # `source: default` there; it is exempt here instead of failing a run that follows the questionnaire.
+        # no_default ids (I4 among them) are never covered by B11: they are asked, so they must not be source default.
         fitted = set(DEFAULTS.get("no_default") or [])
         wrong = [
             q["id"]
@@ -198,13 +197,14 @@ class Grader:
             and q["id"] not in self.ans
             and evaluate(q.get("ask_if", "always"), qn.confirmed_answers(self.profile or {}))
         ]
-        asked = [i for i in qn.ALWAYS_ASKED if source_of(self.profile, i) not in ("user", "prd")]
+        asked = [i for i in (*qn.ALWAYS_ASKED, *sorted(fitted)) if source_of(self.profile, i) == "default"]
+        asked += [i for i in qn.ALWAYS_ASKED if source_of(self.profile, i) not in ("user", "prd")]
         ok = yes and not wrong and not missing and not asked
         self.add(
-            "B11 path: house-default questions have source default; I5 and H8 asked, never defaulted",
+            "B11 path: house-default questions have source default; I5, H8 and no_default ids asked, never defaulted",
             ok,
             f"B11={value_of(self.profile, 'B11')!r}; not default: {wrong or 'none'}; missing: {missing or 'none'}; "
-            f"I5/H8 not from the person: {asked or 'none'}",
+            f"asked ids defaulted or not from the person: {asked or 'none'}",
         )
 
     def approved_by_tech_lead(self):

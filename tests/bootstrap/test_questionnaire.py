@@ -99,10 +99,24 @@ class NextStepTest(unittest.TestCase):
         self.assertNotIn("J1", due)
         self.assertIn("A1", due)
 
+    def test_b11_yes_still_asks_no_default_ids(self):
+        due = {q["id"] for q in qn.due_questions(REAL, ans("B11", "Yes, use the defaults"), REAL_DEFAULTS)}
+        self.assertIn("I4", due)
+        self.assertTrue({q["id"] for q in REAL if q.get("b11_default")} & set(REAL_DEFAULTS["no_default"]))
+
+    def test_extra_questions_count_as_answering_r5(self):
+        p = ans("R1", "Yes, a PRD / requirement doc")
+        self.assertIn("R5", [q["id"] for q in qn.due_questions(REAL, p)])
+        p["extra_questions"] = [{"question": "q", "answer": "a", "prd_ref": "1"}]
+        self.assertNotIn("R5", [q["id"] for q in qn.due_questions(REAL, p)])
+        p["extra_questions"] = []
+        self.assertIn("R5", [q["id"] for q in qn.due_questions(REAL, p)])
+
     def test_b11_yes_skips_b11_default_questions_except_i5_h8(self):
         p = ans("B11", "Yes, use the defaults")
         due = {q["id"] for q in qn.due_questions(REAL, p)}
-        flagged = {q["id"] for q in REAL if q.get("b11_default")}
+        fitted = set(REAL_DEFAULTS["no_default"])
+        flagged = {q["id"] for q in REAL if q.get("b11_default")} - fitted
         self.assertTrue(flagged)
         self.assertFalse(due & flagged)
         self.assertNotIn("I5", flagged)
@@ -293,7 +307,7 @@ class CheckProfileTest(unittest.TestCase):
             q["id"]
             for q in REAL
             if q.get("b11_default")
-            and q["id"] not in ("I5", "H8")
+            and q["id"] not in ("I5", "H8", "I4")
             and qn.evaluate(q.get("ask_if", "always"), qn.confirmed_answers(profile))
         ]
         self.assertTrue(needed)
@@ -301,13 +315,14 @@ class CheckProfileTest(unittest.TestCase):
             self.assertTrue(mention(problems, qid), qid)
         self.assertFalse(mention(problems, "I5"))
         self.assertFalse(mention(problems, "H8"))
+        self.assertFalse(mention(problems, "I4"))  # no_default ids are asked, never required as B11 defaults
 
     def test_b11_yes_passes_when_all_answered(self):
         profile = ans("R1", "No, write them now (grill-me / to-prd)", "B11", "Yes, use the defaults")
         for q in REAL:
             if (
                 q.get("b11_default")
-                and q["id"] not in ("I5", "H8")
+                and q["id"] not in ("I5", "H8", "I4")
                 and qn.evaluate(q.get("ask_if", "always"), qn.confirmed_answers(profile))
             ):
                 profile["answers"][q["id"]] = {"value": q["default"] if q["type"] != "multi" else [q["options"][0]], "source": "default"}

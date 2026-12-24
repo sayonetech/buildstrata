@@ -66,20 +66,27 @@ def confirmed_answers(profile: dict) -> dict:
     return {qid: a for qid, a in _answers(profile).items() if not is_prefill(a)}
 
 
-def due_questions(qs: list[dict], profile: dict) -> list[dict]:
-    """Questions still to ask, in file order."""
+def is_answered_r5(profile: dict) -> bool:
+    """R5's answers live in `extra_questions`, not in `answers`; a non-empty list means R5 is done."""
+    extra = (profile or {}).get("extra_questions")
+    return isinstance(extra, list) and bool(extra)
+
+
+def due_questions(qs: list[dict], profile: dict, defaults: dict | None = None) -> list[dict]:
+    """Questions still to ask, in file order. B11 = Yes never covers `no_default` ids (they stay due)."""
     answers = confirmed_answers(profile)
+    no_default = set((defaults or {}).get("no_default") or [])
     architecture_accepted = evaluate("B10 = Accept", answers)
     house_defaults = evaluate("B11 = Yes", answers)
     due = []
     for q in qs:
-        if is_answered(answers, q["id"]):
+        if is_answered(answers, q["id"]) or (q["id"] == "R5" and is_answered_r5(profile)):
             continue
         if not evaluate(q.get("ask_if", "always"), answers):
             continue
         if q.get("skip_if_architecture") and architecture_accepted:
             continue
-        if q.get("b11_default") and house_defaults:
+        if q.get("b11_default") and house_defaults and q["id"] not in no_default:
             continue
         due.append(q)
     return due
@@ -111,7 +118,7 @@ def _kind(q: dict) -> str:
 
 
 def next_step(qs: list[dict], profile: dict, defaults: dict) -> dict:
-    due = due_questions(qs, profile)
+    due = due_questions(qs, profile, defaults)
     if not due:
         return {"done": True}
     first = due[0]
@@ -171,7 +178,8 @@ def _check_value(q: dict, answer: dict) -> list[str]:
 def check_profile(qs: list[dict], profile: dict, defaults: dict) -> list[str]:
     """Problems with a profile, one message each; empty when valid."""
     by_id = {q["id"]: q for q in qs}
-    no_default = set(defaults.get("no_default") or []) | set(ALWAYS_ASKED)
+    no_default_ids = set(defaults.get("no_default") or [])
+    no_default = no_default_ids | set(ALWAYS_ASKED)
     problems = []
     for qid, answer in _answers(profile).items():
         q = by_id.get(qid)
@@ -200,6 +208,7 @@ def check_profile(qs: list[dict], profile: dict, defaults: dict) -> list[str]:
             if (
                 q.get("b11_default")
                 and q["id"] not in ALWAYS_ASKED
+                and q["id"] not in no_default_ids
                 and evaluate(q.get("ask_if", "always"), answers)
                 and q["id"] not in answers
             ):
@@ -229,7 +238,7 @@ def summary(qs: list[dict], profile: dict, defaults: dict) -> dict:
             if value is None:
                 value = q.get("default") or unasked.get(q["id"])
             out["not_asked"].append(entry(q["id"], value))
-    out["unanswered_due"] = [q["id"] for q in due_questions(qs, profile)]
+    out["unanswered_due"] = [q["id"] for q in due_questions(qs, profile, defaults)]
     return out
 
 
