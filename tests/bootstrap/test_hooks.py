@@ -192,6 +192,46 @@ class HooksTest(unittest.TestCase):
         for name in (".ENV.EXAMPLE", ".Env.Sample", ".env.TEMPLATE"):
             self.assertEqual(self.secrets({"file_path": "/x/" + name, "content": "A=1"}).returncode, 0, name)
 
+    def scan(self, *paths, cwd=None):
+        return subprocess.run(
+            [sys.executable, "-I", str(self.hooks / "block-secrets.py"), *map(str, paths)], capture_output=True, text=True, cwd=cwd
+        )
+
+    def test_file_mode_scans_the_paths_given_and_exits_1_on_a_secret(self):
+        d = Path(self._tmp.name) / "scan"
+        d.mkdir()
+        clean = d / "clean.py"
+        clean.write_text("print('hi')\n")
+        self.assertEqual(self.scan(clean).returncode, 0)
+        for what, token in SAMPLES.items():
+            with self.subTest(what):
+                f = d / "leak.txt"
+                f.write_text(f"v = {token}\n")
+                p = self.scan(clean, f)
+                self.assertEqual(p.returncode, 1, p.stderr)
+                shared = {"aws temporary key id": "aws access key id", "openssh private key header": "private key header"}
+                self.assertIn(shared.get(what, what), p.stderr)
+                self.assertIn("leak.txt", p.stderr)
+                self.assertNotIn(token, p.stderr + p.stdout, "the secret must not be echoed back")
+
+    def test_file_mode_flags_env_files_but_not_templates_and_skips_folders_and_binaries(self):
+        d = Path(self._tmp.name) / "scan2"
+        d.mkdir()
+        (d / ".env").write_text("A=1\n")
+        (d / ".env.example").write_text("A=\n")
+        (d / "sub").mkdir()
+        (d / "blob.bin").write_bytes(b"\xff\xfe\x00" * 100)
+        self.assertEqual(self.scan(d / ".env").returncode, 1)
+        self.assertEqual(self.scan(d / ".env.example", d / "sub", d / "blob.bin", d / "missing.txt").returncode, 0)
+
+    def test_file_mode_takes_dash_names_after_double_dash_and_leaves_hook_mode_alone(self):
+        d = Path(self._tmp.name) / "scan3"
+        d.mkdir()
+        (d / "-f.txt").write_text(f"v = {AWS_KEY}\n")
+        self.assertEqual(self.scan("--", "-f.txt", cwd=d).returncode, 1)
+        # no arguments: hook mode, which reads stdin and blocks with 2, not 1
+        self.assertEqual(self.secrets({"file_path": "/x/a.txt", "content": AWS_KEY}).returncode, 2)
+
     def test_script_says_what_it_cannot_see(self):
         text = (self.hooks / "block-secrets.py").read_text()
         self.assertIn("Bash", text)

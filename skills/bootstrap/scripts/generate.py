@@ -10,6 +10,8 @@ Prints a JSON report; exits 1 with the problems on stderr when the profile is no
 Template layout under `templates/`:
     common/**              into every repo
     kind/<kind>/**         into the repo root, or into `apps/<kind>/` of a `kind: apps` repo (one per part)
+    holds/<kind>/**        into the repo ROOT of every repo that holds that part: a `kind: <kind>` repo, or an apps repo
+                           with the part. For files that must sit at the root (`.github/`) but belong to one part (E2E)
     adr/*.md.tmpl          into `docs/adr/` of every repo, only when the workspace has no `docs/adr/*.md` of its own;
                            when it has, those files are copied once instead (the architect's decisions, not skeletons).
                            Each skeleton renders only when I6 is "ADRs in repo" or "Both" and the answer it records is set,
@@ -201,7 +203,9 @@ def plan_repo(
 
     `skeletons` is False when the workspace brings its own ADRs: the ADR skeletons are then not rendered."""
     sources: dict[str, Path] = {}
-    folders = [(templates / "common", "")] + [(templates / "kind" / k, prefix) for k, prefix in parts_of(repo, profile)]
+    parts = parts_of(repo, profile)
+    folders = [(templates / "common", "")] + [(templates / "kind" / k, prefix) for k, prefix in parts]
+    folders += [(templates / "holds" / k, "") for k, _ in parts]
     if skeletons:
         folders.append((templates / "adr", "docs/adr/"))
     for base, prefix in folders:
@@ -218,7 +222,7 @@ def plan_repo(
         except UnicodeDecodeError as e:
             raise GenerateError(f"{f}: templates must be UTF-8 text ({e})") from e
         name = f.relative_to(templates).as_posix()
-        out = render(text, profile, name=name)
+        out = render(text, profile, name=name, repo=repo)
         check_slots(out, name)
         if not out.strip() and text.strip():  # an empty template (`.gitkeep`) is meant to be an empty file
             skipped.append(rel)

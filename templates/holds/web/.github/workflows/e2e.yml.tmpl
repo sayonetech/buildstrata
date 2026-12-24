@@ -1,0 +1,31 @@
+{{#if N1 = GitHub Actions and N2 includes E2E}}
+name: E2E
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: E2E smoke (full stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set this up
+        env:
+          MESSAGE: "set this up: no stack pack for {{C2|esc}} yet"
+        run: |
+          printf '%s\n' "$MESSAGE" >&2
+          exit 1
+{{/if}}

@@ -2,6 +2,9 @@
 
     {{ID}}                       the confirmed answer (multi-select joined with ", "; `Other` prints the typed text)
     {{project.name}}             project name / slug from the profile's `project`
+    {{repo.kind}}                the repo being rendered (`repo=` argument); {{repo.stack|esc}} is its stack, which is free text
+    {{ID|esc}}                   any value with `|esc` is JSON-escaped, for a double-quoted YAML or JSON string:
+                                 `"... {{repo.stack|esc}} ..."`; free text never goes into a YAML file without it
     {{#if EXPR}}..{{else}}..{{/if}}   EXPR is a conditions.py expression; blocks nest, `{{else}}` is optional
                                  and belongs to the nearest open `{{#if}}`
 
@@ -11,12 +14,14 @@ RenderError naming the template and the id. A result that is empty or whitespace
 
 from __future__ import annotations
 
+import json
 import re
 
 from conditions import evaluate, referenced_ids
 from questionnaire import confirmed_answers
 
-PLACEHOLDER = re.compile(r"[A-Z]+\d+[a-z]?|project\.(?:name|slug)")
+PLACEHOLDER = re.compile(r"(?:[A-Z]+\d+[a-z]?|project\.(?:name|slug)|repo\.(?:kind|stack))(?:\|esc)?")
+ESCAPED_ONLY = {"repo.stack"}  # free text: only printable with |esc
 TOKEN = re.compile(
     r"^[ \t]*(\{\{(?:#if [^{}]*|else|/if)\}\})[ \t]*(?:\n|\Z)"  # a block tag alone on its line
     r"|(?<!\$)\{\{([^{}]*)\}\}",  # `${{ ... }}` (GitHub Actions) is literal text
@@ -73,7 +78,20 @@ def _parse(text: str, name: str) -> list:
     return root
 
 
-def _value(qid: str, profile: dict, answers: dict, name: str) -> str:
+def _value(qid: str, profile: dict, answers: dict, name: str, repo: dict | None = None) -> str:
+    qid, _, flt = qid.partition("|")
+    value = _plain(qid, profile, answers, name, repo, bool(flt))
+    return json.dumps(value, ensure_ascii=False)[1:-1] if flt else value
+
+
+def _plain(qid: str, profile: dict, answers: dict, name: str, repo: dict | None, escaped: bool) -> str:
+    if qid.startswith("repo."):
+        if qid in ESCAPED_ONLY and not escaped:
+            raise RenderError(f"{name}: {{{{{qid}}}}} is free text; write {{{{{qid}|esc}}}}")
+        v = (repo or {}).get(qid.split(".", 1)[1])
+        if not v:
+            raise RenderError(f"{name}: no value for {qid}")
+        return str(v)
     if qid.startswith("project."):
         v = (profile.get("project") or {}).get(qid.split(".", 1)[1])
         if not v:
@@ -96,24 +114,24 @@ def _value(qid: str, profile: dict, answers: dict, name: str) -> str:
     return ", ".join(out)
 
 
-def _emit(nodes: list, profile: dict, answers: dict, name: str) -> str:
+def _emit(nodes: list, profile: dict, answers: dict, name: str, repo: dict | None = None) -> str:
     out = []
     for n in nodes:
         if n[0] == "text":
             out.append(n[1])
         elif n[0] == "var":
-            out.append(_value(n[1], profile, answers, name))
+            out.append(_value(n[1], profile, answers, name, repo))
         else:
             try:
                 taken = evaluate(n[1], answers)
             except ValueError as e:
                 raise RenderError(f"{name}: {e}") from e
-            out.append(_emit(n[2] if taken else n[3], profile, answers, name))
+            out.append(_emit(n[2] if taken else n[3], profile, answers, name, repo))
     return "".join(out)
 
 
-def render(text: str, profile: dict, name: str = "<template>") -> str:
-    return _emit(_parse(text, name), profile, confirmed_answers(profile), name)
+def render(text: str, profile: dict, name: str = "<template>", repo: dict | None = None) -> str:
+    return _emit(_parse(text, name), profile, confirmed_answers(profile), name, repo)
 
 
 def placeholders(text: str) -> set[str]:
@@ -123,7 +141,7 @@ def placeholders(text: str) -> set[str]:
         found: set[str] = set()
         for n in nodes:
             if n[0] == "var":
-                found.add(n[1])
+                found.add(n[1].partition("|")[0])
             elif n[0] == "if":
                 try:
                     found |= referenced_ids(n[1])

@@ -1,0 +1,16 @@
+{{#if I9 = Lefthook}}
+# Git hooks, run by Lefthook (https://lefthook.dev). `make setup` runs `lefthook install`.
+# The secret scan is the same script CI and Claude Code run: .claude/hooks/block-secrets.py.
+min_version: 1.10.0
+
+pre-commit:
+  jobs:
+    # TODO: set the format and lint commands when the stack is chosen, e.g. `run: <formatter> {staged_files}` with a `glob`.
+    # Until then they print a note and let the commit through; CI fails on the same gap.
+    - name: format
+      run: 'echo "set this up: the format command for this repo is not set (lefthook.yml)"'
+    - name: lint
+      run: 'echo "set this up: the lint command for this repo is not set (lefthook.yml)"'
+    - name: secret-scan
+      run: python3 -I .claude/hooks/block-secrets.py -- {staged_files}
+{{/if}}

@@ -69,6 +69,18 @@ class RenderTest(unittest.TestCase):
         t = "{{D2}} {{project.slug}}\n{{#if C1 = Yes and D3 includes x}}\n{{E1}}\n{{/if}}"
         self.assertEqual(render.placeholders(t), {"D2", "project.slug", "C1", "D3", "E1"})
 
+    def test_repo_placeholders_print_the_repo_and_need_one(self):
+        repo = {"name": "demo-api", "kind": "backend", "stack": 'Rails "7" \\ $(x)'}
+        self.assertEqual(render.render("{{repo.kind}}", ans(), repo=repo), "backend")
+        self.assertEqual(render.render('"{{repo.stack|esc}}"', ans(), repo=repo), '"Rails \\"7\\" \\\\ $(x)"')
+        self.assertEqual(render.render('"{{C2|esc}}"', ans("C2", 'a"b'), repo=repo), '"a\\"b"')
+        for text in ("{{repo.kind}}", "{{repo.stack|esc}}"):
+            with self.assertRaises(render.RenderError, msg=text):
+                render.render(text, ans())  # no repo given
+        with self.assertRaises(render.RenderError):
+            render.render("{{repo.stack}}", ans(), repo=repo)  # free text must be escaped
+        self.assertEqual(render.placeholders("{{repo.kind}} {{repo.stack|esc}} {{C2|esc}}"), {"repo.kind", "repo.stack", "C2"})
+
     def test_unbalanced_and_unknown_tags_raise(self):
         for bad in ("{{#if C1 = Yes}}x", "x{{/if}}", "{{else}}", "{{#if C1 = Yes}}{{else}}{{else}}{{/if}}", "{{foo bar}}"):
             with self.assertRaises(render.RenderError, msg=bad):

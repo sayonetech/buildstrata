@@ -695,6 +695,8 @@ class ClaudeSetupTest(unittest.TestCase):
 
     def test_hook_files_follow_j2_and_are_executable(self):
         self.edit(lambda d: d["answers"]["J2"].update(value=["Format on edit", "Notify on finish"]))
+        self.edit(lambda d: d["answers"]["I9"].update(value="None"))  # Lefthook and the CI security scan also write block-secrets.py
+        self.edit(lambda d: d["answers"]["N2"].update(value=["Lint + format"]))
         self.run_gen()
         hooks = self.ws / "slotwise-api/.claude/hooks"
         self.assertEqual(sorted(p.name for p in hooks.iterdir()), ["commands.sh", "format.sh", "notify.sh"])
@@ -800,6 +802,297 @@ class ClaudeSetupTest(unittest.TestCase):
         check.errors.clear()
         for needle in ("architect", "code-reviewer", "db-reviewer", "qa-tester"):  # the last: a J3 option with no entry
             self.assertIn(needle, text)
+
+
+N2_JOBS = {  # N2 option -> job id in ci.yml (E2E is the separate e2e.yml of the repo that holds the web app)
+    "Lint + format": "lint",
+    "Type check": "typecheck",
+    "Unit tests + coverage gate": "unit-tests",
+    "Integration tests": "integration-tests",
+    "Security scan (G3)": "security",
+    "Docker image build": "docker-build",
+    "Migration check": "migration-check",
+}
+E2E_OPTION = "E2E (Playwright) smoke"
+WORKFLOWS = ".github/workflows"
+
+
+H11_TEXT = "Acceptance criteria pass, tests added, docs + CHANGELOG updated, browser check passed, issue linked"
+
+
+def stack_message(stack: str) -> str:
+    return f"set this up: no stack pack for {stack} yet"
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class CiTemplatesTest(unittest.TestCase):
+    """CI workflows, Lefthook and the `.github/` templates of the shipped templates."""
+
+    setUp = RealTemplatesTest.setUp
+    run_gen = RealTemplatesTest.run_gen
+    edit = RealTemplatesTest.edit
+
+    def gen(self, **answers):
+        """Generate with N2/N1/I9/... replaced; a value of None removes the answer."""
+
+        def fn(d):
+            for qid, value in answers.items():
+                if value is None:
+                    d["answers"].pop(qid, None)
+                else:
+                    d["answers"][qid]["value"] = value
+
+        self.edit(fn)
+        self.run_gen()
+
+    def apps(self, *extra_repos):
+        repos = [{"name": "slotwise", "kind": "apps", "stack": "FastAPI + Next.js (React) + Flutter", "path": "slotwise"}]
+        self.edit(lambda d: d.update(repos=repos + list(extra_repos)))
+
+    def wf(self, name, repo="slotwise-api"):
+        return yaml.safe_load((self.ws / repo / WORKFLOWS / name).read_text())
+
+    def jobs(self, repo="slotwise-api"):
+        return set(self.wf("ci.yml", repo)["jobs"])
+
+    def has(self, rel, repo="slotwise-api"):
+        return (self.ws / repo / rel).is_file()
+
+    # ---- ci.yml
+
+    def test_ci_has_one_job_per_n2_choice_and_least_privilege(self):
+        self.run_gen()
+        ci = self.wf("ci.yml")
+        self.assertEqual(ci["permissions"], {"contents": "read"})
+        self.assertEqual(set(ci["jobs"]), {"lint", "typecheck", "unit-tests", "security"})  # N2 minus E2E (the web repo's)
+        self.assertIn("pull_request", ci[True])  # PyYAML reads the key `on` as True
+
+    def test_each_n2_choice_gives_its_job_and_no_choice_gives_no_file(self):
+        for option, job in N2_JOBS.items():
+            with self.subTest(option):
+                shutil.rmtree(self.ws / "slotwise-api", ignore_errors=True)
+                self.gen(N2=[option])
+                self.assertEqual(self.jobs(), {job})
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.gen(N2=[E2E_OPTION])  # a ci.yml with no job is not valid, so it is not written
+        self.assertFalse(self.has(f"{WORKFLOWS}/ci.yml"))
+        self.assertFalse(self.has(f"{WORKFLOWS}/e2e.yml"))
+
+    def test_actions_are_pinned_to_a_major_version_in_every_workflow(self):
+        self.run_gen()
+        for repo in REPOS:
+            for f in (self.ws / repo / WORKFLOWS).glob("*.yml"):
+                uses = [line.split("uses:")[1].strip() for line in f.read_text().splitlines() if "uses:" in line]
+                for u in uses:
+                    with self.subTest(repo=repo, file=f.name, uses=u):
+                        self.assertRegex(u, r"^actions/(checkout|setup-python)@v\d+$")
+                self.assertEqual(yaml.safe_load(f.read_text())["permissions"], {"contents": "read"})
+
+    def test_jobs_that_need_a_stack_fail_with_the_stack_from_the_profile(self):
+        self.run_gen()
+        for repo, stack in (("slotwise-api", "FastAPI"), ("slotwise-web", "Next.js (React)"), ("slotwise-infra", "Terraform")):
+            ci = self.wf("ci.yml", repo)
+            for job, body in ci["jobs"].items():
+                placeholders = [s for s in body["steps"] if s.get("env", {}).get("MESSAGE") == stack_message(stack)]
+                with self.subTest(repo=repo, job=job):
+                    self.assertEqual(len(placeholders), 1)
+                    self.assertIn("exit 1", placeholders[0]["run"])
+                    self.assertIn(stack_message(stack), (self.ws / repo / WORKFLOWS / "ci.yml").read_text())
+
+    def test_stack_text_cannot_reach_a_shell_line_or_break_the_yaml(self):
+        nasty = 'Evil "q" \\ $(touch pwned) `id` \u2603 #x'
+        self.edit(lambda d: d["repos"][0].update(stack=nasty))
+        self.run_gen()
+        text = (self.ws / "slotwise-api" / WORKFLOWS / "ci.yml").read_text()
+        ci = yaml.safe_load(text)
+        for body in ci["jobs"].values():
+            for step in body["steps"]:
+                if "MESSAGE" in step.get("env", {}):
+                    self.assertEqual(step["env"]["MESSAGE"], stack_message(nasty))
+                    self.assertNotIn("pwned", step["run"])
+        for line in text.splitlines():
+            if "MESSAGE:" not in line and (line.strip().startswith("run:") or line.startswith("          ")):  # run lines, `run: |` blocks
+                self.assertNotIn("pwned", line)
+
+    def test_lint_and_secret_scan_run_for_real_without_a_stack(self):
+        self.run_gen()
+        ci = self.wf("ci.yml")
+        lint_runs = "\n".join(s.get("run", "") for s in ci["jobs"]["lint"]["steps"])
+        self.assertIn("json", lint_runs)  # a real check that needs no stack
+        sec_runs = "\n".join(s.get("run", "") for s in ci["jobs"]["security"]["steps"])
+        self.assertIn(".claude/hooks/block-secrets.py", sec_runs)  # the same script Lefthook runs
+        self.assertIn("git ls-files", sec_runs)
+
+    def test_actionlint_accepts_every_generated_workflow(self):
+        if shutil.which("actionlint") is None:
+            self.skipTest("actionlint is not installed")
+        self.run_gen()
+        for repo in REPOS:
+            p = subprocess.run(["actionlint"], cwd=self.ws / repo, capture_output=True, text=True)
+            self.assertEqual((p.returncode, p.stdout), (0, ""), repo)
+
+    def test_ci_absent_for_other_n1_with_readme_note(self):
+        self.gen(N1="GitLab CI")
+        for repo in REPOS:
+            self.assertFalse((self.ws / repo / ".github/workflows").exists(), repo)  # neither ci.yml nor e2e.yml
+        self.assertIn("TODO: CI for GitLab CI", (self.ws / "slotwise-api/README.md").read_text())
+
+    def test_workflow_yaml_parses(self):
+        self.run_gen()
+        found = 0
+        for repo in REPOS:
+            for f in sorted((self.ws / repo / ".github").rglob("*.yml")):
+                found += 1
+                with self.subTest(file=f"{repo}/{f.relative_to(self.ws / repo)}"):
+                    self.assertIsInstance(yaml.safe_load(f.read_text()), dict)
+        self.assertGreater(found, 4)
+
+    # ---- E2E placement: the repo that holds the web app
+
+    def e2e_repos(self):
+        return sorted(r for r in (p.name for p in self.ws.iterdir() if (p / ".git").is_dir()) if self.has(f"{WORKFLOWS}/e2e.yml", r))
+
+    def test_e2e_goes_to_the_web_repo_only_in_a_multi_repo_project(self):
+        self.run_gen()
+        self.assertEqual(self.e2e_repos(), ["slotwise-web"])
+        e2e = self.wf("e2e.yml", "slotwise-web")
+        self.assertEqual(e2e["permissions"], {"contents": "read"})
+        self.assertEqual(set(e2e["jobs"]), {"e2e"})
+        self.assertIn(stack_message("Next.js (React)"), (self.ws / "slotwise-web" / WORKFLOWS / "e2e.yml").read_text())
+        self.assertNotIn("e2e", self.jobs("slotwise-web"))
+        self.assertTrue(self.has(f"{WORKFLOWS}/ci.yml", "slotwise-api"))  # the other repos keep their ci.yml
+
+    def test_e2e_in_an_apps_repo_that_has_a_web_part_at_the_repo_root(self):
+        self.apps()
+        self.run_gen()
+        self.assertEqual(self.e2e_repos(), ["slotwise"])
+        self.assertFalse((self.ws / "slotwise/apps").rglob(".github") and any((self.ws / "slotwise/apps").rglob(".github")))
+        self.assertTrue(self.has(f"{WORKFLOWS}/ci.yml", "slotwise"))
+
+    def test_hybrid_puts_e2e_in_the_apps_repo_not_the_infra_repo(self):
+        self.apps({"name": "slotwise-infra", "kind": "infra", "stack": "Terraform", "path": "slotwise-infra"})
+        self.run_gen()
+        self.assertEqual(self.e2e_repos(), ["slotwise"])
+
+    def test_no_e2e_in_an_apps_repo_without_a_web_part(self):
+        self.apps()
+        self.edit(lambda d: d["answers"]["C1"].update(value="No"))
+        self.edit(lambda d: [d["answers"].pop(k) for k in [k for k in d["answers"] if k[0] == "C" and k != "C1"]])
+        self.run_gen()
+        self.assertEqual(self.e2e_repos(), [])
+        self.assertTrue(self.has(f"{WORKFLOWS}/ci.yml", "slotwise"))
+
+    def test_no_e2e_without_the_n2_choice_or_github_actions(self):
+        self.gen(N2=[o for o in N2_JOBS if o != "Docker image build"])
+        self.assertEqual(self.e2e_repos(), [])
+        shutil.rmtree(self.ws / "slotwise-web")
+        self.gen(N1="Jenkins")
+        self.assertEqual(self.e2e_repos(), [])
+
+    # ---- the secret scan is one file, written when anything runs it
+
+    def test_block_secrets_is_written_when_any_of_its_three_users_needs_it(self):
+        no_n2 = [o for o in N2_JOBS if not o.startswith("Security")] + [E2E_OPTION]
+        base = {"J2": ["Format on edit"], "I9": "None", "N2": no_n2}
+        cases = [
+            ({}, False),
+            ({"J2": ["Format on edit", "Block secrets / protected files"]}, True),
+            ({"I9": "Lefthook (format, lint, secret scan)"}, True),
+            ({"N2": no_n2 + ["Security scan (G3)"]}, True),
+        ]
+        for change, want in cases:
+            with self.subTest(change=change):
+                shutil.rmtree(self.ws / "slotwise-api", ignore_errors=True)
+                self.gen(**{**base, **change})
+                self.assertEqual(self.has(".claude/hooks/block-secrets.py"), want)
+
+    def test_block_secrets_is_not_in_settings_when_only_ci_or_lefthook_use_it(self):
+        self.gen(J2=["Format on edit"])
+        self.assertTrue(self.has(".claude/hooks/block-secrets.py"))
+        self.assertNotIn("block-secrets", (self.ws / "slotwise-api/.claude/settings.json").read_text())
+
+    # ---- Lefthook
+
+    def test_lefthook_config_runs_format_lint_and_the_same_secret_scan(self):
+        self.run_gen()
+        cfg = yaml.safe_load((self.ws / "slotwise-api/lefthook.yml").read_text())
+        jobs = {j["name"]: j for j in cfg["pre-commit"]["jobs"]}
+        self.assertEqual(list(jobs), ["format", "lint", "secret-scan"])
+        self.assertEqual(jobs["secret-scan"]["run"], "python3 -I .claude/hooks/block-secrets.py -- {staged_files}")
+        self.assertEqual(cfg["min_version"], "1.10.0")
+        self.assertIn("lefthook install", (self.ws / "slotwise-api/Makefile").read_text())
+
+    def test_lefthook_config_validates_and_blocks_a_staged_secret(self):
+        if shutil.which("lefthook") is None:
+            self.skipTest("lefthook is not installed")
+        self.run_gen()
+        repo = self.ws / "slotwise-api"
+        v = subprocess.run(["lefthook", "validate"], cwd=repo, capture_output=True, text=True)
+        self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        sh = lambda *a: subprocess.run(a, cwd=repo, capture_output=True, text=True, env=env)  # noqa: E731
+        sh("git", "config", "user.email", "t@example.com")
+        sh("git", "config", "user.name", "t")
+        sh("lefthook", "install")
+        (repo / "leak.txt").write_text("k = AKIA" + "IOSFODNN7EXAMPLE\n")
+        sh("git", "add", "leak.txt")
+        blocked = sh("git", "commit", "-m", "x")
+        self.assertNotEqual(blocked.returncode, 0, blocked.stdout)
+        self.assertIn("aws access key id", blocked.stdout + blocked.stderr)
+        sh("git", "reset", "-q")
+        (repo / "ok.txt").write_text("fine\n")
+        sh("git", "add", "ok.txt")
+        self.assertEqual(sh("git", "commit", "-m", "y").returncode, 0)
+
+    def test_no_lefthook_file_for_other_choices(self):
+        for choice in ("Husky + lint-staged", "pre-commit (Python)", "None"):
+            with self.subTest(choice):
+                shutil.rmtree(self.ws / "slotwise-api", ignore_errors=True)
+                self.gen(I9=choice)
+                self.assertFalse(self.has("lefthook.yml"))
+
+    # ---- pull request and issue templates
+
+    def pr(self):
+        return (self.ws / "slotwise-api/.github/pull_request_template.md").read_text()
+
+    def test_pr_template_has_the_h9_headings_and_no_dod_until_h11_exists(self):
+        self.run_gen()
+        text = self.pr()
+        for heading in ("## Summary", "## Evidence", "## Merge danger"):
+            self.assertIn(heading, text)
+        self.assertNotIn("Definition of done", text)  # H11 is not in the profile yet; the guard keeps today's render working
+
+    def test_pr_template_prints_the_definition_of_done_when_h11_is_answered(self):
+        self.edit(lambda d: d["answers"].update(H11={"value": H11_TEXT, "source": "default"}))
+        self.run_gen()
+        self.assertIn("Definition of done", self.pr())
+        self.assertIn(H11_TEXT, self.pr())
+
+    def test_pr_template_follows_h9(self):
+        self.gen(H9="Repo PR template only")
+        text = self.pr()
+        self.assertIn("## Summary", text)
+        self.assertNotIn("## Merge danger", text)
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.gen(H9="Free-form")
+        self.assertFalse(self.has(".github/pull_request_template.md"))
+
+    def test_issue_templates_only_for_github_issues(self):
+        self.run_gen()
+        found = sorted(p.name for p in (self.ws / "slotwise-api/.github/ISSUE_TEMPLATE").iterdir())
+        self.assertEqual(found, ["bug.yml", "config.yml", "task.yml"])
+        for name in ("bug.yml", "task.yml"):
+            form = yaml.safe_load((self.ws / "slotwise-api/.github/ISSUE_TEMPLATE" / name).read_text())
+            self.assertTrue({"name", "description", "body"} <= set(form), name)
+            self.assertTrue(all("type" in b for b in form["body"]), name)
+        self.assertIn("requirement", (self.ws / "slotwise-api/.github/ISSUE_TEMPLATE/task.yml").read_text().lower())
+        for tracker in ("Linear", "Jira"):
+            with self.subTest(tracker):
+                shutil.rmtree(self.ws / "slotwise-api")
+                self.gen(I5=tracker)
+                self.assertFalse((self.ws / "slotwise-api/.github/ISSUE_TEMPLATE").exists())
+                self.assertTrue(self.has(".github/pull_request_template.md"))
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
