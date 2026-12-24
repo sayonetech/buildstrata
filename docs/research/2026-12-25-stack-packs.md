@@ -24,7 +24,7 @@ All sources were seen on 2026-12-25. Facts come from registry metadata (PyPI, Ru
 | FastAPI | `fastapi-new` 0.0.10 (2026-11-13, fastapi org): runs `uv init --bare`, `uv add fastapi[standard]`, then writes `main.py` ([PyPI](https://pypi.org/pypi/fastapi-new/json), [repo](https://github.com/fastapi/fastapi-new)). fastapi 0.168.4, Python ≥3.11. The full-stack template is a GitHub template repo, not a generator, and is much heavier ([repo](https://github.com/fastapi/full-stack-fastapi-template)) | None | `uv`, network | MIT |
 | Rails | `rails new --api -d postgresql` (8.1.4.1, 2026-11-04; Ruby ≥3.2) ([RubyGems](https://rubygems.org/api/v1/gems/rails.json), [generators](https://github.com/rails/rails/tree/v8.1.4.1/railties/lib/rails/generators)) | **Large**: Dockerfile, `.github/workflows/ci.yml`, dependabot, `.rubocop.yml`, `bin/ci`, Kamal, and the `/up` health route. Turned off with `--skip-ci`, `--skip-docker`, `--skip-kamal`; a pack may also pass `--skip-rubocop`, `--skip-brakeman`, `--skip-bundler-audit` where our CI runs the same checks | Ruby, network | MIT |
 | Spring Boot | `start.spring.io/starter.zip` with `bootVersion`, `javaVersion` and `dependencies=web,actuator` (Boot 4.2.1; Java ≥17). Tested: the zip has `mvnw`, `pom.xml` and one test ([metadata](https://start.spring.io/metadata/client), [requirements](https://docs.spring.io/spring-boot/system-requirements.html)) | Small: one test; a health endpoint comes with actuator | Network; a JDK only to build | Apache-2.0 |
-| NestJS | `npx @nestjs/cli@12.1.0 new … --skip-git --skip-install --no-interactive --no-observe --skip-skills` (2026-12-22). ESM and Vitest by default; oxlint and prettier ([first steps](https://github.com/nestjs/docs.nestjs.com/blob/master/content/first-steps.md), [usages](https://github.com/nestjs/docs.nestjs.com/blob/master/content/cli/usages.md)) | Writes `AGENTS.md` always, and `.claude/skills` unless `--skip-skills`. Run without a prompt it sets up NestJS Observe unless `--no-observe`. Unit and e2e specs | Node: the package declares ≥20.11, but the docs ask for ≥22.22.3 for the generators | MIT; the generated `package.json` says `UNLICENSED` |
+| NestJS | `npx @nestjs/cli@12.1.0 new … --skip-git --skip-install --no-interactive --no-observe --skip-skills` (2026-12-22; see the runs below for the full flag list). ESM and Vitest by default; oxlint and prettier ([first steps](https://github.com/nestjs/docs.nestjs.com/blob/master/content/first-steps.md), [usages](https://github.com/nestjs/docs.nestjs.com/blob/master/content/cli/usages.md)) | Writes `AGENTS.md` always, and `.claude/skills` unless `--skip-skills`. Run without a prompt it sets up NestJS Observe unless `--no-observe`. Unit and e2e specs | Node: the package declares ≥20.11, but the docs ask for ≥22.22.3 for the generators | MIT; the generated `package.json` says `UNLICENSED` |
 | React + Vite | `npm create vite@9.4.2 … -- --template react-ts --no-interactive --no-immediate` (2026-12-21; Vite 8.4.6) ([guide](https://github.com/vitejs/vite/blob/main/docs/guide/index.md)) | No test runner, no formatter; oxlint by default | Node ≥22.12 once Vitest is added (Vitest 5.1.2 engines) | MIT |
 | Next.js | `npx create-next-app@16.5.3 … --ts --eslint --app --use-pnpm --disable-git --skip-install --yes --no-agent-feedback` (2026-12-17; see the runs below for the full flag list) ([installation](https://github.com/vercel/next.js/blob/canary/docs/01-app/01-getting-started/01-installation.mdx)) | Writes `AGENTS.md`, which `next dev` re-adds if removed; no test runner. The documented Docker path is `output: "standalone"` ([with-docker](https://github.com/vercel/next.js/tree/canary/examples/with-docker)) | Node ≥20.9 | MIT |
 | Go | No official web-service generator: `gonew` is "highly experimental" ([gonew](https://pkg.go.dev/golang.org/x/tools/cmd/gonew)). Since Go 1.22, `net/http` routing handles methods and path wildcards, so a starter needs no framework ([routing](https://go.dev/blog/routing-enhancements)). Go 1.27 ([releases](https://go.dev/doc/devel/release)) | — | Go | BSD-3-Clause |
@@ -58,6 +58,9 @@ Corrections to the plan's commands:
 - `create-next-app` writes `AGENTS.md` unless `--no-agents-md` is passed. `next dev` adds it again unless `next.config.ts` sets `agentRules: false` and `experimental.agentUpgrade: false`.
 - `nest new --skip-skills` still writes `AGENTS.md`. The pack must drop it.
 - `fastapi-new` installs into `.venv` (47 MB). It has no flag to stop this. `UV_NO_SYNC=1` in its environment stops it, and the other files are the same.
+- Flags added to the Nest command: `--package-manager pnpm`. Without it, Nest picks npm.
+- Flags added to the Next command: `--ts --eslint --app --tailwind --no-src-dir --no-react-compiler --cache-components --use-pnpm --no-agents-md`.
+  - `--ts`, `--eslint`, `--app`, `--tailwind`, `--no-src-dir`, `--no-react-compiler` and `--cache-components` match the generator's own recommended defaults (the defaults object, and the line that turns `app` on, in `create-next-app@16.5.3` `dist/index.js`). `--use-pnpm` and `--no-agents-md` are our choices.
 
 ### FastAPI
 
@@ -117,7 +120,7 @@ Plan for Task 2. `<name>` is `{name}` and must be a lower-case kebab name. Every
 | format | `uv run ruff format --extend-exclude .claude` | `pnpm run format` (writes) | none (no formatter) |
 | typecheck | `uv run mypy .` | `pnpm exec tsc --noEmit -p tsconfig.json` | see below |
 | Health | `/health`, port 8000 | `/health`, port 3000 | `/api/health`, port 3000 |
-| Pack files that replace the generator's | `main.py` | `src/app.controller.ts`, `src/app.service.ts`, `src/app.controller.spec.ts`, `test/app.e2e-spec.ts` | `next.config.ts` |
+| Pack files that replace the generator's | `main.py` | `src/app.controller.ts`, `src/app.service.ts`, `src/app.controller.spec.ts`, `test/app.e2e-spec.ts` | `next.config.ts` (content below) |
 | New pack files | `tests/test_health.py`, an empty `conftest.py`, `.gitignore` | `.gitignore` | `app/api/health/route.ts`, `tests/health.test.ts` |
 
 Checked in the scratch output, with the health files above written by hand:
@@ -127,6 +130,29 @@ Checked in the scratch output, with the health files above written by hand:
   - `uv add --no-sync` and `uv lock` change only `pyproject.toml` and `uv.lock`. The lower bounds and the lock are resolved on the day of the run, so pin the tools.
 - **NestJS.** Unit test, e2e test, build, lint, prettier check and `tsc` passed. `start:dev` and `node dist/main` answered `/health` on the port given in `PORT`. The default, 3000, comes from `main.ts`.
 - **Next.js.** Vitest, lint and build passed with no Vitest config. `next start` and `next dev` answered `/api/health` with 200 on a port given with `-p`. The default, 3000, comes from the generated README. With `output: "standalone"` the build wrote `.next/standalone/server.js`.
+- **Next.js `next.config.ts`.** The pack file replaces the generated one, so it must carry everything below. `output`, `agentRules` and `experimental.agentUpgrade` are added. `cacheComponents`, `partialPrefetching` and `turbopack.rules` come from the generator and must stay: the rules load Tailwind, so styling breaks without them. This file passed `next build`:
+
+  ```ts
+  import type { NextConfig } from "next";
+
+  const nextConfig: NextConfig = {
+    output: "standalone",
+    agentRules: false,
+    experimental: { agentUpgrade: false },
+    cacheComponents: true,
+    partialPrefetching: true,
+    turbopack: {
+      rules: {
+        "*.css": {
+          loaders: ["@tailwindcss/turbopack"],
+          as: "*.css",
+        },
+      },
+    },
+  };
+
+  export default nextConfig;
+  ```
 - `pnpm add --lockfile-only` and `pnpm install --lockfile-only` leave no `node_modules`. Both report peer warnings (`eslint`, `@types/node`, `chokidar`) that did not break any command.
 - `tsc --noEmit` on a fresh Next checkout fails (`Cannot find name 'LayoutProps'`) until `next typegen` or a build has run. One argv cannot do both. Either leave `typecheck` unset, because `next build` checks types, or add a pack script `scripts/typecheck.sh` that runs both.
 - Our layer writes no `.gitignore` inside a repo, only the workspace one. The FastAPI and NestJS packs must ship it; Next.js keeps the generator's.
@@ -134,7 +160,8 @@ Checked in the scratch output, with the health files above written by hand:
 ## Not verified
 - None of the generators states a licence for the code it writes. The usual practice is that the person who generates it owns it, but no source says so. The full-stack FastAPI template is a copy of a repo, so its MIT notice would have to be kept; it is not used here.
 - The Django, Rails, Spring Boot CLI and Vite generators were not run. Their file trees come from the template sources.
-- Batch 1: the runs did not cover pnpm older than 10.24, Node below 22.17.1, Linux or Windows, the three Dockerfiles, or the offline behaviour of the `after` steps.
+- Batch 1, Node: only generation was tried on 22.17.1 (with pnpm 10.24.0). Install, build, test, lint and the health checks ran on Node 26.15.0 only. The floor, 22.22.3 or 24.15, was never run.
+- Batch 1: the runs also did not cover pnpm older than 10.24, Linux or Windows, the three Dockerfiles, or the offline behaviour of the `after` steps.
 - Rails: the `rails _8.1.4.1_ new` pinning syntax, and what `--api` generates for tests.
 - Spring Boot CLI: its version and maintenance status.
 - Where Nest fetches its agent skills from.
