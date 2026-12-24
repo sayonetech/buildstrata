@@ -133,7 +133,7 @@ class GenerateTest(unittest.TestCase):
 
     def test_refuses_a_repo_path_that_git_would_read_as_an_option(self):
         root = Path(self._tmp.name)
-        for bad in ("--template=x", "--separate-git-dir=../x", "-c", "apps/-x"):
+        for bad in ("--template=x", "--separate-git-dir=../x", "-c", "apps/-x", " -x", "\t--template=x"):
             with self.subTest(path=bad):
                 self.edit(lambda d, bad=bad: d["repos"][0].update(path=bad))
                 with self.assertRaises(generate.GenerateError) as cm:

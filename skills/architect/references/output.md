@@ -95,7 +95,7 @@ Use the `engineering:architecture` ADR format when that skill is installed, leav
 - **Rule**, at the end of Decision: `- Rule: <one line a feature spec can obey>`, such as "Every query on tenant data goes through the tenant-scoped repository". Feature specs cite it as "ADR-0003 rule".
 - **Reversibility**, at the end of Consequences: `- Reversibility: cheap | costly`. For the database (D3) and hosting (F2) ADRs add the exit cost: `- Reversibility: cheap | costly; exit cost: <what leaving it would take>`.
 - Status is `Proposed` until the tech lead approves the profile.
-- Each Decision line names the ids it records, such as `- Database (D3): ...`: at approval, bootstrap accepts only the ADRs whose ids still hold the architect's answers.
+- Each Decision line names the ids it records, such as `- Database (D3): ...`: at approval, bootstrap turns an ADR `Accepted` when every answer its Decision records equals the profile's current confirmed answer, whatever its source (`user`, `prd`, `architect` or `default`); it stays `Proposed` only when an answer it records no longer matches.
 - The first ADR states the load. If it was skipped: **"Load: assumed, not confirmed"**, and the number that should trigger a review.
 
 ### docs/adr/README.md

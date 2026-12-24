@@ -85,7 +85,7 @@ Whatever B11 says, write every question whose `ask_if` is `never` ("Default, not
 
 Ask the approval question exactly as `references/asking.md` (The skill's own screens) gives it: "Approve this profile and generate the repos?" with "Approve and generate (I am the tech lead)" and "Not yet: save the draft". Mark neither option.
 
-**Approve**: ask the approver-name question (`references/asking.md`). Write `status`, `approved_by`, `approved_at` and `project`, keep `repos` as shown, and turn from `Proposed` to `Accepted` only the architect's ADRs whose decisions the profile still holds with `source: architect` (`references/profile.md`, Approval). Run `check` once more: with `status: approved` it applies the `--ready` rules too. Say how many answers came from the person, the PRD, the architect and the house defaults, then go to Step 9.
+**Approve**: ask the approver-name question (`references/asking.md`). Write `status`, `approved_by`, `approved_at` and `project`, keep `repos` as shown, and turn each of the architect's ADRs from `Proposed` to `Accepted` when every answer its Decision records equals the profile's current confirmed answer, whatever its source (`user`, `prd`, `architect` or `default`); it stays `Proposed` only when an answer it records no longer matches (`references/profile.md`, Approval). Run `check` once more: with `status: approved` it applies the `--ready` rules too. Say how many answers came from the person, the PRD, the architect and the house defaults, then go to Step 9.
 
 **Not yet**: keep `status: draft` and stop; running bootstrap again comes back to the summary.
 

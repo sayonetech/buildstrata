@@ -132,7 +132,7 @@ def repo_path_problems(repos) -> list[str]:
         unsafe = any(part.rstrip(" .").casefold() in UNSAFE_PARTS for part in norm.parts)
         if path.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", path) or ".." in norm.parts or unsafe:
             problems.append(f"{label}: path {path!r} is outside the output folder (absolute, `..` or `.git`)")
-        elif any(part.startswith("-") for part in norm.parts):  # git and other tools would read it as an option
+        elif any(part.lstrip().startswith("-") for part in norm.parts):  # git and other tools would read it as an option
             problems.append(f"{label}: path {path!r} has a part that starts with `-`; rename it")
         elif str(norm) == ".":
             problems.append(f"{label}: path {path!r} is the output folder itself")
