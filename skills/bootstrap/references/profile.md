@@ -38,7 +38,7 @@ repos:                           # derived at approval (below), shown in the sum
 
 ## Pre-fills (R3 = "Yes, pre-fill and I confirm")
 
-1. Claude reads the PRD and, for each question the PRD settles, writes `{value, source: prd, quote, confirmed: false}`. The quote is the PRD's own sentence, copied. Unconfirmed pre-fills do not drive any `ask_if`, so they cannot open or close sections by themselves.
+1. Claude reads the PRD and, for each question the PRD settles, writes `{value, source: prd, quote, confirmed: false}`. The quote is the PRD's own sentence, copied. For R7 and R8 the quote is the estimate's own line, followed by its file and section, for example `"Phase 1: booking, 320 h" (docs/estimation/estimate.md, Phases)`. Unconfirmed pre-fills do not drive any `ask_if`, so they cannot open or close sections by themselves.
 2. The engine returns the question with `prefill` and `quote` on its normal screen. Confirmed: set `confirmed: true`. Another option chosen: write it as `source: user` and drop `quote` and `confirmed`.
 3. When `buildstrata:architect` runs, bootstrap tells it that `confirmed: false` answers are PRD evidence to weigh, not fixed answers, and that a quoted PRD value it departs from goes into the Consequences of that choice's ADR. After B10 = "Accept", bootstrap rewrites each unconfirmed pre-fill whose id the proposal covers as `{value: <the proposal's value>, source: architect, quote: <kept>}`. Pre-fills the proposal does not cover wait for step 4.
 4. After the loop and before the summary (SKILL.md Step 7.1), for each pre-fill still unconfirmed:
@@ -52,9 +52,13 @@ Pre-fill only questions whose `prefill` field in the questionnaire is "Yes" or "
 
 R5 counts as answered once `extra_questions` is a non-empty list. Each entry holds `question`, `answer` (option text as shown, or what was typed) and `prd_ref` (the PRD section). At most 10 entries; every further follow-up goes to `open_questions` as one line naming its PRD section.
 
+If the person answers none of the follow-ups (or says "none" / "skip"), write each prepared follow-up as `{question, answer: null, prd_ref}` (a non-empty list, so the engine moves on) and copy each to `open_questions` with its PRD section. Never invent an answer.
+
+A person's answer that contradicts the PRD stays as given; add a follow-up (or an open question once 10 are used) naming both, with the PRD section.
+
 ## House defaults (B11 = "Yes, use the defaults")
 
-Write once `next` returns `{"done": true}`, because the fitting rules need answers from later sections. If the architect already wrote the block (its Step 8), only re-fit the ids whose fitting answers changed since.
+Write once `next` returns `{"done": true}`, because the fitting rules need answers from later sections. In a bootstrap run only bootstrap writes this block; the architect asks B11 but does not write it.
 
 For every key in the `b11` block of `../../defaults/house-defaults.yaml` whose question's `ask_if` is true on the confirmed answers:
 
