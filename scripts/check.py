@@ -186,6 +186,7 @@ def check_ids_and_defaults() -> None:
                 if qid not in qs:
                     err(f"{f.relative_to(ROOT)}:{n}", f"unknown question id {qid}")
     hd = load_yaml(ROOT / "defaults/house-defaults.yaml") or {}
+    check_unasked(hd, qs)
     for block in ("starting_points", "b11"):
         for qid, value in (hd.get(block) or {}).items():
             q = qs.get(qid)
@@ -197,6 +198,55 @@ def check_ids_and_defaults() -> None:
                         "defaults/house-defaults.yaml",
                         f"{block}.{qid}: '{v}' is not an option of {qid}",
                     )
+
+
+def split_multi(default: str, options: list) -> list[str] | None:
+    """A multi question's questionnaire default (options joined by ", ") as its list of options; None if it does not split.
+
+    "A / B" in a default stands for the two adjacent options A and B (K1: "Release notes / CHANGELOG").
+    """
+    tokens = {o: [o] for o in options}
+    tokens.update({f"{a} / {b}": [a, b] for a, b in zip(options, options[1:], strict=False)})
+    out, rest = [], default
+    while rest:
+        for t in sorted(tokens, key=len, reverse=True):
+            if rest == t or rest.startswith(t + ", "):
+                out.extend(tokens[t])
+                rest = rest[len(t) + 2 :]
+                break
+        else:
+            return None
+    return out
+
+
+def check_unasked(hd: dict, qs: dict) -> None:
+    """`unasked` holds exact option text equal to the questionnaire default, and lists every never-asked default."""
+    unasked = hd.get("unasked") or {}
+    for qid, value in unasked.items():
+        q = qs.get(qid)
+        if q is None:
+            err("defaults/house-defaults.yaml", f"unasked.{qid}: unknown question id")
+            continue
+        options = q.get("options") or []
+        if q.get("type") == "multi":
+            if not isinstance(value, list):
+                err("defaults/house-defaults.yaml", f"unasked.{qid}: a multi question takes a list of options")
+                continue
+            expected = split_multi(q["default"], options) if q.get("default") else None
+            for v in value:
+                if v not in options:
+                    err("defaults/house-defaults.yaml", f"unasked.{qid}: '{v}' is not an option of {qid}")
+        else:
+            expected = q.get("default")
+            if value not in options:
+                err("defaults/house-defaults.yaml", f"unasked.{qid}: '{value}' is not an option of {qid}")
+        if expected is not None and value != expected:
+            err("defaults/house-defaults.yaml", f"unasked.{qid}: must equal the questionnaire default of {qid}")
+        elif expected is None:
+            err("defaults/house-defaults.yaml", f"unasked.{qid}: {qid} has no usable questionnaire default")
+    for qid, q in qs.items():
+        if q.get("ask_if") == "never" and q.get("default") and qid not in unasked:
+            err("defaults/house-defaults.yaml", f"unasked.{qid}: never asked and has a default, so list it here")
 
 
 def condition_problems(expr, qs) -> list[str]:

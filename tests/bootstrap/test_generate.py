@@ -1088,12 +1088,13 @@ class CiTemplatesTest(unittest.TestCase):
     def pr(self):
         return (self.ws / "slotwise-api/.github/pull_request_template.md").read_text()
 
-    def test_pr_template_has_the_h9_headings_and_no_dod_until_h11_exists(self):
+    def test_pr_template_has_the_h9_headings_and_no_dod_without_h11(self):
+        self.edit(lambda d: d["answers"].pop("H11", None))
         self.run_gen()
         text = self.pr()
         for heading in ("## Summary", "## Evidence", "## Merge danger"):
             self.assertIn(heading, text)
-        self.assertNotIn("Definition of done", text)  # H11 is not in the profile yet; the guard keeps today's render working
+        self.assertNotIn("Definition of done", text)  # the H11 guard keeps a profile without it rendering
 
     def test_pr_template_prints_the_definition_of_done_when_h11_is_answered(self):
         self.edit(lambda d: d["answers"].update(H11={"value": H11_TEXT, "source": "default"}))

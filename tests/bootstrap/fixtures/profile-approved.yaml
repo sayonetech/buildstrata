@@ -547,6 +547,56 @@ answers:
   M6:
     value: Stop and ask for a revised estimate before planning the changed work
     source: default
+  I10:
+    value: 'Main protected: PRs only, required checks, no force push + CODEOWNERS'
+    source: default
+  K6:
+    value: Severity levels, incident runbook and postmortem template in docs/
+    source: default
+  H11:
+    value: Acceptance criteria pass, tests added, docs + CHANGELOG updated, browser check passed, issue linked
+    source: default
+  D17:
+    value: Typed config checked at startup, .env.example kept current
+    source: default
+  P4:
+    value: Pin a version, review each quarter (reminder in ROADMAP.md)
+    source: default
+  P5:
+    value:
+    - Listing text and screenshots
+    - Privacy policy and data use answers
+    - Test account and demo video for reviewers
+    - Review checklist run before submit
+    source: default
+  P12:
+    value:
+    - Compliance webhooks (customers/data_request, customers/redact, shop/redact)
+    - app/uninstalled cleanup
+    - Session token auth, expiring offline tokens
+    - Least access scopes + protected customer data request
+    - Built for Shopify checks
+    source: default
+  G7:
+    value:
+    - Rate limiting
+    - CORS allowlist
+    - Security headers (CSP, HSTS...)
+    - OWASP ASVS level 1 as the checklist
+    source: default
+  L9:
+    value: One adapter per provider behind an interface, with sandbox keys, webhook signature checks and recorded test fixtures
+    source: default
+  K3:
+    value:
+    - Health check endpoints
+    - Uptime monitoring
+    - Alerts to Slack / email
+    - Backups + restore test
+    source: default
+  K5:
+    value: CONTRIBUTING.md + one setup command (make setup)
+    source: default
 extra_questions:
 - question: (PRD 4.4 Offline staff booking) Staff must see and book appointments during a clinic power or network cut. How should the staff dashboard behave offline?
   answer: Cached day view plus bookings queued on the device and synced later
