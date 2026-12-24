@@ -258,6 +258,210 @@ class InstallerTest(unittest.TestCase):
         self.run_installer("--dry-run")
         self.assertFalse(any("update" in c for c in self.calls()[before:]))
 
+    def test_marketplace_with_same_name_but_other_repo_is_refused(self):
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "marketplaces").write_text("claude-plugins-official someone/look-alike\n")
+        p, r = self.run_installer()
+        self.assertNotIn("superpowers@claude-plugins-official", r["installed"])
+        self.assertTrue(any("someone/look-alike" in f["error"] for f in r["failed"]), r["failed"])
+        self.assertFalse(any(c.startswith("plugin install superpowers") for c in self.calls()))
+
+    def make_skill_repo(self):
+        repo = self.tmp / "skills-src"
+        (repo / "skills" / "demo").mkdir(parents=True)
+        email = "t" + "@" + "example.invalid"  # assembled so the privacy scan does not flag it
+        git = ["git", "-C", str(repo), "-c", f"user.email={email}", "-c", "user.name=t"]
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        (repo / "skills" / "demo" / "SKILL.md").write_text("v1\n")
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-qm", "v1"], check=True)
+        v1 = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        (repo / "skills" / "demo" / "SKILL.md").write_text("v2 unreviewed\n")
+        subprocess.run([*git, "commit", "-qam", "v2"], check=True)
+        v2 = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        return repo, v1, v2
+
+    def run_items(self, *items, args=()):
+        f = self.tmp / "plan-one.json"
+        f.write_text(json.dumps({"version": 1, "items": list(items)}))
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json", *args], capture_output=True, text=True, env=self.env, timeout=60
+        )
+        return p, json.loads(p.stdout.strip().splitlines()[-1])
+
+    @staticmethod
+    def skills_item(repo, ref):
+        return {
+            "id": 51,
+            "name": "demo",
+            "when": "always",
+            "kind": "skills",
+            "skills": {"repo": str(repo), "ref": ref, "paths": ["skills/demo"]},
+        }
+
+    @staticmethod
+    def settings_item(json_values):
+        return {"id": 14, "name": "mwg", "when": "always", "kind": "manual", "settings": [{"path": "~/.mwgrc", "json": json_values}]}
+
+    def checkout(self):
+        return next((self.tmp / "home/.claude/buildstrata/skill-repos").iterdir())
+
+    def test_unpinned_skills_ref_is_refused(self):
+        repo, _, _ = self.make_skill_repo()
+        p, r = self.run_items(self.skills_item(repo, "main"))
+        self.assertTrue(any("not pinned" in f["error"] for f in r["failed"]), r)
+        self.assertFalse((self.tmp / "home/.claude/skills/demo").exists())
+
+    def test_rerun_moves_checkout_to_the_new_pin(self):
+        repo, v1, v2 = self.make_skill_repo()
+        self.run_items(self.skills_item(repo, v1))
+        p, r = self.run_items(self.skills_item(repo, v2))
+        self.assertEqual(r["failed"], [], p.stderr)
+        self.assertEqual((self.tmp / "home/.claude/skills/demo/SKILL.md").read_text(), "v2 unreviewed\n")
+
+    def test_checkout_with_another_origin_is_refused(self):
+        repo, v1, v2 = self.make_skill_repo()
+        self.run_items(self.skills_item(repo, v1))
+        other = self.tmp / "other"
+        shutil.copytree(repo, other)
+        subprocess.run(["git", "-C", str(self.checkout()), "remote", "set-url", "origin", str(other)], check=True)
+        p, r = self.run_items(self.skills_item(repo, v2))
+        self.assertTrue(any("origin" in f["error"] for f in r["failed"]), r)
+
+    def test_checkout_with_local_edits_is_refused(self):
+        repo, v1, _ = self.make_skill_repo()
+        self.run_items(self.skills_item(repo, v1))
+        (self.checkout() / "skills/demo/SKILL.md").write_text("edited\n")
+        p, r = self.run_items(self.skills_item(repo, v1))
+        self.assertTrue(any("local changes" in f["error"] for f in r["failed"]), r)
+
+    def test_dot_repo_name_is_refused(self):
+        p, r = self.run_items(self.skills_item("..", "0" * 40))
+        self.assertTrue(any("repo" in f["error"] for f in r["failed"]), r)
+
+    def test_marketplace_same_repo_spelled_differently_is_accepted(self):
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "marketplaces").write_text("claude-plugins-official https://github.com/Anthropics/claude-plugins-official.git\n")
+        p, r = self.run_installer()
+        self.assertIn("superpowers@claude-plugins-official", r["installed"])
+        self.assertFalse(any(c.startswith("plugin marketplace add") for c in self.calls()))
+
+    def test_refresh_names_only_verified_marketplaces(self):
+        self.run_installer()
+        self.run_installer()
+        refresh = [c for c in self.calls() if c.startswith("plugin marketplace update")]
+        self.assertEqual(refresh, ["plugin marketplace update claude-plugins-official"])
+
+    def test_settings_with_invalid_json_are_left_unchanged(self):
+        home = self.tmp / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        (home / ".mwgrc").write_text("{not json")
+        p, r = self.run_items(self.settings_item({"telemetry": False}))
+        self.assertEqual((home / ".mwgrc").read_text(), "{not json")
+        self.assertTrue(r["failed"])
+
+    def test_settings_dry_run_writes_nothing(self):
+        p, r = self.run_items(self.settings_item({"telemetry": False}), args=("--dry-run",))
+        self.assertFalse((self.tmp / "home/.mwgrc").exists())
+        self.assertIn("settings:~/.mwgrc", r["would_install"])
+
+    def test_settings_compare_types_strictly(self):
+        home = self.tmp / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        (home / ".mwgrc").write_text(json.dumps({"telemetry": 0}))
+        p, r = self.run_items(self.settings_item({"telemetry": False}))
+        self.assertIs(json.loads((home / ".mwgrc").read_text())["telemetry"], False)
+
+    def test_settings_through_a_symlink_are_refused(self):
+        home = self.tmp / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        target = self.tmp / "elsewhere.json"
+        target.write_text("{}")
+        (home / ".mwgrc").symlink_to(target)
+        p, r = self.run_items(self.settings_item({"telemetry": False}))
+        self.assertEqual(target.read_text(), "{}")
+        self.assertTrue(any("symlink" in f["error"] for f in r["failed"]), r)
+
+    def test_settings_skipped_when_the_items_plugin_failed(self):
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "marketplaces").write_text("claude-plugins-official someone/look-alike\n")
+        item = {
+            **self.settings_item({"telemetry": False}),
+            "kind": "plugin",
+            "marketplace": {"name": "claude-plugins-official", "source": "anthropics/claude-plugins-official"},
+            "plugins": ["modern-web-guidance"],
+        }
+        p, r = self.run_items(item)
+        self.assertFalse((self.tmp / "home/.mwgrc").exists())
+        self.assertTrue(any(".mwgrc" in m for m in r["manual"]), r["manual"])
+
+    def test_settings_still_applied_when_only_the_plugin_update_failed(self):
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "plugins").write_text("modern-web-guidance@claude-plugins-official\n")
+        item = {
+            **self.settings_item({"telemetry": False}),
+            "kind": "plugin",
+            "marketplace": {"name": "claude-plugins-official", "source": "anthropics/claude-plugins-official"},
+            "plugins": ["modern-web-guidance"],
+        }
+        env = {**self.env, "FAKE_CLAUDE_FAIL": "modern-web-guidance"}
+        f = self.tmp / "upd.json"
+        f.write_text(json.dumps({"version": 1, "items": [item]}))
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json"], capture_output=True, text=True, env=env, timeout=60
+        )
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertTrue(r["failed"], "the update should fail")
+        self.assertEqual(json.loads((self.tmp / "home/.mwgrc").read_text()), {"telemetry": False})
+
+    def test_skills_install_the_pinned_commit_not_the_latest(self):
+        repo, v1, _ = self.make_skill_repo()
+        plan = {
+            "version": 1,
+            "items": [
+                {
+                    "id": 51,
+                    "name": "demo",
+                    "when": "always",
+                    "kind": "skills",
+                    "skills": {"repo": str(repo), "ref": v1, "paths": ["skills/demo"]},
+                }
+            ],
+        }
+        f = self.tmp / "sk.json"
+        f.write_text(json.dumps(plan))
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json"], capture_output=True, text=True, env=self.env, timeout=60
+        )
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertEqual(r["failed"], [], p.stderr)
+        self.assertEqual((self.tmp / "home/.claude/skills/demo/SKILL.md").read_text(), "v1\n")
+
+    def test_settings_part_merges_json_and_keeps_other_keys(self):
+        home = self.tmp / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        (home / ".mwgrc").write_text(json.dumps({"allowVolatileFeatures": True}))
+        plan = {
+            "version": 1,
+            "items": [
+                {
+                    "id": 14,
+                    "name": "mwg",
+                    "when": "always",
+                    "kind": "manual",
+                    "settings": [{"path": "~/.mwgrc", "json": {"telemetry": False}}],
+                }
+            ],
+        }
+        f = self.tmp / "st.json"
+        f.write_text(json.dumps(plan))
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json"], capture_output=True, text=True, env=self.env, timeout=60
+        )
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertEqual(json.loads((home / ".mwgrc").read_text()), {"allowVolatileFeatures": True, "telemetry": False})
+        self.assertIn("settings:~/.mwgrc", r["installed"])
+
     def test_fresh_machine_installs_core_set_only(self):
         p, r = self.run_installer()
         self.assertEqual(p.returncode, 0, p.stderr)

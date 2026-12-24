@@ -33,7 +33,9 @@ Install everything Buildstrata works with into the developer's own Claude Code s
    - `plugins`: `claude plugin marketplace add <source> --scope user`, then `claude plugin install <plugin>@<marketplace> --scope user` (already installed: `claude plugin marketplace update` once, then `claude plugin update <plugin>@<marketplace> --scope user`). A plugin list of `{marketplace, plugins}` groups means plugins from several marketplaces.
    - `mcp` (one server or a list): `claude mcp add --scope user …`.
    - `cli`: the command for this system, unless its `check` command already succeeds.
-   - `skills`: `git clone --depth 1` the repo into `~/.claude/buildstrata/skill-repos/<owner>__<repo>` and link each listed folder into `~/.claude/skills/`.
+   - `skills`: fetch exactly the pinned `ref` commit of the repo into `~/.claude/buildstrata/skill-repos/<owner>__<repo>` (never the latest), and link each listed folder into `~/.claude/skills/`.
+   - `settings`: merge the listed keys into that JSON file (for example `"telemetry": false` in `~/.mwgrc`), keeping its other keys.
+   - A marketplace that is already on the machine under the same name but from another repo: do not install from it; report it.
    Kinds `builtin`, `ci`, `ours` and `none` need nothing on the machine; kind `manual` only adds its steps to the end list.
 
 2. **Report** from the JSON (`installed`, `updated`, `skipped`, `failed` as `{item, error}`, `manual`, `would_install` on a dry run), in this order, short:

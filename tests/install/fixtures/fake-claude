@@ -9,9 +9,9 @@ case "$1 $2" in
     printf '['; sep=''; while read -r p; do [ -n "$p" ] && { printf '%s{"id":"%s","scope":"user"}' "$sep" "$p"; sep=','; }; done < "$state/plugins"; printf ']\n' ;;
   "plugin marketplace")
     case "$3" in
-      list) printf '['; sep=''; while read -r m; do [ -n "$m" ] && { printf '%s{"name":"%s"}' "$sep" "$m"; sep=','; }; done < "$state/marketplaces"; printf ']\n' ;;
+      list) printf '['; sep=''; while read -r m r; do [ -n "$m" ] && { printf '%s{"name":"%s","source":"github","repo":"%s"}' "$sep" "$m" "$r"; sep=','; }; done < "$state/marketplaces"; printf ']\n' ;;
       update) echo '{"ok":true}' ;;
-      add) src="$4"; name="${src##*/}"; [ "$src" = "anthropics/claude-plugins-official" ] && name=claude-plugins-official; echo "$name" >> "$state/marketplaces"; echo '{"ok":true}' ;;
+      add) src="$4"; name="${src##*/}"; [ "$src" = "anthropics/claude-plugins-official" ] && name=claude-plugins-official; echo "$name $src" >> "$state/marketplaces"; echo '{"ok":true}' ;;
     esac ;;
   "plugin install")
     p="$3"
