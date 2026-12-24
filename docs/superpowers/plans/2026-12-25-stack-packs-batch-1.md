@@ -191,7 +191,7 @@
   - List `toolchain-missing` repos with what to install.
   - Never run a generator without that answer.
 - [ ] **Step 2:** Add the grade assertion. Rebuild `evals.json` with `python3 -I tests/bootstrap/build_evals.py`. `tests/run.sh` passes (`test_evals` checks the eval file).
-- [ ] **Step 3:** Run the clinic-generate eval with and without the skill (layout `internal/evals/bootstrap-workspace/iteration-6/`), and grade with `python3 -I tests/bootstrap/grade.py <run_dir> --eval clinic-generate`. Expected: the new assertion passes with the skill. Record the counts for the PR.
+- [ ] **Step 3:** Run the clinic-generate eval with and without the skill (in the local, gitignored eval workspace), and grade with `python3 -I tests/bootstrap/grade.py <run_dir> --eval clinic-generate`. Expected: the new assertion passes with the skill. Record the counts for the PR.
 - [ ] **Step 4:** Run the `skill-reviewer` agent on `skills/bootstrap`, and fix what it reports.
 - [ ] **Step 5:** Commit `feat(bootstrap): ask once, then start the apps from their stack packs`.
 

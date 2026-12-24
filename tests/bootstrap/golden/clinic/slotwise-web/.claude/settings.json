@@ -10,8 +10,10 @@
       "Edit(./makefile)",
       "Edit(./Makefile)",
       "Edit(./package.json)",
-      "Edit(./eslint.config.mjs)",
-      "Edit(./vitest.config.ts)",
+      "Edit(./eslint.config.*)",
+      "Edit(./vite.config.*)",
+      "Edit(./vitest.config.*)",
+      "Edit(./vitest.workspace.*)",
       "Edit(./lefthook.yml)"
     ],
     "deny": [

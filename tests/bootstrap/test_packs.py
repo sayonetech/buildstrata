@@ -194,6 +194,19 @@ class RealPacksTest(unittest.TestCase):
         for pack in self.packs.values():
             self.assertTrue(set(pack["matches"]) <= stack_options(), pack["matches"])
 
+    def test_every_generator_pack_protects_its_config_from_unasked_edits(self):
+        settings = (ROOT / "templates/common/.claude/settings.json.tmpl").read_text()
+        for name, pack in self.packs.items():
+            if pack["create"]["kind"] == "generator":
+                self.assertIn(f"{{{{#if pack.id = {name}}}}}", settings)
+
+    def test_adapted_pack_files_carry_their_credit(self):
+        notices = (PACKS / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        adapted = sorted(p for p in PACKS.glob("*/files/**/*.tmpl") if "Adapted from " in p.read_text(encoding="utf-8").split("\n", 1)[0])
+        self.assertEqual(len(adapted), 6)
+        for path in adapted:
+            self.assertIn(f"`{path.relative_to(PACKS).as_posix()}`", notices)
+
     def test_pack_for_exact_match(self):
         self.assertEqual(packs.pack_for("FastAPI", self.packs)["id"], "fastapi")
         self.assertEqual(packs.pack_for("NestJS", self.packs)["id"], "nestjs")

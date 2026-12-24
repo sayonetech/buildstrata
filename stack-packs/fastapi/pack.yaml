@@ -4,14 +4,15 @@ matches: ["FastAPI"]
 toolchain:
   name: python-uv
   floor: ["3.11"]
-  check: [python3, --version]
+  # uv picks the app's Python, not the system python3: the floor is checked against what uv can use.
+  check: [uv, python, list]
 create:
   kind: generator
   run:
     # UV_NO_SYNC stops the generator installing a .venv.
     - [env, UV_NO_SYNC=1, uvx, fastapi-new==0.0.10, "{name}"]
   after:
-    - [uv, add, --dev, --no-sync, pytest==9.2.0, ruff==0.17.8, mypy==2.5.0, httpx]
+    - [uv, add, --dev, --no-sync, pytest==9.2.0, ruff==0.17.8, mypy==2.5.0, httpx==0.29.0]
   drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "__pycache__/**"]
 commands:
   install: [uv, sync]

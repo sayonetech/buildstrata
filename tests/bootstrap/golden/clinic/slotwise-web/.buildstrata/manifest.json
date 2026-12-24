@@ -17,7 +17,7 @@
     ".claude/hooks/commands.sh": "66d77b05f2ee137c14090331e8d1fef944d09fb840d565d0118620b00d1acac0",
     ".claude/hooks/format.sh": "e763f9a5a7b72f10be3c63d759d61157e7a10ce1a914535b94e144d720c3bbc6",
     ".claude/hooks/lint.sh": "aa0b64eb3b510c70fd5f4134d0ad9a9fc8d916581c46d41b21cf8f595c693bdf",
-    ".claude/settings.json": "7720362e84e82e3bf0098b94b14cad13de653ff876e8d051bd0f6605e49256d6",
+    ".claude/settings.json": "4512f69f8efceeea17917515d7692c2fa32b40923f070daedd2cbc1adb9bdab1",
     ".claude/skills/build-feature/SKILL.md": "c6e4d26c2b7aab67bcb68c73f95f587abcbacfef5a818cf300b69cfeaea99299",
     ".claude/skills/impact-check/SKILL.md": "07f45cfcb933a04298cbeae129394949dc3c968c17cf6e177b3c51b129279b03",
     ".claude/skills/new-adr/SKILL.md": "201c6b1237f979e362b1b61de17b41273410f7db2718ef11734be1ea5891aa2b",
@@ -67,7 +67,7 @@
     "docs/superpowers/verification/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "docs/system/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "lefthook.yml": "314731565a3ee17a08709ec50474b625d7969d0e2483a366b68b23ef26a02257",
-    "next.config.ts": "fab59471b21fa2906e9ab10b8443e9e3652850832465ad6d4ddc387190f3d952",
+    "next.config.ts": "8151add47e55ac2f08efcf0a7c77b25eec9e653da380d7473eafcdcac015f03e",
     "project-profile.yaml": "c757947f6f51ea1e8f016ded885032f7adee46b3fc1c950ad71f59bb44246176",
     "renovate.json": "ae865168c466a77526f38b942b141bef28e139f95fc6bd55a864120f62194917",
     "tests/health.test.ts": "f296c8ee4df6c9f69cc39de63fb56be239fd84523e6fe53afc3164822f86c788"

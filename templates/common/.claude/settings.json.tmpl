@@ -5,27 +5,36 @@
     "ask": [
       "Bash(git push *)",
       "Edit(./.claude/hooks/**)",
-      "Edit(./.claude/settings*.json)"{{#if J1 = Standard and pack.test set or J1 = Standard and pack.lint set}},{{/if}}
-{{#if J1 = Standard and pack.test set or J1 = Standard and pack.lint set}}
+      "Edit(./.claude/settings*.json)"{{#if J1 = Standard and pack.test set or J1 = Standard and pack.lint set or J1 = Auto and pack.test set or J1 = Auto and pack.lint set}},{{/if}}
+{{#if J1 = Standard and pack.test set or J1 = Standard and pack.lint set or J1 = Auto and pack.test set or J1 = Auto and pack.lint set}}
       "Edit(./GNUmakefile)",
       "Edit(./makefile)",
       "Edit(./Makefile)",
 {{#if pack.id = fastapi}}
       "Edit(./pyproject.toml)",
-      "Edit(./conftest.py)",
+      "Edit(./**/conftest.py)",
+      "Edit(./setup.cfg)",
+      "Edit(./tox.ini)",
       "Edit(./pytest.ini)",
+      "Edit(./pytest.toml)",
+      "Edit(./.pytest.ini)",
       "Edit(./ruff.toml)",
+      "Edit(./.ruff.toml)",
 {{/if}}
 {{#if pack.id = nestjs}}
       "Edit(./package.json)",
-      "Edit(./.oxlintrc.json)",
-      "Edit(./vitest.config.ts)",
-      "Edit(./vitest.config.e2e.ts)",
+      "Edit(./eslint.config.*)",
+      "Edit(./vite.config.*)",
+      "Edit(./vitest.config.*)",
+      "Edit(./vitest.workspace.*)",
+      "Edit(./.oxlintrc.*)",
 {{/if}}
 {{#if pack.id = nextjs}}
       "Edit(./package.json)",
-      "Edit(./eslint.config.mjs)",
-      "Edit(./vitest.config.ts)",
+      "Edit(./eslint.config.*)",
+      "Edit(./vite.config.*)",
+      "Edit(./vitest.config.*)",
+      "Edit(./vitest.workspace.*)",
 {{/if}}
       "Edit(./lefthook.yml)"
 {{/if}}

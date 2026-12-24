@@ -1388,15 +1388,26 @@ class ShippedPacksTest(unittest.TestCase):
         base = ["Bash(git push *)", "Edit(./.claude/hooks/**)", "Edit(./.claude/settings*.json)"]
         make = ["GNUmakefile", "makefile", "Makefile", "lefthook.yml"]
         own = {
-            "fastapi": ["pyproject.toml", "conftest.py", "pytest.ini", "ruff.toml"],
-            "nestjs": ["package.json", ".oxlintrc.json", "vitest.config.ts", "vitest.config.e2e.ts"],
-            "nextjs": ["package.json", "eslint.config.mjs", "vitest.config.ts"],
+            "fastapi": [
+                "pyproject.toml",
+                "**/conftest.py",
+                "setup.cfg",
+                "tox.ini",
+                "pytest.ini",
+                "pytest.toml",
+                ".pytest.ini",
+                "ruff.toml",
+                ".ruff.toml",
+            ],
+            "nestjs": ["package.json", "eslint.config.*", "vite.config.*", "vitest.config.*", "vitest.workspace.*", ".oxlintrc.*"],
+            "nextjs": ["package.json", "eslint.config.*", "vite.config.*", "vitest.config.*", "vitest.workspace.*"],
         }
         for name, pack in self.packs().items():
             for option in J1_OPTIONS:
                 with self.subTest(pack=name, J1=option):
                     perms = json.loads(self.plan(pack, J1=option)[SETTINGS])["permissions"]
-                    guarded = [f"Edit(./{f})" for f in make + own[name]] if perms["allow"] else []
+                    # hooks run the pack's commands outside the sandbox, so Auto asks too; Conservative asks for every edit anyway
+                    guarded = [f"Edit(./{f})" for f in make + own[name]] if option != J1_OPTIONS[0] else []
                     self.assertEqual(bool(perms["allow"]), option == J1_OPTIONS[1])
                     self.assertEqual(sorted(perms["ask"]), sorted(base + guarded))
 

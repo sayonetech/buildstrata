@@ -155,6 +155,23 @@ class StackPackTest(unittest.TestCase):
         self.assertIn("no-such-binary-bs", done.stderr)
         self.assertEqual(tree(repo), before)
 
+    def test_python_floor_is_what_uv_can_use_not_the_system_python(self):
+        toolchain = yaml.safe_load((ROOT / "stack-packs" / "fastapi" / "pack.yaml").read_text())["toolchain"]
+        self.assertEqual(toolchain["check"], ["uv", "python", "list"])
+        fake = self.tmpdir / "uv"
+        path = f"{self.tmpdir}{os.pathsep}{os.environ['PATH']}"
+        listing = "cpython-{}-linux-x86_64-gnu    <download available>\ncpython-3.9.6-linux-x86_64-gnu    /usr/bin/python3\n"
+        for highest, problems in (("3.13.1", 0), ("3.10.4", 1)):
+            with self.subTest(highest):
+                fake.write_text("#!/bin/sh\nprintf '" + listing.format(highest).replace("\n", "\\n") + "'\n")
+                fake.chmod(0o755)
+                with mock.patch.dict(os.environ, {"PATH": path}):
+                    found = stackpack._floor_problems(toolchain)
+                self.assertEqual(len(found), problems, found)
+        self.assertIn("needs Python 3.11", found[0])
+        with mock.patch.dict(os.environ, {"PATH": str(self.ws)}):
+            self.assertIn("uv is not installed", stackpack._floor_problems(toolchain)[0])
+
     def test_missing_generator_tool_and_old_version(self):
         self.generate()
         self.edit_pack(lambda p: p["create"].update(after=[["env", "A=1", "no-such-tool-bs", "x"]]))
@@ -198,13 +215,14 @@ class StackPackTest(unittest.TestCase):
         for rel in (*absent, ".mcp.json", ".github", ".claude", "docs/.claude"):
             self.assertFalse(os.path.lexists(repo / rel), rel)
         marker = json.loads((repo / MARKER).read_text())
-        self.assertEqual(set(marker), {"pack", "run", "after", "copied", "dropped", "date"})
+        self.assertEqual(set(marker), {"format", "pack", "run", "after", "copied", "dropped", "date"})
+        self.assertEqual(marker["format"], 1)
         self.assertEqual(marker["pack"], "fake")
         self.assertEqual(marker["date"], datetime.date.today().isoformat())
         self.assertEqual(marker["run"][0][-1], "slotwise-api")
-        self.assertEqual(marker["copied"], ["docs/CLAUDE.md", "gradlew", "src/app.py"])  # CLAUDE.md: the root one only
+        self.assertEqual(marker["copied"], ["gradlew", "src/app.py"])
         folders = [".buildstrata/", ".claude/", ".git/", ".github/", "app/__pycache__/", "docs/.claude/", "node_modules/"]
-        files = [".mcp.json", "AGENTS.md", "CLAUDE.md", "README.md", "link", "linked_dir"]
+        files = [".mcp.json", "AGENTS.md", "CLAUDE.md", "README.md", "docs/CLAUDE.md", "link", "linked_dir"]
         self.assertEqual(marker["dropped"], sorted(folders + files))
         self.assertTrue(os.access(repo / "gradlew", os.X_OK))
         self.assertEqual(json.loads(done.stdout), {"repo": "slotwise-api", "parts": [{"prefix": "", **marker}]})
@@ -307,6 +325,13 @@ class StackPackTest(unittest.TestCase):
         self.assertTrue((repo / "src/app.py").is_file())
 
     def test_sigterm_kills_the_generator(self):
+        self.signalled(signal.SIGTERM)
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "no SIGHUP on this platform")
+    def test_sighup_kills_the_generator(self):
+        self.signalled(signal.SIGHUP)
+
+    def signalled(self, sig):
         self.generate()
         self.mode("hang")
         argv = [sys.executable, "-I", str(SCRIPT), "run", "--profile", str(self.profile), "--out", str(self.ws)]
@@ -319,8 +344,8 @@ class StackPackTest(unittest.TestCase):
             if pid_file.is_file():
                 break
             time.sleep(0.05)
-        proc.terminate()
-        proc.wait(timeout=20)
+        proc.send_signal(sig)
+        self.assertEqual(proc.wait(timeout=20), 128 + sig)  # through the clean-up, not killed by the signal
         self.assertTrue(gone(int(pid_file.read_text())), "the grandchild is still running")
         self.assertEqual(list(self.tmpdir.iterdir()), [])
 
@@ -356,9 +381,20 @@ class StackPackTest(unittest.TestCase):
         self.assertEqual(entries(repo), before)
 
     def test_built_in_drop_list_needs_no_pack_entry(self):
-        for rel in ("AGENTS.md", "CLAUDE.md", "claude.md", ".mcp.json", ".github/a", "a/.claude/b", ".buildstrata/stack.json"):
+        for rel in (
+            "AGENTS.md",
+            "CLAUDE.md",
+            "claude.md",
+            ".mcp.json",
+            ".github/a",
+            "a/.claude/b",
+            ".buildstrata/stack.json",
+            "docs/CLAUDE.md",
+            "a/b/agents.md",
+            "a/.mcp.json",
+        ):
             self.assertTrue(stackpack.dropped_by(rel, []), rel)
-        for rel in ("docs/AGENTS.md", "docs/CLAUDE.md", "a/.mcp.json", "src/app.py", "github/a"):
+        for rel in ("docs/CLAUDE.md.bak", "src/app.py", "github/a"):
             self.assertFalse(stackpack.dropped_by(rel, []), rel)
 
     def test_an_app_that_is_already_there_is_never_run(self):

@@ -17,7 +17,7 @@ Run them in this folder.
 ## Layout
 
 - `src/`: modules, controllers and services. `src/main.ts` starts the app; `PORT` sets the port.
-- `src/**/*.spec.ts`: unit tests, beside the code (`{{pack.test}}`). `test/*.e2e-spec.ts`: end-to-end tests (`pnpm run test:e2e`).
+- `src/**/*.spec.ts`: unit tests, beside the code (`{{pack.test}}`). `test/*.e2e-spec.ts`: end-to-end tests (`pnpm run test:e2e`), which `{{pack.test}}` and CI do not run.
 - The project is an ES module: relative imports end in `.js`.
 
 ## Health check

@@ -10,9 +10,14 @@
       "Edit(./makefile)",
       "Edit(./Makefile)",
       "Edit(./pyproject.toml)",
-      "Edit(./conftest.py)",
+      "Edit(./**/conftest.py)",
+      "Edit(./setup.cfg)",
+      "Edit(./tox.ini)",
       "Edit(./pytest.ini)",
+      "Edit(./pytest.toml)",
+      "Edit(./.pytest.ini)",
       "Edit(./ruff.toml)",
+      "Edit(./.ruff.toml)",
       "Edit(./lefthook.yml)"
     ],
     "deny": [

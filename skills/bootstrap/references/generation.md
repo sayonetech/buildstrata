@@ -60,7 +60,7 @@ python3 -I <this skill's folder>/scripts/stackpack.py run --profile project-prof
 | 1 | A generator failed. `run` stops at the first failed part: that part copied nothing, parts before it stay copied (their files are in the printed `parts`), parts after it are not tried | Show the error, list the failed and untried parts in the finish message, then go on with the next repo |
 | 2 | Refused; nothing ran | Show what it printed, then go on with the next repo |
 | 3 | Already started, or the app's files are already there | Say so |
-| None: killed or timed out | The repo may hold part of a copy | Show `git -C <path> status`, repair nothing, tell the person |
+| None: killed or timed out | The repo may hold part of a copy | Show `git -C <path> status`, repair nothing, leave that repo uncommitted, and name it under "Left by hand" |
 
 No repair by hand: do not run the generator yourself or write its files. The failed app is left for the person.
 
@@ -76,7 +76,7 @@ A slot is `<!-- buildstrata:prose <slot>: <brief> -->`, then the body, then `<!-
 
 ### 4. Make the first commit
 
-For each repo in `repos[]` that has no commit yet (`git -C <path> rev-parse --verify HEAD` fails):
+For each repo in `repos[]` that has no commit yet (`git -C <path> rev-parse --verify HEAD` fails), except one whose `run` was killed or timed out:
 
 ```bash
 git -C <path> add -A

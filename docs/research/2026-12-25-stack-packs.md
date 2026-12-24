@@ -110,7 +110,7 @@ Plan for Task 2. `<name>` is `{name}` and must be a lower-case kebab name. Every
 |---|---|---|---|
 | Toolchain | `python-uv`, Python ≥3.11 | `node-pnpm`, Node floor above | `node-pnpm`, Node floor above |
 | `create.run` | `env UV_NO_SYNC=1` then the command above | the command above | the command above |
-| `create.after` | `uv add --dev --no-sync pytest==9.2.0 ruff==0.17.8 mypy==2.5.0 httpx` | `pnpm install --lockfile-only` | `pnpm add -D vitest@5.1.2 --lockfile-only` |
+| `create.after` | `uv add --dev --no-sync pytest==9.2.0 ruff==0.17.8 mypy==2.5.0 httpx==0.29.0` | `pnpm install --lockfile-only` | `pnpm add -D vitest@5.1.2 --lockfile-only` |
 | Extra `drop` | `__pycache__/**` | `dist/**` | `.next/**` |
 | install | `uv sync` | `pnpm install` | `pnpm install` |
 | dev | `uv run fastapi dev` | `pnpm run start:dev` | `pnpm run dev` |

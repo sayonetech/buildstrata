@@ -33,7 +33,7 @@ All six top keys are required. An unknown key is a problem.
 | `matches` | list of strings | D2 or C2 option texts, copied exactly. One pack per option |
 | `toolchain.name` | `python-uv` or `node-pnpm` | |
 | `toolchain.floor` | list of version strings | Lowest versions that work (see below). Quote two-part versions: `"3.11"` |
-| `toolchain.check` | argv | Prints the installed version |
+| `toolchain.check` | argv | Prints the installed version; the first version number in its output is compared with the floor |
 | `create.kind` | `generator`, `template` or `none` | |
 | `create.run` | list of argv | Generator only, required. Each argv pins a version: `==1.0`, `@1.0` or `_1.0` |
 | `create.after` | list of argv | Generator only, optional |
@@ -53,6 +53,9 @@ they see only `pack.parts`, which lists those apps (`apps/backend (FastAPI), ...
   a whole element. The generator must write its project into a folder of that name.
 - **Floor.** A found version passes if an entry has the same major and the found version is that entry or
   higher. It also passes if its major is higher than every entry's major.
+- **Python floor.** A `python-uv` pack checks Python through uv, not the system `python3`, because uv picks the
+  interpreter. Its `check` is `uv python list`, which prints every Python uv has or can download, highest first. So
+  the check fails only when uv is missing or knows no Python at the floor.
 - **Drop.** A generator pack must list `AGENTS.md`, `.github/**`, `.claude/**`, `node_modules/**` and
   `.venv/**`, spelled like that.
 
@@ -61,8 +64,11 @@ A pack has no CI file: the shared `ci.yml` template is filled from the pack's `c
 Every pack ships a `.gitignore`: generation writes it before the generator runs, and it is not overwritten.
 The Go pack serves "Gin / Echo / chi" and starts with the standard library's `net/http`.
 
-Whatever a pack's `drop` says, `.claude/`, `.github/`, `.buildstrata/`, `.git` and the generated project's own
-`AGENTS.md`, `CLAUDE.md` and `.mcp.json` are never copied, and no file the repo already has is overwritten.
+Whatever a pack's `drop` says, `.claude/`, `.github/`, `.buildstrata/`, `.git`, `AGENTS.md`, `CLAUDE.md` and
+`.mcp.json` are never copied from a generator, at any depth, and no file the repo already has is overwritten.
+
+Some pack files are adapted from the generators' own templates: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+A new adapted file needs a header comment and a line there.
 
 Bootstrap shows the exact generator commands and asks once before running any of them. A part that already has a
 `pyproject.toml` or `package.json` is left alone (`app-exists`). When the person

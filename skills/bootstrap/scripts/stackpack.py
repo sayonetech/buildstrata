@@ -12,8 +12,8 @@ A part with no marker whose folder already has a `pyproject.toml` or `package.js
 
 `run` runs the generator of every `ready` part of one repo in a fresh temp folder, then copies the result into the
 repo. A file the repo already has is never overwritten. Never copied: symlinks, `.git`, what `create.drop` matches,
-and, whatever the pack says, `.claude/`, `.github/`, `.buildstrata/` and the project's own AGENTS.md, CLAUDE.md and
-.mcp.json. A part that fails leaves the repo as it was. It writes `<prefix>.buildstrata/stack.json`, so a part is only generated once, and
+and, whatever the pack says, `.claude/`, `.github/`, `.buildstrata/`, AGENTS.md, CLAUDE.md and .mcp.json, all at any
+depth. A part that fails leaves the repo as it was. It writes `<prefix>.buildstrata/stack.json`, so a part is only generated once, and
 prints `{"repo": NAME, "parts": [{"prefix": ..., <the marker>}]}`.
 
 Exit codes: 0 done; 1 a generator failed (that part copies nothing); 2 refused before running anything (no `--yes`,
@@ -57,10 +57,11 @@ from packs import NAME  # noqa: E402
 from questionnaire import load_yaml_file  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
+MARKER_FORMAT = 1  # the marker stays in the person's repo: bump this when its keys change meaning
 APP_FILES = ("pyproject.toml", "package.json")  # one of these means the app was made already, by hand or otherwise
 TIMEOUT = 900
 # never taken from a generator, whatever the pack's `drop` says: the agent setup and CI are our layer
-ROOT_DROP = ("agents.md", "claude.md", ".mcp.json")  # at the project root
+NAME_DROP = ("agents.md", "claude.md", ".mcp.json")  # at any depth: Claude Code loads nested ones too
 FOLDER_DROP = (".github/**", ".claude/**", ".buildstrata/**")  # at any depth
 DOTTED = re.compile(r"\d+(?:\.\d+)+")
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
@@ -80,12 +81,14 @@ def _version(text: str) -> tuple[int, ...]:
 
 def _floor_problems(toolchain: dict) -> list[str]:
     check, floor = toolchain["check"], toolchain["floor"]
-    shown, needs = shlex.join(check), " or ".join(floor)
+    # a python-uv check lists the interpreters uv can use (installed or downloadable), highest first
+    what = "Python" if toolchain["name"] == "python-uv" else "version"
+    shown, needs = shlex.join(check), f"{what} " + " or ".join(floor)
     try:
         with tempfile.TemporaryDirectory() as tmp:  # where the generator runs: no project's version file applies
             done = subprocess.run(check, cwd=tmp, check=False, timeout=60, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     except FileNotFoundError:
-        return [f"{check[0]} is not installed (needs version {needs})"]
+        return [f"{check[0]} is not installed (needs {needs})"]
     except (OSError, subprocess.TimeoutExpired) as e:
         return [f"`{shown}` could not run: {e}"]
     match = DOTTED.search(done.stdout)
@@ -199,7 +202,7 @@ def execute(argv: list[str], cwd: Path) -> None:
     except subprocess.TimeoutExpired as e:
         raise GeneratorFailed(f"`{shown}` did not finish within {TIMEOUT} seconds") from e
     finally:
-        # however it ended (timeout, Ctrl-C, SIGTERM, any exit code): nothing it started may write after this
+        # however it ended (timeout, Ctrl-C, SIGTERM, SIGHUP, any exit code): nothing it started may write after this
         _kill(proc)
     if proc.returncode != 0:
         raise GeneratorFailed(f"`{shown}` failed with exit code {proc.returncode}")
@@ -216,7 +219,7 @@ def dropped_by(rel: str, patterns: list[str]) -> bool:
     """True when the file `rel` is not to be copied: the built-in list, then the pack's `patterns`."""
     parts = rel.split("/")
     folded = [p.casefold() for p in parts]  # claude.md is CLAUDE.md on a case-insensitive disk
-    if (len(parts) == 1 and folded[0] in ROOT_DROP) or any(_folder_dropped(folded[:-1], p) for p in FOLDER_DROP):
+    if folded[-1] in NAME_DROP or any(_folder_dropped(folded[:-1], p) for p in FOLDER_DROP):
         return True
     for pattern in patterns:
         if pattern.endswith("/**"):  # that folder, at any depth
@@ -310,7 +313,7 @@ def run_part(repo: dict, dest: Path, prefix: str, pack: dict) -> dict:
         made: list[Path] = []
         try:
             copied, dropped = copy_project(project, dest, pack["create"].get("drop", []), made)
-            marker = {"pack": pack["id"], "run": run, "after": after, "copied": copied, "dropped": dropped}
+            marker = {"format": MARKER_FORMAT, "pack": pack["id"], "run": run, "after": after, "copied": copied, "dropped": dropped}
             marker["date"] = datetime.date.today().isoformat()
             _create(dest / MARKER, json.dumps(marker, indent=2) + "\n", 0o644, made)
         except BaseException as e:
@@ -374,8 +377,10 @@ def main(argv=None) -> int:
             cmd.add_argument("--repo", required=True, help="the repo's name in the profile")
             cmd.add_argument("--yes", action="store_true", help="the person has seen the commands and agreed")
     args = ap.parse_args(argv)
-    if argv is None:  # as a script: end on SIGTERM through the clean-up, not past it
-        signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))
+    if argv is None:  # as a script: end on SIGTERM or SIGHUP through the clean-up, not past it
+        for sig in (getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)):
+            if signal.getsignal(sig) != signal.SIG_IGN:  # under nohup a hangup stays ignored
+                signal.signal(sig, lambda signum, _frame: sys.exit(128 + signum))
     if args.action == "run" and not args.yes:
         print("run needs --yes: show the commands from `plan` and ask the person first", file=sys.stderr)
         return 2

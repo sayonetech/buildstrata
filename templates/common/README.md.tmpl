@@ -14,6 +14,10 @@ Run `make setup` once after cloning. It installs this repo's tools{{#if I9 = Lef
 ## Start the app
 
 `make setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}. `make test` runs the first test.
+{{#if J1 = Auto}}
+
+The hooks in `.claude/settings.json` run the format, lint and test commands outside Claude Code's Bash sandbox, so Claude asks before it edits the files those commands load.
+{{/if}}
 
 {{#if pack.toolchain = python-uv}}
 No `pyproject.toml` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
@@ -25,9 +29,9 @@ No `package.json` here yet means the project generator was not run: create the a
 {{#if pack.parts set}}
 ## Apps
 
-This repo holds {{pack.parts}}. Note that repo-level commands are not set for a repo with several apps: each app's commands and conventions are under `apps/<kind>/` (see its `docs/stack-conventions.md`).
+This repo holds {{pack.parts}}. Note that repo-level commands are not set for a repo with several apps: the commands and conventions of the apps named above are under `apps/<kind>/` (see each one's `docs/stack-conventions.md`).
 
-An app with no `pyproject.toml` or `package.json` in its `apps/<kind>/` folder was not started by its generator: create it there by hand and keep the files already in this repo.
+One of those apps with no `pyproject.toml` or `package.json` in its `apps/<kind>/` folder was not started by its generator: create it there by hand and keep the files already in this repo.
 {{#if J1 = Standard}}
 The Standard allowlist is empty here, so Claude asks before it runs tests or a linter.
 {{/if}}
