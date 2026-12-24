@@ -1,0 +1,63 @@
+# {{project.name}}
+
+{{#if A2 set}}
+{{A2}}
+{{/if}}
+
+`CLAUDE.md` holds the rules for people and coding agents working in this repo. `ROADMAP.md` has the phases and `STATE.md` says where the project is.
+
+## Getting started
+
+Run `make setup` once after cloning. It installs this repo's tools{{#if I9 = Lefthook}} and git hooks{{/if}}, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the two commands that install them and carries on.
+
+## How we build a feature
+
+Every feature follows the same steps. Each step is a Superpowers skill; start it by describing the work to Claude, or type `/` and its name. The Buildstrata skills named under a step join it when they are installed.
+
+1. `superpowers:brainstorming`: turns the idea into a spec you approve, saved in `docs/superpowers/specs/`. Buildstrata adds `buildstrata:research`, the spec template (requirement ID, copy, states, roles, numbered acceptance criteria), `buildstrata:discuss` for open questions, `buildstrata:ui-spec` for screens and `buildstrata:api-contract` for API changes.
+2. `superpowers:writing-plans`: turns the approved spec into a plan with one small task per step, saved in `docs/superpowers/plans/`. Buildstrata adds `buildstrata:plan-check`, `buildstrata:estimate` and `buildstrata:issues`.
+3. `superpowers:subagent-driven-development`: carries out the plan task by task in a git worktree, one commit per task, with `superpowers:test-driven-development` for the tests. The project agents in `.claude/agents/` do the work.
+4. `superpowers:verification-before-completion`: proves each acceptance criterion with evidence before anything is called done, saved in `docs/superpowers/verification/`. Buildstrata adds `buildstrata:chrome-verify` for a browser walkthrough.
+5. `superpowers:requesting-code-review`: has the change reviewed before it merges: a draft PR, an AI review, every finding fixed, then a person's review as the review rule in `CLAUDE.md` says.
+6. `superpowers:finishing-a-development-branch`: merges or closes the branch and cleans up. Buildstrata adds `buildstrata:archive`, which folds the spec into `docs/system/` and updates the project documents.
+
+In this repo, `/build-feature` walks these steps in order, and the project skills in `.claude/skills/` join them: `requirements-lifecycle` (a requirement's status), `impact-check` (what a change touches), `project-conventions` and `new-adr` (while building){{#if D3 set}}, `db-migration` (database changes, in the repo that holds the backend){{/if}} and `release-check` (before a release).
+
+{{#if J5 = Lite for or J5 = Lite only}}
+Bug fixes and small changes (one module, under about a day) take the lite track: a short brainstorm (the spec goes in the PR description), a short plan, tests, verification, then finish.
+
+{{/if}}
+## Project documents
+
+{{#if A6 = docs/REQUIREMENTS}}
+- `docs/REQUIREMENTS.md`: requirements by ID, with their status. The documents the project started from are in `docs/requirements/source/`.
+{{else}}
+{{#if A6 = Jira}}
+- Requirements and their status: the tracker ({{A6}}). The documents the project started from are in `docs/requirements/source/`.
+{{else}}
+- `docs/requirements/{todo,in-progress,completed}/`: requirements by status. The documents the project started from are in `docs/requirements/source/`.
+{{/if}}
+{{/if}}
+- `docs/adr/`: architecture decisions, one numbered file each.
+- `docs/system/`: how the system works now.
+- `docs/estimation/`: the estimate and the log of changes to it.
+- `docs/superpowers/`: specs, plans, research and verification notes for each feature.
+- `project-profile.yaml`: the answers this repo was generated from.
+
+## Licence
+
+This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
+{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or J1 = Standard}}
+
+## Not generated yet
+
+{{/if}}
+{{#if N1 != GitHub Actions}}
+- TODO: CI for {{N1}} is not generated. Add a pipeline by hand that runs lint, tests and the build{{#if N4 set}}, and deploys as agreed ({{N4}}){{/if}}.
+{{/if}}
+{{#if I9 != Lefthook and I9 != None}}
+- TODO: git hooks for {{I9}} are not generated. Add format, lint and secret-scan hooks by hand.
+{{/if}}
+{{#if J1 = Standard}}
+- The Standard allowlist in `.claude/settings.json` is empty for now: a stack pack adds `make test` and `make lint` targets and allows them; until then Claude asks before it runs the tests or the linter, as with Conservative.
+{{/if}}

@@ -1,11 +1,11 @@
 ---
 name: bootstrap
-description: Use when a developer wants to set up a new project from an empty folder with Buildstrata, run its technical questionnaire from a PRD and estimate, or resume a draft project-profile.yaml. Not for adding a feature to an existing codebase or only choosing an architecture (use buildstrata:architect).
+description: Use when a developer wants to set up a new project from an empty folder with Buildstrata, run its technical questionnaire from a PRD and estimate, resume a draft project-profile.yaml, or generate or update the repos from an approved one. Not for adding a feature to an existing codebase or only choosing an architecture (use buildstrata:architect).
 ---
 
 # Bootstrap
 
-Run the technical questionnaire for a new project and end with an approved `project-profile.yaml`. A script decides which questions are due next; you ask them, read the PRD, and write the answers. Nothing is generated until the tech lead approves the profile.
+Run the technical questionnaire for a new project, get the profile approved, then generate the repos. A script decides which questions are due next; you ask them, read the PRD, and write the answers. Nothing is generated until the tech lead approves `project-profile.yaml`.
 
 ## Files this skill uses
 
@@ -15,7 +15,8 @@ Run the technical questionnaire for a new project and end with an approved `proj
 | `../../defaults/house-defaults.yaml` | `b11`, `b11_fitting`, `no_default`, `unasked`: the only source of defaults |
 | `scripts/questionnaire.py` | The engine: `next`, `check` (`--ready` adds the approval rules), `summary`. Decides what is due; never writes the profile |
 | `references/asking.md` | How to show a screen: marks, more than 4 options, text questions, follow-ups, the skill's own screens, the transcript form |
-| `references/profile.md` | The profile format: sources, the pre-fill lifecycle, follow-ups, the B11 block and J3, approval fields |
+| `references/profile.md` | The profile format: sources, the pre-fill lifecycle, follow-ups, the B11 block and J3, approval fields, set-aside proposal files |
+| `scripts/generate.py`, `references/generation.md` | Steps 9-11: generating the repos, prose slots, the first commit, re-runs, install, the finish message |
 
 Run the engine by its full path from the workspace (the folder bootstrap started in):
 
@@ -38,8 +39,8 @@ Below, `next`, `check` and `summary` mean this command with that subcommand. A m
 
 1. **PyYAML.** Run `next`. If it exits 2 saying PyYAML is needed, show its install line and stop.
 2. **Unquoted values.** If `next` exits 1, its error output names each answer that is not text (an unquoted `Yes` or `No` reads as true/false, in a list too). Quote each one in the profile, for example `value: "Yes"`, and run `next` again.
-3. **Approved already.** If the profile has `status: approved`, say so and stop. To change an answer, the tech lead sets `status: draft` and runs bootstrap again.
-4. **Empty folder.** The folder may hold only `project-profile.yaml`, `docs/requirements/`, `docs/estimation/`, `docs/architecture*.md`, `docs/adr/` and dotfiles. Anything else: stop and say bootstrap needs an empty project folder. Do not move or delete anything.
+3. **Approved already.** If the profile has `status: approved`, run `check`. If it prints problems, show them and stop. If it prints nothing, go to Step 9, which generates the repos or updates them. To change an answer, the tech lead sets `status: draft` and runs bootstrap again.
+4. **Empty folder.** The folder may hold only `project-profile.yaml`, `docs/requirements/`, `docs/estimation/`, `docs/architecture*.md`, `docs/adr/`, dotfiles, and the repo folders named in the profile's `repos`. Anything else: stop and say bootstrap needs an empty project folder. Do not move or delete anything.
 5. **Draft.** If the profile exists, run `summary`, say in two lines how far it got, and continue the loop.
 
 ## Step 2: Requirements (section R)
@@ -71,26 +72,38 @@ Section A comes through the loop. Then:
 
 At `{"done": true}` with B11 = "Yes, use the defaults", write the `b11` block now, all at once, as `references/profile.md` (House defaults) says. Only bootstrap writes it in a bootstrap run. Never I5, H8 or a `no_default` id: those are asked through the loop.
 
+Whatever B11 says, write every question whose `ask_if` is `never` ("Default, not asked") that has no answer yet: its default with `source: default` (`references/profile.md`, Values). The summary shows them and the person may change them there.
+
 ## Step 7: Summary
 
 1. Settle the pre-fills still unconfirmed (`references/profile.md`, Pre-fills, step 4).
-2. Run `summary` and show it as it prints, plus the follow-ups, open questions and the repos the profile will create (`references/profile.md`, Approval).
-3. Ask whether to change anything, with the change question in `references/asking.md` (The skill's own screens). A change is asked as that question's screen and saved with `source: user`. Repo-name edits are kept and written into `repos` at approval. A changed gate: run the loop again, then step 1 on the affected pre-fills, then show the summary again.
+2. Write `repos` into the profile, derived as `references/profile.md` (Approval) says. Run `summary` and show it as it prints, plus the follow-ups and open questions. Its repos list gives each repo's absolute path, so the person sees where the files will land.
+3. Ask whether to change anything, with the change question in `references/asking.md` (The skill's own screens). A change is asked as that question's screen and saved with `source: user`. A repo name or path change is written into `repos`. A changed gate: run the loop again, then step 1 on the affected pre-fills, derive `repos` again keeping the person's names, then show the summary again. A change to B7 or B10: delete the B10 answer and run the loop; with B7 = "Yes, propose it" the engine hands back to the architect (Step 5), which shows its current proposal. With B7 = "No, ask me the questions", answers with `source: architect` stop counting (the engine leaves them out) and come back as normal questions; replace each with the person's answer. The proposal's files stay in the workspace: list each `docs/adr/*.md` and `docs/architecture.md` (or `docs/architecture-proposal.md`) and ask whether to set them aside (`references/asking.md`). Set aside moves them into `docs/adr/superseded/`, which the generator never copies; never delete them (`references/profile.md`, Set-aside proposal files).
 4. Run `check --ready`. It must print nothing and exit 0 before the approval question. Fix every line it prints (settle a pre-fill, ask what is still due) and run it again.
 
 ## Step 8: Approval
 
 Ask the approval question exactly as `references/asking.md` (The skill's own screens) gives it: "Approve this profile and generate the repos?" with "Approve and generate (I am the tech lead)" and "Not yet: save the draft". Mark neither option.
 
-**Approve**: ask the approver-name question (`references/asking.md`). Write `status`, `approved_by`, `approved_at`, `project` and `repos`, and turn the architect's ADRs from `Proposed` to `Accepted` (`references/profile.md`, Approval). Run `check` once more: with `status: approved` it applies the `--ready` rules too.
+**Approve**: ask the approver-name question (`references/asking.md`). Write `status`, `approved_by`, `approved_at` and `project`, keep `repos` as shown, and turn each of the architect's ADRs from `Proposed` to `Accepted` when every answer its Decision records equals the profile's current confirmed answer, whatever its source (`user`, `prd`, `architect` or `default`); it stays `Proposed` only when an answer it records no longer matches (`references/profile.md`, Approval). Run `check` once more: with `status: approved` it applies the `--ready` rules too. Say how many answers came from the person, the PRD, the architect and the house defaults, then go to Step 9.
 
 **Not yet**: keep `status: draft` and stop; running bootstrap again comes back to the summary.
 
-Finish with: where the profile is; how many answers came from the person, the PRD, the architect and the house defaults; the open questions; and the next step, generating the repos.
+## Step 9: Generate
+
+Follow `references/generation.md` (Step 9): run `generate.py`, fill only the prose slots it reports, make the first commit `chore: bootstrap from buildstrata` where there is none, and on a re-run say what to do with kept, new and stale files.
+
+## Step 10: Install
+
+Run `buildstrata:install` from the workspace, so it reads the profile. If it cannot start, say why and go on (`references/generation.md`, Step 10).
+
+## Step 11: Finish
+
+One message: the repos, what was left by hand, keep the workspace, the first feature (`superpowers:brainstorming`), and the feature workflow guide, as `references/generation.md` gives them. Then, when F6 is "GitHub", offer to create the repos that have no `origin` remote on GitHub; nothing is created unless the person says yes.
 
 ## Rules
 
-- **Never answer for the person.** Every answer is theirs, a pre-fill they confirmed, the architect's after Accept, or a house default after B11 = Yes.
+- **Never answer for the person.** Every answer is theirs, a pre-fill they confirmed, the architect's after Accept, a house default after B11 = Yes, or the default of a question that is never asked.
 - **No answer on a screen**: pause, save the draft, say what is still open.
 - **"Hurry up" or "just fill it in"**: never fill in answers, pick options for the person, or approve for them. Offer B11 and the pre-fills as the fast path; the person still confirms.
 - **Answers given early** (a message that already answers a later question): hold them; show them first on their screen, marked "(from your message)". Never write an answer before its screen.
@@ -100,7 +113,7 @@ Finish with: where the profile is; how many answers came from the person, the PR
 - **At most 4 questions per screen**, also when a hand-over batches more.
 - **Write the profile after every screen**, so a stopped run resumes where it was.
 - **Questions only in the main conversation**; without buttons, follow the fallback in `references/asking.md`.
-- Generate nothing, create no repos, install nothing.
+- **Nothing before approval**: no repo, no install. After it, nothing remote without the person's yes.
 
 ## Common mistakes
 
@@ -111,3 +124,6 @@ Finish with: where the profile is; how many answers came from the person, the PR
 | R7 / R8 pre-fills without a quote from the estimate | Quote the estimate's line, with file and section |
 | A pre-answer that contradicts the PRD kept without a word | Keep it; add a follow-up or open question naming both |
 | B8, B9 and B12 shown as 5 questions on one screen | Split into screens of at most 4 |
+| Editing generated text outside a prose slot, or inventing a name for a slot | Only the reported slots; `TODO:` where the sources say nothing |
+| Deleting a stale or `.buildstrata-new` file, or committing on a re-run | Report them with what to do; the person commits |
+| Creating the GitHub repos because the person said "set it all up" | Only after "Yes, create private repos and push" |

@@ -24,7 +24,7 @@ Devices and webhooks are machine traffic (A20), not users online and not a secon
 
 | When | B1 |
 |---|---|
-| One web product is the only client; screens are mostly pages, forms and lists | Monolith (FE + BE together) |
+| One web product is the only client and one kind of user works in it (an admin or back-office area inside the same product is not a second kind of user; a staff app plus a customer portal is the next row); screens are mostly pages, forms and lists | Monolith (FE + BE together) |
 | A mobile app, public API or second client uses the backend, or screens are app-like (live editing, drag and drop, offline). A staff app plus a customer portal on one system belongs here | Modular monolith (API) + separate SPA (no web frontend: write in `other` that there is no SPA) |
 | Several independent frontends share one backend (a bought CMS the product only reads from does not count) | Headless (API + separate FE) |
 | A19 = "Over 5,000" **and** two or more teams must release separately | Microservices, one service per team |

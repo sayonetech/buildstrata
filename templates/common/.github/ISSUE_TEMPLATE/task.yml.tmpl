@@ -1,0 +1,30 @@
+{{#if I5 = GitHub}}
+name: Task
+description: A piece of planned work, from a phase of the plan.
+title: "task: "
+body:
+  - type: input
+    id: requirement
+    attributes:
+      label: Requirement ID
+      description: The requirement this task serves.
+    validations:
+      required: true
+  - type: textarea
+    id: work
+    attributes:
+      label: What to do
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Numbered, each one checkable.
+    validations:
+      required: true
+  - type: input
+    id: estimate
+    attributes:
+      label: Estimate in hours
+{{/if}}

@@ -11,9 +11,11 @@ Start every new project the same way, in about an hour instead of days.
 
 </div>
 
-Buildstrata is a plugin for [Claude Code](https://code.claude.com). You give it your requirements and your estimate. It asks the technical questions they leave open, proposes an architecture, and generates your repositories with everything set up: the Claude Code configuration, CI, Docker, docs, decision records and a roadmap. After that, every feature follows the same spec-driven workflow.
+Buildstrata is a plugin for [Claude Code](https://code.claude.com). You give it your requirements and your estimate. It asks the technical questions they leave open, proposes an architecture, and generates your repositories with everything set up: the Claude Code configuration, CI, docs, decision records and a roadmap. The app code skeleton for each stack (and Docker) comes with the stack packs, which are next. After that, every feature follows the same spec-driven workflow.
 
-> **Early development.** Version 0.x. The architecture assistant works today; machine setup, the full questionnaire and the generator are being built. See the [roadmap](docs/roadmap.md).
+It works with Claude Code today. Support for other coding agents is planned after v1 ([roadmap](docs/roadmap.md#platforms)).
+
+> **Early development.** Version 0.x. The architecture assistant, machine setup and bootstrap (the full questionnaire and the repo generator) are built; the stack packs, which add each stack's app skeleton, come next. See the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -55,6 +57,21 @@ Or turn on auto-update for the `buildstrata` marketplace in `/plugin`.
    ```
 
 Buildstrata reads your documents, pre-fills every answer it can, and asks the rest as clickable questions. You approve the resulting `project-profile.yaml`, and it generates the repositories.
+
+### What to have ready
+
+- Your requirements: a PRD, a requirement doc, or at least notes and tickets.
+- A design prototype link, if there is one.
+- An API handoff, if a backend already exists or another team builds it.
+- An estimate sheet in hours. Setup does not start without it.
+
+### What bootstrap generates
+
+Local git repositories, one per part of the project (backend, web, mobile, infrastructure, or a single repo), each started as a git repo. After the documents are filled in, the skill makes the first commit (`chore: bootstrap from buildstrata`). Every repo gets a `CLAUDE.md`, the `.claude/` setup (settings, hooks, project skills, agents), docs folders, CI, a pull request template and the engineering-practice files your answers call for: CODEOWNERS, `.editorconfig`, dependency updates (Renovate or Dependabot), runbooks and a handover guide. The workspace folder keeps `project-profile.yaml`, the source of truth for all of it. Nothing is pushed anywhere until you say so.
+
+### Re-running or updating a project
+
+Set `status: draft` in the workspace `project-profile.yaml`, run `/buildstrata:bootstrap` again, change the answers there, and approve again; bootstrap then updates the repos. Files you have not touched are rendered again. A file you changed is left alone, and the new version is written beside it as `<file>.buildstrata-new` for you to merge. Requirements files and workspace ADRs are copied once, so a new requirements document or ADR needs a manual copy into each repo. Files that your new answers no longer produce (for example `renovate.json` after you switch to Dependabot) stay on disk and are listed as stale in the report; delete them by hand.
 
 ### Get an architecture proposal (available now)
 

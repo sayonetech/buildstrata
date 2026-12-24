@@ -1,0 +1,28 @@
+# An approved profile for the ToolShare PRD (rental-prd.md), with only the answers the architect-after-approval eval needs.
+# The team chose Django themselves (D2, source user).
+status: approved
+approved_by: Mira Chen
+approved_at: "2026-12-20T10:00:00Z"
+project: {name: ToolShare, slug: toolshare}
+answers:
+  A3: {value: "SaaS web app", source: user}
+  A4: {value: "1k-100k", source: user}
+  A5: {value: "Single tenant", source: user}
+  B1: {value: "Modular monolith (API) + separate SPA", source: architect}
+  B2: {value: "Multi-repo (FE, BE, mobile, infra)", source: architect}
+  B7: {value: "Yes, propose it", source: user}
+  B10: {value: "Accept", source: user}
+  B11: {value: "No, ask me", source: user}
+  C1: {value: "Yes", source: user}
+  C2: {value: "Next.js (React)", source: architect}
+  D1: {value: "Python", source: user}
+  D2: {value: "Django", source: user}
+  D3: {value: "PostgreSQL", source: architect}
+  E1: {value: "No", source: user}
+  F1: {value: "Terraform", source: architect}
+  F2: {value: "AWS", source: architect}
+  F3: {value: "Containers (ECS Fargate / Cloud Run / ACA)", source: architect}
+repos:
+  - {name: toolshare-api, kind: backend, stack: "Django", path: toolshare-api}
+  - {name: toolshare-web, kind: web, stack: "Next.js (React)", path: toolshare-web}
+  - {name: toolshare-infra, kind: infra, stack: "Terraform", path: toolshare-infra}

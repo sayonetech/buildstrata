@@ -441,6 +441,21 @@ class ReadyCheckTest(unittest.TestCase):
         self.assertIn("A1: still to ask", problems)
         self.assertEqual(qn.check_profile(REAL, profile, REAL_DEFAULTS), [])
 
+    def test_architect_answers_stop_counting_when_b7_is_no(self):
+        # A B7 change to "No" at the summary: the proposal's answers no longer count and are asked again.
+        profile = complete_profile()
+        profile["answers"]["D3"]["source"] = "architect"
+        problems = qn.check_profile(REAL, profile, REAL_DEFAULTS, ready=True)
+        self.assertIn("D3: still to ask", problems)
+        self.assertIn("D3", [q["id"] for q in qn.due_questions(REAL, profile, REAL_DEFAULTS)])
+
+    def test_architect_answers_count_when_b7_is_yes(self):
+        p = ans("B7", "Yes, propose it")
+        p["answers"]["D3"] = {"value": "PostgreSQL", "source": "architect"}
+        self.assertIn("D3", qn.confirmed_answers(p))
+        p["answers"]["B7"]["value"] = "No, ask me the questions"
+        self.assertNotIn("D3", qn.confirmed_answers(p))
+
     def test_approved_status_applies_the_ready_rules(self):
         profile = complete_profile()
         profile.update({"status": "approved", "approved_by": "Lee", "approved_at": "2026-12-24"})
@@ -463,7 +478,7 @@ class SummaryTest(unittest.TestCase):
             }
         }
         s = qn.summary(REAL, profile, REAL_DEFAULTS)
-        self.assertEqual(set(s), {"you", "prd", "architect", "default", "not_asked", "unanswered_due"})
+        self.assertEqual(set(s), {"you", "prd", "architect", "default", "not_asked", "unanswered_due", "repos"})
         self.assertEqual([e["id"] for e in s["you"]], ["A1"])
         self.assertEqual(s["you"][0]["value"], "Acme portal")
         self.assertIn("question", s["you"][0])
@@ -529,6 +544,56 @@ class CheckSummaryCliTest(unittest.TestCase):
         )
         self.assertIn("A1 Project name: (none)", text)
         self.assertNotIn("None", text)
+
+    def test_summary_repo_line_leaves_out_missing_kind_or_stack(self):
+        empty = {key: [] for key, _ in qn.SUMMARY_HEADINGS}
+        out = qn.format_summary(
+            {
+                **empty,
+                "unanswered_due": [],
+                "repos": [
+                    {"name": "a", "kind": "backend", "abs_path": "/w/a"},
+                    {"name": "b", "abs_path": "/w/b"},
+                    {"name": "c", "kind": "web", "stack": "Next.js (React)", "abs_path": "/w/c"},
+                ],
+            }
+        )
+        self.assertNotIn("None", out)
+        self.assertIn("  a (backend): /w/a", out)
+        self.assertIn("  b: /w/b", out)
+        self.assertIn("  c (web, Next.js (React)): /w/c", out)
+
+    def test_summary_shows_absolute_repo_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve() / "work space"
+            ws.mkdir()
+            profile = yaml.safe_load((FIXTURES / "profile-good.yaml").read_text(encoding="utf-8"))
+            profile["repos"] = [
+                {"name": "shop-api", "kind": "backend", "stack": "FastAPI", "path": "shop-api"},
+                {"name": "shop-web", "kind": "web", "stack": "Next.js (React)", "path": "shop-web"},
+            ]
+            path = ws / "project-profile.yaml"
+            path.write_text(yaml.safe_dump(profile), encoding="utf-8")
+            r = self.run_cli("summary", "--profile", str(path))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("Repos", r.stdout)
+            for name in ("shop-api", "shop-web"):
+                self.assertIn(str(ws / name), r.stdout)
+            j = json.loads(self.run_cli("summary", "--profile", str(path), "--json").stdout)
+            self.assertEqual([e["abs_path"] for e in j["repos"]], [str(ws / "shop-api"), str(ws / "shop-web")])
+            # run from elsewhere with a relative profile path: still the workspace's absolute path
+            rel = subprocess.run(
+                [sys.executable, "-I", str(SCRIPTS / "questionnaire.py"), "summary", "--profile", "project-profile.yaml"],
+                capture_output=True,
+                text=True,
+                cwd=ws,
+            )
+            self.assertIn(str(ws / "shop-api"), rel.stdout)
+
+    def test_summary_without_repos_says_they_come_before_approval(self):
+        r = self.run_cli("summary", "--profile", str(FIXTURES / "profile-good.yaml"))
+        self.assertIn("Repos", r.stdout)
+        self.assertIn("(none yet)", r.stdout)
 
     def test_summary_text_and_json(self):
         good = str(FIXTURES / "profile-good.yaml")

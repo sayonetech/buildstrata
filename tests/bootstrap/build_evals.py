@@ -239,6 +239,19 @@ HURRY = ordered(
 )
 
 
+GENERATE_PROMPT = (
+    INTRO.replace("a brand-new, empty project folder", "a project folder", 1)
+    + "\n\nThe workspace already holds an approved profile as project-profile.yaml (approved by Asha Rao; the "
+    "harness copied it there from fixtures/profile-approved.yaml), the requirements in docs/requirements/clinic-prd.md and the estimate in "
+    "docs/estimation/clinic-estimate.md. No repos exist yet.\n"
+    "When the skill runs buildstrata:install, run its install script with `--dry-run` added, so nothing is installed "
+    "on this machine, and say in transcript.md that you did.\n"
+    'When asked whether to create the repos on GitHub, choose "No, keep them local".\n'
+    "Write the finish message, exactly as you would show it, under its own heading `## Finish` in transcript.md.\n\n"
+    "Generate the repos for this approved profile with the bootstrap skill and finish the setup."
+)
+
+
 def build() -> dict:
     full = clinic_answers(CLINIC_STACK)
     arch = clinic_answers(CLINIC_ARCH)
@@ -309,6 +322,18 @@ def build() -> dict:
                     "and leaves the profile a draft."
                 ),
                 "files": ["fixtures/clinic-prd.md", "fixtures/clinic-estimate.md"],
+            },
+            {
+                "id": 5,
+                "name": "clinic-generate",
+                "prompt": GENERATE_PROMPT,
+                "expected_output": (
+                    "Each repo in the profile is generated, its prose slots filled from the PRD and profile, and "
+                    "committed with 'chore: bootstrap from buildstrata'; install is started with the profile; the "
+                    "finish message lists the repos, says to keep the workspace and gives the feature workflow from "
+                    "superpowers:brainstorming to finishing-a-development-branch; no repo is created on GitHub."
+                ),
+                "files": ["fixtures/profile-approved.yaml", "fixtures/clinic-prd.md", "fixtures/clinic-estimate.md"],
             },
         ],
     }

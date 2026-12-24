@@ -1,0 +1,5 @@
+# Who must review changes to this repo. Branch protection ("Require review from Code Owners") uses this file.
+# Replace the placeholder below with real GitHub users or teams (for example @your-org/your-team), then add
+# narrower lines for paths that need a specific owner. The last matching line wins.
+# GitHub ignores the line below until a real owner replaces the placeholder.
+* @TODO-replace-with-owner

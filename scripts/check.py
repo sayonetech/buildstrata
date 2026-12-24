@@ -7,6 +7,7 @@ Checks
   links       relative file references in skills/agents exist
   ids         question ids cited in skills/defaults exist in data/questionnaire.yaml
   defaults    defaults/house-defaults.yaml values are real options
+  templates   files under templates/ parse and use only known placeholder ids
   privacy     no private terms, internal links, personal emails or secrets in tracked files
 
 Private terms (team names, client names) live in internal/private-terms.txt, which is
@@ -22,6 +23,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "skills/bootstrap/scripts"))  # conditions.py, render.py
 errors: list[str] = []
 
 
@@ -184,6 +186,7 @@ def check_ids_and_defaults() -> None:
                 if qid not in qs:
                     err(f"{f.relative_to(ROOT)}:{n}", f"unknown question id {qid}")
     hd = load_yaml(ROOT / "defaults/house-defaults.yaml") or {}
+    check_unasked(hd, qs)
     for block in ("starting_points", "b11"):
         for qid, value in (hd.get(block) or {}).items():
             q = qs.get(qid)
@@ -197,34 +200,102 @@ def check_ids_and_defaults() -> None:
                     )
 
 
+def split_multi(default: str, options: list) -> list[str] | None:
+    """A multi question's questionnaire default (options joined by ", ") as its list of options; None if it does not split."""
+    out, rest = [], default
+    while rest:
+        for o in sorted(options, key=len, reverse=True):
+            if rest == o or rest.startswith(o + ", "):
+                out.append(o)
+                rest = rest[len(o) + 2 :]
+                break
+        else:
+            return None
+    return out
+
+
+def check_unasked(hd: dict, qs: dict) -> None:
+    """`unasked` holds exact option text equal to the questionnaire default, and lists every never-asked default."""
+    unasked = hd.get("unasked") or {}
+    for qid, value in unasked.items():
+        q = qs.get(qid)
+        if q is None:
+            err("defaults/house-defaults.yaml", f"unasked.{qid}: unknown question id")
+            continue
+        options = q.get("options") or []
+        if q.get("type") == "multi":
+            if not isinstance(value, list):
+                err("defaults/house-defaults.yaml", f"unasked.{qid}: a multi question takes a list of options")
+                continue
+            expected = split_multi(q["default"], options) if q.get("default") else None
+            for v in value:
+                if v not in options:
+                    err("defaults/house-defaults.yaml", f"unasked.{qid}: '{v}' is not an option of {qid}")
+        else:
+            expected = q.get("default")
+            if options and value not in options:
+                err("defaults/house-defaults.yaml", f"unasked.{qid}: '{value}' is not an option of {qid}")
+        if expected is not None and value != expected:
+            err("defaults/house-defaults.yaml", f"unasked.{qid}: must equal the questionnaire default of {qid}")
+        elif expected is None:
+            err("defaults/house-defaults.yaml", f"unasked.{qid}: {qid} has no usable questionnaire default")
+    for qid, q in qs.items():
+        if q.get("ask_if") == "never" and q.get("default") and qid not in unasked:
+            err("defaults/house-defaults.yaml", f"unasked.{qid}: never asked and has a default, so list it here")
+
+
+def condition_problems(expr, qs) -> list[str]:
+    """Why `expr` is not a valid condition (grammar of ADR 0007) over the questions `qs`; [] when it is."""
+    import conditions
+
+    if not isinstance(expr, str):
+        return ["is missing"]
+    try:
+        groups = conditions.parse(expr)
+    except ValueError as e:
+        return [f"is invalid: {e}"]
+    problems = []
+    for ref, op, value in (c for g in groups for c in g):
+        if ref not in qs:
+            problems.append(f"references unknown question {ref}")
+        elif op != "set":
+            options = [str(o).lower() for o in qs[ref].get("options", [])]
+            v = value.lower()
+            if not any(v in o if op == "includes" else o.startswith(v) for o in options):
+                problems.append(f"value {value!r} matches no option of {ref}")
+    return problems
+
+
 def check_ask_if() -> None:
     """Every question needs a parseable ask_if that references real ids and options."""
     qs = questionnaire()
     if qs is None:
         return
-    sys.path.insert(0, str(ROOT / "skills/bootstrap/scripts"))
-    import conditions
-
-    path = "data/questionnaire.yaml"
     for qid, q in qs.items():
-        expr = q.get("ask_if")
-        if not isinstance(expr, str):
-            err(path, f"{qid}: missing ask_if")
-            continue
-        try:
-            groups = conditions.parse(expr)
-        except ValueError as e:
-            err(path, f"{qid}: invalid ask_if: {e}")
-            continue
-        for ref, op, value in (c for g in groups for c in g):
-            if ref not in qs:
-                err(path, f"{qid}: ask_if references unknown question {ref}")
-            elif op != "set":
-                options = [str(o).lower() for o in qs[ref].get("options", [])]
-                v = value.lower()
-                ok = any(v in o if op == "includes" else o.startswith(v) for o in options)
-                if not ok:
-                    err(path, f"{qid}: ask_if value {value!r} matches no option of {ref}")
+        for p in condition_problems(q.get("ask_if"), qs):
+            err("data/questionnaire.yaml", f"{qid}: ask_if {p}")
+
+
+def check_agents(catalog: Path | None = None) -> None:
+    """Every catalog agent has what generation needs, its `generate_if` is valid, and every J3 option has an entry."""
+    catalog = catalog or ROOT / "agents/catalog.yaml"
+    qs = questionnaire()
+    if qs is None:
+        return
+    label = str(catalog.relative_to(ROOT)) if catalog.is_relative_to(ROOT) else catalog.name
+    agents = (load_yaml(catalog) or {}).get("agents") or []
+    names = set()
+    for a in agents:
+        name = a.get("name", "?")
+        names.add(name)
+        for field in ("role", "trigger", "model", "tools"):
+            if not isinstance(a.get(field), str) or not a[field].strip():
+                err(label, f"{name}: missing {field}")
+        for p in condition_problems(a.get("generate_if"), qs):
+            err(label, f"{name}: generate_if {p}")
+    for option in (qs.get("J3") or {}).get("options", []):
+        if option not in names:
+            err(label, f"J3 option {option} has no catalog entry")
 
 
 def check_install_set() -> None:
@@ -239,6 +310,30 @@ def check_install_set() -> None:
         err("skills/install/install-set.json", "out of date; run scripts/build_install_set.py")
 
 
+def check_templates(templates: Path | None = None) -> None:
+    """Every template under templates/ parses, uses only known ids, and has valid `{{#if}}` expressions."""
+    templates = templates or ROOT / "templates"
+    if not templates.is_dir():
+        return
+    qs = questionnaire()
+    if qs is None:
+        return
+    import render
+
+    known = set(qs) | {"project.name", "project.slug", "approved.date", "repo.stack"}
+    for f in sorted(p for p in templates.rglob("*") if p.is_file()):
+        label = f"{templates.name}/{f.relative_to(templates)}"
+        try:
+            used = render.placeholders(f.read_text())
+        except (render.RenderError, UnicodeDecodeError) as e:
+            err(label, f"template: {e}")
+            continue
+        if re.search(r"\{\{\s*repo\.stack\s*\}\}", f.read_text()):
+            err(label, "template: {{repo.stack}} is free text; write {{repo.stack|esc}}")
+        for qid in sorted(used - known):
+            err(label, f"template: unknown placeholder {qid}")
+
+
 def main(argv: list[str]) -> int:
     files = [ROOT / a for a in argv if not a.startswith("--")] or tracked_files()
     check_privacy([f for f in files if f.exists()])
@@ -247,7 +342,9 @@ def main(argv: list[str]) -> int:
         check_skills()
         check_ids_and_defaults()
         check_ask_if()
+        check_agents()
         check_install_set()
+        check_templates()
     if errors:
         print("\n".join(f"✗ {e}" for e in errors), file=sys.stderr)
         print(f"\n{len(errors)} problem(s).", file=sys.stderr)

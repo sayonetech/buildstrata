@@ -98,7 +98,7 @@ A generated repo assumes Buildstrata is installed for the user (requirement 22: 
 8. **Approval.** Ask: "Approve this profile and generate the repos?" with "Approve and generate (I am the tech lead)" and "Not yet: save the draft". Approve writes `status: approved`, `approved_by` (the name typed, or the git user name) and `approved_at`, and changes the status of the architect's ADRs in the workspace from `Proposed` to `Accepted`. Not yet stops; re-running bootstrap resumes at this step.
 9. **Generate.** Run `generate.py`, then write the prose slots, then commit (step "Generation" below).
 10. **Install.** Run `buildstrata:install` with the profile, so the tools this project switches on are on the machine.
-11. **Finish.** List the repos and what each holds, what was left by hand (no stack pack yet, manual install steps), and the next step: `/buildstrata:...` for the first feature (named once group 2 exists; until then "start the first feature with superpowers:brainstorming").
+11. **Finish.** List the repos and what each holds, what was left by hand (no stack pack yet, manual install steps), and the next step: `/buildstrata:...` for the first feature (named once group 2 exists; until then "start the first feature with superpowers:brainstorming"). Then show the feature workflow guide from `docs/workflow.md` ("After setup"): the Superpowers skills in order, one line each on what it is for and how to start it, and the Buildstrata skills that join each step (only those built so far). The generated README has the same guide under "How we build a feature". The finish message names only skills that are built; the README guide also lists planned ones, marked "when installed". Last, when F6 is GitHub, offer to create the repos that have no `origin` remote on GitHub; they are created only if the person says yes.
 
 ### Profile additions
 
@@ -129,22 +129,27 @@ repos:                           # derived at approval, editable before it
 1. Create the folder, `git init`, and render the templates for its kind. Template files use `{{ID}}`/`{{project.name}}` placeholders and `{{#if ID = value}}...{{/if}}` blocks with the `ask_if` grammar; nothing else (no template engine dependency).
 2. Copy `project-profile.yaml` and the workspace's `docs/requirements/` into the repo.
 3. Write `.buildstrata/manifest.json`: each generated file with the SHA-256 of what was rendered.
-4. Report the prose slots it left: `<!-- buildstrata:prose <slot> -->` markers, each with a one-line brief of what goes there.
+4. Report the prose slots it left empty: each slot is `<!-- buildstrata:prose <slot>: <brief> -->`, a body, then `<!-- /buildstrata:prose -->`, and the brief says what goes there.
 
-Then Claude fills each prose slot (and only those), using the PRD and the profile, and the skill commits everything with `chore: bootstrap from buildstrata` in each repo.
+`generate.py` only runs `git init`; it never commits. Then Claude fills each reported prose slot (and only those), using the PRD, the estimate and the profile, and the skill makes the first commit, `chore: bootstrap from buildstrata`, in each repo that has no commit yet. On a re-run the skill commits nothing; the person reviews the changes and commits.
 
-On a re-run, for each file: unchanged since the manifest → re-render; changed by a human → leave it and write `<file>.buildstrata-new` next to it, listed in the report; missing → render. Prose slots already filled are kept.
+On a re-run, for each file: unchanged since the manifest → re-render; changed by a human → leave it and write `<file>.buildstrata-new` next to it, listed in the report; missing → render. Prose slots already filled are kept. A file the new answers no longer produce is reported as stale and never deleted. Requirements and workspace ADRs are copied into each repo on the first run only (the repo moves requirements between status folders, and a second copy would undo that), so one added to the workspace later needs a manual copy. The skill tells the person what to do with each kept, new and stale file.
+
+**Where part-specific files go** (decided with the product team, 2026-12-24). Templates come from `templates/common/` (every repo), `templates/holds/<kind>/` (the root of every repo that holds that part: a `kind: <kind>` repo, or a `kind: apps` repo whose parts include it) and `templates/adr/` (`docs/adr/`, only when the workspace has no ADRs of its own). With several repos:
+
+- **E2E** (N2 "E2E (Playwright) smoke") lives in the web repo: `templates/holds/web/.github/workflows/e2e.yml`. A single repo or a monorepo gets it at its root. With no web part there is no full-stack E2E job.
+- **Compose** (the full-stack `docker-compose.yml`) lives in the backend repo; a single repo or a monorepo has it at its root. No Compose template exists yet (it comes with the stack packs, see the Later table in the plan); when it does, it goes in `templates/holds/backend/`, next to the `db-migration` skill. Every `repos` list bootstrap derives has a backend part, so "no backend repo" only happens when a person removes it from `repos`. Then Compose goes in the first repo listed; `generate.py` does not do that today, and the Compose work must add it.
 
 What "our layer" contains (v1), by template folder:
 
 | Template | Rendered from | Notes |
 |---|---|---|
-| `CLAUDE.md` (+ `AGENTS.md` symlink) | J7 style; product, stack, commands, test and review rules, tracker (I5), estimate rule (M6), workflow mode (J5) | Thin constitution by default; prose slot for "what the product is and who it is for" |
+| `CLAUDE.md` (+ `AGENTS.md`, a one-line pointer file to it) | J7 style; product, stack, commands, test and review rules, tracker (I5), estimate rule (M6), workflow mode (J5) | Thin constitution by default; prose slot for "what the product is and who it is for" |
 | `.claude/settings.json` | J1 permissions, J2 hooks | Permissions and hooks only |
 | `.claude/agents/*.md` | J3 and `agents/catalog.yaml` (`generated_when`, model per J6) | One short file per agent: frontmatter (name, description with its trigger, tools, model) and a body built from the catalog's `role`, pointing at this repo's CLAUDE.md and conventions skill. Richer prompts per agent come later, one tested change at a time |
 | `.claude/skills/<7 project skills>/SKILL.md` | `project-conventions`, `requirements-lifecycle`, `impact-check`, `new-adr`, `db-migration` (only with D3), `release-check`, `build-feature` | Templates, not plugin skills. v1 scope per skill is in the table below |
 | `docs/` tree | `docs/workflow.md` layout: `superpowers/{specs,plans,research,verification}`, `requirements/{todo,in-progress,completed}`, `system/`, `adr/`, `estimation/`, K1 documents | `.gitkeep` where empty |
-| `docs/adr/0001-...` | One per major choice: architecture style, stack, database, auth, hosting, CI/CD, and each extra question that decided something | Skeleton rendered (title, status Proposed, decision, options considered); prose slot for context and consequences. If `architect` already wrote ADRs in the workspace, copy those instead of re-rendering the same decisions |
+| `docs/adr/0001-...` | One per major choice: architecture style, stack, database, auth, hosting, CI/CD, and each extra question that decided something | Skeleton rendered (title, status Accepted dated with the profile's approval day, decision, options considered): the profile is approved before generation, so the decisions it records are accepted. Prose slot for context and consequences. If `architect` already wrote ADRs in the workspace (`docs/adr/*.md`), copy those instead of re-rendering the same decisions; ADRs set aside in `docs/adr/superseded/` are not copied |
 | `ROADMAP.md`, `STATE.md` | R4, R6/R7 (phases and dates), M1 | Prose slot for phases from the estimate |
 | CI | N1 (GitHub Actions only in v1; other platforms get a TODO note), N2 jobs | Stack commands come from the stack pack; without one, the job runs placeholder steps that fail with "set this up" |
 | Pre-commit | I9 (Lefthook in v1; others get a note) | Format, lint, secret scan |

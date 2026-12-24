@@ -83,13 +83,50 @@ b11_fitting:
 
 # Defaults that are never asked; shown in the end summary where the developer can change them.
 unasked:
-  K4: "Daily backups, 7 days point-in-time restore, quarterly restore test"
-  A17: "30 days of warranty fixes"
-  D15: "/v1 in the URL, 6-month notice before breaking changes"
-  D16: "RFC 9457 problem details with error code and request id"
-  G9: "No client production data to AI tools; secrets always blocked by hooks"
-  F15: "Monthly budget with alerts at 80% and 100%"
-  M5: "Warn when a phase goes 20% over its estimate"
+  K4: Daily backups, 7-day point-in-time restore, restore test each quarter (lose at most 24 h, back in 4 h)
+  A17: 30 days of warranty fixes
+  D15: Version in the URL (/v1) + 6-month deprecation notice before breaking changes
+  D16: RFC 9457 problem details with an error code and request id
+  G9: None of the client's production data; secrets always blocked
+  F15: Monthly budget with alerts at 80% and 100%
+  M5: Warn at 20% over the phase's hours
+  I10: 'Main protected: PRs only, required checks, no force push + CODEOWNERS'
+  K6: Severity levels, incident runbook and postmortem template in docs/
+  H11: Acceptance criteria pass, tests added, docs + CHANGELOG updated, browser check passed, issue linked
+  D17: Typed config checked at startup, .env.example kept current
+  P4: Pin a version, review each quarter (reminder in ROADMAP.md)
+  P5:
+    - Listing text and screenshots
+    - Privacy policy and data use answers
+    - Test account and demo video for reviewers
+    - Review checklist run before submit
+  P12:
+    - Compliance webhooks (customers/data_request, customers/redact, shop/redact)
+    - app/uninstalled cleanup
+    - Session token auth, expiring offline tokens
+    - Least access scopes + protected customer data request
+    - Built for Shopify checks
+  G7:
+    - Rate limiting
+    - CORS allowlist
+    - Security headers (CSP, HSTS...)
+    - OWASP ASVS level 1 as the checklist
+  L9: One adapter per provider behind an interface, with sandbox keys, webhook signature checks and recorded test fixtures
+  K3:
+    - Health check endpoints
+    - Uptime monitoring
+    - Alerts to Slack / email
+    - Backups + restore test
+  K5: CONTRIBUTING.md + one setup command (make setup)
+  K1:
+    - API reference (OpenAPI + Scalar / Redoc)
+    - Technical handover guide
+    - Glossary (GLOSSARY.md)
+    - Architecture decisions (ADRs)
+    - Runbooks (deploy, rollback, incidents)
+    - Release notes
+    - CHANGELOG
+  M6: Stop and ask for a revised estimate before planning the changed work
 
 # Suggestions the architect writes (still asked, option pre-selected).
 suggestions:

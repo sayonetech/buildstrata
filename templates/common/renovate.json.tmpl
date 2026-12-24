@@ -1,0 +1,21 @@
+{{#if I12 = Renovate}}
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "schedule:weekly"],
+  "minimumReleaseAge": "14 days",
+  "internalChecksFilter": "strict",
+  "packageRules": [
+    {
+      "description": "One grouped PR per week for patch updates, merged on its own once CI is green",
+      "matchUpdateTypes": ["patch"],
+      "groupName": "patch updates",
+      "automerge": true
+    },
+    {
+      "description": "One grouped PR per week for minor updates, reviewed by a person",
+      "matchUpdateTypes": ["minor"],
+      "groupName": "minor updates"
+    }
+  ]
+}
+{{/if}}

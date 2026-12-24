@@ -1,0 +1,648 @@
+# Generated from the workspace copy. Change that one and re-run bootstrap.
+status: approved
+answers:
+  R1:
+    value: Yes, a PRD / requirement doc
+    source: user
+  R4:
+    value: MVP only
+    source: user
+  R2:
+    value: docs/requirements/clinic-prd.md and docs/estimation/clinic-estimate.md
+    source: user
+  R3:
+    value: Yes, pre-fill and I confirm
+    source: user
+  R6:
+    value: 'docs/estimation/clinic-estimate.md: 1,100 hours, team of 4'
+    source: user
+  R7:
+    value: Phases with features, hours per phase, delivery date and milestones
+    source: prd
+    quote: '| Phase | Features | Hours | Milestone | (docs/estimation/clinic-estimate.md, phase table)'
+    confirmed: true
+  R8:
+    value: Asha Rao, tech lead, 20 h/week; two developers and one tester, 40 h/week each
+    source: user
+  A1:
+    value: SlotWise
+    source: prd
+    quote: '# SlotWise: appointment booking for a small clinic chain (PRD v1)'
+    confirmed: true
+  A2:
+    value: 'Appointment booking for a chain of 12 small clinics: patients book on a web portal or mobile app, front desk and doctors use a staff dashboard.'
+    source: prd
+    quote: A chain of 12 small family clinics in southern India books patients by phone and a shared spreadsheet. (PRD 1); 3.1 Patient web portal and a patient mobile app (iOS and Android); 3.2 Staff web dashboard for front desk, doctors and admins.
+    confirmed: true
+  A3:
+    value: SaaS web app
+    source: prd
+    quote: 3.2 Staff web dashboard for front desk, doctors and admins.
+    confirmed: true
+  A4:
+    value: 1k-100k
+    source: prd
+    quote: Patients (about 40,000 registered in year one)
+    confirmed: true
+  A9:
+    value:
+    - India
+    source: prd
+    quote: 4.1 Launch in India only, in English and Malayalam (both left-to-right).
+    confirmed: true
+  A10:
+    value: Several languages, left-to-right
+    source: prd
+    quote: 4.1 Launch in India only, in English and Malayalam (both left-to-right).
+    confirmed: true
+  A12:
+    value:
+    - Standalone (our own web / mobile app)
+    source: prd
+    quote: 3.1 Patient web portal and a patient mobile app (iOS and Android) with the same booking features.
+    confirmed: true
+  A19:
+    value: 50-500
+    source: prd
+    quote: Around 400 people use the system at the busiest hour, Monday 8 to 10 am.
+    confirmed: true
+  A22:
+    value: Under 1 hour a month
+    source: user
+  C1:
+    value: 'Yes'
+    source: prd
+    quote: 3.1 Patient web portal and a patient mobile app (iOS and Android) with the same booking features.
+    confirmed: true
+  E1:
+    value: 'Yes'
+    source: prd
+    quote: 3.1 Patient web portal and a patient mobile app (iOS and Android) with the same booking features.
+    confirmed: true
+  E3:
+    value: iOS + Android
+    source: prd
+    quote: 3.1 Patient web portal and a patient mobile app (iOS and Android) with the same booking features.
+    confirmed: true
+  E13:
+    value: None
+    source: prd
+    quote: 5.1 Phase 1 takes no online payment; the fee is paid at the clinic.
+    confirmed: true
+  E14:
+    value:
+    - Camera
+    - Biometrics
+    source: user
+  D11:
+    value: None
+    source: prd
+    quote: 5.1 Phase 1 takes no online payment; the fee is paid at the clinic.
+    confirmed: true
+  F9:
+    value: India
+    source: prd
+    quote: 4.2 Patient records must stay in India.
+    confirmed: true
+  G1:
+    value:
+    - DPDP Act (India)
+    source: prd
+    quote: 4.2 DPDP Act applies; GDPR does not.
+    confirmed: true
+  G2:
+    value: Sensitive (health, finance, ID)
+    source: prd
+    quote: 4.2 Visit notes and lab reports are health data.
+    confirmed: true
+  G4:
+    value: WCAG 2.1 AA
+    source: prd
+    quote: 4.6 Patients must be able to use the portal with a screen reader.
+    confirmed: true
+  L5:
+    value:
+    - SMS (Twilio / MSG91)
+    - Push (FCM / APNs)
+    source: prd
+    quote: 3.4 Reminders by SMS and push 24 hours and 2 hours before the visit
+    confirmed: true
+  M1:
+    value: Milestones and dates from the estimate (R6) in ROADMAP.md
+    source: prd
+    quote: 'Planned delivery: 14 weeks after kick-off, then 2 weeks of fixes. (docs/estimation/clinic-estimate.md, header)'
+    confirmed: true
+  A5:
+    value: Single tenant
+    source: user
+  A6:
+    value: docs/REQUIREMENTS.md with IDs
+    source: user
+  A8:
+    value: None
+    source: user
+  A13:
+    value: Client project (client owns the code)
+    source: user
+  A11:
+    value: Files in each repo (JSON / ARB / .po)
+    source: user
+  A14:
+    value: Ours during the build, moved to the client at handover
+    source: user
+  A15:
+    value: None (new data only)
+    source: user
+  A16:
+    value: Us during the build, moved to the client at handover
+    source: user
+  A17:
+    value: 60 days
+    source: user
+  A18:
+    value: Answer now
+    source: user
+  A20:
+    value: Daily peaks
+    source: user
+  A21:
+    value: Mixed
+    source: user
+  B7:
+    value: No, ask me the questions
+    source: user
+  B11:
+    value: Yes, use the defaults
+    source: user
+  B1:
+    value: Modular monolith (API) + separate SPA
+    source: user
+  B2:
+    value: Multi-repo (FE, BE, mobile, infra)
+    source: user
+  B5:
+    value: AWS SQS/SNS
+    source: user
+  B4:
+    value: REST (OpenAPI)
+    source: user
+  C2:
+    value: Next.js (React)
+    source: user
+  C3:
+    value: TypeScript
+    source: user
+  C4:
+    value: shadcn/ui + Tailwind
+    source: user
+  C6:
+    value: Hybrid
+    source: user
+  C5:
+    value: TanStack Query + Zustand
+    source: user
+  C7:
+    value: Figma
+    source: user
+  C9:
+    value: Latest 2 versions of Chrome, Edge, Safari, Firefox; phone + desktop
+    source: user
+  C10:
+    value: 'Basic: meta tags, sitemap, robots.txt, Open Graph'
+    source: user
+  D1:
+    value: Python
+    source: user
+  D2:
+    value: FastAPI
+    source: user
+  D3:
+    value: PostgreSQL
+    source: user
+  D4:
+    value: SQLAlchemy
+    source: user
+  D5:
+    value: Redis / Valkey
+    source: user
+  D6:
+    value: Postgres full-text
+    source: user
+  D7:
+    value: AWS Cognito
+    source: user
+  D8:
+    value: Celery + Beat
+    source: user
+  D10:
+    value: S3
+    source: user
+  D12:
+    value: AWS SES
+    source: user
+  D13:
+    value: S3 + CloudFront CDN
+    source: user
+  D14:
+    value: Templates in code (MJML / HTML + text)
+    source: user
+  D15:
+    value: Version in the URL (/v1) + 6-month deprecation notice before breaking changes
+    source: user
+  AI1:
+    value: None
+    source: user
+  E2:
+    value: Flutter
+    source: user
+  E4:
+    value: App Store + Play Store
+    source: user
+  E5:
+    value: Read cache
+    source: user
+  E6:
+    value: FCM
+    source: user
+  E7:
+    value: Riverpod
+    source: user
+  E8:
+    value: dev + staging + prod
+    source: user
+  E9:
+    value: iOS 15 / Android 8 (API 26)
+    source: user
+  E10:
+    value: Universal links + App links
+    source: user
+  E11:
+    value: Shorebird (Flutter)
+    source: user
+  E12:
+    value: Fastlane + GitHub Actions
+    source: user
+  F1:
+    value: Terraform
+    source: user
+  F2:
+    value: AWS
+    source: user
+  F3:
+    value: Containers (ECS Fargate / Cloud Run / ACA)
+    source: user
+  F4:
+    value: dev + staging + prod
+    source: user
+  F6:
+    value: GitHub
+    source: user
+  F7:
+    value: AWS Secrets Manager
+    source: user
+  F8:
+    value: Sentry
+    source: user
+  F10:
+    value: Docker Compose
+    source: user
+  F11:
+    value: Dockerfile per app + docker-compose for the full stack
+    source: user
+  F12:
+    value:
+    - Mailpit (email)
+    source: user
+  F13:
+    value: Structured JSON logs with request / trace id, PII masked
+    source: user
+  F14:
+    value: CloudWatch Logs (30 days)
+    source: user
+  F15:
+    value: Monthly budget with alerts at 80% and 100%
+    source: user
+  F16:
+    value: Seed command for local and staging; staging has no real personal data (anonymised copies only)
+    source: user
+  G3:
+    value: Dependency + SAST + secret scan
+    source: user
+  G5:
+    value: 'Yes'
+    source: user
+  G6:
+    value: Block GPL / AGPL in client projects + SBOM at each release
+    source: user
+  G8:
+    value: Retention period per data type + delete-my-data flow
+    source: user
+  G9:
+    value: None of the client's production data; secrets always blocked
+    source: user
+  H7:
+    value: k6
+    source: user
+  H8:
+    value: Claude review + 1 human approval
+    source: user
+  I4:
+    value: pnpm
+    source: user
+  I5:
+    value: GitHub Issues
+    source: user
+  L1:
+    value: Sentry
+    source: user
+  L2:
+    value: Sentry Performance
+    source: user
+  L3:
+    value: CloudWatch dashboards
+    source: user
+  L4:
+    value: PostHog
+    source: user
+  L6:
+    value:
+    - Google
+    source: user
+  L7:
+    value: None
+    source: user
+  L8:
+    value:
+    - None
+    source: user
+  K2:
+    value: Both
+    source: user
+  K4:
+    value: Daily backups, 7-day point-in-time restore, restore test each quarter (lose at most 24 h, back in 4 h)
+    source: user
+  M2:
+    value: Weekly
+    source: user
+  M5:
+    value: Warn at 20% over the phase's hours
+    source: user
+  M3:
+    value: Slack channel
+    source: user
+  M4:
+    value:
+    - Tasks done / in progress / blocked per phase
+    - Estimate vs actual
+    source: user
+  N1:
+    value: GitHub Actions
+    source: default
+  N2:
+    value:
+    - Lint + format
+    - Type check
+    - Unit tests + coverage gate
+    - E2E (Playwright) smoke
+    - Security scan (G3)
+    source: default
+  N3:
+    value: 'Both: Superpowers review before ready-for-review + Claude review on every PR'
+    source: default
+  N4:
+    value: Merge to main deploys staging; release tag deploys prod
+    source: default
+  N5:
+    value: 'No'
+    source: default
+  N6:
+    value: Run automatically before deploy, after a backup
+    source: default
+  N7:
+    value: Semantic version tags + generated CHANGELOG
+    source: default
+  N8:
+    value: Redeploy the previous image in one step; migrations stay backward compatible (expand, then contract)
+    source: default
+  N9:
+    value: Simple flag table in our own DB
+    source: default
+  H1:
+    value: 85% on business logic
+    source: default
+  H1b:
+    value: 70% on hooks, utils and state logic (UI covered by component + Playwright tests)
+    source: default
+  H1c:
+    value: 80% line coverage
+    source: default
+  H2:
+    value: TDD for core/business logic only
+    source: default
+  H3:
+    value: Yes, Playwright
+    source: default
+  H5:
+    value: Yes, after every testable feature
+    source: default
+  H6:
+    value: OpenAPI schema validation
+    source: default
+  H9:
+    value: Summary + Evidence + Merge danger (one-way / two-way door, blast radius)
+    source: default
+  H10:
+    value: API p95 under 500 ms, Lighthouse 90+ on key pages, JS bundle size limit in CI
+    source: default
+  I1:
+    value: GitHub Flow
+    source: default
+  I2:
+    value: Conventional Commits
+    source: default
+  I3:
+    value: Stack defaults (the language's usual formatter and linter)
+    other: 'Python: ruff (lint + format). Web (TypeScript): ESLint + Prettier. Flutter: dart format + flutter analyze (flutter_lints).'
+    source: default
+  I6:
+    value: ADRs in repo (docs/adr)
+    source: default
+  I7:
+    value: 4-8
+    source: default
+  I8:
+    value:
+    - Create an issue per phase and task from the plan, with requirement ID and estimate hours
+    - Create bug issues from failed checks and QA, with steps and screenshots
+    - Link PRs to issues and close them on merge
+    - Update status as work moves (in progress, review, done)
+    source: default
+  I9:
+    value: Lefthook (format, lint, secret scan)
+    source: default
+  I11:
+    value: mise (.tool-versions) + committed lockfiles + .editorconfig
+    source: default
+  I12:
+    value: Renovate weekly, grouped PRs, patch updates auto-merge on green CI
+    source: default
+  J1:
+    value: Standard allowlist (read/test/lint auto)
+    source: default
+  J2:
+    value:
+    - Format on edit
+    - Block secrets / protected files
+    - Lint + typecheck on stop
+    source: default
+  J3:
+    value:
+    - architect
+    - spec-shape-reviewer
+    - acceptance-criteria-tracer
+    - code-reviewer
+    - test-author
+    - security-reviewer
+    - db-reviewer
+    - api-contract-checker
+    - frontend-builder
+    - ui-design-reviewer
+    - qa-tester
+    - deployment-helper
+    - infra-reviewer
+    source: default
+  J4:
+    value:
+    - GitHub
+    - Context7
+    - Playwright
+    source: default
+  J5:
+    value: Lite for small changes, full for features
+    source: default
+  J6:
+    value: Best model for plan/review, faster model for execution
+    source: default
+  J7:
+    value: Thin constitution that points to docs + skills
+    source: default
+  J8:
+    value: code-review-graph
+    source: default
+  H4:
+    value: Critical paths + features Claude tested in the browser
+    source: default
+  D16:
+    value: RFC 9457 problem details with an error code and request id
+    source: default
+  K1:
+    value:
+    - API reference (OpenAPI + Scalar / Redoc)
+    - Technical handover guide
+    - Glossary (GLOSSARY.md)
+    - Architecture decisions (ADRs)
+    - Runbooks (deploy, rollback, incidents)
+    - Release notes
+    - CHANGELOG
+    source: default
+  M6:
+    value: Stop and ask for a revised estimate before planning the changed work
+    source: default
+  I10:
+    value: 'Main protected: PRs only, required checks, no force push + CODEOWNERS'
+    source: default
+  K6:
+    value: Severity levels, incident runbook and postmortem template in docs/
+    source: default
+  H11:
+    value: Acceptance criteria pass, tests added, docs + CHANGELOG updated, browser check passed, issue linked
+    source: default
+  D17:
+    value: Typed config checked at startup, .env.example kept current
+    source: default
+  P4:
+    value: Pin a version, review each quarter (reminder in ROADMAP.md)
+    source: default
+  P5:
+    value:
+    - Listing text and screenshots
+    - Privacy policy and data use answers
+    - Test account and demo video for reviewers
+    - Review checklist run before submit
+    source: default
+  P12:
+    value:
+    - Compliance webhooks (customers/data_request, customers/redact, shop/redact)
+    - app/uninstalled cleanup
+    - Session token auth, expiring offline tokens
+    - Least access scopes + protected customer data request
+    - Built for Shopify checks
+    source: default
+  G7:
+    value:
+    - Rate limiting
+    - CORS allowlist
+    - Security headers (CSP, HSTS...)
+    - OWASP ASVS level 1 as the checklist
+    source: default
+  L9:
+    value: One adapter per provider behind an interface, with sandbox keys, webhook signature checks and recorded test fixtures
+    source: default
+  K3:
+    value:
+    - Health check endpoints
+    - Uptime monitoring
+    - Alerts to Slack / email
+    - Backups + restore test
+    source: default
+  K5:
+    value: CONTRIBUTING.md + one setup command (make setup)
+    source: default
+extra_questions:
+- question: (PRD 4.4 Offline staff booking) Staff must see and book appointments during a clinic power or network cut. How should the staff dashboard behave offline?
+  answer: Cached day view plus bookings queued on the device and synced later
+  prd_ref: 4.4 Offline staff booking
+- question: (PRD 4.5 Availability) The PRD allows a couple of hours of downtime a month outside clinic hours, but A22 was answered "Under 1 hour a month". Which target should the design use?
+  answer: 'Keep A22: under 1 hour a month, and confirm with the clinic chain'
+  prd_ref: 4.5 Availability
+- question: (PRD 3.3 Booking) Where should the 5-minute slot holds live?
+  answer: Short-lived hold with a 5-minute expiry in the cache (Redis / Valkey)
+  prd_ref: 3.3 Slot holds
+- question: (PRD 3.5 Visit notes) What limits apply to the photo or PDF a doctor attaches?
+  answer: Photo or PDF up to 10 MB, virus-scanned, stored encrypted in India
+  prd_ref: 3.5 Visit notes
+- question: (PRD 3.4 Reminders and 4.2 health data) May SMS and push reminders name the doctor or the reason for the visit?
+  answer: Clinic, date and time only; no doctor or reason
+  prd_ref: 3.4 Reminders
+- question: (PRD 5.2 Payments) Should the MVP data model leave room for the phase 2 booking deposit?
+  answer: 'No: add it when phase 2 is planned (R4 is MVP only)'
+  prd_ref: 5.2 Deposit
+- question: (PRD 2 Users and 3.3 Booking) How does a patient sign up and log in?
+  answer: Phone number with a one-time code by SMS
+  prd_ref: 2 Users
+- question: (PRD 3.6 Monthly report) How is the monthly report delivered to the clinic admin?
+  answer: In the staff dashboard, with CSV export
+  prd_ref: 3.6 Monthly report
+open_questions: []
+approved_by: Asha Rao
+approved_at: '2026-12-24T11:19:39Z'
+project:
+  name: SlotWise
+  slug: slotwise
+repos:
+- name: slotwise-api
+  kind: backend
+  stack: FastAPI
+  path: slotwise-api
+- name: slotwise-web
+  kind: web
+  stack: Next.js (React)
+  path: slotwise-web
+- name: slotwise-mobile
+  kind: mobile
+  stack: Flutter
+  path: slotwise-mobile
+- name: slotwise-infra
+  kind: infra
+  stack: Terraform
+  path: slotwise-infra

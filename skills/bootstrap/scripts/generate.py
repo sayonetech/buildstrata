@@ -1,0 +1,592 @@
+#!/usr/bin/env python3
+"""Generate the repos of an approved project profile.
+
+    generate.py --profile project-profile.yaml --out DIR [--root PLUGIN_ROOT]
+
+For each entry of `repos` in the profile: create the folder (`git init` when it is not a repo yet),
+render the templates, copy the profile and the workspace requirements, write `.buildstrata/manifest.json`.
+Prints a JSON report; exits 1 with the problems on stderr when the profile is not ready.
+
+Template layout under `templates/`:
+    common/**              into every repo
+    kind/<kind>/**         into the repo root, or into `apps/<kind>/` of a `kind: apps` repo (one per part)
+    holds/<kind>/**        into the repo ROOT of every repo that holds that part: a `kind: <kind>` repo, or an apps repo
+                           with the part. For files that must sit at the root (`.github/`) but belong to one part (E2E)
+    adr/*.md.tmpl          into `docs/adr/` of every repo, only when the workspace has no `docs/adr/*.md` of its own;
+                           when it has, those files are copied once instead (the architect's decisions, not skeletons).
+                           Only files directly in `docs/adr/` count: ADRs set aside in a subfolder (`docs/adr/superseded/`)
+                           are neither copied nor a reason to skip the skeletons.
+                           Each skeleton renders only when I6 is "ADRs in repo" or "Both" and the answer it records is set,
+                           so with I6 = "Confluence / Notion" no skeleton is written (copied workspace ADRs are not gated).
+    a file name ending in `.tmpl` loses the suffix; a template with text that renders empty is skipped;
+    a template that is empty to begin with (a `.gitkeep`) is written as an empty file.
+    Generated files get mode 0o755 when they start with `#!` and 0o644 otherwise, whatever the template's mode.
+
+Prose slots: `<!-- buildstrata:prose <slot>: <brief> -->` body `<!-- /buildstrata:prose -->`. Generation writes
+the body empty; Claude fills it later and a re-run keeps the filled body. The manifest hash of a file is the
+SHA-256 of `normalize(text)`, so filling a slot is not a human edit.
+
+Re-runs, per file: unchanged since the manifest -> render again (filled prose carried over by slot name);
+changed by a person -> leave it and write `<file>.buildstrata-new` beside it; missing -> render it.
+A file in the old manifest that the new answers no longer produce is listed under `stale` and left on disk.
+
+Agents: when `agents/catalog.yaml` sits beside the templates folder, each agent named in J3 is written to
+`.claude/agents/<name>.md` in every repo if its `generate_if` holds; one that does not goes to `skipped`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unicodedata
+from pathlib import Path, PurePosixPath
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import yaml  # noqa: E402
+from conditions import evaluate  # noqa: E402
+from questionnaire import check_profile, confirmed_answers, load_defaults, load_questions, load_yaml_file  # noqa: E402
+from render import RenderError, render  # noqa: E402
+
+DEFAULT_ROOT = HERE.parents[2]
+KINDS = ("backend", "web", "mobile", "infra")
+PROFILE_HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
+MANIFEST = ".buildstrata/manifest.json"
+SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+
+PROSE = re.compile(
+    r"(?P<open><!-- buildstrata:prose (?P<slot>[^\s:]+): (?P<brief>[^\n]*?) -->)"
+    r"(?P<body>.*?)"
+    r"(?P<close><!-- /buildstrata:prose -->)",
+    re.DOTALL,
+)
+OPEN = re.compile(r"<!-- buildstrata:prose (?P<slot>[^\s:]+): [^\n]*? -->")
+CLOSE = "<!-- /buildstrata:prose -->"
+EMPTY_BODY = "\n"  # an emptied slot is `<opener>\n<closer>`
+UNSAFE_PARTS = {".git", "git~1"}  # `git~1` is the NTFS short name of `.git`
+
+
+class GenerateError(ValueError):
+    """The profile or the templates cannot be generated from; `problems` lists why."""
+
+    def __init__(self, problems):
+        self.problems = [problems] if isinstance(problems, str) else list(problems)
+        super().__init__("; ".join(self.problems))
+
+
+def normalize(text: str) -> str:
+    """The text with every prose body emptied to one newline: `<opener>\\n<closer>`."""
+    return PROSE.sub(lambda m: m.group("open") + EMPTY_BODY + m.group("close"), text)
+
+
+def check_slots(text: str, name: str) -> None:
+    """Every prose opener needs its closer before the next opener."""
+    openers = list(OPEN.finditer(text))
+    for i, o in enumerate(openers):
+        end = openers[i + 1].start() if i + 1 < len(openers) else len(text)
+        if CLOSE not in text[o.end() : end]:
+            raise GenerateError(f"{name}: prose slot {o.group('slot')!r} has no closing {CLOSE}")
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(normalize(text).encode("utf-8")).hexdigest()
+
+
+def carry_prose(rendered: str, existing: str) -> str:
+    """`rendered` with the non-empty prose bodies of `existing` put back, matched by slot name."""
+    filled = {m.group("slot"): m.group("body") for m in PROSE.finditer(existing) if m.group("body").strip()}
+    return PROSE.sub(lambda m: m.group("open") + filled.get(m.group("slot"), m.group("body")) + m.group("close"), rendered)
+
+
+def empty_slots(text: str) -> list[tuple[str, str]]:
+    return [(m.group("slot"), m.group("brief")) for m in PROSE.finditer(text) if not m.group("body").strip()]
+
+
+# ---- validation -------------------------------------------------------------------------------------------
+
+
+def repo_path_problems(repos) -> list[str]:
+    if not isinstance(repos, list) or not repos:
+        return ["repos: the profile lists no repos"]
+    problems, seen = [], []
+    for i, repo in enumerate(repos):
+        label = f"repos[{i}]"
+        if not isinstance(repo, dict):
+            problems.append(f"{label}: must be a mapping with name, kind, stack and path")
+            continue
+        label = f"repos[{i}] ({repo.get('name')})"
+        if repo.get("kind") not in KINDS + ("apps",):
+            problems.append(f"{label}: kind {repo.get('kind')!r} must be one of " + " | ".join(KINDS + ("apps",)))
+        path = repo.get("path")
+        if not isinstance(path, str) or not path.strip():
+            problems.append(f"{label}: path is missing")
+            continue
+        norm = PurePosixPath(os.path.normpath(path.replace("\\", "/")))
+        unsafe = any(part.rstrip(" .").casefold() in UNSAFE_PARTS for part in norm.parts)
+        if path.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", path) or ".." in norm.parts or unsafe:
+            problems.append(f"{label}: path {path!r} is outside the output folder (absolute, `..` or `.git`)")
+        elif any(part.lstrip().startswith("-") for part in norm.parts):  # git and other tools would read it as an option
+            problems.append(f"{label}: path {path!r} has a part that starts with `-`; rename it")
+        elif str(norm) == ".":
+            problems.append(f"{label}: path {path!r} is the output folder itself")
+        else:
+            repo["path"] = str(norm)  # from here on only the normalised, validated path is used
+            seen.append((label, norm))
+    for i, (a_label, a) in enumerate(seen):
+        for b_label, b in seen[i + 1 :]:
+            if a == b or a in b.parents or b in a.parents:
+                problems.append(f"{b_label}: path {str(b)!r} overlaps the path of {a_label}")
+    return problems
+
+
+def project_problems(project) -> list[str]:
+    """The slug names folders and goes into recipe lines, so it is strictly [a-z0-9-]; the name may not hold control characters."""
+    if not isinstance(project, dict):
+        return ["project: the profile has no `project` with a name and a slug"]
+    problems = []
+    slug, name = project.get("slug"), project.get("name")
+    if not isinstance(slug, str) or not SLUG.fullmatch(slug):
+        problems.append(f"project.slug: {slug!r} must be lower-case letters and digits joined by single hyphens (like `my-app`)")
+    if not isinstance(name, str) or not name.strip():
+        problems.append("project.name: is missing")
+    elif any(unicodedata.category(c) == "Cc" for c in name):
+        problems.append("project.name: must not contain control characters or line breaks")
+    return problems
+
+
+def expression_problems(profile: dict) -> list[str]:
+    """`${{` is left alone by the renderer so workflows can use GitHub Actions expressions; profile text must not bring one in."""
+    found = []
+
+    def walk(value, where):
+        if isinstance(value, str):
+            if "${{" in value:
+                found.append(f"{where}: contains `${{{{`, which GitHub would run as an expression in a workflow; remove it")
+        elif isinstance(value, list):
+            for i, v in enumerate(value):
+                walk(v, f"{where}[{i}]")
+        elif isinstance(value, dict):
+            for k, v in value.items():
+                walk(v, f"{where}.{k}")
+
+    for key in ("answers", "project", "repos"):
+        walk(profile.get(key), key)
+    return found
+
+
+def validate(profile, root: Path) -> list[str]:
+    if not isinstance(profile, dict) or not profile:
+        return ["profile: empty or not a mapping"]
+    if profile.get("status") != "approved":
+        return [f"status: {profile.get('status')!r}; generation needs an approved profile (status: approved)"]
+    if found := expression_problems(profile):
+        return found
+    problems = check_profile(
+        load_questions(root / "data" / "questionnaire.yaml"),
+        profile,
+        load_defaults(root / "defaults" / "house-defaults.yaml"),
+        ready=True,
+    )
+    if problems:
+        return problems
+    return project_problems(profile.get("project")) + repo_path_problems(profile.get("repos"))
+
+
+# ---- templates --------------------------------------------------------------------------------------------
+
+
+def _tree(base: Path, prefix: str):
+    """Yield (destination relpath, template file) for every file under `base`."""
+    for f in sorted(base.rglob("*")):
+        if not f.is_file() or f.name == ".DS_Store":
+            continue
+        rel = f.relative_to(base).as_posix()
+        if rel.endswith(".tmpl"):
+            rel = rel[: -len(".tmpl")]
+        yield prefix + rel, f
+
+
+def parts_of(repo: dict, profile: dict) -> list[tuple[str, str]]:
+    """(kind, destination prefix) for each set of kind templates this repo takes."""
+    if repo["kind"] != "apps":
+        return [(repo["kind"], "")]
+    answers = confirmed_answers(profile)
+    gate = lambda qid: (answers.get(qid) or {}).get("value") == "Yes"  # noqa: E731
+    kinds = ["backend"] + (["web"] if gate("C1") else []) + (["mobile"] if gate("E1") else [])
+    return [(k, f"apps/{k}/") for k in kinds]
+
+
+def plan_repo(
+    repo: dict, profile: dict, templates: Path, profile_text: str, skeletons: bool = True, agents: tuple[dict, list[str]] = ({}, [])
+) -> tuple[dict, list[str]]:
+    """{relpath: (content, mode)} for one repo and the relpaths that rendered empty. Writes nothing.
+
+    `skeletons` is False when the workspace brings its own ADRs: the ADR skeletons are then not rendered."""
+    sources: dict[str, Path] = {}
+    parts = parts_of(repo, profile)
+    folders = [(templates / "common", "")] + [(templates / "kind" / k, prefix) for k, prefix in parts]
+    folders += [(templates / "holds" / k, "") for k, _ in parts]
+    if skeletons:
+        folders.append((templates / "adr", "docs/adr/"))
+    for base, prefix in folders:
+        if not base.is_dir():
+            continue
+        for rel, f in _tree(base, prefix):
+            if rel in sources:
+                raise GenerateError(f"{repo['name']}: two templates produce {rel}: {sources[rel]} and {f}")
+            sources[rel] = f
+    files, skipped = {}, []
+    for rel, f in sources.items():
+        try:
+            text = f.read_text(encoding="utf-8")
+        except UnicodeDecodeError as e:
+            raise GenerateError(f"{f}: templates must be UTF-8 text ({e})") from e
+        name = f.relative_to(templates).as_posix()
+        out = render(text, profile, name=name, repo=repo)
+        check_slots(out, name)
+        if not out.strip() and text.strip():  # an empty template (`.gitkeep`) is meant to be an empty file
+            skipped.append(rel)
+        else:  # fixed modes, never the checkout's: a script (shebang) is executable, the rest is not
+            files[rel] = (normalize(out), 0o755 if out.startswith("#!") else 0o644)
+    agent_files, agent_skipped = agents
+    for rel in agent_files:
+        if rel in files:
+            raise GenerateError(f"{repo['name']}: a template and the agent catalog both produce {rel}")
+    files.update(agent_files)
+    files["project-profile.yaml"] = (PROFILE_HEADER + profile_text, 0o644)
+    return files, skipped + agent_skipped
+
+
+# ---- agents -----------------------------------------------------------------------------------------------
+
+AGENTS_DIR = ".claude/agents/"
+TOOL_NAMES = {  # catalog wording -> tool names a subagent's `tools:` line accepts
+    "code-review-graph": ["mcp__code-review-graph__*"],
+    "Browser (Claude in Chrome / Playwright)": ["Read", "mcp__claude-in-chrome__*", "mcp__playwright__*"],
+}
+SINGLE_MODEL = "Single model"  # the J6 option that drops the model line (compared as a prefix, like ADR 0007)
+
+
+def agent_tools(text: str) -> str:
+    """The catalog's human `tools` wording as a `tools:` line: `A, B + x` -> `A, B, <x's tool names>`."""
+    names = []
+    for part in re.split(r"\s*\+\s*", text.strip()):
+        names += TOOL_NAMES.get(part, [t.strip() for t in part.split(",") if t.strip()])
+    return ", ".join(dict.fromkeys(names))
+
+
+def agent_file(agent: dict, single_model: bool) -> str:
+    description = f"{agent['role'].rstrip('.')}. Use {agent['trigger']}."
+    lines = [
+        "---",
+        f"name: {agent['name']}",
+        f"description: {json.dumps(description, ensure_ascii=False)}",
+        f"tools: {agent_tools(agent['tools'])}",
+    ]
+    if not single_model:
+        lines.append(f"model: {agent['model']}")
+    lines += [
+        "---",
+        "",
+        f"You are the {agent['name']} agent. Your job: {agent['role'][:1].lower() + agent['role'][1:].rstrip('.')}.",
+        "",
+        "Read `CLAUDE.md` first: it holds this project's rules, and the `project-conventions` skill holds this repo's stack,",
+        "folder rules, commands and naming. Follow both; report anything that contradicts them instead of working around it.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def plan_agents(profile: dict, catalog_path: Path) -> tuple[dict, list[str]]:
+    """({relpath: (content, mode)}, skipped relpaths) for the agents chosen in J3. No catalog file means no agents."""
+    if not catalog_path.is_file():
+        return {}, []
+    answers = confirmed_answers(profile)
+    chosen = (answers.get("J3") or {}).get("value") or []
+    chosen = chosen if isinstance(chosen, list) else [chosen]
+    catalog = {a["name"]: a for a in (load_yaml_file(catalog_path) or {}).get("agents", [])}
+    other = [str(n) for n in chosen if str(n).strip().lower() == "other"]  # a typed-in agent: nothing to generate from
+    chosen = [n for n in chosen if str(n).strip().lower() != "other"]
+    unknown = [n for n in chosen if n not in catalog]
+    if unknown:
+        raise GenerateError([f"J3: {n!r} is not an agent in {catalog_path.name}" for n in unknown])
+    single = evaluate(f"J6 = {SINGLE_MODEL}", answers)
+    typed = (answers.get("J3") or {}).get("other")
+    files, skipped = (
+        {},
+        [f"J3: {o}" + (f" ({typed})" if typed else "") + " has no catalog entry; add it with buildstrata:new-agent" for o in other],
+    )
+    for name in chosen:
+        rel = f"{AGENTS_DIR}{name}.md"
+        try:
+            holds = evaluate(catalog[name].get("generate_if", "never"), answers)
+        except ValueError as e:
+            raise GenerateError(f"{catalog_path.name}: {name}: generate_if: {e}") from e
+        if holds:
+            files[rel] = (agent_file(catalog[name], single), 0o644)
+        else:
+            skipped.append(rel)
+    return files, skipped
+
+
+# ---- writing ----------------------------------------------------------------------------------------------
+
+
+def _read(path: Path) -> str:
+    return path.read_bytes().decode("utf-8")
+
+
+def _write(path: Path, data, mode: int) -> None:
+    """Write beside the target and `os.replace`, never through a symlink."""
+    if path.is_symlink():
+        raise GenerateError(f"{path}: is a symlink; refusing to write through it")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".buildstrata-tmp")  # O_EXCL: never follows a link
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data.encode("utf-8") if isinstance(data, str) else data)
+            os.fchmod(f.fileno(), mode)
+        os.replace(name, path)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
+
+
+def requirement_files(requirements: Path) -> tuple[list[tuple[str, Path]], list[str]]:
+    """(relpath in the repo, source) for each regular file under requirements, and the files skipped."""
+    found, skipped = [], []
+    if not requirements.is_dir():
+        return found, skipped
+    base = requirements.resolve()
+    for src in sorted(requirements.rglob("*")):
+        rel = "docs/requirements/" + src.relative_to(requirements).as_posix()
+        if src.is_symlink():
+            skipped.append(rel)
+        elif src.is_file():
+            if base in src.resolve().parents:
+                found.append((rel, src))
+            else:
+                skipped.append(rel)
+    return found, skipped
+
+
+def adr_files(adr_dir: Path) -> tuple[list[tuple[str, Path]], list[str]]:
+    """(relpath in the repo, source) for each regular `*.md` directly in the workspace's docs/adr, and the links skipped."""
+    found, skipped = [], []
+    if not adr_dir.is_dir():
+        return found, skipped
+    for src in sorted(adr_dir.glob("*.md")):
+        rel = "docs/adr/" + src.name
+        if src.is_file() and not src.is_symlink():
+            found.append((rel, src))
+        else:
+            skipped.append(rel)
+    return found, skipped
+
+
+def preflight(out: Path, repo_dir: Path, rels: list[str]) -> list[str]:
+    """Problems that would stop or misdirect a write into this repo, found before anything is written."""
+    problems = []
+    cur = out
+    for part in repo_dir.relative_to(out).parts:
+        cur = cur / part
+        if cur.is_symlink():
+            return [f"{cur}: is a symlink; repos must be real folders inside the output folder"]
+    if out.resolve() not in repo_dir.resolve().parents:
+        return [f"{repo_dir}: resolves outside the output folder"]
+    for rel in [*rels, MANIFEST]:
+        for suffix in ("", ".buildstrata-new"):
+            cur = repo_dir
+            parts = (rel + suffix).split("/")
+            for i, part in enumerate(parts):
+                cur = cur / part
+                if cur.is_symlink():
+                    problems.append(f"{cur}: is a symlink; refusing to write through it")
+                    break
+                if i < len(parts) - 1 and cur.exists() and not cur.is_dir():
+                    problems.append(f"{cur}: is a file where a folder is needed")
+                    break
+                if i == len(parts) - 1 and cur.is_dir():
+                    problems.append(f"{cur}: is a folder where a file is needed; move it, then re-run")
+        dest = repo_dir / rel
+        if dest.is_file() and not dest.is_symlink():
+            try:
+                _read(dest)
+            except UnicodeDecodeError:
+                problems.append(f"{dest}: is not UTF-8 text; fix or remove it, then re-run")
+    manifest = repo_dir / MANIFEST
+    if manifest.is_symlink():
+        problems.append(f"{manifest}: is a symlink; refusing to write through it")
+    elif manifest.is_file():
+        try:
+            if not isinstance(json.loads(_read(manifest)).get("files"), dict):
+                raise ValueError("no `files` mapping")
+        except (ValueError, AttributeError) as e:
+            problems.append(f"{manifest}: is not a valid manifest ({e}); fix or remove it, then re-run")
+    return problems
+
+
+def git_init(repo_dir: Path) -> None:
+    try:  # `--` and an absolute path: a path can never be read as an option
+        subprocess.run(["git", "init", "-q", "--", str(repo_dir.resolve())], check=True, capture_output=True, text=True)
+    except FileNotFoundError as e:
+        raise GenerateError("git is not installed or not on PATH") from e
+    except subprocess.CalledProcessError as e:
+        raise GenerateError(f"git init failed in {repo_dir}: {e.stderr.strip()}") from e
+
+
+def write_repo(repo: dict, repo_dir: Path, files: dict, skipped: list[str], req_files: list, req_skipped: list) -> tuple[dict, list]:
+    existed = (repo_dir / ".git").exists()
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    if not existed:
+        git_init(repo_dir)
+
+    manifest_path = repo_dir / MANIFEST
+    first_run = not manifest_path.exists()
+    old = json.loads(_read(manifest_path))["files"] if not first_run else {}
+    report = {
+        "name": repo["name"],
+        "path": repo["path"],
+        "existed": existed,
+        "written": [],
+        "kept": [],
+        "new": [],
+        "skipped": list(skipped),
+        "stale": [],
+    }
+    prose, manifest = [], {}
+
+    for rel in sorted(files):
+        content, mode = files[rel]
+        dest = repo_dir / rel
+        stale = dest.with_name(dest.name + ".buildstrata-new")
+        if dest.exists():
+            current = _read(dest)
+            if rel not in old or digest(current) != old[rel]:
+                # a person owns this file now: leave it, offer the new version beside it
+                _write(stale, content, mode)
+                report["kept"].append(rel)
+                report["new"].append(rel + ".buildstrata-new")
+                if rel in old:
+                    manifest[rel] = old[rel]
+                continue
+            content = carry_prose(content, current)
+        if stale.exists():
+            stale.unlink()
+        _write(dest, content, mode)
+        manifest[rel] = digest(content)
+        report["written"].append(rel)
+        prose += [{"repo": repo["name"], "file": rel, "slot": s, "brief": b} for s, b in empty_slots(content)]
+
+    for rel in sorted(old):
+        if rel not in files and (repo_dir / rel).is_file():
+            # the new answers no longer produce it: report it, never delete it, and keep reporting until it is gone
+            report["stale"].append(rel)
+            manifest[rel] = old[rel]
+
+    if first_run:
+        report["skipped"] = skipped + req_skipped
+        for rel, src in req_files:
+            if not (repo_dir / rel).exists():
+                _write(repo_dir / rel, src.read_bytes(), 0o644)
+                report["written"].append(rel)
+
+    _write(manifest_path, json.dumps({"files": manifest}, indent=2, sort_keys=True) + "\n", 0o644)
+    return report, prose
+
+
+def update_gitignore(out: Path, repos: list[dict]) -> None:
+    path = out / ".gitignore"
+    existing = _read(path) if path.exists() else ""
+    have = {line.strip() for line in existing.splitlines()}
+    missing = []
+    for repo in repos:
+        line = "/" + repo["path"] + "/"
+        if line not in have and line not in missing:
+            missing.append(line)
+    if missing:
+        sep = "" if not existing or existing.endswith("\n") else "\n"
+        _write(path, existing + sep + "\n".join(missing) + "\n", 0o644)
+
+
+def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
+    profile_path, out, root = Path(profile_path), Path(out), Path(root)
+    templates = Path(templates) if templates else root / "templates"
+    profile = load_yaml_file(profile_path)
+    problems = validate(profile, root)
+    if problems:
+        raise GenerateError(problems)
+
+    profile_text = _read(profile_path)
+    workspace = profile_path.resolve().parent
+    requirements = workspace / "docs" / "requirements"
+    adr_dir = workspace / "docs" / "adr"
+    ws_problems = [
+        f"{d}: is a symlink; the workspace requirements and ADRs must be real folders"
+        for d in (workspace / "docs", requirements, adr_dir)
+        if d.is_symlink()
+    ]
+    for d in (requirements, adr_dir):
+        if d.exists() and d.resolve() != d:
+            ws_problems.append(f"{d}: resolves elsewhere ({d.resolve()}); refusing to copy it")
+    if ws_problems:
+        raise GenerateError(ws_problems)
+    adrs, adr_skipped = adr_files(adr_dir)
+    # Render everything first, so a bad template stops the run before any repo is touched.
+    agents = plan_agents(profile, templates.parent / "agents" / "catalog.yaml")
+    plans = [(repo, *plan_repo(repo, profile, templates, profile_text, skeletons=not adrs, agents=agents)) for repo in profile["repos"]]
+
+    req_files, req_skipped = requirement_files(requirements)
+    req_files, req_skipped = req_files + adrs, req_skipped + adr_skipped  # the workspace ADRs are copied once, like requirements
+    problems = []
+    for repo, files, _ in plans:
+        problems += preflight(out, out / repo["path"], sorted(files) + [r for r, _ in req_files])
+    gi = out / ".gitignore"
+    if gi.is_symlink():
+        problems.append(f"{gi}: is a symlink; refusing to write through it")
+    elif gi.is_file():
+        try:
+            _read(gi)
+        except UnicodeDecodeError:
+            problems.append(f"{gi}: is not UTF-8 text")
+    if problems:
+        raise GenerateError(problems)
+
+    out.mkdir(parents=True, exist_ok=True)
+    update_gitignore(out, profile["repos"])
+    report = {"repos": [], "prose": []}
+    for repo, files, skipped in plans:
+        repo_report, prose = write_repo(repo, out / repo["path"], files, skipped, req_files, req_skipped)
+        report["repos"].append(repo_report)
+        report["prose"] += prose
+    return report
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Generate the repos of an approved Buildstrata profile")
+    ap.add_argument("--profile", required=True, help="the workspace's project-profile.yaml")
+    ap.add_argument("--out", required=True, help="folder the repos are created in (normally the workspace)")
+    ap.add_argument("--root", default=str(DEFAULT_ROOT), help="plugin root (data/, defaults/, templates/)")
+    args = ap.parse_args(argv)
+    try:
+        report = generate(args.profile, args.out, args.root)
+    except GenerateError as e:
+        for p in e.problems:
+            print(p, file=sys.stderr)
+        return 1
+    except (RenderError, yaml.YAMLError, OSError, ValueError) as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

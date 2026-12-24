@@ -8,7 +8,7 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 |---|---|---|---|
 | 0 | `architect` | Proposes the architecture from the requirements | Built; evals in `tests/architect/` |
 | 1. Setup | `install` | Installs everything for the user, no questions | Built; tests in `tests/install/`; not yet run on clean Linux / Windows |
-| 1. Setup | `bootstrap` | Runs the questionnaire, then creates the repos and their Claude setup | PR 1 built (questionnaire); generation next |
+| 1. Setup | `bootstrap` | Runs the questionnaire, then creates the repos and their Claude setup | Built (questionnaire and generation); stack packs next |
 | 1. Setup | stack packs (`stack-packs/`) | A running base for each backend and web framework | To do |
 | 1. Setup | `estimate` | Reads the estimate sheet and warns on overruns | To do |
 | 1. Setup | trial | Group 1 end to end on one sample project (invented data) | To do |
@@ -16,6 +16,7 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 | 2. Feature | `research` | Research before design | To do |
 | 2. Feature | `spec-template` | Our spec format | To do |
 | 2. Feature | `discuss` | Settles open questions before planning | To do |
+| 2. Feature | `api-contract` | Contract-first API handoff between repos and services (workflow step 2c); tools decided by ADR first | To do |
 | 2. Feature | `ui-spec` | The design contract for screens | To do |
 | 2. Feature | `plan-check` | Checks the plan covers every acceptance criterion | To do |
 | 2. Feature | `chrome-verify` | Tests the feature in a real browser | To do |
@@ -51,6 +52,17 @@ Release, distribution and CI for Buildstrata itself are not covered by the requi
 - Trademark check of the name by a lawyer before the first tagged release (closest: other developer tools named "Strata"). The repository is already public.
 - Planning material in `internal/` moves to a private repo or stays in shared drive; the public repo starts with a fresh git history after a secret scan.
 - Every third-party licence checked; nothing vendored.
+
+## Platforms
+
+**Goal: Claude Code first, then other coding agents.** v1 is built and tested for Claude Code and Anthropic models only. After v1, Buildstrata is extended to other coding agents; which ones, and in what order, goes through the `decide` skill when v1 is done.
+
+To keep that step cheap, while building v1:
+
+- Logic lives in scripts and data (`questionnaire.py`, `generate.py`, `data/`, `defaults/`, `templates/`), which any agent can run. Skill text only says when to run them and how to ask.
+- Generated repos keep an `AGENTS.md` next to `CLAUDE.md`, pointing to the same rules.
+- Claude-only features (hooks, subagents, plugin marketplace, `AskUserQuestion`) are used where they help, and each is named in the skill that needs it, so a port knows what to replace.
+- Nothing is built for another agent before v1 ships.
 
 ## Next phase (after v1)
 

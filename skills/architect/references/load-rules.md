@@ -18,3 +18,14 @@ House rules of thumb, not measurements. Each row is a valid reason to leave a st
 | Some public pages must rank on Google | Server-rendered: by the backend (C6 SSR in a monolith, Hybrid beside an SPA) or Next.js / Nuxt / SvelteKit. Add this need to the 5a comparison |
 | The PRD keeps high-volume records for a long time (readings, events, logs: tens of millions of rows a month or more) | Keep recent rows in D3 for the period queried often; move older rows to D10 in a columnar file format and query them there (say which tool). Name the retention split in an ADR |
 | F3 Kubernetes | Only when B8 demands it |
+
+## Skip defaults (Step 3)
+
+Used when A18 is "Skip and use defaults", or when the PRD leaves one of A19-A22 unanswered. Each is saved with `assumed: true` and named as a risk.
+
+| id | Skip default |
+|---|---|
+| A19 | "Under 50" if A4 is "< 1k", else "50-500" |
+| A20 | "Daily peaks" |
+| A21 | "Mixed" |
+| A22 | "A few hours a month" |

@@ -1,0 +1,142 @@
+# {{project.name}}
+
+{{#if A2 set}}
+{{A2}}
+
+{{/if}}
+<!-- buildstrata:prose product: Two or three short paragraphs from docs/requirements: who uses the product, the main flows, and what is out of scope in this phase. Name the user roles. -->
+<!-- /buildstrata:prose -->
+
+## Stack
+
+The whole project, across its repos (every repo carries this file):
+
+{{#if B1 set}}
+- Architecture: {{B1}}
+{{/if}}
+{{#if B2 set}}
+- Repos: {{B2}}
+{{/if}}
+{{#if D2 set}}
+- Backend: {{D2}}{{#if D1 set}} on {{D1}}{{/if}}
+{{/if}}
+{{#if D3 set}}
+- Data: {{D3}}{{#if D4 set}}, {{D4}}{{/if}}{{#if D5 set}}, cache {{D5}}{{/if}}
+{{/if}}
+{{#if D7 set}}
+- Authentication: {{D7}}
+{{/if}}
+{{#if C2 set}}
+- Web: {{C2}}{{#if C3 set}}, {{C3}}{{/if}}{{#if C4 set}}, {{C4}}{{/if}}
+{{/if}}
+{{#if E2 set}}
+- Mobile: {{E2}}{{#if E3 set}}, {{E3}}{{/if}}{{#if E7 set}}, state with {{E7}}{{/if}}
+{{/if}}
+{{#if F1 set}}
+- Infrastructure: {{F1}}{{#if F2 set}} on {{F2}}{{/if}}{{#if F3 set}}, {{F3}}{{/if}}
+{{/if}}
+{{#if F4 set}}
+- Environments: {{F4}}
+{{/if}}
+
+## Commands
+
+- `make setup`: first-time setup of this repo (tools,{{#if I9 = Lefthook}} git hooks,{{/if}} Buildstrata plugins).
+- Every command people need (run, test, lint, build) goes into the `Makefile` and into this list. Claude can only run what is written down.
+
+## How we work
+
+{{#if J5 = Lite only}}
+- Every change takes the lite track: short brainstorm, short plan, tests first where they apply, verification, finish. See README.md, "How we build a feature".
+{{/if}}
+{{#if J5 = Lite for}}
+- Features take the full flow in README.md, "How we build a feature". Bug fixes and small changes (one module, under about a day) take the lite track: short brainstorm, short plan, tests, verification.
+{{/if}}
+{{#if J5 = Full}}
+- Every feature takes the full flow in README.md, "How we build a feature".
+{{/if}}
+{{#if H2 set}}
+- Tests: {{H2}}.{{#if H1 set}} Backend coverage: {{H1}}.{{/if}}
+{{/if}}
+{{#if H8 set}}
+- Review: {{H8}}.
+{{/if}}
+{{#if I5 set}}
+- Tracker: {{I5}}. Put the requirement ID in every issue and PR.
+{{/if}}
+{{#if A12 != Standalone}}
+- Platform: {{A12}}. Follow that platform's own review and listing rules.
+{{/if}}
+{{#if G9 set}}
+- AI tools and client data: {{G9}}.
+{{/if}}
+{{#if H11 set}}
+- Definition of done: {{H11}}.{{#if H5 = Yes, after every phase or H5 = Only}} Here the browser check is done at the point H5 sets ({{H5}}), not per feature.{{/if}}
+{{/if}}
+{{#if M6 set}}
+- Rule for changed requirements: {{M6}}. Log the change in `docs/estimation/changes.md`.
+{{/if}}
+- `project-profile.yaml` records the answers this repo was generated from. Do not edit the copy here; change the workspace copy and re-run bootstrap.
+
+{{#if J7 = Thin}}
+## Where things live
+
+- `ROADMAP.md`: phases, hours and milestones. `STATE.md`: where we are and the next step.
+{{#if A6 = docs/REQUIREMENTS}}
+- `docs/REQUIREMENTS.md`: requirements by ID, with their status. `docs/adr/`: decisions. `docs/system/`: how the system works now.
+{{else}}
+{{#if A6 = Jira}}
+- Requirements: in the tracker ({{A6}}). `docs/adr/`: decisions. `docs/system/`: how the system works now.
+{{else}}
+- `docs/requirements/{todo,in-progress,completed}/`: requirements by status. `docs/adr/`: decisions. `docs/system/`: how the system works now.
+{{/if}}
+{{/if}}
+- `docs/superpowers/`: specs, plans, research and verification notes for each feature.
+- `.claude/skills/`: this project's conventions and checklists. Read the one that matches the task before you start.
+{{else}}
+## Where things live
+
+- `ROADMAP.md`: phases, hours and milestones. `STATE.md`: where we are and the next step. Update `STATE.md` when a step ends.
+{{#if A6 = docs/REQUIREMENTS}}
+- `docs/REQUIREMENTS.md`: every requirement by ID, with a status column that changes as work starts and finishes.
+{{else}}
+{{#if A6 = Jira}}
+- Requirements and their status live in the tracker ({{A6}}); link the issue from every spec and PR.
+{{else}}
+- `docs/requirements/{todo,in-progress,completed}/`: a requirement moves folders as work starts and finishes.
+{{/if}}
+{{/if}}
+- `docs/adr/`: one numbered decision per file. Write a new one when a choice changes the architecture, the stack or a rule.
+- `docs/system/`: how the system works now (living specs). Fold each feature's spec into it when the feature is done.
+- `docs/superpowers/{specs,plans,research,verification}/`: the paper trail of each feature, named `YYYY-MM-DD-<topic>`.
+- `docs/estimation/`: the estimate and the log of changes to it.
+- `.claude/skills/`: this project's conventions and checklists. Read the one that matches the task before you start.
+
+## Conventions
+
+{{#if I1 set}}
+- Branching: {{I1}}. Branch names say what the change is (`feat/...`, `fix/...`).
+{{/if}}
+{{#if I2 set}}
+- Commits: {{I2}}.
+{{/if}}
+{{#if I3 set}}
+- Lint and format: {{I3}}.
+{{/if}}
+{{#if H1b set}}
+- Web test coverage: {{H1b}}.
+{{/if}}
+{{#if H1c set}}
+- Mobile test coverage: {{H1c}}.
+{{/if}}
+{{#if H3 set}}
+- End-to-end tests: {{H3}}.{{#if H4 set}} Scope: {{H4}}.{{/if}}
+{{/if}}
+{{#if H9 set}}
+- PR description: {{H9}}.
+{{/if}}
+{{#if H10 set}}
+- Performance: {{H10}}.
+{{/if}}
+- Never commit secrets, real personal data or generated files that can be rebuilt.
+{{/if}}

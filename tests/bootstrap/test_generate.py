@@ -1,0 +1,1858 @@
+"""Tests for generate.py: repos, manifest, re-runs and prose slots."""
+
+import hashlib
+import itertools
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "skills" / "bootstrap" / "scripts"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import generate  # noqa: E402
+from render import RenderError  # noqa: E402
+
+HAVE_GIT = shutil.which("git") is not None
+HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
+MINI = FIXTURES / "templates-mini"
+SLOT_OPEN = "<!-- buildstrata:prose about: One paragraph on what the product is and who it is for. -->"
+SLOT_CLOSE = "<!-- /buildstrata:prose -->"
+
+
+def tree(base: Path) -> dict:
+    return {
+        p.relative_to(base).as_posix(): p.read_bytes()
+        for p in sorted(base.rglob("*"))
+        if p.is_file() and ".git" not in p.relative_to(base).parts
+    }
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class GenerateTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws = Path(self._tmp.name) / "ws"
+        (self.ws / "docs" / "requirements" / "source").mkdir(parents=True)
+        shutil.copy(FIXTURES / "clinic-prd.md", self.ws / "docs" / "requirements" / "source" / "clinic-prd.md")
+        self.profile = self.ws / "project-profile.yaml"
+        shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+
+    # helpers
+    def edit(self, fn):
+        data = yaml.safe_load(self.profile.read_text())
+        fn(data)
+        self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+
+    def run_gen(self, **kw):
+        return generate.generate(self.profile, kw.pop("out", self.ws), ROOT, kw.pop("templates", MINI))
+
+    def repo(self, name="slotwise-api"):
+        return self.ws / name
+
+    def readme(self, name="slotwise-api"):
+        return self.repo(name) / "README.md"
+
+    # refusals
+    def test_refuses_draft_profile(self):
+        self.edit(lambda d: d.update(status="draft"))
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertIn("status", str(cm.exception))
+        self.assertFalse(self.repo().exists())
+
+    def test_refuses_profile_failing_ready_check(self):
+        self.edit(lambda d: d["answers"]["A3"].update(confirmed=False))  # an unconfirmed PRD pre-fill
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertTrue(any("A3" in p for p in cm.exception.problems), cm.exception.problems)
+        self.assertEqual([p.name for p in self.ws.iterdir() if p.is_dir()], ["docs"])
+
+    def test_refuses_unsafe_project_slug(self):
+        for bad in ("Bad Slug", "a--b", "-a", "a-", "a/b", "a;b", "A", "a\nb", "", "../x", "$(x)"):
+            with self.subTest(slug=bad):
+                self.edit(lambda d, bad=bad: d["project"].update(slug=bad))
+                with self.assertRaises(generate.GenerateError) as cm:
+                    self.run_gen()
+                self.assertTrue(any("slug" in p for p in cm.exception.problems), cm.exception.problems)
+                self.assertEqual([p.name for p in self.ws.iterdir() if p.is_dir()], ["docs"])
+
+    def test_refuses_control_characters_in_project_name(self):
+        for bad in ("Slot\nWise", "Slot\x1b[31mWise", "Slot\rWise", "Slot\x00Wise", "Slot\x7fWise"):
+            with self.subTest(name=bad):
+                self.edit(lambda d, bad=bad: d["project"].update(name=bad))
+                with self.assertRaises(generate.GenerateError) as cm:
+                    self.run_gen()
+                self.assertTrue(any("project.name" in p for p in cm.exception.problems), cm.exception.problems)
+                self.assertEqual([p.name for p in self.ws.iterdir() if p.is_dir()], ["docs"])
+
+    def test_refuses_a_github_actions_expression_in_profile_text(self):
+        # `${{` passes through the renderer untouched (workflows need it), so profile text must not carry one into a workflow
+        cases = {
+            "answers.C2": lambda d: d["answers"]["C2"].update(value="Next ${{ secrets.TOKEN }}"),
+            "answers.I3 other": lambda d: d["answers"]["I3"].update(other="ruff ${{github.token}}"),
+            "answers.J4": lambda d: d["answers"]["J4"].update(value=["GitHub", "a ${{ x }}"]),
+            "project.name": lambda d: d["project"].update(name="Slot ${{ env.X }} Wise"),
+            "repos[0].stack": lambda d: d["repos"][0].update(stack="FastAPI ${{ x }}"),
+        }
+        for where, change in cases.items():
+            with self.subTest(where):
+                self.edit(change)
+                with self.assertRaises(generate.GenerateError) as cm:
+                    self.run_gen()
+                self.assertTrue(
+                    any("${{" in p and where.split()[0].split("[")[0] in p for p in cm.exception.problems), cm.exception.problems
+                )
+                self.assertEqual([p.name for p in self.ws.iterdir() if p.is_dir()], ["docs"])
+                shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+
+    def test_accepts_a_plain_slug_and_a_name_with_punctuation(self):
+        self.edit(lambda d: d["project"].update(name='Café & Co\'s "Orders" 2', slug="cafe-orders-2"))
+        self.run_gen()
+        self.assertTrue(self.repo().is_dir())
+
+    def test_refuses_repo_path_outside_out(self):
+        for bad in ("../x", "/abs/x", ".git", "a/.git/b", "a/../../x", ".GIT", "a/.Git/b", ".git.", ".git ", "git~1", "a/GIT~1"):
+            with self.subTest(path=bad):
+                self.edit(lambda d, bad=bad: d["repos"][0].update(path=bad))
+                with self.assertRaises(generate.GenerateError) as cm:
+                    self.run_gen()
+                self.assertTrue(any("outside" in p for p in cm.exception.problems), cm.exception.problems)
+                self.assertFalse((self.ws / "x").exists())
+                shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+
+    def test_refuses_a_repo_path_that_git_would_read_as_an_option(self):
+        root = Path(self._tmp.name)
+        for bad in ("--template=x", "--separate-git-dir=../x", "-c", "apps/-x", " -x", "\t--template=x"):
+            with self.subTest(path=bad):
+                self.edit(lambda d, bad=bad: d["repos"][0].update(path=bad))
+                with self.assertRaises(generate.GenerateError) as cm:
+                    self.run_gen()
+                self.assertTrue(any("starts with `-`" in p for p in cm.exception.problems), cm.exception.problems)
+                self.assertFalse((self.ws / ".git").exists(), "git init must not run in the workspace")
+                self.assertFalse((root / "x").exists())
+                self.assertFalse(self.repo("slotwise-web").exists(), "nothing is written")
+                shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+
+    def test_git_init_ends_its_options_and_passes_the_resolved_path(self):
+        from unittest import mock
+
+        with mock.patch.object(generate.subprocess, "run") as run:
+            generate.git_init(Path("-odd"))
+        self.assertEqual(run.call_args.args[0], ["git", "init", "-q", "--", str(Path("-odd").resolve())])
+
+    def test_a_folder_where_a_file_goes_fails_before_any_write(self):
+        (self.repo("slotwise-web") / "README.md").mkdir(parents=True)
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertTrue(any("is a folder where a file is needed" in p for p in cm.exception.problems), cm.exception.problems)
+        self.assertFalse(self.repo().exists(), "the repos before it are not written")
+        self.assertFalse((self.ws / ".gitignore").exists())
+
+    def test_generated_modes_are_fixed_not_copied_from_the_templates(self):
+        tpl = Path(self._tmp.name) / "tpl"
+        (tpl / "common").mkdir(parents=True)
+        (tpl / "common" / "loose.md").write_text("group and world writable\n")
+        (tpl / "common" / "tight.sh").write_text("#!/bin/sh\necho hi\n")
+        (tpl / "common" / "loose.md").chmod(0o777)
+        (tpl / "common" / "tight.sh").chmod(0o600)
+        self.run_gen(templates=tpl)
+        self.assertEqual((self.repo() / "loose.md").stat().st_mode & 0o7777, 0o644)
+        self.assertEqual((self.repo() / "tight.sh").stat().st_mode & 0o7777, 0o755)
+
+    def test_refuses_overlapping_and_unknown_repos(self):
+        self.edit(lambda d: d["repos"][1].update(path="slotwise-api/web"))
+        with self.assertRaises(generate.GenerateError):
+            self.run_gen()
+        shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+        self.edit(lambda d: d["repos"][0].update(kind="desktop"))
+        with self.assertRaises(generate.GenerateError):
+            self.run_gen()
+
+    def test_render_error_stops_before_any_repo_is_written(self):
+        bad = Path(self._tmp.name) / "bad-templates"
+        (bad / "common").mkdir(parents=True)
+        (bad / "common" / "x.md.tmpl").write_text("{{ZZ99}}")
+        with self.assertRaises(RenderError):
+            self.run_gen(templates=bad)
+        self.assertFalse(self.repo().exists())
+
+    # first run
+    def test_creates_each_repo_with_git_init(self):
+        report = self.run_gen()
+        self.assertEqual([r["name"] for r in report["repos"]], ["slotwise-api", "slotwise-web", "slotwise-mobile", "slotwise-infra"])
+        for r in report["repos"]:
+            self.assertTrue((self.ws / r["path"] / ".git").is_dir(), r["path"])
+            self.assertFalse(r["existed"])
+            self.assertEqual((r["kept"], r["new"]), ([], []))
+        self.assertFalse((self.ws / ".git").exists(), "the workspace itself is not a repo")
+        self.assertEqual(self.readme().read_text().splitlines()[0], "# SlotWise")
+        self.assertIn("backend: FastAPI", (self.repo() / "Makefile").read_text())
+        self.assertFalse((self.repo() / "package.json").exists())  # kind templates go to their own kind
+        self.assertTrue((self.repo("slotwise-web") / "package.json").is_file())
+        self.assertTrue((self.repo("slotwise-infra") / "main.tf").is_file())
+
+    def test_kind_templates_only_for_their_kind_and_modes_kept(self):
+        self.run_gen()
+        self.assertTrue((self.repo("slotwise-mobile") / "pubspec.yaml").is_file())
+        self.assertFalse((self.repo("slotwise-mobile") / "Makefile").exists())
+        self.assertTrue((self.repo() / "run.sh").stat().st_mode & 0o100, "exec bit kept")
+
+    def test_empty_render_is_skipped_and_reported(self):
+        report = self.run_gen()
+        self.assertFalse((self.repo() / "web-note.md").exists())
+        self.assertEqual(report["repos"][0]["skipped"], ["web-note.md"])
+
+    def test_copies_profile_with_header_and_requirements(self):
+        self.run_gen()
+        for name in ("slotwise-api", "slotwise-infra"):
+            copy = (self.repo(name) / "project-profile.yaml").read_text()
+            self.assertTrue(copy.startswith(HEADER))
+            self.assertEqual(copy[len(HEADER) :], self.profile.read_text())
+            self.assertEqual(
+                (self.repo(name) / "docs/requirements/source/clinic-prd.md").read_bytes(),
+                (self.ws / "docs/requirements/source/clinic-prd.md").read_bytes(),
+            )
+
+    def test_apps_repo_renders_kind_templates_under_apps(self):
+        self.edit(
+            lambda d: d.update(
+                repos=[{"name": "slotwise", "kind": "apps", "stack": "FastAPI + Next.js (React) + Flutter", "path": "slotwise"}]
+            )
+        )
+        report = self.run_gen()
+        base = self.ws / "slotwise"
+        self.assertEqual(len(report["repos"]), 1)
+        self.assertIn("README.md", tree(base))  # common stays at the root
+        self.assertTrue((base / "apps/backend/Makefile").is_file())
+        self.assertTrue((base / "apps/web/package.json").is_file())
+        self.assertTrue((base / "apps/mobile/pubspec.yaml").is_file())
+        self.assertFalse((base / "Makefile").exists())
+        self.assertFalse((base / "apps/infra").exists())
+
+    def test_apps_repo_leaves_out_parts_the_gates_close(self):
+        self.edit(lambda d: d.update(repos=[{"name": "slotwise", "kind": "apps", "stack": "FastAPI", "path": "slotwise"}]))
+        self.edit(lambda d: d["answers"]["E1"].update(value="No"))
+        self.edit(lambda d: d["answers"].pop("E2", None))
+        self.run_gen()
+        self.assertFalse((self.ws / "slotwise/apps/mobile").exists())
+        self.assertTrue((self.ws / "slotwise/apps/web").is_dir())
+
+    def test_manifest_lists_every_written_file_with_sha256(self):
+        report = self.run_gen()
+        for r in report["repos"]:
+            repo = self.ws / r["path"]
+            manifest = json.loads((repo / ".buildstrata/manifest.json").read_text())["files"]
+            generated = [f for f in r["written"] if not f.startswith("docs/requirements/")]
+            self.assertEqual(sorted(manifest), sorted(generated))
+            for rel, sha in manifest.items():
+                self.assertEqual(sha, hashlib.sha256((repo / rel).read_bytes()).hexdigest(), rel)
+        self.assertNotIn("web-note.md", manifest)
+
+    def test_report_lists_empty_prose_slots(self):
+        report = self.run_gen()
+        slots = [p for p in report["prose"] if p["repo"] == "slotwise-api"]
+        self.assertEqual(
+            slots,
+            [
+                {
+                    "repo": "slotwise-api",
+                    "file": "README.md",
+                    "slot": "about",
+                    "brief": "One paragraph on what the product is and who it is for.",
+                }
+            ],
+        )
+        self.assertEqual(len(report["prose"]), 4)  # one per repo
+        self.assertIn(SLOT_OPEN + "\n" + SLOT_CLOSE, self.readme().read_text())  # body written empty
+
+    def test_normalize_empties_every_prose_body(self):
+        text = f"a\n{SLOT_OPEN}\nfilled\n{SLOT_CLOSE}\nb\n<!-- buildstrata:prose two: x -->y<!-- /buildstrata:prose -->\n"
+        self.assertEqual(
+            generate.normalize(text),
+            f"a\n{SLOT_OPEN}\n{SLOT_CLOSE}\nb\n<!-- buildstrata:prose two: x -->\n<!-- /buildstrata:prose -->\n",
+        )
+        self.assertEqual(generate.digest(text), generate.digest(generate.normalize(text)))
+
+    # re-runs
+    def test_rerun_is_byte_identical(self):
+        self.run_gen()
+        first = tree(self.ws)
+        report = self.run_gen()
+        self.assertEqual(tree(self.ws), first)
+        self.assertTrue(all(r["existed"] and r["kept"] == [] and r["new"] == [] for r in report["repos"]))
+
+    def test_rerun_keeps_filled_prose(self):
+        self.run_gen()
+        filled = SLOT_OPEN + "\nSlotWise books clinic visits.\n" + SLOT_CLOSE
+        text = self.readme().read_text().replace(SLOT_OPEN + "\n" + SLOT_CLOSE, filled)
+        self.readme().write_text(text)
+        report = self.run_gen()
+        self.assertEqual(self.readme().read_text(), text)
+        self.assertFalse(self.readme().with_name("README.md.buildstrata-new").exists())
+        self.assertEqual(report["repos"][0]["kept"], [])
+        self.assertNotIn("slotwise-api", [p["repo"] for p in report["prose"] if p["file"] == "README.md"])
+
+    def test_rerun_rerenders_unchanged_file_from_a_changed_profile(self):
+        self.run_gen()
+        self.edit(lambda d: d["project"].update(name="SlotWise Two"))
+        self.run_gen()
+        self.assertTrue(self.readme().read_text().startswith("# SlotWise Two"))
+
+    def test_rerun_human_edit_writes_buildstrata_new(self):
+        self.run_gen()
+        mine = self.readme().read_text() + "\nMy own section.\n"
+        self.readme().write_text(mine)
+        self.edit(lambda d: d["project"].update(name="SlotWise Two"))
+        report = self.run_gen()
+        self.assertEqual(self.readme().read_text(), mine)
+        new = self.readme().with_name("README.md.buildstrata-new")
+        self.assertTrue(new.read_text().startswith("# SlotWise Two"))
+        r = report["repos"][0]
+        self.assertEqual((r["kept"], r["new"]), (["README.md"], ["README.md.buildstrata-new"]))
+        self.assertNotIn("README.md", r["written"])
+        again = self.run_gen()  # still a human file: still left alone
+        self.assertEqual(self.readme().read_text(), mine)
+        self.assertEqual(again["repos"][0]["kept"], ["README.md"])
+
+    def test_stale_buildstrata_new_is_removed_once_file_is_unchanged(self):
+        self.run_gen()
+        orig = self.readme().read_text()
+        self.readme().write_text(orig + "x")
+        self.run_gen()
+        self.readme().write_text(orig)  # the person reverted
+        self.run_gen()
+        self.assertFalse(self.readme().with_name("README.md.buildstrata-new").exists())
+
+    def test_rerun_missing_file_is_rendered_again(self):
+        self.run_gen()
+        (self.repo() / "Makefile").unlink()
+        report = self.run_gen()
+        self.assertIn("backend: FastAPI", (self.repo() / "Makefile").read_text())
+        self.assertIn("Makefile", report["repos"][0]["written"])
+
+    def test_rerun_does_not_bring_back_moved_requirements(self):
+        self.run_gen()
+        (self.repo() / "docs/requirements/source/clinic-prd.md").unlink()
+        self.run_gen()
+        self.assertFalse((self.repo() / "docs/requirements/source/clinic-prd.md").exists())
+
+    def test_existing_repo_not_reinitialised(self):
+        self.repo().mkdir()
+        subprocess.run(["git", "init", "-q", str(self.repo())], check=True)
+        (self.repo() / "wip.txt").write_text("uncommitted")
+        (self.repo() / ".git" / "sentinel").write_text("keep")
+        report = self.run_gen()
+        self.assertTrue(report["repos"][0]["existed"])
+        self.assertFalse(report["repos"][1]["existed"])
+        status = subprocess.run(["git", "-C", str(self.repo()), "status", "--porcelain"], capture_output=True, text=True).stdout
+        self.assertIn("wip.txt", status)
+        self.assertEqual((self.repo() / "wip.txt").read_text(), "uncommitted")
+        self.assertEqual((self.repo() / ".git" / "sentinel").read_text(), "keep")  # git init did not run again
+
+    def test_rerun_touches_only_the_edited_file(self):
+        self.run_gen()
+        text = self.readme().read_text().replace(SLOT_OPEN + "\n" + SLOT_CLOSE, SLOT_OPEN + "\nFilled.\n" + SLOT_CLOSE)
+        self.readme().write_text(text)
+        (self.repo() / "Makefile").write_text("mine\n")
+        before = tree(self.ws)
+        self.run_gen()
+        after = tree(self.ws)
+        self.assertEqual(after.pop("slotwise-api/Makefile.buildstrata-new").decode(), "backend: FastAPI\n")
+        self.assertEqual(after, before)
+
+    def test_refuses_symlinked_destination(self):
+        outside = Path(self._tmp.name) / "outside.txt"
+        outside.write_text("secret")
+        self.repo().mkdir()
+        (self.repo() / "README.md").symlink_to(outside)
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertIn("symlink", str(cm.exception))
+        self.assertEqual(outside.read_text(), "secret")
+        self.assertFalse((self.repo() / "Makefile").exists())  # nothing written anywhere
+        self.assertFalse((self.ws / "slotwise-web").exists())
+
+    def test_refuses_symlinked_repo_folder(self):
+        elsewhere = Path(self._tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        (self.ws / "slotwise-api").symlink_to(elsewhere)
+        with self.assertRaises(generate.GenerateError):
+            self.run_gen()
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_refuses_symlinked_subfolder(self):
+        elsewhere = Path(self._tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        self.repo().mkdir()
+        (self.repo() / ".buildstrata").symlink_to(elsewhere)
+        with self.assertRaises(generate.GenerateError):
+            self.run_gen()
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_requirements_symlinks_are_skipped_and_reported(self):
+        secret = Path(self._tmp.name) / "secret.txt"
+        secret.write_text("secret")
+        (self.ws / "docs/requirements/source/link.txt").symlink_to(secret)
+        report = self.run_gen()
+        self.assertFalse((self.repo() / "docs/requirements/source/link.txt").exists())
+        self.assertIn("docs/requirements/source/link.txt", report["repos"][0]["skipped"])
+        self.assertTrue((self.repo() / "docs/requirements/source/clinic-prd.md").is_file())
+
+    def test_bad_manifest_and_non_utf8_file_are_problems_before_writing(self):
+        self.run_gen()
+        (self.repo() / ".buildstrata/manifest.json").write_text("{nope")
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertIn("manifest.json", str(cm.exception))
+        (self.repo() / ".buildstrata/manifest.json").write_text('{"files": {}}')
+        (self.repo() / "Makefile").write_bytes(b"\xff\xfe")
+        before = tree(self.ws)
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertIn("Makefile", str(cm.exception))
+        self.assertEqual(tree(self.ws), before)
+
+    def test_slot_without_closer_is_an_error_naming_file_and_slot(self):
+        bad = Path(self._tmp.name) / "bad-templates"
+        (bad / "common").mkdir(parents=True)
+        (bad / "common" / "x.md").write_text(
+            "<!-- buildstrata:prose one: a -->\ntext\n<!-- buildstrata:prose two: b -->\n<!-- /buildstrata:prose -->\n"
+        )
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen(templates=bad)
+        self.assertIn("x.md", str(cm.exception))
+        self.assertIn("'one'", str(cm.exception))
+        self.assertFalse(self.repo().exists())
+
+    def test_planted_symlink_at_old_temp_name_is_not_written_through(self):
+        outside = Path(self._tmp.name) / "outside.txt"
+        outside.write_text("secret")
+        self.repo().mkdir()
+        (self.repo() / "README.md.buildstrata-tmp").symlink_to(outside)
+        (self.ws / ".gitignore.buildstrata-tmp").symlink_to(outside)
+        self.run_gen()
+        self.assertEqual(outside.read_text(), "secret")
+        self.assertTrue(self.readme().read_text().startswith("# SlotWise"))
+        self.assertIn("/slotwise-api/", (self.ws / ".gitignore").read_text())
+
+    def test_refuses_symlinked_docs_or_requirements_folder(self):
+        elsewhere = Path(self._tmp.name) / "elsewhere"
+        (elsewhere / "requirements").mkdir(parents=True)
+        (elsewhere / "requirements" / "leak.md").write_text("leak")
+        shutil.rmtree(self.ws / "docs")
+        (self.ws / "docs").symlink_to(elsewhere)
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertIn("symlink", str(cm.exception))
+        self.assertFalse(self.repo().exists())
+        (self.ws / "docs").unlink()
+        (self.ws / "docs").mkdir()
+        (self.ws / "docs" / "requirements").symlink_to(elsewhere / "requirements")
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertIn("symlink", str(cm.exception))
+        self.assertFalse(self.repo().exists())
+
+    def test_workspace_gitignore_lists_repo_paths(self):
+        self.run_gen()
+        gi = self.ws / ".gitignore"
+        self.assertEqual(gi.read_text().splitlines(), ["/slotwise-api/", "/slotwise-web/", "/slotwise-mobile/", "/slotwise-infra/"])
+        gi.write_text("# mine\n/slotwise-web/\nnode_modules/")  # no trailing newline
+        self.run_gen()
+        self.assertEqual(
+            gi.read_text().splitlines(),
+            ["# mine", "/slotwise-web/", "node_modules/", "/slotwise-api/", "/slotwise-mobile/", "/slotwise-infra/"],
+        )
+        before = gi.read_bytes()
+        self.run_gen()
+        self.assertEqual(gi.read_bytes(), before)
+
+    def test_out_can_differ_from_workspace(self):
+        out = Path(self._tmp.name) / "elsewhere"
+        self.run_gen(out=out)
+        self.assertTrue((out / "slotwise-api" / ".git").is_dir())
+        self.assertTrue((out / "slotwise-api/docs/requirements/source/clinic-prd.md").is_file())
+        self.assertTrue((out / ".gitignore").is_file())
+
+
+GOLDEN = Path(__file__).resolve().parent / "golden" / "clinic"
+REPOS = ["slotwise-api", "slotwise-web", "slotwise-mobile", "slotwise-infra"]
+ADR_SKELETONS = [
+    "docs/adr/0001-architecture-style.md",
+    "docs/adr/0002-stack.md",
+    "docs/adr/0003-database.md",
+    "docs/adr/0004-authentication.md",
+    "docs/adr/0005-hosting.md",
+    "docs/adr/0006-ci-cd.md",
+]
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class RealTemplatesTest(unittest.TestCase):
+    """The shipped templates/ rendered for the clinic fixture profile."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws = Path(self._tmp.name) / "ws"
+        (self.ws / "docs" / "requirements" / "source").mkdir(parents=True)
+        shutil.copy(FIXTURES / "clinic-prd.md", self.ws / "docs" / "requirements" / "source" / "clinic-prd.md")
+        self.profile = self.ws / "project-profile.yaml"
+        shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+
+    def run_gen(self):
+        return generate.generate(self.profile, self.ws, ROOT)
+
+    def edit(self, fn):
+        data = yaml.safe_load(self.profile.read_text())
+        fn(data)
+        self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+
+    def test_golden_tree_matches(self):
+        self.run_gen()
+        if os.environ.get("UPDATE_GOLDEN"):
+            shutil.rmtree(GOLDEN, ignore_errors=True)
+            for name in REPOS:
+                for rel, data in tree(self.ws / name).items():
+                    (GOLDEN / name / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (GOLDEN / name / rel).write_bytes(data)
+                    (GOLDEN / name / rel).chmod((self.ws / name / rel).stat().st_mode & 0o755)
+        self.assertEqual(sorted(p.name for p in GOLDEN.iterdir()), sorted(REPOS))
+        for name in REPOS:
+            got, want = tree(self.ws / name), tree(GOLDEN / name)
+            self.assertEqual(sorted(got), sorted(want), name)
+            for rel in want:
+                with self.subTest(repo=name, file=rel):
+                    self.assertEqual(got[rel].decode(), want[rel].decode())
+                    self.assertEqual(os.access(self.ws / name / rel, os.X_OK), os.access(GOLDEN / name / rel, os.X_OK))
+                    # nothing machine-specific may leak into a generated file
+                    self.assertNotIn(self._tmp.name, got[rel].decode())
+
+    def test_adr_skeletons_rendered_when_workspace_has_none(self):
+        self.run_gen()
+        for name in REPOS:
+            adrs = sorted(p.relative_to(self.ws / name).as_posix() for p in (self.ws / name / "docs/adr").glob("*.md"))
+            self.assertEqual(adrs, ADR_SKELETONS, name)
+        text = (self.ws / "slotwise-api" / ADR_SKELETONS[0]).read_text()
+        self.assertIn("- Status: Accepted\n", text, "the skeletons record answers the tech lead already approved")
+        self.assertIn("- Date: 2026-12-24\n", text, "the approval date (approved_at)")
+        self.assertNotIn("Proposed", text)
+        self.assertIn("<!-- buildstrata:prose context:", text)
+
+    def test_set_aside_workspace_adrs_are_not_copied(self):
+        aside = self.ws / "docs" / "adr" / "superseded"
+        aside.mkdir(parents=True)
+        (aside / "0001-use-a-message-queue.md").write_text("# 1. Use a message queue\n\n- Status: Proposed\n")
+        (aside / "architecture.md").write_text("# Discarded proposal\n")
+        report = self.run_gen()
+        for name in REPOS:
+            adrs = sorted(p.relative_to(self.ws / name).as_posix() for p in (self.ws / name / "docs/adr").rglob("*.md"))
+            self.assertEqual(adrs, ADR_SKELETONS, f"{name}: set-aside ADRs are not live decisions; the skeletons stand in")
+        self.assertFalse(any("superseded" in r for r in report["repos"][0]["written"]))
+
+    def test_live_workspace_adrs_are_copied_and_set_aside_ones_are_not(self):
+        adr = self.ws / "docs" / "adr"
+        (adr / "superseded").mkdir(parents=True)
+        (adr / "0001-use-modular-monolith.md").write_text("# 1. Use a modular monolith\n")
+        (adr / "superseded" / "0002-use-a-message-queue.md").write_text("# 2. Use a message queue\n")
+        self.run_gen()
+        for name in REPOS:
+            found = sorted(p.relative_to(self.ws / name / "docs/adr").as_posix() for p in (self.ws / name / "docs/adr").rglob("*.md"))
+            self.assertEqual(found, ["0001-use-modular-monolith.md"], name)
+
+    def test_workspace_adrs_copied_instead_of_skeletons(self):
+        adr = self.ws / "docs" / "adr"
+        adr.mkdir(parents=True)
+        (adr / "0001-use-modular-monolith.md").write_text("# 1. Use a modular monolith\n")
+        report = self.run_gen()
+        for name in REPOS:
+            found = sorted(p.name for p in (self.ws / name / "docs/adr").glob("*.md"))
+            self.assertEqual(found, ["0001-use-modular-monolith.md"], name)
+        self.assertEqual((self.ws / "slotwise-api/docs/adr/0001-use-modular-monolith.md").read_text(), "# 1. Use a modular monolith\n")
+        self.assertIn("docs/adr/0001-use-modular-monolith.md", report["repos"][0]["written"])
+        self.assertFalse(any("docs/adr/0002" in r for r in report["repos"][0]["written"]))
+
+    def test_workspace_adr_symlink_is_refused(self):
+        outside = Path(self._tmp.name) / "outside"
+        outside.mkdir()
+        (outside / "0001-x.md").write_text("secret\n")
+        (self.ws / "docs" / "adr").symlink_to(outside, target_is_directory=True)
+        with self.assertRaises(generate.GenerateError):
+            self.run_gen()
+        self.assertFalse((self.ws / "slotwise-api").exists())
+
+    def test_workspace_adrs_are_not_overwritten_on_rerun(self):
+        adr = self.ws / "docs" / "adr"
+        adr.mkdir(parents=True)
+        (adr / "0001-x.md").write_text("one\n")
+        self.run_gen()
+        (self.ws / "slotwise-api/docs/adr/0001-x.md").write_text("edited\n")
+        self.run_gen()
+        self.assertEqual((self.ws / "slotwise-api/docs/adr/0001-x.md").read_text(), "edited\n")
+
+    def test_k1_documents_follow_the_k1_answer(self):
+        self.run_gen()  # the fixture holds K1's house default
+        api = self.ws / "slotwise-api"
+        for rel in ("GLOSSARY.md", "CHANGELOG.md", "docs/release-notes.md", "docs/api-reference.md"):
+            self.assertTrue((api / rel).is_file(), rel)
+        self.assertFalse((api / "docs" / "user-manual.md").exists())
+        shutil.rmtree(api)
+        self.edit(lambda d: d["answers"]["K1"].update(value=["Glossary (GLOSSARY.md)"]))
+        self.run_gen()
+        self.assertTrue((api / "GLOSSARY.md").is_file())
+        for rel in ("CHANGELOG.md", "docs/release-notes.md", "docs/api-reference.md"):
+            self.assertFalse((api / rel).exists(), rel)
+
+    def test_k1_unanswered_writes_no_stubs(self):
+        self.edit(lambda d: d["answers"].pop("K1"))
+        self.run_gen()
+        self.assertFalse((self.ws / "slotwise-api" / "GLOSSARY.md").exists())
+
+    def test_m6_rule_prints_the_answer_and_vanishes_without_it(self):
+        m6 = yaml.safe_load((ROOT / "data" / "questionnaire.yaml").read_text())
+        text = next(q for s in m6["sections"] for q in s["questions"] if q["id"] == "M6")["options"][0]
+        self.run_gen()
+        self.assertIn(text, (self.ws / "slotwise-api" / "CLAUDE.md").read_text())
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.edit(lambda d: d["answers"].pop("M6"))
+        self.run_gen()
+        self.assertNotIn("revised estimate", (self.ws / "slotwise-api" / "CLAUDE.md").read_text())
+
+    def test_makefile_holds_no_free_text_from_the_profile(self):
+        self.edit(lambda d: d["project"].update(name="Bob's $(touch pwned) `whoami` clinic"))
+        self.run_gen()
+        make = (self.ws / "slotwise-api" / "Makefile").read_text()
+        for bad in ("Bob", "pwned", "whoami"):
+            self.assertNotIn(bad, make)
+        self.assertIn("slotwise", make)  # the slug is allowed: it is validated to [a-z0-9-]
+
+    def test_hook_wording_only_with_lefthook(self):
+        self.run_gen()
+        for f in ("CLAUDE.md", "CONTRIBUTING.md"):
+            self.assertIn("git hooks", (self.ws / "slotwise-api" / f).read_text(), f)
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.edit(lambda d: d["answers"]["I9"].update(value="None"))
+        self.run_gen()
+        for f in ("CLAUDE.md", "CONTRIBUTING.md"):
+            self.assertNotIn("git hooks", (self.ws / "slotwise-api" / f).read_text(), f)
+
+    def test_non_v1_ci_and_hook_choices_get_a_todo_note(self):
+        self.run_gen()
+        self.assertNotIn("TODO", (self.ws / "slotwise-api" / "README.md").read_text())
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.edit(lambda d: d["answers"]["N1"].update(value="GitLab CI"))
+        self.edit(lambda d: d["answers"]["I9"].update(value="Husky + lint-staged"))
+        self.run_gen()
+        readme = (self.ws / "slotwise-api" / "README.md").read_text()
+        self.assertIn("TODO: CI for GitLab CI", readme)
+        self.assertIn("TODO: git hooks for Husky + lint-staged", readme)
+        self.assertNotIn("lefthook install", (self.ws / "slotwise-api" / "Makefile").read_text())
+
+    def test_readme_feature_guide_names_build_feature_and_the_project_skills(self):
+        self.run_gen()
+        for name in REPOS:
+            guide = section((self.ws / name / "README.md").read_text(), "## How we build a feature", "## Project documents")
+            with self.subTest(repo=name):
+                self.assertIn("`/build-feature`", guide)
+                for skill in ("requirements-lifecycle", "impact-check", "project-conventions", "new-adr", "release-check"):
+                    self.assertIn(f"`{skill}`", guide, skill)
+                self.assertIn("`db-migration`", guide, "D3 is set in the fixture")
+
+    def test_standard_allowlist_readme_line_says_it_is_empty_until_a_stack_pack(self):
+        self.run_gen()  # the fixture's J1 is the Standard allowlist
+        lines = [line for line in (self.ws / "slotwise-api" / "README.md").read_text().splitlines() if "allowlist" in line]
+        self.assertEqual(len(lines), 1, lines)
+        for word in ("empty", "`make test`", "`make lint`", "stack pack"):
+            self.assertIn(word, lines[0])
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.edit(lambda d: d["answers"]["J1"].update(value=J1_OPTIONS[0]))
+        self.run_gen()
+        readme = (self.ws / "slotwise-api" / "README.md").read_text()
+        self.assertNotIn("allowlist", readme)
+        self.assertNotIn("Not generated yet", readme, "nothing else is missing for this profile")
+
+    def test_thin_and_full_claude_md(self):
+        self.run_gen()
+        thin = (self.ws / "slotwise-api" / "CLAUDE.md").read_text()
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.edit(lambda d: d["answers"]["J7"].update(value="Full detailed guide"))
+        self.run_gen()
+        full = (self.ws / "slotwise-api" / "CLAUDE.md").read_text()
+        self.assertLess(len(thin.splitlines()), len(full.splitlines()))
+        self.assertLess(len(full.splitlines()), 200)  # Anthropic's memory guidance: under about 200 lines
+
+    def test_empty_template_file_is_written_empty(self):
+        tpl = Path(self._tmp.name) / "tpl"
+        (tpl / "common" / "docs" / "adr").mkdir(parents=True)
+        (tpl / "common" / "docs" / "adr" / ".gitkeep").write_text("")
+        (tpl / "common" / "note.md.tmpl").write_text("{{#if A5 = Nope}}x{{/if}}\n")
+        report = generate.generate(self.profile, self.ws, ROOT, tpl)
+        self.assertEqual((self.ws / "slotwise-api" / "docs/adr/.gitkeep").read_bytes(), b"")
+        self.assertIn("docs/adr/.gitkeep", report["repos"][0]["written"])
+        self.assertFalse((self.ws / "slotwise-api" / "note.md").exists())  # rendered empty: skipped, as before
+
+
+SETTINGS = ".claude/settings.json"
+J1_OPTIONS = [
+    "Conservative (ask for everything)",
+    "Standard allowlist (read/test/lint auto)",
+    "Auto mode in sandbox / devcontainer",
+]
+
+
+def questions() -> dict:
+    data = yaml.safe_load((ROOT / "data" / "questionnaire.yaml").read_text())
+    return {q["id"]: q for s in data["sections"] for q in s["questions"]}
+
+
+def rendered_settings(profile: dict) -> str:
+    from render import render
+
+    return render((ROOT / "templates/common" / (SETTINGS + ".tmpl")).read_text(), profile, name=SETTINGS)
+
+
+def hook_commands(settings: dict) -> dict:
+    return {event: [h["command"] for g in groups for h in g["hooks"]] for event, groups in settings.get("hooks", {}).items()}
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class ClaudeSetupTest(unittest.TestCase):
+    """`.claude/settings.json`, hooks and agents of the shipped templates."""
+
+    setUp = RealTemplatesTest.setUp
+    run_gen = RealTemplatesTest.run_gen
+    edit = RealTemplatesTest.edit
+
+    def profile_with(self, **answers):
+        data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
+        for qid, value in answers.items():
+            data["answers"][qid]["value"] = value
+        return data
+
+    def agents(self, name="slotwise-api"):
+        return sorted(p.stem for p in (self.ws / name / ".claude/agents").glob("*.md"))
+
+    def frontmatter(self, agent, name="slotwise-api"):
+        text = (self.ws / name / ".claude/agents" / f"{agent}.md").read_text()
+        head = text.split("---\n")[1]
+        return yaml.safe_load(head), text
+
+    def test_settings_json_is_valid_json_for_each_J1_option(self):
+        for option in J1_OPTIONS:
+            with self.subTest(option):
+                settings = json.loads(rendered_settings(self.profile_with(J1=option)))
+                perms = settings["permissions"]
+                self.assertEqual(
+                    perms["deny"], ["Read(.env)", "Read(.env.*)", "Read(!.env.example)", "Read(!.env.sample)", "Read(!.env.template)"]
+                )
+                self.assertEqual(perms["ask"], ["Bash(git push *)", "Edit(./.claude/hooks/**)", "Edit(./.claude/settings*.json)"])
+                for rule in perms["allow"]:  # the built-in read-only check already runs these, and still prompts on risky forms
+                    for word in ("git diff", "git log", "git status", "ls", "make"):
+                        self.assertFalse(rule.startswith(f"Bash({word}"), rule)
+                self.assertEqual(perms["allow"], [])
+                self.assertEqual("sandbox" in settings, option.startswith("Auto"))
+                if "sandbox" in settings:
+                    self.assertIs(settings["sandbox"]["enabled"], True)
+                self.assertNotIn("defaultMode", perms, "auto and bypassPermissions do not take effect from a project file")
+
+    def test_standard_allowlist_is_empty_of_commands_that_need_no_rule(self):
+        settings = json.loads(rendered_settings(self.profile_with(J1=J1_OPTIONS[1])))
+        self.assertEqual(settings["permissions"]["allow"], [])
+
+    def test_notification_hook_fires_only_for_prompts(self):
+        settings = json.loads(rendered_settings(self.profile_with(J2=["Notify on finish"])))
+        self.assertEqual(settings["hooks"]["Notification"][0]["matcher"], "idle_prompt|permission_prompt")
+
+    def test_pre_tool_use_matcher_covers_notebooks(self):
+        settings = json.loads(rendered_settings(self.profile_with(J2=["Block secrets / protected files"])))
+        self.assertEqual(settings["hooks"]["PreToolUse"][0]["matcher"], "Write|Edit|MultiEdit|NotebookEdit")
+
+    def test_j2_hooks_only_those_chosen(self):
+        j2 = questions()["J2"]["options"]
+        expect = {  # option -> (event, script)
+            "Format on edit": ("PostToolUse", "format.sh"),
+            "Lint + typecheck on stop": ("Stop", "lint.sh"),
+            "Block secrets / protected files": ("PreToolUse", "block-secrets.py"),
+            "Run affected tests on stop": ("Stop", "test.sh"),
+            "Notify on finish": ("Notification", "notify.sh"),
+        }
+        self.assertEqual(sorted(expect), sorted(j2), "update this test when J2 changes")
+        for r in range(len(j2) + 1):
+            for chosen in itertools.combinations(j2, r):
+                with self.subTest(chosen=chosen):
+                    profile = self.profile_with(J2=list(chosen)) if chosen else self.profile_with()
+                    if not chosen:
+                        profile["answers"].pop("J2")
+                    settings = json.loads(rendered_settings(profile))
+                    got = {(e, c.rsplit("/", 1)[1].rstrip('"')) for e, cmds in hook_commands(settings).items() for c in cmds}
+                    self.assertEqual(got, {expect[o] for o in chosen})
+
+    def test_hook_files_follow_j2_and_are_executable(self):
+        self.edit(lambda d: d["answers"]["J2"].update(value=["Format on edit", "Notify on finish"]))
+        self.edit(lambda d: d["answers"]["I9"].update(value="None"))  # Lefthook and the CI security scan also write block-secrets.py
+        self.edit(lambda d: d["answers"]["N2"].update(value=["Lint + format"]))
+        self.run_gen()
+        hooks = self.ws / "slotwise-api/.claude/hooks"
+        self.assertEqual(sorted(p.name for p in hooks.iterdir()), ["commands.sh", "format.sh", "notify.sh"])
+        for name in ("format.sh", "notify.sh"):
+            self.assertTrue(os.access(hooks / name, os.X_OK), name)
+        self.assertFalse(os.access(hooks / "commands.sh", os.X_OK))
+        self.assertEqual(sorted(p.name for p in hooks.iterdir() if p.suffix == ".py"), [], "no block-secrets.py when it is not chosen")
+
+    def test_a_template_with_a_shebang_is_written_executable_and_one_without_is_not(self):
+        tpl = Path(self._tmp.name) / "tpl"
+        (tpl / "common").mkdir(parents=True)
+        (tpl / "common" / "run.sh.tmpl").write_text("#!/bin/sh\necho {{project.slug}}\n")
+        (tpl / "common" / "notes.txt.tmpl").write_text("not a script\n")
+        for f in tpl.rglob("*.tmpl"):
+            f.chmod(0o644)
+        generate.generate(self.profile, self.ws, ROOT, tpl)
+        self.assertTrue(os.access(self.ws / "slotwise-api/run.sh", os.X_OK))
+        self.assertFalse(os.access(self.ws / "slotwise-api/notes.txt", os.X_OK))
+
+    def test_hooks_and_settings_are_written_to_every_repo(self):
+        self.run_gen()
+        for name in REPOS:
+            self.assertTrue((self.ws / name / SETTINGS).is_file(), name)
+            json.loads((self.ws / name / SETTINGS).read_text())
+            self.assertTrue(os.access(self.ws / name / ".claude/hooks/block-secrets.py", os.X_OK), name)
+
+    def test_agents_follow_j3_and_generate_if(self):
+        self.run_gen()  # the fixture: Terraform, REST, single tenant, PostgreSQL, no AI
+        self.assertEqual(self.agents(), sorted(self.profile_j3()))
+        shutil.rmtree(self.ws / "slotwise-api")
+        # choose agents whose generate_if is false for this profile, and one that holds
+        self.edit(lambda d: d["answers"]["J3"].update(value=["code-reviewer", "tenant-security-auditor", "ai-engineer", "eval-auditor"]))
+        report = self.run_gen()
+        self.assertEqual(self.agents(), ["code-reviewer"])
+        skipped = report["repos"][0]["skipped"]
+        for name in ("tenant-security-auditor", "ai-engineer", "eval-auditor"):
+            self.assertIn(f".claude/agents/{name}.md", skipped)
+        self.assertNotIn(".claude/agents/code-reviewer.md", skipped)
+
+    def profile_j3(self):
+        return yaml.safe_load(self.profile.read_text())["answers"]["J3"]["value"]
+
+    def test_agent_that_generate_if_allows_is_written_when_chosen(self):
+        self.edit(lambda d: d["answers"]["A5"].update(value="Multi-tenant (shared DB, tenant id)"))
+        self.edit(lambda d: d["answers"]["J3"].update(value=["tenant-security-auditor"]))
+        self.run_gen()
+        self.assertEqual(self.agents(), ["tenant-security-auditor"])
+
+    def test_agent_file_shape(self):
+        self.run_gen()
+        fm, text = self.frontmatter("code-reviewer")
+        self.assertEqual(set(fm), {"name", "description", "tools", "model"})
+        self.assertEqual(fm["name"], "code-reviewer")
+        self.assertEqual(fm["model"], "sonnet")
+        self.assertIn("Use ", fm["description"])
+        self.assertIn("Bash", fm["tools"])
+        self.assertIn("mcp__code-review-graph__*", fm["tools"])
+        self.assertIn("CLAUDE.md", text)
+        self.assertIn("project-conventions", text)
+        fm, _ = self.frontmatter("architect")
+        self.assertEqual(fm["model"], "opus")
+        fm, _ = self.frontmatter("qa-tester")
+        self.assertIn("mcp__claude-in-chrome__*", fm["tools"])
+        self.assertNotIn("Browser", fm["tools"])
+
+    def test_single_model_drops_model_line(self):
+        self.edit(lambda d: d["answers"]["J6"].update(value="Single model everywhere"))
+        self.run_gen()
+        self.assertTrue(self.agents())
+        for agent in self.agents():
+            _, text = self.frontmatter(agent)
+            self.assertNotIn("model", self.frontmatter(agent)[0], agent)
+            self.assertNotIn("\nmodel:", text, agent)
+
+    def test_j3_name_missing_from_the_catalog_is_refused(self):
+        self.edit(lambda d: d["answers"]["J3"].update(value=["code-reviewer", "no-such-agent"]))
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertTrue(any("no-such-agent" in p for p in cm.exception.problems))
+        self.assertFalse((self.ws / "slotwise-api").exists())
+
+    def test_j3_other_is_skipped_not_fatal(self):
+        self.edit(lambda d: d["answers"]["J3"].update(value=["code-reviewer", "Other"], other="my-auditor"))
+        report = self.run_gen()
+        self.assertEqual(self.agents(), ["code-reviewer"])
+        self.assertTrue(any("Other" in x and "my-auditor" in x for x in report["repos"][0]["skipped"]), report["repos"][0]["skipped"])
+
+    def test_catalog_generate_if_parses(self):
+        import check
+
+        check.errors.clear()
+        check.check_agents()
+        self.assertEqual(check.errors, [])
+        bad = Path(self._tmp.name) / "catalog.yaml"
+        bad.write_text(
+            "agents:\n"
+            "  - {name: architect, role: r, trigger: t, model: opus, tools: Read, generate_if: 'A5 ~ x'}\n"
+            "  - {name: code-reviewer, role: r, trigger: t, model: opus, tools: Read, generate_if: 'F1 = Nope'}\n"
+            "  - {name: db-reviewer, role: r, trigger: t, model: opus, tools: Read}\n"
+        )
+        check.check_agents(bad)
+        text = "\n".join(check.errors)
+        check.errors.clear()
+        for needle in ("architect", "code-reviewer", "db-reviewer", "qa-tester"):  # the last: a J3 option with no entry
+            self.assertIn(needle, text)
+
+
+N2_JOBS = {  # N2 option -> job id in ci.yml (E2E is the separate e2e.yml of the repo that holds the web app)
+    "Lint + format": "lint",
+    "Type check": "typecheck",
+    "Unit tests + coverage gate": "unit-tests",
+    "Integration tests": "integration-tests",
+    "Security scan (G3)": "security",
+    "Docker image build": "docker-build",
+    "Migration check": "migration-check",
+}
+E2E_OPTION = "E2E (Playwright) smoke"
+WORKFLOWS = ".github/workflows"
+
+
+H11_TEXT = "Acceptance criteria pass, tests added, docs + CHANGELOG updated, browser check passed, issue linked"
+
+
+def stack_message(stack: str) -> str:
+    return f"set this up: no stack pack for {stack} yet"
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class CiTemplatesTest(unittest.TestCase):
+    """CI workflows, Lefthook and the `.github/` templates of the shipped templates."""
+
+    setUp = RealTemplatesTest.setUp
+    run_gen = RealTemplatesTest.run_gen
+    edit = RealTemplatesTest.edit
+
+    def gen(self, **answers):
+        """Generate with N2/N1/I9/... replaced; a value of None removes the answer."""
+
+        def fn(d):
+            for qid, value in answers.items():
+                if value is None:
+                    d["answers"].pop(qid, None)
+                else:
+                    d["answers"][qid]["value"] = value
+
+        self.edit(fn)
+        self.run_gen()
+
+    def apps(self, *extra_repos):
+        repos = [{"name": "slotwise", "kind": "apps", "stack": "FastAPI + Next.js (React) + Flutter", "path": "slotwise"}]
+        self.edit(lambda d: d.update(repos=repos + list(extra_repos)))
+
+    def wf(self, name, repo="slotwise-api"):
+        return yaml.safe_load((self.ws / repo / WORKFLOWS / name).read_text())
+
+    def jobs(self, repo="slotwise-api"):
+        return set(self.wf("ci.yml", repo)["jobs"])
+
+    def has(self, rel, repo="slotwise-api"):
+        return (self.ws / repo / rel).is_file()
+
+    # ---- ci.yml
+
+    def test_ci_has_one_job_per_n2_choice_and_least_privilege(self):
+        self.run_gen()
+        ci = self.wf("ci.yml")
+        self.assertEqual(ci["permissions"], {"contents": "read"})
+        self.assertEqual(set(ci["jobs"]), {"lint", "typecheck", "unit-tests", "security"})  # N2 minus E2E (the web repo's)
+        self.assertIn("pull_request", ci[True])  # PyYAML reads the key `on` as True
+
+    def test_each_n2_choice_gives_its_job_and_no_choice_gives_no_file(self):
+        for option, job in N2_JOBS.items():
+            with self.subTest(option):
+                shutil.rmtree(self.ws / "slotwise-api", ignore_errors=True)
+                self.gen(N2=[option])
+                self.assertEqual(self.jobs(), {job})
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.gen(N2=[E2E_OPTION])  # a ci.yml with no job is not valid, so it is not written
+        self.assertFalse(self.has(f"{WORKFLOWS}/ci.yml"))
+        self.assertFalse(self.has(f"{WORKFLOWS}/e2e.yml"))
+
+    def test_actions_are_pinned_to_a_major_version_in_every_workflow(self):
+        self.run_gen()
+        for repo in REPOS:
+            for f in (self.ws / repo / WORKFLOWS).glob("*.yml"):
+                uses = [line.split("uses:")[1].strip() for line in f.read_text().splitlines() if "uses:" in line]
+                for u in uses:
+                    with self.subTest(repo=repo, file=f.name, uses=u):
+                        self.assertRegex(u, r"^actions/(checkout|setup-python)@v\d+$")
+                self.assertEqual(yaml.safe_load(f.read_text())["permissions"], {"contents": "read"})
+
+    def test_jobs_that_need_a_stack_fail_with_the_stack_from_the_profile(self):
+        self.run_gen()
+        for repo, stack in (("slotwise-api", "FastAPI"), ("slotwise-web", "Next.js (React)"), ("slotwise-infra", "Terraform")):
+            ci = self.wf("ci.yml", repo)
+            for job, body in ci["jobs"].items():
+                placeholders = [s for s in body["steps"] if s.get("env", {}).get("MESSAGE") == stack_message(stack)]
+                with self.subTest(repo=repo, job=job):
+                    self.assertEqual(len(placeholders), 1)
+                    self.assertIn("exit 1", placeholders[0]["run"])
+                    self.assertIn(stack_message(stack), (self.ws / repo / WORKFLOWS / "ci.yml").read_text())
+
+    def test_stack_text_cannot_reach_a_shell_line_or_break_the_yaml(self):
+        nasty = 'Evil "q" \\ $(touch pwned) `id` \u2603 #x'
+        self.edit(lambda d: d["repos"][0].update(stack=nasty))
+        self.run_gen()
+        text = (self.ws / "slotwise-api" / WORKFLOWS / "ci.yml").read_text()
+        ci = yaml.safe_load(text)
+        for body in ci["jobs"].values():
+            for step in body["steps"]:
+                if "MESSAGE" in step.get("env", {}):
+                    self.assertEqual(step["env"]["MESSAGE"], stack_message(nasty))
+                    self.assertNotIn("pwned", step["run"])
+        for line in text.splitlines():
+            if "MESSAGE:" not in line and (line.strip().startswith("run:") or line.startswith("          ")):  # run lines, `run: |` blocks
+                self.assertNotIn("pwned", line)
+
+    def test_lint_and_secret_scan_run_for_real_without_a_stack(self):
+        self.run_gen()
+        ci = self.wf("ci.yml")
+        lint_runs = "\n".join(s.get("run", "") for s in ci["jobs"]["lint"]["steps"])
+        self.assertIn("json", lint_runs)  # a real check that needs no stack
+        sec_runs = "\n".join(s.get("run", "") for s in ci["jobs"]["security"]["steps"])
+        self.assertIn(".claude/hooks/block-secrets.py", sec_runs)  # the same script Lefthook runs
+        self.assertIn("git ls-files", sec_runs)
+
+    def test_actionlint_accepts_every_generated_workflow(self):
+        if shutil.which("actionlint") is None:
+            self.skipTest("actionlint is not installed")
+        self.run_gen()
+        for repo in REPOS:
+            p = subprocess.run(["actionlint"], cwd=self.ws / repo, capture_output=True, text=True)
+            self.assertEqual((p.returncode, p.stdout), (0, ""), repo)
+
+    def test_ci_absent_for_other_n1_with_readme_note(self):
+        self.gen(N1="GitLab CI")
+        for repo in REPOS:
+            self.assertFalse((self.ws / repo / ".github/workflows").exists(), repo)  # neither ci.yml nor e2e.yml
+        self.assertIn("TODO: CI for GitLab CI", (self.ws / "slotwise-api/README.md").read_text())
+
+    def test_workflow_yaml_parses(self):
+        self.run_gen()
+        found = 0
+        for repo in REPOS:
+            for f in sorted((self.ws / repo / ".github").rglob("*.yml")):
+                found += 1
+                with self.subTest(file=f"{repo}/{f.relative_to(self.ws / repo)}"):
+                    self.assertIsInstance(yaml.safe_load(f.read_text()), dict)
+        self.assertGreater(found, 4)
+
+    def test_push_branches_follow_i1(self):
+        self.run_gen()  # GitHub Flow
+        for repo, name in (("slotwise-api", "ci.yml"), ("slotwise-web", "e2e.yml")):
+            self.assertEqual(self.wf(name, repo)[True]["push"]["branches"], ["main"], name)
+        for flow, want in (("Trunk-based", ["main"]), ("GitFlow", ["main", "develop"])):
+            with self.subTest(flow):
+                shutil.rmtree(self.ws / "slotwise-api")
+                shutil.rmtree(self.ws / "slotwise-web")
+                self.gen(I1=flow)
+                for repo, name in (("slotwise-api", "ci.yml"), ("slotwise-web", "e2e.yml")):
+                    self.assertEqual(self.wf(name, repo)[True]["push"]["branches"], want, name)
+
+    # ---- E2E placement: the repo that holds the web app
+
+    def e2e_repos(self):
+        return sorted(r for r in (p.name for p in self.ws.iterdir() if (p / ".git").is_dir()) if self.has(f"{WORKFLOWS}/e2e.yml", r))
+
+    def test_e2e_goes_to_the_web_repo_only_in_a_multi_repo_project(self):
+        self.run_gen()
+        self.assertEqual(self.e2e_repos(), ["slotwise-web"])
+        e2e = self.wf("e2e.yml", "slotwise-web")
+        self.assertEqual(e2e["permissions"], {"contents": "read"})
+        self.assertEqual(set(e2e["jobs"]), {"e2e"})
+        self.assertIn(stack_message("Next.js (React)"), (self.ws / "slotwise-web" / WORKFLOWS / "e2e.yml").read_text())
+        self.assertNotIn("e2e", self.jobs("slotwise-web"))
+        self.assertTrue(self.has(f"{WORKFLOWS}/ci.yml", "slotwise-api"))  # the other repos keep their ci.yml
+
+    def test_e2e_in_an_apps_repo_that_has_a_web_part_at_the_repo_root(self):
+        self.apps()
+        self.run_gen()
+        self.assertEqual(self.e2e_repos(), ["slotwise"])
+        self.assertFalse(any((self.ws / "slotwise/apps").rglob(".github")))
+        self.assertTrue(self.has(f"{WORKFLOWS}/ci.yml", "slotwise"))
+
+    def test_hybrid_puts_e2e_in_the_apps_repo_not_the_infra_repo(self):
+        self.apps({"name": "slotwise-infra", "kind": "infra", "stack": "Terraform", "path": "slotwise-infra"})
+        self.run_gen()
+        self.assertEqual(self.e2e_repos(), ["slotwise"])
+
+    def test_no_e2e_in_an_apps_repo_without_a_web_part(self):
+        self.apps()
+        self.edit(lambda d: d["answers"]["C1"].update(value="No"))
+        self.edit(lambda d: [d["answers"].pop(k) for k in [k for k in d["answers"] if k[0] == "C" and k != "C1"]])
+        self.run_gen()
+        self.assertEqual(self.e2e_repos(), [])
+        self.assertTrue(self.has(f"{WORKFLOWS}/ci.yml", "slotwise"))
+
+    def test_no_e2e_without_the_n2_choice_or_github_actions(self):
+        self.gen(N2=[o for o in N2_JOBS if o != "Docker image build"])
+        self.assertEqual(self.e2e_repos(), [])
+        shutil.rmtree(self.ws / "slotwise-web")
+        self.gen(N1="Jenkins")
+        self.assertEqual(self.e2e_repos(), [])
+
+    # ---- the secret scan is one file, written when anything runs it
+
+    def test_block_secrets_is_written_when_any_of_its_three_users_needs_it(self):
+        no_n2 = [o for o in N2_JOBS if not o.startswith("Security")] + [E2E_OPTION]
+        base = {"J2": ["Format on edit"], "I9": "None", "N2": no_n2}
+        cases = [
+            ({}, False),
+            ({"J2": ["Format on edit", "Block secrets / protected files"]}, True),
+            ({"I9": "Lefthook (format, lint, secret scan)"}, True),
+            ({"N2": no_n2 + ["Security scan (G3)"]}, True),
+        ]
+        for change, want in cases:
+            with self.subTest(change=change):
+                shutil.rmtree(self.ws / "slotwise-api", ignore_errors=True)
+                self.gen(**{**base, **change})
+                self.assertEqual(self.has(".claude/hooks/block-secrets.py"), want)
+
+    def test_block_secrets_is_not_in_settings_when_only_ci_or_lefthook_use_it(self):
+        self.gen(J2=["Format on edit"])
+        self.assertTrue(self.has(".claude/hooks/block-secrets.py"))
+        self.assertNotIn("block-secrets", (self.ws / "slotwise-api/.claude/settings.json").read_text())
+
+    # ---- Lefthook
+
+    def test_lefthook_config_runs_format_lint_and_the_same_secret_scan(self):
+        self.run_gen()
+        cfg = yaml.safe_load((self.ws / "slotwise-api/lefthook.yml").read_text())
+        jobs = {j["name"]: j for j in cfg["pre-commit"]["jobs"]}
+        self.assertEqual(list(jobs), ["format", "lint", "secret-scan"])
+        self.assertEqual(jobs["secret-scan"]["run"], "python3 -I .claude/hooks/block-secrets.py -- {staged_files}")
+        self.assertEqual(cfg["min_version"], "1.10.0")
+        self.assertIn("lefthook install", (self.ws / "slotwise-api/Makefile").read_text())
+
+    def test_lefthook_config_validates_and_blocks_a_staged_secret(self):
+        if shutil.which("lefthook") is None:
+            self.skipTest("lefthook is not installed")
+        self.run_gen()
+        repo = self.ws / "slotwise-api"
+        v = subprocess.run(["lefthook", "validate"], cwd=repo, capture_output=True, text=True)
+        self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        sh = lambda *a: subprocess.run(a, cwd=repo, capture_output=True, text=True, env=env)  # noqa: E731
+        sh("git", "config", "user.email", "t@example.com")
+        sh("git", "config", "user.name", "t")
+        sh("lefthook", "install")
+        (repo / "leak.txt").write_text("k = AKIA" + "IOSFODNN7EXAMPLE\n")
+        sh("git", "add", "leak.txt")
+        blocked = sh("git", "commit", "-m", "x")
+        self.assertNotEqual(blocked.returncode, 0, blocked.stdout)
+        self.assertIn("aws access key id", blocked.stdout + blocked.stderr)
+        sh("git", "reset", "-q")
+        (repo / "ok.txt").write_text("fine\n")
+        sh("git", "add", "ok.txt")
+        self.assertEqual(sh("git", "commit", "-m", "y").returncode, 0)
+
+    def test_no_lefthook_file_for_other_choices(self):
+        for choice in ("Husky + lint-staged", "pre-commit (Python)", "None"):
+            with self.subTest(choice):
+                shutil.rmtree(self.ws / "slotwise-api", ignore_errors=True)
+                self.gen(I9=choice)
+                self.assertFalse(self.has("lefthook.yml"))
+
+    # ---- pull request and issue templates
+
+    def pr(self):
+        return (self.ws / "slotwise-api/.github/pull_request_template.md").read_text()
+
+    def test_pr_template_has_the_h9_headings_and_no_dod_without_h11(self):
+        self.edit(lambda d: d["answers"].pop("H11", None))
+        self.run_gen()
+        text = self.pr()
+        for heading in ("## Summary", "## Evidence", "## Merge danger"):
+            self.assertIn(heading, text)
+        self.assertNotIn("Definition of done", text)  # the H11 guard keeps a profile without it rendering
+
+    def test_pr_template_prints_the_definition_of_done_when_h11_is_answered(self):
+        self.edit(lambda d: d["answers"].update(H11={"value": H11_TEXT, "source": "default"}))
+        self.run_gen()
+        self.assertIn("Definition of done", self.pr())
+        self.assertIn(H11_TEXT, self.pr())
+
+    def test_pr_template_follows_h9(self):
+        self.gen(H9="Repo PR template only")
+        text = self.pr()
+        self.assertIn("## Summary", text)
+        self.assertNotIn("## Merge danger", text)
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.gen(H9="Free-form")
+        self.assertFalse(self.has(".github/pull_request_template.md"))
+
+    def test_issue_templates_only_for_github_issues(self):
+        self.run_gen()
+        found = sorted(p.name for p in (self.ws / "slotwise-api/.github/ISSUE_TEMPLATE").iterdir())
+        self.assertEqual(found, ["bug.yml", "config.yml", "feature.yml", "task.yml"])
+        for name in ("bug.yml", "feature.yml", "task.yml"):
+            form = yaml.safe_load((self.ws / "slotwise-api/.github/ISSUE_TEMPLATE" / name).read_text())
+            self.assertTrue({"name", "description", "body"} <= set(form), name)
+            self.assertTrue(all("type" in b for b in form["body"]), name)
+        self.assertIn("requirement", (self.ws / "slotwise-api/.github/ISSUE_TEMPLATE/task.yml").read_text().lower())
+        labels = {
+            n: yaml.safe_load((self.ws / "slotwise-api/.github/ISSUE_TEMPLATE" / n).read_text()).get("labels")
+            for n in ("bug.yml", "feature.yml", "task.yml")
+        }
+        self.assertEqual(labels, {"bug.yml": ["bug"], "feature.yml": ["enhancement"], "task.yml": None})  # GitHub's default labels only
+        for tracker in ("Linear", "Jira"):
+            with self.subTest(tracker):
+                shutil.rmtree(self.ws / "slotwise-api")
+                self.gen(I5=tracker)
+                self.assertFalse((self.ws / "slotwise-api/.github/ISSUE_TEMPLATE").exists())
+                self.assertTrue(self.has(".github/pull_request_template.md"))
+
+
+K1_NO_PRACTICE = ["API reference (OpenAPI + Scalar / Redoc)", "Glossary (GLOSSARY.md)", "Release notes", "CHANGELOG"]
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class EngineeringPracticeTest(unittest.TestCase):
+    """CODEOWNERS, .editorconfig, Renovate / Dependabot, runbooks, handover and the CLAUDE.md lines."""
+
+    setUp = RealTemplatesTest.setUp
+    run_gen = RealTemplatesTest.run_gen
+    edit = RealTemplatesTest.edit
+    gen = CiTemplatesTest.gen
+    has = CiTemplatesTest.has
+
+    def read(self, rel, repo="slotwise-api"):
+        return (self.ws / repo / rel).read_text()
+
+    def own_product(self):
+        def fn(d):
+            d["answers"]["A13"]["value"] = "Our own product"
+            for qid in ("A14", "A16", "A17"):
+                d["answers"].pop(qid, None)
+            d["answers"]["K1"]["value"] = K1_NO_PRACTICE
+
+        self.edit(fn)
+        self.run_gen()
+
+    # ---- CODEOWNERS, .editorconfig
+
+    def test_codeowners_when_i10_is_set_with_a_placeholder_owner(self):
+        self.run_gen()
+        text = self.read("CODEOWNERS")
+        self.assertRegex(text, r"(?m)^\* @\S*TODO\S*")
+        self.assertIn("replace", text.lower())
+
+    def test_no_codeowners_without_i10(self):
+        self.gen(I10=None)
+        self.assertFalse(self.has("CODEOWNERS"))
+
+    def test_editorconfig_only_for_mise(self):
+        self.run_gen()
+        text = self.read(".editorconfig")
+        self.assertIn("root = true", text)
+        self.assertIn("insert_final_newline = true", text)
+        for choice in ("asdf", "None"):
+            with self.subTest(choice):
+                shutil.rmtree(self.ws / "slotwise-api", ignore_errors=True)
+                self.gen(I11=choice)
+                self.assertFalse(self.has(".editorconfig"))
+
+    # ---- dependency updates
+
+    def test_renovate_json_parses(self):
+        self.run_gen()
+        cfg = json.loads(self.read("renovate.json"))
+        self.assertTrue(cfg["$schema"].startswith("https://docs.renovatebot.com/"))
+        self.assertIn("config:recommended", cfg["extends"])
+        self.assertIn("schedule:weekly", cfg["extends"])
+        self.assertEqual(cfg["minimumReleaseAge"], "14 days")  # Renovate's advice for automerged third-party updates
+        self.assertEqual(cfg["internalChecksFilter"], "strict")  # no PR or automerge before the age check passes
+        rules = cfg["packageRules"]
+        patch = [r for r in rules if r["matchUpdateTypes"] == ["patch"]]
+        minor = [r for r in rules if r["matchUpdateTypes"] == ["minor"]]
+        self.assertEqual(len(patch), 1)
+        self.assertEqual(len(minor), 1)
+        self.assertIs(patch[0]["automerge"], True)
+        self.assertTrue(patch[0]["groupName"])
+        self.assertTrue(minor[0]["groupName"])
+        self.assertNotEqual(patch[0]["groupName"], minor[0]["groupName"])  # a group automerges only if every update in it does
+        self.assertFalse(minor[0].get("automerge"))
+        self.assertFalse(self.has(".github/dependabot.yml"))
+
+    def test_dependabot_yml_parses(self):
+        self.gen(I12="Dependabot")
+        cfg = yaml.safe_load(self.read(".github/dependabot.yml"))
+        self.assertEqual(cfg["version"], 2)
+        self.assertTrue(cfg["updates"])
+        for u in cfg["updates"]:
+            self.assertEqual(u["schedule"]["interval"], "weekly")
+            self.assertTrue(u["package-ecosystem"] and u["directory"])
+            self.assertIn("patterns", next(iter(u["groups"].values())))
+        self.assertFalse(self.has("renovate.json"))
+
+    def test_manual_updates_render_neither(self):
+        self.gen(I12="Manual")
+        self.assertFalse(self.has("renovate.json"))
+        self.assertFalse(self.has(".github/dependabot.yml"))
+
+    # ---- runbooks and handover
+
+    def test_runbooks_when_k6_is_set(self):
+        self.run_gen()
+        self.assertIn("Severity", self.read("docs/runbooks/incident.md"))
+        self.assertIn("Postmortem", self.read("docs/runbooks/postmortem-template.md"))
+
+    def test_runbooks_follow_k6_or_k1(self):
+        cases = [(None, K1_NO_PRACTICE, False), (None, K1_NO_PRACTICE + ["Runbooks (deploy, rollback, incidents)"], True)]
+        for k6, k1, want in cases:
+            with self.subTest(k1=k1):
+                shutil.rmtree(self.ws / "slotwise-api", ignore_errors=True)
+                self.gen(K6=k6, K1=k1)
+                self.assertEqual(self.has("docs/runbooks/incident.md"), want)
+                self.assertEqual(self.has("docs/runbooks/postmortem-template.md"), want)
+
+    def test_handover_only_for_client_projects(self):
+        self.run_gen()
+        text = self.read("docs/handover.md")
+        for answer in ("A14", "A16", "A17"):
+            self.assertIn(self.profile_value(answer), text)
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.own_product()
+        self.assertFalse(self.has("docs/handover.md"))
+
+    def test_handover_for_an_own_product_when_k1_asks_for_the_guide(self):
+        def fn(d):
+            d["answers"]["A13"]["value"] = "Our own product"
+            for qid in ("A14", "A16", "A17"):
+                d["answers"].pop(qid, None)
+
+        self.edit(fn)
+        self.run_gen()
+        self.assertTrue(self.has("docs/handover.md"))  # K1 still lists "Technical handover guide"
+        self.assertNotIn("None", self.read("docs/handover.md"))
+
+    def profile_value(self, qid):
+        return yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())["answers"][qid]["value"]
+
+    # ---- CLAUDE.md lines
+
+    def test_claude_md_prints_g9_and_h11_and_a12_only_off_standalone(self):
+        self.run_gen()
+        text = self.read("CLAUDE.md")
+        self.assertIn(self.profile_value("G9"), text)
+        self.assertIn(H11_TEXT, text)
+        self.assertNotIn("Platform", text)
+        shutil.rmtree(self.ws / "slotwise-api")
+
+        def slack(d):
+            a = d["answers"]
+            a["A12"]["value"] = ["Slack app"]
+            a["P1"] = {"value": "Public listing in the platform's store", "source": "user"}
+            a["P2"] = {"value": "No UI (bot or background sync only)", "source": "user"}
+            a["P3"] = {"value": "Free", "source": "user"}
+            a["P20"] = {"value": ["Slash commands"], "source": "user"}
+
+        self.edit(slack)
+        self.run_gen()
+        text = self.read("CLAUDE.md")
+        self.assertIn("Slack app", text)
+        self.assertIn("Platform", text)
+
+    def test_default_k1_gives_handover_and_runbooks_even_to_an_own_product(self):
+        # K1's default includes the handover guide and runbooks, so "Our own product" still gets them unless K1 is changed
+        def fn(d):
+            d["answers"]["A13"]["value"] = "Our own product"
+            for qid in ("A14", "A16", "A17", "K6"):
+                d["answers"].pop(qid, None)
+
+        self.edit(fn)
+        self.run_gen()
+        self.assertTrue(self.has("docs/handover.md"))
+        self.assertTrue(self.has("docs/runbooks/incident.md"))
+        self.assertTrue(self.has("docs/runbooks/postmortem-template.md"))
+
+    def test_switching_to_dependabot_reports_renovate_json_as_stale_and_keeps_it(self):
+        first = self.run_gen()
+        self.assertTrue(all(r["stale"] == [] for r in first["repos"]))
+        self.edit(lambda d: d["answers"]["I12"].update(value="Dependabot"))
+        report = self.run_gen()
+        for repo in report["repos"]:
+            self.assertEqual(repo["stale"], ["renovate.json"], repo["name"])
+        self.assertTrue(self.has("renovate.json"))
+        self.assertTrue(self.has(".github/dependabot.yml"))
+        again = self.run_gen()  # it is reported until the person deletes it
+        self.assertEqual(again["repos"][0]["stale"], ["renovate.json"])
+        (self.ws / "slotwise-api/renovate.json").unlink()
+        self.assertEqual(self.run_gen()["repos"][0]["stale"], [])
+
+    def test_claude_md_definition_of_done_is_skipped_without_h11(self):
+        self.gen(H11=None)
+        self.assertNotIn("Definition of done", self.read("CLAUDE.md"))
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws = Path(self._tmp.name)
+        self.profile = self.ws / "project-profile.yaml"
+        shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+
+    def run_cli(self, *extra):
+        return subprocess.run(
+            [sys.executable, "-I", str(SCRIPTS / "generate.py"), "--profile", str(self.profile), "--out", str(self.ws), *extra],
+            capture_output=True,
+            text=True,
+        )
+
+    def test_prints_report_json_and_exits_0(self):
+        # the default --root is the real plugin; its templates folder may not exist yet, which is fine
+        p = self.run_cli()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        report = json.loads(p.stdout)
+        self.assertEqual(set(report), {"repos", "prose"})
+        self.assertEqual(set(report["repos"][0]), {"name", "path", "existed", "written", "kept", "new", "skipped", "stale"})
+
+    def test_bad_manifest_exits_1_with_message(self):
+        self.assertEqual(self.run_cli().returncode, 0)
+        (self.ws / "slotwise-api/.buildstrata/manifest.json").write_text("{nope")
+        p = self.run_cli()
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("manifest.json", p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+
+    def test_exits_1_with_problems_on_stderr(self):
+        text = self.profile.read_text().replace("status: approved", "status: draft")
+        self.profile.write_text(text)
+        p = self.run_cli()
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(p.stdout, "")
+        self.assertIn("status", p.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+SKILL_DIRS = [ROOT / "templates" / "common" / ".claude" / "skills", ROOT / "templates" / "holds" / "backend" / ".claude" / "skills"]
+PROJECT_SKILLS = [
+    "build-feature",
+    "db-migration",
+    "impact-check",
+    "new-adr",
+    "project-conventions",
+    "release-check",
+    "requirements-lifecycle",
+]
+BACKEND_ONLY = {"db-migration"}
+SUPERPOWERS_ORDER = [  # docs/workflow.md, "After setup"
+    "superpowers:brainstorming",
+    "superpowers:writing-plans",
+    "superpowers:subagent-driven-development",
+    "superpowers:test-driven-development",
+    "superpowers:verification-before-completion",
+    "superpowers:requesting-code-review",
+    "superpowers:finishing-a-development-branch",
+]
+MERGE_DEPLOYS_PROD = "Merge to main deploys prod"
+A6_FOLDERS, A6_FILE, A6_TRACKER = (
+    "docs/todo -> in-progress -> completed folders",
+    "docs/REQUIREMENTS.md with IDs",
+    "Jira / Linear only",
+)
+STATUS_FOLDERS = ["docs/requirements/todo", "docs/requirements/in-progress", "docs/requirements/completed"]
+
+
+def skill_frontmatter(text: str) -> dict:
+    head, sep, _ = text.partition("\n---\n")
+    if not text.startswith("---\n") or not sep:
+        raise AssertionError("no YAML frontmatter")
+    return yaml.safe_load(head[4:])
+
+
+def section(text: str, start: str, end: str | None = None) -> str:
+    """The text from the line holding `start` up to the next line starting with `end` (or the end)."""
+    i = text.index(start)
+    j = text.find(end, i + len(start)) if end else -1
+    return text[i : j if j >= 0 else len(text)]
+
+
+class ProjectSkillsTest(unittest.TestCase):
+    """The 7 project skills under `.claude/skills/` of the generated repos."""
+
+    def profile(self, **answers) -> dict:
+        """The fixture profile with answers replaced; a value of None removes the answer."""
+        data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
+        for qid, value in answers.items():
+            if value is None:
+                data["answers"].pop(qid, None)
+            else:
+                data["answers"][qid] = {"value": value, "source": "user"}
+        return data
+
+    def skill(self, name: str, **answers) -> str:
+        from render import render
+
+        tpl = next(d / name / "SKILL.md.tmpl" for d in SKILL_DIRS if (d / name / "SKILL.md.tmpl").is_file())
+        repo = {"name": "slotwise-api", "kind": "backend", "stack": "FastAPI", "path": "slotwise-api"}
+        return render(tpl.read_text(), self.profile(**answers), name=str(tpl), repo=repo)
+
+    def test_project_skills_frontmatter_and_length(self):
+        for repo in REPOS:
+            skills = GOLDEN / repo / ".claude" / "skills"
+            want = [s for s in PROJECT_SKILLS if repo == "slotwise-api" or s not in BACKEND_ONLY]
+            self.assertEqual(sorted(p.name for p in skills.iterdir()), want, repo)
+            for name in want:
+                with self.subTest(repo=repo, skill=name):
+                    text = (skills / name / "SKILL.md").read_text()
+                    fm = skill_frontmatter(text)
+                    self.assertEqual(set(fm), {"name", "description"})
+                    self.assertEqual(fm["name"], name)
+                    self.assertTrue(fm["description"].startswith("Use when"), fm["description"])
+                    self.assertLessEqual(len(fm["description"]), 1024)
+                    self.assertLessEqual(len(text.splitlines()), 60)
+                    self.assertNotIn("{{", text)
+
+    def test_every_skill_renders_with_only_the_always_asked_answers_missing(self):
+        gone = dict.fromkeys(
+            ["A6", "B2", "D3", "H1", "H1b", "H1c", "H2", "H3", "H4", "H5", "H8", "H9", "H11", "I1", "I2", "I3", "I5", "I6"]
+            + ["J5", "J8", "M6", "N4", "N6", "N7", "N8", "D15"]
+        )
+        for name in PROJECT_SKILLS:
+            with self.subTest(name):
+                text = self.skill(name, **gone)
+                if name == "db-migration":
+                    self.assertEqual(text.strip(), "")
+                    continue
+                fm = skill_frontmatter(text)
+                self.assertEqual(fm["name"], name)
+                self.assertLessEqual(len(text.splitlines()), 60)
+
+    def test_every_variant_stays_under_60_lines(self):
+        q = questions()
+        for qid in ("A6", "H5", "I6", "J5", "J7", "J8", "N4", "N7"):
+            for option in q[qid]["options"]:
+                for name in PROJECT_SKILLS:
+                    with self.subTest(qid=qid, option=option, skill=name):
+                        text = self.skill(name, **{qid: option})
+                        self.assertLessEqual(len(text.splitlines()), 60)
+                        self.assertTrue(skill_frontmatter(text)["description"].startswith("Use when"))
+
+    def test_db_migration_only_with_d3_and_uses_n6_n8(self):
+        self.assertEqual(self.skill("db-migration", D3=None).strip(), "")
+        text = self.skill("db-migration")
+        q = questions()
+        self.assertIn(q["N6"]["options"][0], text)
+        self.assertIn(q["N8"]["options"][0], text)
+        self.assertIn("expand", text.lower())
+        self.assertIn("contract", text.lower())
+        self.assertIn("backup", text.lower())
+        bare = self.skill("db-migration", N6=None, N8=None)
+        self.assertNotIn(q["N6"]["options"][0], bare)
+
+    def test_impact_check_follows_j8(self):
+        graph = self.skill("impact-check", J8="code-review-graph")
+        for tool in ("get_impact_radius_tool", "detect_changes_tool", "query_graph_tool"):
+            self.assertIn(tool, graph)
+        for answer in ("None", None):
+            with self.subTest(J8=answer):
+                text = self.skill("impact-check", J8=answer)
+                self.assertNotIn("get_impact_radius", text)
+                self.assertIn("grep", text)
+
+    def test_build_feature_names_the_superpowers_steps_in_workflow_order(self):
+        text = self.skill("build-feature")
+        at = [text.find(s) for s in SUPERPOWERS_ORDER]
+        self.assertNotIn(-1, at, dict(zip(SUPERPOWERS_ORDER, at, strict=True)))
+        self.assertEqual(at, sorted(at))
+        for project_skill in ("requirements-lifecycle", "impact-check", "new-adr", "db-migration"):
+            self.assertIn(project_skill, text)
+        self.assertNotIn("db-migration", self.skill("build-feature", D3=None))
+        self.assertNotIn("Each step is a Superpowers skill", text)
+
+    def test_build_feature_step_numbers_follow_the_workflow(self):
+        text = self.skill("build-feature")
+        for number, name in (
+            (2, "brainstorming"),
+            (3, "writing-plans"),
+            (4, "using-git-worktrees"),
+            (5, "test-driven-development"),
+            (6, "verification-before-completion"),
+            (7, "requesting-code-review"),
+            (8, "finishing-a-development-branch"),
+        ):
+            self.assertIn(f"\n{number}. `superpowers:{name}`", text, name)
+        self.assertIn("superpowers:systematic-debugging", text)
+
+    def test_build_feature_rechecks_the_impact_list_at_verification(self):
+        graph = section(self.skill("build-feature", J8="code-review-graph"), "6. ", "7. ")
+        self.assertIn("impact-check", graph)
+        self.assertIn("detect_changes_tool", graph)
+        plain = section(self.skill("build-feature", J8="None"), "6. ", "7. ")
+        self.assertIn("impact-check", plain)
+        self.assertIn("grep", plain)
+
+    def test_build_feature_follows_j5(self):
+        options = questions()["J5"]["options"]  # Full ..., Lite for ..., Lite only
+        full, mixed, lite = (self.skill("build-feature", J5=o) for o in options)
+        self.assertNotIn("Lite track", full)
+        self.assertIn("Full flow", full)
+        self.assertIn("Lite track", mixed)
+        self.assertIn("Full flow", mixed)
+        self.assertIn("Lite track", lite)
+        self.assertNotIn("Full flow", lite)
+
+    def test_build_feature_browser_check_follows_h5(self):
+        h5 = questions()["H5"]["options"]  # per feature, per phase, UI phases, before release, No
+        per_feature = self.skill("build-feature", H5=h5[0])
+        self.assertIn("Browser check (", per_feature)
+        self.assertIn("no UI", per_feature)
+        for answer in h5[1:3]:
+            with self.subTest(H5=answer):
+                text = self.skill("build-feature", H5=answer)
+                self.assertNotIn("Browser check (", text)
+                self.assertIn(f"Browser checks: {answer}", text)
+        for answer in (h5[3], "No", None):
+            with self.subTest(H5=answer):
+                self.assertNotIn("Browser check", self.skill("build-feature", H5=answer))
+
+    def test_build_feature_points_to_the_api_contract_step_only_with_several_repos(self):
+        b2 = questions()["B2"]["options"]
+        self.assertIn("2c", self.skill("build-feature", B2=b2[1]))
+        self.assertNotIn("2c", self.skill("build-feature", B2=b2[0]))
+
+    def test_merge_to_main_deploys_prod_runs_release_check_before_the_merge(self):
+        bf = self.skill("build-feature", N4=MERGE_DEPLOYS_PROD)
+        step8 = section(bf, "8. ", "\n## ")
+        self.assertIn("release-check", step8)
+        self.assertIn("before the merge", step8)
+        self.assertNotIn("before the merge", section(self.skill("build-feature"), "8. ", "\n## "))
+        rc = self.skill("release-check", N4=MERGE_DEPLOYS_PROD)
+        self.assertIn("before each merge to main", skill_frontmatter(rc)["description"])
+        self.assertIn("before each merge to main", section(rc, "# Release check", "## "))
+        self.assertNotIn("merge to main", skill_frontmatter(self.skill("release-check"))["description"])
+
+    def test_merge_to_main_deploys_prod_marks_requirements_completed_in_the_pr_like_requirements_lifecycle(self):
+        for a6 in (A6_FOLDERS, A6_FILE, A6_TRACKER):
+            with self.subTest(A6=a6):
+                rc = self.skill("release-check", N4=MERGE_DEPLOYS_PROD, A6=a6)
+                before = section(rc, "## Before", "## ")
+                self.assertNotIn("after the merge", before, "a status edit after the merge is a second production deploy")
+                self.assertIn("marked completed in this PR", before)
+                self.assertIn("requirements-lifecycle", before)
+
+    def test_release_check_says_before_the_deploy_when_there_may_be_no_tag(self):
+        n4 = questions()["N4"]["options"]
+        for option in [o for o in n4 if o != MERGE_DEPLOYS_PROD] + [None]:
+            with self.subTest(N4=option):
+                text = self.skill("release-check", N4=option)
+                self.assertIn("every other line is ticked before the deploy", text)
+                self.assertNotIn("before the tag", text)
+
+    def test_requirements_lifecycle_holds_back_every_kind_of_requirement_entry(self):
+        for a6 in (A6_FOLDERS, A6_FILE, A6_TRACKER):
+            with self.subTest(A6=a6):
+                text = self.skill("requirements-lifecycle", A6=a6)
+                self.assertIn("Add no requirement entry (row, file or issue) and no code", text)
+                self.assertNotIn("Add no row", text)
+
+    def test_release_check_uses_n4_n7_h11_when_set(self):
+        q = questions()
+        text = self.skill("release-check")
+        for qid in ("N4", "N7"):
+            self.assertIn(q[qid]["options"][0], text, qid)
+        self.assertIn(H11_TEXT, text)
+        bare = self.skill("release-check", N4=None, N7=None, H11=None)
+        for gone in (q["N4"]["options"][0], q["N7"]["options"][0], H11_TEXT):
+            self.assertNotIn(gone, bare)
+
+    def test_release_check_follows_each_n7_option(self):
+        semantic, dated, none = questions()["N7"]["options"]
+        self.assertIn("version bump", self.skill("release-check", N7=semantic))
+        text = self.skill("release-check", N7=dated)
+        self.assertIn(dated, text)
+        self.assertNotIn("version bump", text)
+        self.assertIn("release notes describe", text)
+        text = self.skill("release-check", N7=none)
+        for gone in ("Versions and release notes", "version bump", "release notes describe"):
+            self.assertNotIn(gone, text)
+
+    def test_release_check_browser_lines_follow_h5(self):
+        h5 = questions()["H5"]["options"]
+        before_release = self.skill("release-check", H5=h5[3])
+        self.assertIn("Browser check before release", before_release)
+        self.assertNotIn("Browser check before release", self.skill("release-check", H5=h5[0]))
+        dod = [line for line in self.skill("release-check", H5=h5[0]).splitlines() if H11_TEXT in line]
+        self.assertEqual(len(dod), 1)
+        self.assertNotIn("does not apply", dod[0])
+        for answer in ("No", None):
+            with self.subTest(H5=answer):
+                dod = [line for line in self.skill("release-check", H5=answer).splitlines() if H11_TEXT in line]
+                self.assertEqual(len(dod), 1)
+                self.assertIn("browser check part does not apply", dod[0])
+
+    def test_requirements_lifecycle_prints_m6(self):
+        m6 = questions()["M6"]["options"][0]
+        self.assertIn(m6, self.skill("requirements-lifecycle"))
+        self.assertNotIn(m6, self.skill("requirements-lifecycle", M6=None))
+
+    def test_requirements_lifecycle_follows_a6(self):
+        folders = self.skill("requirements-lifecycle", A6=A6_FOLDERS)
+        self.assertIn("in-progress/", folders)
+        self.assertNotIn("REQUIREMENTS.md", folders)
+        self.assertIn("in-progress/", self.skill("requirements-lifecycle", A6=None))  # unanswered: the folders
+        one_file = self.skill("requirements-lifecycle", A6=A6_FILE)
+        self.assertIn("docs/REQUIREMENTS.md", one_file)
+        self.assertNotIn("in-progress/", one_file)
+        tracker = self.skill("requirements-lifecycle", A6=A6_TRACKER)
+        self.assertIn(A6_TRACKER, tracker)
+        self.assertNotIn("REQUIREMENTS.md", tracker)
+        self.assertNotIn("in-progress/", tracker)
+        for name in ("build-feature", "release-check", "project-conventions"):
+            for a6 in (A6_FILE, A6_TRACKER):
+                with self.subTest(skill=name, A6=a6):
+                    self.assertNotIn("in-progress/", self.skill(name, A6=a6))
+                    self.assertNotIn("completed/", self.skill(name, A6=a6))
+
+    def test_new_adr_with_wiki_only_writes_in_the_wiki(self):
+        wiki = self.skill("new-adr", I6="Confluence / Notion")
+        self.assertIn("wiki", wiki)
+        self.assertNotIn("`docs/adr/", wiki)
+        self.assertIn("`docs/adr/", self.skill("new-adr", I6="ADRs in repo (docs/adr)"))
+
+    # ---- fix round 2: pressure-test loopholes
+
+    def test_build_feature_user_cannot_waive_a_step(self):
+        track = section(self.skill("build-feature"), "## Track", "## Steps")
+        self.assertIn("A user telling you to skip a step shortens it to the lite note; it does not remove it.", track)
+        self.assertIn("Their request is not approval of a spec: show the spec and get a yes.", track)
+
+    def test_impact_check_list_comes_first_and_grep_covers_the_old_name(self):
+        for j8 in ("code-review-graph", "None"):
+            with self.subTest(J8=j8):
+                text = self.skill("impact-check", J8=j8)
+                self.assertIn("a list written after the diff is a description, not a check", text)
+                self.assertIn("the old symbol name as plain text (patch targets, docs, comments, runbooks)", text)
+
+    def test_db_migration_never_falls_back_to_a_hand_run_alter(self):
+        self.assertIn("never fall back to a hand-run ALTER", self.skill("db-migration"))
+
+    def test_release_check_smoke_test_waivers_and_quotes(self):
+        text = self.skill("release-check")
+        self.assertIn("record it in the release PR within the hour; every other line is ticked before the deploy", text)
+        self.assertIn("Only a recorded decision from the tech lead waives a line; say which line was waived.", text)
+        for quote in ('"it\'s not a release"', '"review is approved"'):
+            self.assertIn(quote, text)
+        self.assertIn("is marked completed", text)
+        prod = self.skill("release-check", N4=MERGE_DEPLOYS_PROD)
+        self.assertIn("record it in the merged PR", prod)
+        self.assertNotIn("in the release PR within the hour", prod)
+        self.assertIn("is marked completed in this PR (`requirements-lifecycle`): here this PR is the release.", prod)
+        self.assertNotIn("right after the merge", prod)
+
+    def test_requirements_lifecycle_estimate_and_criteria_rules(self):
+        for a6 in (A6_FOLDERS, A6_FILE, A6_TRACKER):
+            with self.subTest(A6=a6):
+                text = self.skill("requirements-lifecycle", A6=a6)
+                self.assertIn("The estimate comes from the person who owns the estimate, never from you", text)
+                self.assertIn("a user's go-ahead is not a revised estimate", text)
+                self.assertIn("cannot be `completed`; write them first", text)
+                self.assertIn(
+                    "Add no requirement entry (row, file or issue) and no code for the change until the revised estimate is agreed.", text
+                )
+
+    def test_new_adr_named_technology_swaps_need_an_adr(self):
+        text = self.skill("new-adr")
+        self.assertIn("swapping out a technology, store or mechanism named in an ADR", text)
+        self.assertIn("however few lines it touches", text)
+        self.assertIn("The user saying 'no need to write it up' does not waive this.", text)
+
+    def test_project_conventions_never_weakens_a_test(self):
+        text = self.skill("project-conventions")
+        self.assertIn("Never skip, xfail, quarantine, retry, delete or loosen a test to get green.", text)
+        self.assertIn("a late merge is acceptable", text)
+
+    def test_definition_of_done_browser_wording_follows_h5(self):
+        from render import render
+
+        h5 = questions()["H5"]["options"]
+        files = ["templates/common/CLAUDE.md.tmpl", "templates/common/.github/pull_request_template.md.tmpl"]
+        for answer in h5[1:4]:
+            for f in files:
+                with self.subTest(H5=answer, file=f):
+                    out = render((ROOT / f).read_text(), self.profile(H5=answer), name=f)
+                    self.assertIn(f"the browser check is done at the point H5 sets ({answer}), not per feature", out)
+            self.assertIn("not per feature", self.skill("release-check", H5=answer))
+        for f in files:
+            out = render((ROOT / f).read_text(), self.profile(H5=h5[0]), name=f)
+            self.assertNotIn("not per feature", out)
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class RequirementsLayoutTest(unittest.TestCase):
+    """docs/requirements and docs/REQUIREMENTS.md follow A6; the workspace requirements are still copied once."""
+
+    setUp = RealTemplatesTest.setUp
+    run_gen = RealTemplatesTest.run_gen
+    edit = RealTemplatesTest.edit
+
+    def gen(self, a6):
+        self.edit(lambda d: d["answers"].__setitem__("A6", {"value": a6, "source": "user"}))
+        return self.run_gen()
+
+    def api(self, rel=""):
+        return self.ws / "slotwise-api" / rel
+
+    def test_folders_option_writes_the_status_folders(self):
+        self.gen(A6_FOLDERS)
+        for rel in STATUS_FOLDERS:
+            self.assertTrue(self.api(rel + "/.gitkeep").is_file(), rel)
+        self.assertFalse(self.api("docs/REQUIREMENTS.md").exists())
+        self.assertIn("todo,in-progress,completed", self.api("CLAUDE.md").read_text())
+
+    def test_one_file_option_writes_requirements_md_and_no_folders(self):
+        self.gen(A6_FILE)
+        self.assertIn("| ID |", self.api("docs/REQUIREMENTS.md").read_text())
+        for rel in STATUS_FOLDERS:
+            self.assertFalse(self.api(rel).exists(), rel)
+        for f in ("CLAUDE.md", "README.md"):
+            self.assertIn("docs/REQUIREMENTS.md", self.api(f).read_text(), f)
+            self.assertNotIn("in-progress", self.api(f).read_text(), f)
+
+    def test_tracker_option_writes_neither(self):
+        self.gen(A6_TRACKER)
+        self.assertFalse(self.api("docs/REQUIREMENTS.md").exists())
+        for rel in STATUS_FOLDERS:
+            self.assertFalse(self.api(rel).exists(), rel)
+        self.assertNotIn("in-progress", self.api("README.md").read_text())
+
+    def test_workspace_requirements_are_copied_once_with_every_a6(self):
+        for a6 in (A6_FOLDERS, A6_FILE, A6_TRACKER):
+            with self.subTest(A6=a6):
+                shutil.rmtree(self.api(), ignore_errors=True)
+                self.gen(a6)
+                src = self.api("docs/requirements/source/clinic-prd.md")
+                self.assertEqual(src.read_bytes(), (self.ws / "docs/requirements/source/clinic-prd.md").read_bytes())
+                src.unlink()
+                self.run_gen()
+                self.assertFalse(src.exists(), "a removed requirement is not brought back")
+
+    def test_requirements_table_survives_a_rerun(self):
+        self.gen(A6_FILE)
+        path = self.api("docs/REQUIREMENTS.md")
+        rows = "| ID | Requirement | Status | Spec / PR |\n|---|---|---|---|\n| R1 | Book a slot | in-progress | |\n"
+        path.write_text(path.read_text().replace("-->\n<!-- /buildstrata:prose -->", "-->\n" + rows + "<!-- /buildstrata:prose -->"))
+        report = self.run_gen()
+        self.assertIn("| R1 | Book a slot | in-progress |", path.read_text())
+        self.assertNotIn("docs/REQUIREMENTS.md", report["repos"][0]["kept"])

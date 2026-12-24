@@ -1,0 +1,24 @@
+{{#if I5 = GitHub}}
+name: Feature
+description: A change or addition the requirements do not cover yet.
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What is needed, and why
+      description: The problem or the goal, in the users' words.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Numbered, each one checkable.
+  - type: input
+    id: requirement
+    attributes:
+      label: Requirement ID
+      description: The requirement this extends, if there is one.
+{{/if}}

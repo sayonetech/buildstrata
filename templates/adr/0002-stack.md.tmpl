@@ -1,0 +1,36 @@
+{{#if I6 = ADRs or I6 = Both}}
+{{#if D2 set or C2 set or E2 set}}
+# 0002. Stack
+
+- Status: Accepted
+- Date: {{approved.date}}
+
+## Context
+
+<!-- buildstrata:prose context: Why these languages and frameworks: the team's skills, the requirements and the constraints that point to them, with requirement IDs. Two to five sentences. -->
+<!-- /buildstrata:prose -->
+
+## Decision
+
+{{#if D2 set}}
+- Backend: {{D2}}{{#if D1 set}} on {{D1}}{{/if}}
+{{/if}}
+{{#if C2 set}}
+- Web: {{C2}}{{#if C3 set}}, {{C3}}{{/if}}{{#if C4 set}}, {{C4}}{{/if}}
+{{/if}}
+{{#if E2 set}}
+- Mobile: {{E2}}{{#if E3 set}}, {{E3}}{{/if}}{{#if E7 set}}, state with {{E7}}{{/if}}
+{{/if}}
+- Rule: Add the one-line rule that feature specs cite for this ADR.
+
+## Options considered
+
+- The choices above (chosen)
+- Add each other stack that was weighed, with one line on why it was not taken.
+
+## Consequences
+
+- Add what becomes easier and what becomes harder.
+- Reversibility: Add cheap or costly.
+{{/if}}
+{{/if}}
