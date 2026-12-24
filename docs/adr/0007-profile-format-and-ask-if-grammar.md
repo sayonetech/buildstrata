@@ -1,6 +1,6 @@
 # 7. Project profile in quoted YAML; `ask_if` is a small purpose-built grammar
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 `buildstrata:bootstrap` asks about 150 questions and saves the answers. Two formats are hard to change once projects and contributors depend on them:
