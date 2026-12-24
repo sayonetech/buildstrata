@@ -251,6 +251,8 @@ class StackPackTest(unittest.TestCase):
         (web / "pack.yaml").write_text(yaml.safe_dump(data, sort_keys=False))
         stack = "Django + Next.js (React) + Flutter"
         self.generate([{"name": "slotwise", "kind": "apps", "stack": stack, "path": "slotwise"}])
+        # only the mini templates write a web package.json; with it the part would count as `app-exists`
+        (self.ws / "slotwise/apps/web/package.json").unlink()
         return self.ws / "slotwise", web
 
     def test_a_failing_second_part_keeps_the_first_then_only_it_is_pending(self):
@@ -358,6 +360,32 @@ class StackPackTest(unittest.TestCase):
             self.assertTrue(stackpack.dropped_by(rel, []), rel)
         for rel in ("docs/AGENTS.md", "docs/CLAUDE.md", "a/.mcp.json", "src/app.py", "github/a"):
             self.assertFalse(stackpack.dropped_by(rel, []), rel)
+
+    def test_an_app_that_is_already_there_is_never_run(self):
+        repo = self.generate()
+        for name in ("pyproject.toml", "package.json"):
+            with self.subTest(name):
+                (repo / name).write_text("made by hand\n")
+                before = tree(repo)
+                self.assertEqual(self.plan()["slotwise-api", ""]["status"], "app-exists")
+                self.mode("fail")  # it must not even start
+                done = self.run_repo()
+                self.assertEqual(done.returncode, 3, done.stderr)
+                self.assertIn(name, done.stderr)
+                self.assertEqual(tree(repo), before)
+                (repo / name).unlink()
+
+    def test_an_existing_app_in_one_part_leaves_the_other_pending(self):
+        repo, _ = self.two_parts()
+        (repo / "apps/backend/pyproject.toml").write_text("made by hand\n")
+        plan = self.plan()
+        self.assertEqual(plan["slotwise", "apps/backend/"]["status"], "app-exists")
+        self.assertEqual(plan["slotwise", "apps/web/"]["status"], "ready")
+        self.mode("fail")
+        done = self.run_repo("slotwise")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([p["prefix"] for p in json.loads(done.stdout)["parts"]], ["apps/web/"])
+        self.assertFalse((repo / "apps/backend" / MARKER).exists())
 
     def test_second_run_is_noop(self):
         repo = self.generate()

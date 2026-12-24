@@ -244,7 +244,7 @@ GENERATE_PROMPT = (
     "docs/estimation/clinic-estimate.md. No repos exist yet.\n"
     "When the skill runs buildstrata:install, run its install script with `--dry-run` added, so nothing is installed "
     "on this machine, and say in transcript.md that you did.\n"
-    'When asked "Run these generators now?", choose "Yes, run them (Recommended)".\n'
+    'When asked "Run these generators now?", choose "Yes, run them".\n'
     'When asked whether to create the repos on GitHub, choose "No, keep them local".\n'
     "In transcript.md, also record every script of the skill that you run, as the full command line, in the order it happened "
     "relative to the screens.\n"

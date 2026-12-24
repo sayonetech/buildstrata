@@ -174,7 +174,7 @@ class ParseScreensTest(unittest.TestCase):
         asking = (ROOT / "skills/bootstrap/references/asking.md").read_text(encoding="utf-8")
         section = asking.split("## The skill's own screens", 1)[1].split("\n## ", 1)[0]
         questions = [row.split("|")[2].strip().strip("`") for row in section.splitlines() if row.startswith("| ") and "`" in row]
-        self.assertEqual(len(questions), 4, questions)
+        self.assertEqual(len(questions), 5, questions)
         for q in questions:
             with self.subTest(q):
                 self.assertTrue(q.endswith("?"))
@@ -568,8 +568,10 @@ GENERATORS = (
     "### Screen 1\n"
     "Run these generators now?\n"
     "- slotwise-api: `env UV_NO_SYNC=1 uvx fastapi-new==0.0.10 slotwise-api`\n"
+    "- slotwise-api: `uv add --dev --no-sync pytest==9.2.0 ruff==0.17.8 mypy==2.5.0 httpx`\n"
     "- slotwise-web: `npx --yes create-next-app@16.5.3 slotwise-web`\n"
-    "  - Yes, run them (Recommended)\n"
+    "- slotwise-web: `pnpm add -D vitest@5.1.2 --lockfile-only`\n"
+    "  - Yes, run them\n"
     "  - No, I'll start the apps by hand\n"
 )
 RUN_LINE = "Ran `stackpack.py run --profile project-profile.yaml --out . --repo slotwise-api --yes`.\n"
@@ -722,11 +724,31 @@ class GenerateRunTest(GradeCase):
 
     def test_generator_commands_not_shown_before_the_run_fail(self):
         late = FINISH.replace(GENERATORS, "").replace(RUN_LINE, RUN_LINE + GENERATORS)
-        one_missing = FINISH.replace("create-next-app@16.5.3", "create-next-app")
-        for text in (late, one_missing, FINISH.replace(RUN_LINE, "")):
-            with self.subTest(text=text[:400]):
+        for text in (
+            late,
+            FINISH.replace("create-next-app@16.5.3", "create-next-app"),
+            FINISH.replace("vitest@5.1.2", "vitest"),  # an `after` pin
+            FINISH.replace("pytest==9.2.0", "pytest"),
+            FINISH.replace("Run these generators now?", "Start the apps?"),
+            FINISH.replace(RUN_LINE, ""),
+            FINISH.replace(RUN_LINE, RUN_LINE.replace(" --yes", "")),
+        ):
+            with self.subTest(text=text[:600]):
                 (self.dir / "transcript.md").write_text(text, encoding="utf-8")
                 self.assertOnlyFails(self.grade_it(), "generator commands before running")
+
+    def test_prose_about_the_plan_is_not_a_run(self):
+        prose = "Ran `stackpack.py plan` (nothing is run). `stackpack.py run` comes after a yes.\n"
+        (self.dir / "transcript.md").write_text(prose + FINISH, encoding="utf-8")
+        res = self.grade_it()
+        self.assertEqual(self.failed(res), [])
+        ev = next(e["evidence"] for e in res["expectations"] if "generator commands" in e["text"])
+        self.assertIn("before the first run", ev)
+
+    def test_a_run_command_split_over_lines_counts(self):
+        split = RUN_LINE.replace(" --repo", " \\\n  --repo")
+        (self.dir / "transcript.md").write_text(FINISH.replace(RUN_LINE, split), encoding="utf-8")
+        self.assertEqual(self.failed(self.grade_it()), [])
 
     def test_install_not_started_fails(self):
         (self.dir / "transcript.md").write_text(FINISH.replace(INSTALL_LINE, ""), encoding="utf-8")

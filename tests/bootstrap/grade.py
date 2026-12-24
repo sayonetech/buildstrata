@@ -61,16 +61,19 @@ APPROVED_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "profile-appro
 
 
 def generator_pins(*packs: str) -> list[str]:
-    """The pinned generator each pack runs (`fastapi-new==0.0.10`, `create-next-app@16.5.3`), read from the pack."""
+    """The pinned packages in each pack's `create.run` and `create.after` (`fastapi-new==0.0.10`, `vitest@5.1.2`)."""
     pins = []
     for pack in packs:
         create = yaml.safe_load((ROOT / "stack-packs" / pack / "pack.yaml").read_text(encoding="utf-8"))["create"]
-        pins += [word for argv in create["run"] for word in argv if re.search(r"==\d|@\d", word)]
+        pins += [word for argv in create["run"] + create.get("after", []) for word in argv if re.search(r"==\d|@\d", word)]
     return pins
 
 
 # The approved fixture's backend is FastAPI and its web app Next.js, the two parts of it that have a generator.
 GENERATOR_PINS = generator_pins("fastapi", "nextjs")
+CONSENT_QUESTION = "Run these generators now?"
+# A real invocation (`stackpack.py run ... --yes`, possibly continued with `\`), not prose that names the script.
+GENERATOR_RUN = re.compile(r"""stackpack\.py["']?[ \t]+run\b(?:\\\n|[^\n])*?--yes\b""")
 
 SCREEN_HEAD = re.compile(r"^\s{0,3}#{1,6}\s*screen\b", re.I)
 BREAK = re.compile(r"^\s{0,3}(#{1,6}\s|-{3,}\s*$|\*{3,}\s*$)")
@@ -551,14 +554,20 @@ class Grader:
         self.add("buildstrata:install was run with the profile (install.py --profile --dry-run, or its report)", line, evidence)
 
     def generate_consent(self):
-        """The person can only agree to what they saw: every generator command comes before the first run."""
-        ran = re.search(r"stackpack\.py\b[^\n]*?\brun\b", self.transcript)
+        """The person can only agree to what they saw: the commands and the question come before the first run."""
+        ran = GENERATOR_RUN.search(self.transcript)
         shown = self.transcript[: ran.start()] if ran else ""
-        missing = [pin for pin in GENERATOR_PINS if pin not in shown]
+        missing = [want for want in (*GENERATOR_PINS, CONSENT_QUESTION) if want not in shown]
+        if not ran:
+            evidence = "no 'stackpack.py run ... --yes' command line in transcript.md"
+        elif missing:
+            evidence = f"not before the run: {missing}"
+        else:
+            evidence = f"the {len(GENERATOR_PINS)} pinned packages and the question come before the first run"
         self.add(
-            "Transcript shows the generator commands before running them (before any stackpack.py run)",
+            "Transcript shows the generator commands before running them (with the consent question, before any stackpack.py run)",
             ran and not missing,
-            "no 'stackpack.py ... run' line in transcript.md" if not ran else f"not shown before the run: {missing or 'none'}",
+            evidence,
         )
 
     def generate_finish(self):

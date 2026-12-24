@@ -64,7 +64,8 @@ The Go pack serves "Gin / Echo / chi" and starts with the standard library's `ne
 Whatever a pack's `drop` says, `.claude/`, `.github/`, `.buildstrata/`, `.git` and the generated project's own
 `AGENTS.md`, `CLAUDE.md` and `.mcp.json` are never copied, and no file the repo already has is overwritten.
 
-Bootstrap shows the exact generator commands and asks once before running any of them. When the person
+Bootstrap shows the exact generator commands and asks once before running any of them. A part that already has a
+`pyproject.toml` or `package.json` is left alone (`app-exists`). When the person
 says no, or the toolchain is missing, the repo still gets the pack's commands (hooks, CI, Makefile)
 and a "start the app by hand" note. Packs are built in three batches: FastAPI, NestJS, Next.js; then
 Django, Rails, Spring Boot, React with Vite; then the Go and Rust starters.

@@ -26,6 +26,8 @@ No `package.json` here yet means the project generator was not run: create the a
 ## Apps
 
 This repo holds {{pack.parts}}. Note that repo-level commands are not set for a repo with several apps: each app's commands and conventions are under `apps/<kind>/` (see its `docs/stack-conventions.md`).
+
+An app with no `pyproject.toml` or `package.json` in its `apps/<kind>/` folder was not started by its generator: create it there by hand and keep the files already in this repo.
 {{#if J1 = Standard}}
 The Standard allowlist is empty here, so Claude asks before it runs tests or a linter.
 {{/if}}

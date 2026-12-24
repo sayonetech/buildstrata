@@ -5,8 +5,10 @@
     stackpack.py run  --profile project-profile.yaml --out DIR --repo NAME --yes
 
 `plan` changes nothing. It prints `{"repos": [...]}` with one entry per part of each generated repo: `name`, `path`,
-`prefix`, `pack`, `status` (ready, no-pack, toolchain-missing, done, template, none), `toolchain_ok`, `missing`
+`prefix`, `pack`, `status` (ready, no-pack, toolchain-missing, app-exists, done, template, none), `toolchain_ok`, `missing`
 and `commands`, the exact commands `run` would start.
+
+A part with no marker whose folder already has a `pyproject.toml` or `package.json` is `app-exists`: it is never run.
 
 `run` runs the generator of every `ready` part of one repo in a fresh temp folder, then copies the result into the
 repo. A file the repo already has is never overwritten. Never copied: symlinks, `.git`, what `create.drop` matches,
@@ -15,7 +17,7 @@ and, whatever the pack says, `.claude/`, `.github/`, `.buildstrata/` and the pro
 prints `{"repo": NAME, "parts": [{"prefix": ..., <the marker>}]}`.
 
 Exit codes: 0 done; 1 a generator failed (that part copies nothing); 2 refused before running anything (no `--yes`,
-toolchain missing, profile or repo not usable); 3 already done.
+toolchain missing, profile or repo not usable); 3 already done, or the app is already there.
 """
 
 from __future__ import annotations
@@ -55,6 +57,7 @@ from packs import NAME  # noqa: E402
 from questionnaire import load_yaml_file  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
+APP_FILES = ("pyproject.toml", "package.json")  # one of these means the app was made already, by hand or otherwise
 TIMEOUT = 900
 # never taken from a generator, whatever the pack's `drop` says: the agent setup and CI are our layer
 ROOT_DROP = ("agents.md", "claude.md", ".mcp.json")  # at the project root
@@ -128,6 +131,11 @@ def commands_of(pack: dict, name: str) -> tuple[list[list[str]], list[list[str]]
     return [[name if e == NAME else e for e in argv] for argv in create.get("run", [])], create.get("after", [])
 
 
+def app_file(folder: Path) -> str | None:
+    """The file in `folder` that says an app is already there, if any."""
+    return next((name for name in APP_FILES if os.path.lexists(folder / name)), None)
+
+
 def entry(repo: dict, out: Path, prefix: str, pack: dict | None) -> dict:
     item = {"name": repo["name"], "path": repo["path"], "prefix": prefix, "pack": None, "status": "no-pack"}
     item.update(toolchain_ok=True, missing=[], commands=[])
@@ -139,6 +147,8 @@ def entry(repo: dict, out: Path, prefix: str, pack: dict | None) -> dict:
         item["status"] = "done"
     elif kind != "generator":
         item["status"] = kind
+    elif app_file(out / repo["path"] / prefix):
+        item["status"] = "app-exists"
     else:
         item["missing"] = toolchain_problems(pack)
         item["toolchain_ok"] = not item["missing"]
@@ -330,9 +340,12 @@ def run_repo(profile: dict, packs: dict, out: Path, name: str) -> int:
     if not (repo_dir / MANIFEST).is_file():
         raise GenerateError(f"{repo_dir}: not generated yet; run generate.py first")
     served = [(pack, prefix) for pack, prefix in _served(repo, profile, packs, out) if pack["create"]["kind"] == "generator"]
-    pending = [(pack, prefix) for pack, prefix in served if not (repo_dir / prefix / MARKER).is_file()]
+    unmarked = [(pack, prefix) for pack, prefix in served if not (repo_dir / prefix / MARKER).is_file()]
+    pending = [(pack, prefix) for pack, prefix in unmarked if not app_file(repo_dir / prefix)]
     if served and not pending:
-        print(f"{name}: already generated ({MARKER} is there)", file=sys.stderr)
+        there = [prefix + app_file(repo_dir / prefix) for _, prefix in unmarked]
+        why = f"the app is already there ({', '.join(there)})" if there else f"already generated ({MARKER} is there)"
+        print(f"{name}: {why}", file=sys.stderr)
         return 3
     # every part is checked before the first one runs
     if missing := [f"{pack['id']}: {p}" for pack, _ in pending for p in toolchain_problems(pack)]:

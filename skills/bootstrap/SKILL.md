@@ -113,7 +113,7 @@ One message: the repos, what was left by hand, keep the workspace, the first fea
 - **At most 4 questions per screen**, also when a hand-over batches more.
 - **Write the profile after every screen**, so a stopped run resumes where it was.
 - **Questions only in the main conversation**; without buttons, follow the fallback in `references/asking.md`.
-- **Nothing before approval**: no repo, no install. After it, nothing remote without the person's yes.
+- **Nothing before approval**: no repo, no install. After it, nothing remote without the person's yes, and no generator without a yes to `Run these generators now?`, asked after the commands are shown.
 
 ## Common mistakes
 
@@ -127,3 +127,4 @@ One message: the repos, what was left by hand, keep the workspace, the first fea
 | Editing generated text outside a prose slot, or inventing a name for a slot | Only the reported slots; `TODO:` where the sources say nothing |
 | Deleting a stale or `.buildstrata-new` file, or committing on a re-run | Report them with what to do; the person commits |
 | Creating the GitHub repos because the person said "set it all up" | Only after "Yes, create private repos and push" |
+| Running the generators because the profile was approved or the person is in a hurry | Only after "Yes, run them" to `Run these generators now?` |
