@@ -201,18 +201,13 @@ def check_ids_and_defaults() -> None:
 
 
 def split_multi(default: str, options: list) -> list[str] | None:
-    """A multi question's questionnaire default (options joined by ", ") as its list of options; None if it does not split.
-
-    "A / B" in a default stands for the two adjacent options A and B (K1: "Release notes / CHANGELOG").
-    """
-    tokens = {o: [o] for o in options}
-    tokens.update({f"{a} / {b}": [a, b] for a, b in zip(options, options[1:], strict=False)})
+    """A multi question's questionnaire default (options joined by ", ") as its list of options; None if it does not split."""
     out, rest = [], default
     while rest:
-        for t in sorted(tokens, key=len, reverse=True):
-            if rest == t or rest.startswith(t + ", "):
-                out.extend(tokens[t])
-                rest = rest[len(t) + 2 :]
+        for o in sorted(options, key=len, reverse=True):
+            if rest == o or rest.startswith(o + ", "):
+                out.append(o)
+                rest = rest[len(o) + 2 :]
                 break
         else:
             return None
@@ -238,7 +233,7 @@ def check_unasked(hd: dict, qs: dict) -> None:
                     err("defaults/house-defaults.yaml", f"unasked.{qid}: '{v}' is not an option of {qid}")
         else:
             expected = q.get("default")
-            if value not in options:
+            if options and value not in options:
                 err("defaults/house-defaults.yaml", f"unasked.{qid}: '{value}' is not an option of {qid}")
         if expected is not None and value != expected:
             err("defaults/house-defaults.yaml", f"unasked.{qid}: must equal the questionnaire default of {qid}")

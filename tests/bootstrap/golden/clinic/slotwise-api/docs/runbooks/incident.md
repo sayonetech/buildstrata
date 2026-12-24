@@ -6,7 +6,7 @@ Use this when something is broken in production. Fix first, write up after.
 
 | Level | Meaning | First response |
 |---|---|---|
-| SEV1 | The product is down, or data is lost or leaked | Start now, tell the client within the hour |
+| SEV1 | The product is down, or data is lost or leaked | Start now, tell the client or your users within the hour |
 | SEV2 | A main flow is broken, no workaround | Same working day |
 | SEV3 | A minor flow is broken, or a workaround exists | Next planned work |
 

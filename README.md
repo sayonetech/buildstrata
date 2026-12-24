@@ -67,11 +67,11 @@ Buildstrata reads your documents, pre-fills every answer it can, and asks the re
 
 ### What bootstrap generates
 
-Local git repositories, one per part of the project (backend, web, mobile, infrastructure, or a single repo), each with its first commit. Every repo gets a `CLAUDE.md`, the `.claude/` setup (settings, hooks, project skills, agents), docs folders, CI, a pull request template and the engineering-practice files your answers call for: CODEOWNERS, `.editorconfig`, dependency updates (Renovate or Dependabot), runbooks and a handover guide. The workspace folder keeps `project-profile.yaml`, the source of truth for all of it. Nothing is pushed anywhere until you say so.
+Local git repositories, one per part of the project (backend, web, mobile, infrastructure, or a single repo), each started as a git repo. After the documents are filled in, the skill makes the first commit (`chore: bootstrap from buildstrata`). Every repo gets a `CLAUDE.md`, the `.claude/` setup (settings, hooks, project skills, agents), docs folders, CI, a pull request template and the engineering-practice files your answers call for: CODEOWNERS, `.editorconfig`, dependency updates (Renovate or Dependabot), runbooks and a handover guide. The workspace folder keeps `project-profile.yaml`, the source of truth for all of it. Nothing is pushed anywhere until you say so.
 
 ### Re-running or updating a project
 
-Change the answers in the workspace `project-profile.yaml` and run bootstrap again. Files you have not touched are rendered again. A file you changed is left alone, and the new version is written beside it as `<file>.buildstrata-new` for you to merge. Requirements files are copied once, so a new requirements document needs a manual copy into `docs/requirements/`.
+Change the answers in the workspace `project-profile.yaml` and run bootstrap again. Files you have not touched are rendered again. A file you changed is left alone, and the new version is written beside it as `<file>.buildstrata-new` for you to merge. Requirements files and workspace ADRs are copied once, so a new requirements document or ADR needs a manual copy into each repo. Files that your new answers no longer produce (for example `renovate.json` after you switch to Dependabot) stay on disk and are listed as stale in the report; delete them by hand.
 
 ### Get an architecture proposal (available now)
 

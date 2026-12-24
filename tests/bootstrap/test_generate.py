@@ -1193,8 +1193,15 @@ class EngineeringPracticeTest(unittest.TestCase):
         self.assertEqual(cfg["minimumReleaseAge"], "14 days")  # Renovate's advice for automerged third-party updates
         self.assertEqual(cfg["internalChecksFilter"], "strict")  # no PR or automerge before the age check passes
         rules = cfg["packageRules"]
-        self.assertTrue(any(r.get("groupName") and set(r["matchUpdateTypes"]) >= {"minor", "patch"} for r in rules))
-        self.assertTrue(any(r.get("automerge") is True and r["matchUpdateTypes"] == ["patch"] for r in rules))
+        patch = [r for r in rules if r["matchUpdateTypes"] == ["patch"]]
+        minor = [r for r in rules if r["matchUpdateTypes"] == ["minor"]]
+        self.assertEqual(len(patch), 1)
+        self.assertEqual(len(minor), 1)
+        self.assertIs(patch[0]["automerge"], True)
+        self.assertTrue(patch[0]["groupName"])
+        self.assertTrue(minor[0]["groupName"])
+        self.assertNotEqual(patch[0]["groupName"], minor[0]["groupName"])  # a group automerges only if every update in it does
+        self.assertFalse(minor[0].get("automerge"))
         self.assertFalse(self.has(".github/dependabot.yml"))
 
     def test_dependabot_yml_parses(self):
@@ -1276,6 +1283,33 @@ class EngineeringPracticeTest(unittest.TestCase):
         self.assertIn("Slack app", text)
         self.assertIn("Platform", text)
 
+    def test_default_k1_gives_handover_and_runbooks_even_to_an_own_product(self):
+        # K1's default includes the handover guide and runbooks, so "Our own product" still gets them unless K1 is changed
+        def fn(d):
+            d["answers"]["A13"]["value"] = "Our own product"
+            for qid in ("A14", "A16", "A17", "K6"):
+                d["answers"].pop(qid, None)
+
+        self.edit(fn)
+        self.run_gen()
+        self.assertTrue(self.has("docs/handover.md"))
+        self.assertTrue(self.has("docs/runbooks/incident.md"))
+        self.assertTrue(self.has("docs/runbooks/postmortem-template.md"))
+
+    def test_switching_to_dependabot_reports_renovate_json_as_stale_and_keeps_it(self):
+        first = self.run_gen()
+        self.assertTrue(all(r["stale"] == [] for r in first["repos"]))
+        self.edit(lambda d: d["answers"]["I12"].update(value="Dependabot"))
+        report = self.run_gen()
+        for repo in report["repos"]:
+            self.assertEqual(repo["stale"], ["renovate.json"], repo["name"])
+        self.assertTrue(self.has("renovate.json"))
+        self.assertTrue(self.has(".github/dependabot.yml"))
+        again = self.run_gen()  # it is reported until the person deletes it
+        self.assertEqual(again["repos"][0]["stale"], ["renovate.json"])
+        (self.ws / "slotwise-api/renovate.json").unlink()
+        self.assertEqual(self.run_gen()["repos"][0]["stale"], [])
+
     def test_claude_md_definition_of_done_is_skipped_without_h11(self):
         self.gen(H11=None)
         self.assertNotIn("Definition of done", self.read("CLAUDE.md"))
@@ -1303,7 +1337,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         report = json.loads(p.stdout)
         self.assertEqual(set(report), {"repos", "prose"})
-        self.assertEqual(set(report["repos"][0]), {"name", "path", "existed", "written", "kept", "new", "skipped"})
+        self.assertEqual(set(report["repos"][0]), {"name", "path", "existed", "written", "kept", "new", "skipped", "stale"})
 
     def test_bad_manifest_exits_1_with_message(self):
         self.assertEqual(self.run_cli().returncode, 0)

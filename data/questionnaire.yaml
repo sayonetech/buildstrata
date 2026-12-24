@@ -1715,7 +1715,7 @@ sections:
         question: "Documents kept up to date during the project (multi-select)"
         type: "multi"
         options: ["API reference (OpenAPI + Scalar / Redoc)", "Technical handover guide", "Glossary (GLOSSARY.md)", "Architecture decisions (ADRs)", "Runbooks (deploy, rollback, incidents)", "Release notes", "CHANGELOG", "User manual"]
-        default: "API reference (OpenAPI + Scalar / Redoc), Technical handover guide, Glossary (GLOSSARY.md), Architecture decisions (ADRs), Runbooks (deploy, rollback, incidents), Release notes / CHANGELOG"
+        default: "API reference (OpenAPI + Scalar / Redoc), Technical handover guide, Glossary (GLOSSARY.md), Architecture decisions (ADRs), Runbooks (deploy, rollback, incidents), Release notes, CHANGELOG"
         ask_when: "Default, not asked"
         ask_if: "never"
         drives: "docs/ folders; buildstrata:archive updates them at the end of every feature"

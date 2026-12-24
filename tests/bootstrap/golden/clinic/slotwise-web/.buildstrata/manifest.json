@@ -29,7 +29,7 @@
     "AGENTS.md": "123a4fb3770b621ac9b61693e63fbc8a670c20456af9b10d210fb85c7651a251",
     "CHANGELOG.md": "872dbea0302c75473fcf19df34bae55923609aeaba009092c5ba08454d3998b5",
     "CLAUDE.md": "a5c6639b73c8c4c48cdbf36ff508079f32987a86d338ea68ea921687d2bf0478",
-    "CODEOWNERS": "645de4f900c7015e8e1b3b7fce2f04a9405e26e9f34da1e78366f0fe1f4f70af",
+    "CODEOWNERS": "554a55e2282f922db6cfcdc95441361b5cecf6e1a040298a18ec6c3497c1c31c",
     "CONTRIBUTING.md": "bfa8474f75eff1c4a0a910c99d209b4c4ca383992f342861d013cc311c9ab399",
     "GLOSSARY.md": "9beb94f69a7fd1cd905d784013076caa18dbc8412aee0125274ebde8cc9e1c8e",
     "Makefile": "cf862e73883b8f95ec8463b7c3d6a55578cf602e4f97c5927fca865460895e7d",
@@ -50,7 +50,7 @@
     "docs/requirements/completed/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "docs/requirements/in-progress/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "docs/requirements/todo/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "docs/runbooks/incident.md": "f78844dbc1dd489f51c7596f89405e90b0fa1e8ce75a2102a7785d94f057b9a9",
+    "docs/runbooks/incident.md": "10966fea608a96402a3ca7e9b684107fa8aaa82a1547e5d815c739e776e9f6ab",
     "docs/runbooks/postmortem-template.md": "6913dab3ee6111dba325ed5a308c9c25c2cbf0f4617ee3f73099d0801e7842bc",
     "docs/superpowers/plans/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "docs/superpowers/research/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -59,6 +59,6 @@
     "docs/system/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "lefthook.yml": "dfb752b568ebbf2fb346ef823ad78c53409f6c5c91e8f865e809b19c96c70d26",
     "project-profile.yaml": "5faa244c2dbb6f688a39219ee3fae5d1a2f243af219aa9e9f80119af33fb2563",
-    "renovate.json": "9c9774e6a622eb212b6cdb81e5f72c5d12df8882e7b66a2ba98120f2ed597d30"
+    "renovate.json": "ae865168c466a77526f38b942b141bef28e139f95fc6bd55a864120f62194917"
   }
 }

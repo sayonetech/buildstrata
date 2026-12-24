@@ -5,14 +5,15 @@
   "internalChecksFilter": "strict",
   "packageRules": [
     {
-      "description": "One grouped PR per week for minor and patch updates",
-      "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "non-major dependencies"
+      "description": "One grouped PR per week for patch updates, merged on its own once CI is green",
+      "matchUpdateTypes": ["patch"],
+      "groupName": "patch updates",
+      "automerge": true
     },
     {
-      "description": "Patch updates merge on their own once CI is green",
-      "matchUpdateTypes": ["patch"],
-      "automerge": true
+      "description": "One grouped PR per week for minor updates, reviewed by a person",
+      "matchUpdateTypes": ["minor"],
+      "groupName": "minor updates"
     }
   ]
 }

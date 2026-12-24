@@ -25,6 +25,7 @@ SHA-256 of `normalize(text)`, so filling a slot is not a human edit.
 
 Re-runs, per file: unchanged since the manifest -> render again (filled prose carried over by slot name);
 changed by a person -> leave it and write `<file>.buildstrata-new` beside it; missing -> render it.
+A file in the old manifest that the new answers no longer produce is listed under `stale` and left on disk.
 
 Agents: when `agents/catalog.yaml` sits beside the templates folder, each agent named in J3 is written to
 `.claude/agents/<name>.md` in every repo if its `generate_if` holds; one that does not goes to `skipped`.
@@ -453,6 +454,7 @@ def write_repo(repo: dict, repo_dir: Path, files: dict, skipped: list[str], req_
         "kept": [],
         "new": [],
         "skipped": list(skipped),
+        "stale": [],
     }
     prose, manifest = [], {}
 
@@ -477,6 +479,12 @@ def write_repo(repo: dict, repo_dir: Path, files: dict, skipped: list[str], req_
         manifest[rel] = digest(content)
         report["written"].append(rel)
         prose += [{"repo": repo["name"], "file": rel, "slot": s, "brief": b} for s, b in empty_slots(content)]
+
+    for rel in sorted(old):
+        if rel not in files and (repo_dir / rel).is_file():
+            # the new answers no longer produce it: report it, never delete it, and keep reporting until it is gone
+            report["stale"].append(rel)
+            manifest[rel] = old[rel]
 
     if first_run:
         report["skipped"] = skipped + req_skipped
