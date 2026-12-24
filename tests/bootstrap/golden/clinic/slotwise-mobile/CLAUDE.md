@@ -1,0 +1,41 @@
+# SlotWise
+
+Appointment booking for a chain of 12 small clinics: patients book on a web portal or mobile app, front desk and doctors use a staff dashboard.
+
+<!-- buildstrata:prose product: Two or three short paragraphs from docs/requirements: who uses the product, the main flows, and what is out of scope in this phase. Name the user roles. -->
+<!-- /buildstrata:prose -->
+
+## Stack
+
+The whole project, across its repos (every repo carries this file):
+
+- Architecture: Modular monolith (API) + separate SPA
+- Repos: Multi-repo (FE, BE, mobile, infra)
+- Backend: FastAPI on Python
+- Data: PostgreSQL, SQLAlchemy, cache Redis / Valkey
+- Authentication: AWS Cognito
+- Web: Next.js (React), TypeScript, shadcn/ui + Tailwind
+- Mobile: Flutter, iOS + Android, state with Riverpod
+- Infrastructure: Terraform on AWS, Containers (ECS Fargate / Cloud Run / ACA)
+- Environments: dev + staging + prod
+
+## Commands
+
+- `make setup`: first-time setup of this repo (tools, git hooks, Buildstrata plugins).
+- Every command people need (run, test, lint, build) goes into the `Makefile` and into this list. Claude can only run what is written down.
+
+## How we work
+
+- Features take the full flow in README.md, "How we build a feature". Bug fixes and small changes (one module, under about a day) take the lite track: short brainstorm, short plan, tests, verification.
+- Tests: TDD for core/business logic only. Backend coverage: 85% on business logic.
+- Review: Claude review + 1 human approval.
+- Tracker: GitHub Issues. Put the requirement ID in every issue and PR.
+- When requirements change: stop and ask for a revised estimate before planning the changed work. Log the change in `docs/estimation/changes.md`.
+- `project-profile.yaml` records the answers this repo was generated from. Do not edit the copy here; change the workspace copy and re-run bootstrap.
+
+## Where things live
+
+- `ROADMAP.md`: phases, hours and milestones. `STATE.md`: where we are and the next step.
+- `docs/requirements/`: requirements by status. `docs/adr/`: decisions. `docs/system/`: how the system works now.
+- `docs/superpowers/`: specs, plans, research and verification notes for each feature.
+- `.claude/skills/`: this project's conventions and checklists. Read the one that matches the task before you start.

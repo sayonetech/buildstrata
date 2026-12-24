@@ -1,0 +1,28 @@
+{
+  "files": {
+    "AGENTS.md": "123a4fb3770b621ac9b61693e63fbc8a670c20456af9b10d210fb85c7651a251",
+    "CLAUDE.md": "1df8cccc37b9afab60b0dbf728a26bd0cbbba669b5ae5de132dc8bb1d01aa61a",
+    "CONTRIBUTING.md": "bfa8474f75eff1c4a0a910c99d209b4c4ca383992f342861d013cc311c9ab399",
+    "Makefile": "e6ab7e3bcd33e1ffc689145496fcd153eba86214fa70c5aa546cddf6198b2cf9",
+    "README.md": "7442df164e13a42e3ba73ae4f88de5f09de796aa482bf51e63a6179bbdf33bca",
+    "ROADMAP.md": "b3d08e3ef413f47d24027418bc4a40a8def7e8afec438273ceb9f1c46bcdc7d3",
+    "STATE.md": "64b17610521861ea7fbe4fbd3b722c03e58c419110e1b0cb6d0afe45282ffa95",
+    "docs/adr/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "docs/adr/0001-architecture-style.md": "cbe6c367ab6006b55034bcd7e125221727b3f762ce9e0e029355dc8c26952aa3",
+    "docs/adr/0002-stack.md": "1671496956524d777c52d39a24306eabc9f82dce11909efd7424415912a6c2b4",
+    "docs/adr/0003-database.md": "0b5b0f321f93961e17faa11f972e27668b12de7b65d7e39d309925e9c8d135ea",
+    "docs/adr/0004-authentication.md": "d432e002ae5636c378c4a33e0bd09029b6d73bd4d9285e1965bb90fca88c75f2",
+    "docs/adr/0005-hosting.md": "5816f5efb9c7572efdcc90aeeb2cf05e0df92133dd0274e5e8a316460841b769",
+    "docs/adr/0006-ci-cd.md": "b5631cc2c1e410d716ed04cfb8ec050f20943db2f19c90d219f7f63814f106ad",
+    "docs/estimation/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "docs/requirements/completed/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "docs/requirements/in-progress/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "docs/requirements/todo/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "docs/superpowers/plans/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "docs/superpowers/research/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "docs/superpowers/specs/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "docs/superpowers/verification/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "docs/system/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "project-profile.yaml": "545c8b72ebe1b42a2d66ef87646fc730b64aa8d31584c46fbde2e81bfe1367a5"
+  }
+}

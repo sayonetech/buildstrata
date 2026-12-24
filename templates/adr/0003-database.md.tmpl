@@ -1,0 +1,35 @@
+{{#if I6 = ADRs or I6 = Both}}
+{{#if D3 set}}
+# 0003. Database
+
+- Status: Proposed
+- Date: set when the status becomes Accepted
+
+## Context
+
+<!-- buildstrata:prose context: Why this database: the shape of the data, the load, the compliance and residency needs and the team's skills that point to it, with requirement IDs. Two to five sentences. -->
+<!-- /buildstrata:prose -->
+
+## Decision
+
+- Primary database: {{D3}}
+{{#if D4 set}}
+- Data access: {{D4}}
+{{/if}}
+{{#if D5 set}}
+- Cache: {{D5}}
+{{/if}}
+{{#if D6 set}}
+- Search: {{D6}}
+{{/if}}
+
+## Options considered
+
+- {{D3}} (chosen)
+- Add each other database that was weighed, with one line on why it was not taken.
+
+## Consequences
+
+- Add what becomes easier and what becomes harder.
+{{/if}}
+{{/if}}

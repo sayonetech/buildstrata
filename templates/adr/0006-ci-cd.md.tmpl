@@ -1,0 +1,38 @@
+{{#if I6 = ADRs or I6 = Both}}
+{{#if N1 set}}
+# 0006. CI/CD
+
+- Status: Proposed
+- Date: set when the status becomes Accepted
+
+## Context
+
+<!-- buildstrata:prose context: Why this pipeline and release flow: the git host, the team's habits, the environments and the release rules that point to it, with requirement IDs. Two to five sentences. -->
+<!-- /buildstrata:prose -->
+
+## Decision
+
+- Platform: {{N1}}
+{{#if N2 set}}
+- Checks on every change: {{N2}}
+{{/if}}
+{{#if N4 set}}
+- Deploys: {{N4}}
+{{/if}}
+{{#if N7 set}}
+- Releases: {{N7}}
+{{/if}}
+{{#if N8 set}}
+- Rollback: {{N8}}
+{{/if}}
+
+## Options considered
+
+- {{N1}} (chosen)
+- Add each other platform or flow that was weighed, with one line on why it was not taken.
+
+## Consequences
+
+- Add what becomes easier and what becomes harder.
+{{/if}}
+{{/if}}

@@ -1,0 +1,26 @@
+# Roadmap: {{project.name}}
+
+{{#if R4 set}}
+- Scope of this setup: {{R4}}
+{{/if}}
+{{#if R6 set}}
+- Estimate: {{R6}}
+{{/if}}
+{{#if R7 set}}
+- The estimate lists: {{R7}}
+{{/if}}
+{{#if M1 = Milestones}}
+- Milestones and dates come from the estimate and are kept in this file.
+{{/if}}
+{{#if M1 = Same}}
+- Milestones and dates come from the estimate and are kept in this file{{#if I5 set}} and as milestones in {{I5}}{{/if}}.
+{{/if}}
+
+## Phases
+
+<!-- buildstrata:prose phases: The phases from the estimate, in order: for each, its features (with requirement IDs), hours, milestone and delivery date. Follow the estimate's own structure and copy its numbers; do not recompute them. -->
+<!-- /buildstrata:prose -->
+
+## Changes
+
+A changed requirement needs a revised estimate first (see `CLAUDE.md`). The new estimate replaces the phases above, and the change is logged in `docs/estimation/changes.md`.

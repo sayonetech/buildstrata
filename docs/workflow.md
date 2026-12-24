@@ -49,7 +49,7 @@ Tools for each slot (mock server, client generator, breaking-change check, schem
 ## Generated repo layout
 
 ```
-CLAUDE.md (+ AGENTS.md symlink)
+CLAUDE.md (+ AGENTS.md, a one-line pointer to it)
 .claude/{settings.json (permissions and hooks only), agents/, skills/ (this project's conventions)}
 project-profile.yaml
 docs/superpowers/{specs,plans,research,verification}/

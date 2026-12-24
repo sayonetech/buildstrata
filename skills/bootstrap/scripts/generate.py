@@ -10,7 +10,10 @@ Prints a JSON report; exits 1 with the problems on stderr when the profile is no
 Template layout under `templates/`:
     common/**              into every repo
     kind/<kind>/**         into the repo root, or into `apps/<kind>/` of a `kind: apps` repo (one per part)
-    a file name ending in `.tmpl` loses the suffix; a file that renders empty is skipped.
+    adr/*.md.tmpl          into `docs/adr/` of every repo, only when the workspace has no `docs/adr/*.md` of its own;
+                           when it has, those files are copied once instead (the architect's decisions, not skeletons)
+    a file name ending in `.tmpl` loses the suffix; a template with text that renders empty is skipped;
+    a template that is empty to begin with (a `.gitkeep`) is written as an empty file.
 
 Prose slots: `<!-- buildstrata:prose <slot>: <brief> -->` body `<!-- /buildstrata:prose -->`. Generation writes
 the body empty; Claude fills it later and a re-run keeps the filled body. The manifest hash of a file is the
@@ -168,10 +171,14 @@ def parts_of(repo: dict, profile: dict) -> list[tuple[str, str]]:
     return [(k, f"apps/{k}/") for k in kinds]
 
 
-def plan_repo(repo: dict, profile: dict, templates: Path, profile_text: str) -> tuple[dict, list[str]]:
-    """{relpath: (content, mode)} for one repo and the relpaths that rendered empty. Writes nothing."""
+def plan_repo(repo: dict, profile: dict, templates: Path, profile_text: str, skeletons: bool = True) -> tuple[dict, list[str]]:
+    """{relpath: (content, mode)} for one repo and the relpaths that rendered empty. Writes nothing.
+
+    `skeletons` is False when the workspace brings its own ADRs: the ADR skeletons are then not rendered."""
     sources: dict[str, Path] = {}
     folders = [(templates / "common", "")] + [(templates / "kind" / k, prefix) for k, prefix in parts_of(repo, profile)]
+    if skeletons:
+        folders.append((templates / "adr", "docs/adr/"))
     for base, prefix in folders:
         if not base.is_dir():
             continue
@@ -188,7 +195,7 @@ def plan_repo(repo: dict, profile: dict, templates: Path, profile_text: str) -> 
         name = f.relative_to(templates).as_posix()
         out = render(text, profile, name=name)
         check_slots(out, name)
-        if not out.strip():
+        if not out.strip() and text.strip():  # an empty template (`.gitkeep`) is meant to be an empty file
             skipped.append(rel)
         else:
             files[rel] = (normalize(out), stat.S_IMODE(f.stat().st_mode))
@@ -234,6 +241,20 @@ def requirement_files(requirements: Path) -> tuple[list[tuple[str, Path]], list[
                 found.append((rel, src))
             else:
                 skipped.append(rel)
+    return found, skipped
+
+
+def adr_files(adr_dir: Path) -> tuple[list[tuple[str, Path]], list[str]]:
+    """(relpath in the repo, source) for each regular `*.md` directly in the workspace's docs/adr, and the links skipped."""
+    found, skipped = [], []
+    if not adr_dir.is_dir():
+        return found, skipped
+    for src in sorted(adr_dir.glob("*.md")):
+        rel = "docs/adr/" + src.name
+        if src.is_file() and not src.is_symlink():
+            found.append((rel, src))
+        else:
+            skipped.append(rel)
     return found, skipped
 
 
@@ -364,17 +385,23 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
     profile_text = _read(profile_path)
     workspace = profile_path.resolve().parent
     requirements = workspace / "docs" / "requirements"
+    adr_dir = workspace / "docs" / "adr"
     ws_problems = [
-        f"{d}: is a symlink; the workspace requirements must be real folders" for d in (workspace / "docs", requirements) if d.is_symlink()
+        f"{d}: is a symlink; the workspace requirements and ADRs must be real folders"
+        for d in (workspace / "docs", requirements, adr_dir)
+        if d.is_symlink()
     ]
-    if requirements.exists() and requirements.resolve() != requirements:
-        ws_problems.append(f"{requirements}: resolves elsewhere ({requirements.resolve()}); refusing to copy it")
+    for d in (requirements, adr_dir):
+        if d.exists() and d.resolve() != d:
+            ws_problems.append(f"{d}: resolves elsewhere ({d.resolve()}); refusing to copy it")
     if ws_problems:
         raise GenerateError(ws_problems)
+    adrs, adr_skipped = adr_files(adr_dir)
     # Render everything first, so a bad template stops the run before any repo is touched.
-    plans = [(repo, *plan_repo(repo, profile, templates, profile_text)) for repo in profile["repos"]]
+    plans = [(repo, *plan_repo(repo, profile, templates, profile_text, skeletons=not adrs)) for repo in profile["repos"]]
 
     req_files, req_skipped = requirement_files(requirements)
+    req_files, req_skipped = req_files + adrs, req_skipped + adr_skipped  # the workspace ADRs are copied once, like requirements
     problems = []
     for repo, files, _ in plans:
         problems += preflight(out, out / repo["path"], sorted(files) + [r for r, _ in req_files])

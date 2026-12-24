@@ -1,0 +1,36 @@
+# Contributing to {{project.name}}
+
+## Set up
+
+Run `make setup` once after cloning. It installs the project's tools and git hooks and the Claude Code plugins the workflow uses.
+
+## Before you start
+
+{{#if I5 set}}
+- Work comes from {{I5}}. Pick an issue, or ask for one to be created; the requirement ID goes in the issue and in the PR.
+{{/if}}
+- Read `CLAUDE.md` (the rules for this repo) and `STATE.md` (where the project is).
+- Features follow the flow in `README.md`, "How we build a feature".
+
+## Making a change
+
+{{#if I1 set}}
+- Branching: {{I1}}.
+{{/if}}
+{{#if I2 set}}
+- Commit messages: {{I2}}.
+{{/if}}
+{{#if H2 set}}
+- Tests: {{H2}}.
+{{/if}}
+- Keep each PR to one change that can be reviewed in one sitting.
+
+## Review
+
+{{#if H8 set}}
+- {{H8}}.
+{{/if}}
+{{#if H9 set}}
+- The PR description has: {{H9}}.
+{{/if}}
+- Fix every review finding or say why not, then ask for a re-review.

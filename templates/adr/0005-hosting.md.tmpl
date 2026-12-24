@@ -1,0 +1,38 @@
+{{#if I6 = ADRs or I6 = Both}}
+{{#if F2 set}}
+# 0005. Hosting
+
+- Status: Proposed
+- Date: set when the status becomes Accepted
+
+## Context
+
+<!-- buildstrata:prose context: Why this cloud and this way of running the code: data residency, load, cost, the team's skills and the client's accounts that point to it, with requirement IDs. Two to five sentences. -->
+<!-- /buildstrata:prose -->
+
+## Decision
+
+- Cloud: {{F2}}
+{{#if F3 set}}
+- Compute: {{F3}}
+{{/if}}
+{{#if F1 set}}
+- Infrastructure as code: {{F1}}
+{{/if}}
+{{#if F4 set}}
+- Environments: {{F4}}
+{{/if}}
+{{#if F9 set}}
+- Data residency: {{F9}}
+{{/if}}
+
+## Options considered
+
+- {{F2}} (chosen)
+- Add each other hosting option that was weighed, with one line on why it was not taken.
+
+## Consequences
+
+- Add what becomes easier and what becomes harder.
+{{/if}}
+{{/if}}

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -399,6 +400,139 @@ class GenerateTest(unittest.TestCase):
         self.assertTrue((out / "slotwise-api" / ".git").is_dir())
         self.assertTrue((out / "slotwise-api/docs/requirements/source/clinic-prd.md").is_file())
         self.assertTrue((out / ".gitignore").is_file())
+
+
+GOLDEN = Path(__file__).resolve().parent / "golden" / "clinic"
+REPOS = ["slotwise-api", "slotwise-web", "slotwise-mobile", "slotwise-infra"]
+ADR_SKELETONS = [
+    "docs/adr/0001-architecture-style.md",
+    "docs/adr/0002-stack.md",
+    "docs/adr/0003-database.md",
+    "docs/adr/0004-authentication.md",
+    "docs/adr/0005-hosting.md",
+    "docs/adr/0006-ci-cd.md",
+]
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class RealTemplatesTest(unittest.TestCase):
+    """The shipped templates/ rendered for the clinic fixture profile."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws = Path(self._tmp.name) / "ws"
+        (self.ws / "docs" / "requirements" / "source").mkdir(parents=True)
+        shutil.copy(FIXTURES / "clinic-prd.md", self.ws / "docs" / "requirements" / "source" / "clinic-prd.md")
+        self.profile = self.ws / "project-profile.yaml"
+        shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+
+    def run_gen(self):
+        return generate.generate(self.profile, self.ws, ROOT)
+
+    def edit(self, fn):
+        data = yaml.safe_load(self.profile.read_text())
+        fn(data)
+        self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+
+    def test_golden_tree_matches(self):
+        self.run_gen()
+        if os.environ.get("UPDATE_GOLDEN"):
+            shutil.rmtree(GOLDEN, ignore_errors=True)
+            for name in REPOS:
+                for rel, data in tree(self.ws / name).items():
+                    (GOLDEN / name / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (GOLDEN / name / rel).write_bytes(data)
+        self.assertEqual(sorted(p.name for p in GOLDEN.iterdir()), sorted(REPOS))
+        for name in REPOS:
+            got, want = tree(self.ws / name), tree(GOLDEN / name)
+            self.assertEqual(sorted(got), sorted(want), name)
+            for rel in want:
+                with self.subTest(repo=name, file=rel):
+                    self.assertEqual(got[rel].decode(), want[rel].decode())
+                    # nothing machine-specific may leak into a generated file
+                    self.assertNotIn(self._tmp.name, got[rel].decode())
+
+    def test_adr_skeletons_rendered_when_workspace_has_none(self):
+        self.run_gen()
+        for name in REPOS:
+            adrs = sorted(p.relative_to(self.ws / name).as_posix() for p in (self.ws / name / "docs/adr").glob("*.md"))
+            self.assertEqual(adrs, ADR_SKELETONS, name)
+        text = (self.ws / "slotwise-api" / ADR_SKELETONS[0]).read_text()
+        self.assertIn("Status: Proposed", text)
+        self.assertIn("<!-- buildstrata:prose context:", text)
+
+    def test_workspace_adrs_copied_instead_of_skeletons(self):
+        adr = self.ws / "docs" / "adr"
+        adr.mkdir(parents=True)
+        (adr / "0001-use-modular-monolith.md").write_text("# 1. Use a modular monolith\n")
+        report = self.run_gen()
+        for name in REPOS:
+            found = sorted(p.name for p in (self.ws / name / "docs/adr").glob("*.md"))
+            self.assertEqual(found, ["0001-use-modular-monolith.md"], name)
+        self.assertEqual((self.ws / "slotwise-api/docs/adr/0001-use-modular-monolith.md").read_text(), "# 1. Use a modular monolith\n")
+        self.assertIn("docs/adr/0001-use-modular-monolith.md", report["repos"][0]["written"])
+        self.assertFalse(any("docs/adr/0002" in r for r in report["repos"][0]["written"]))
+
+    def test_workspace_adr_symlink_is_refused(self):
+        outside = Path(self._tmp.name) / "outside"
+        outside.mkdir()
+        (outside / "0001-x.md").write_text("secret\n")
+        (self.ws / "docs" / "adr").symlink_to(outside, target_is_directory=True)
+        with self.assertRaises(generate.GenerateError):
+            self.run_gen()
+        self.assertFalse((self.ws / "slotwise-api").exists())
+
+    def test_workspace_adrs_are_not_overwritten_on_rerun(self):
+        adr = self.ws / "docs" / "adr"
+        adr.mkdir(parents=True)
+        (adr / "0001-x.md").write_text("one\n")
+        self.run_gen()
+        (self.ws / "slotwise-api/docs/adr/0001-x.md").write_text("edited\n")
+        self.run_gen()
+        self.assertEqual((self.ws / "slotwise-api/docs/adr/0001-x.md").read_text(), "edited\n")
+
+    def test_k1_documents_only_when_chosen(self):
+        self.run_gen()
+        self.assertFalse((self.ws / "slotwise-api" / "GLOSSARY.md").exists())
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.edit(lambda d: d["answers"].update(K1={"value": ["Glossary (GLOSSARY.md)", "CHANGELOG"], "source": "user"}))
+        self.run_gen()
+        self.assertTrue((self.ws / "slotwise-api" / "GLOSSARY.md").is_file())
+        self.assertTrue((self.ws / "slotwise-api" / "CHANGELOG.md").is_file())
+        self.assertFalse((self.ws / "slotwise-api" / "docs" / "release-notes.md").exists())
+
+    def test_non_v1_ci_and_hook_choices_get_a_todo_note(self):
+        self.run_gen()
+        self.assertNotIn("TODO", (self.ws / "slotwise-api" / "README.md").read_text())
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.edit(lambda d: d["answers"]["N1"].update(value="GitLab CI"))
+        self.edit(lambda d: d["answers"]["I9"].update(value="Husky + lint-staged"))
+        self.run_gen()
+        readme = (self.ws / "slotwise-api" / "README.md").read_text()
+        self.assertIn("TODO: CI for GitLab CI", readme)
+        self.assertIn("TODO: git hooks for Husky + lint-staged", readme)
+        self.assertNotIn("lefthook install", (self.ws / "slotwise-api" / "Makefile").read_text())
+
+    def test_thin_and_full_claude_md(self):
+        self.run_gen()
+        thin = (self.ws / "slotwise-api" / "CLAUDE.md").read_text()
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.edit(lambda d: d["answers"]["J7"].update(value="Full detailed guide"))
+        self.run_gen()
+        full = (self.ws / "slotwise-api" / "CLAUDE.md").read_text()
+        self.assertLess(len(thin.splitlines()), len(full.splitlines()))
+        self.assertLess(len(full.splitlines()), 200)  # Anthropic's memory guidance: under about 200 lines
+
+    def test_empty_template_file_is_written_empty(self):
+        tpl = Path(self._tmp.name) / "tpl"
+        (tpl / "common" / "docs" / "adr").mkdir(parents=True)
+        (tpl / "common" / "docs" / "adr" / ".gitkeep").write_text("")
+        (tpl / "common" / "note.md.tmpl").write_text("{{#if A5 = Nope}}x{{/if}}\n")
+        report = generate.generate(self.profile, self.ws, ROOT, tpl)
+        self.assertEqual((self.ws / "slotwise-api" / "docs/adr/.gitkeep").read_bytes(), b"")
+        self.assertIn("docs/adr/.gitkeep", report["repos"][0]["written"])
+        self.assertFalse((self.ws / "slotwise-api" / "note.md").exists())  # rendered empty: skipped, as before
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
