@@ -1,6 +1,6 @@
 # 9. Stack packs are a pinned `pack.yaml` per stack; generators run only after the person agrees
 
-Status: Accepted
+Status: Accepted (decided by the maintainer on 2026-12-25; scope from the requirements, 24 December)
 
 ## Context
 Bootstrap generates our layer in each repo: CLAUDE.md, docs, ADRs, hooks, CI and the rest. It does not start the application itself. Several generated files are waiting for one stack's values:
@@ -23,7 +23,9 @@ Scope was decided earlier: in v1, every backend in the pool (Django, FastAPI, Ne
     - `none`.
   - `commands`: install, dev, build, test, lint, format, typecheck and migrate, each as argv.
   - `health`: path and port.
-- **Template files.** A Dockerfile, plus the health route and first test where the generator has none, plus `conventions.md` for the project's conventions skill.
+- **Template files**, in `stack-packs/<stack>/files/`: a Dockerfile, plus the health route and first test where the generator has none, plus `conventions.md` for the project's conventions skill.
+- **CI.** A pack has no CI file of its own. The shared `.github/workflows/ci.yml` template is filled from the pack's `commands` (lint, typecheck, test, build); a stack with no pack keeps the "set this up" steps.
+- **Go.** The Go pack serves D2 "Gin / Echo / chi" and starts with the standard library's `net/http` router (Go 1.22+). The repo README says so; adding one of those routers is the team's first choice to make, recorded as an ADR.
 - **Our layer wins.** A pack always passes the generator's flags that turn off files our layer already writes. Examples: Rails `--skip-ci --skip-docker --skip-kamal`; Nest `--skip-skills --no-observe`; Next `--no-agent-feedback`. A repo never ends up with two CI workflows or two sets of agent rules.
 - **Ask first.** Running a generator runs third-party code from the network. Before running any, bootstrap shows the exact commands and asks once. If the person says no, or the toolchain is missing, the repo still gets the pack's commands in hooks, CI and the Makefile, plus a "start the app by hand" note. Generating never installs packages; installing is a separate, visible step.
 - **How each stack starts.**
@@ -47,8 +49,9 @@ Scope was decided earlier: in v1, every backend in the pool (Django, FastAPI, Ne
 - **Hand-written starters for every stack.** Rejected: they drift from upstream and copy what official generators already do.
 
 ## Consequences
-- Pinned generator versions go stale quickly; two were released in the last six weeks. Each pack gets a CI smoke test that generates, installs, runs the first test and calls the health route. It needs the network, so it runs on a schedule and when the pack changes, not on every PR. Who bumps the versions stays open (roadmap, open question 4).
+- Pinned generator versions go stale quickly; two were released in the last six weeks. Each pack gets a CI smoke test that generates, installs, runs the first test and calls the health route. It needs the network, so it runs on a schedule and when the pack changes, not on every PR. Who bumps the generator pins stays open (roadmap, open question 4, now extended to cover them).
+- Not yet confirmed, and what the first pack PR must prove by running each generator: that prompts stay off inside Claude Code's terminal; whether `fastapi-new` and `create-next-app` work offline (if not, "no network" falls back to "start by hand"); and, for Rails (batch 2), the `rails _<version>_ new` pinning syntax and what `--api` generates for tests.
 - No generator states a licence for the code it writes. Where a generator writes a licence field (Nest writes `UNLICENSED`), the pack sets it from the project's ownership answer (A13).
 - The generated `commands.sh`, `lefthook.yml`, CI and README stop printing "set this up" for stacks with a pack.
-- The golden test project (FastAPI and Next.js) is covered by the first PR.
+- The first PR covers the golden test project's API and web repos (FastAPI, Next.js). Its mobile (Flutter) and infrastructure (Terraform) repos stay without a pack until the mobile and infrastructure build step.
 - Mobile starters (Flutter, React Native) are a later build step and are not covered here.
