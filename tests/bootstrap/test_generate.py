@@ -76,7 +76,7 @@ class GenerateTest(unittest.TestCase):
         self.assertEqual([p.name for p in self.ws.iterdir() if p.is_dir()], ["docs"])
 
     def test_refuses_repo_path_outside_out(self):
-        for bad in ("../x", "/abs/x", ".git", "a/.git/b", "a/../../x"):
+        for bad in ("../x", "/abs/x", ".git", "a/.git/b", "a/../../x", ".GIT", "a/.Git/b", ".git.", ".git ", "git~1", "a/GIT~1"):
             with self.subTest(path=bad):
                 self.edit(lambda d, bad=bad: d["repos"][0].update(path=bad))
                 with self.assertRaises(generate.GenerateError) as cm:
@@ -158,11 +158,8 @@ class GenerateTest(unittest.TestCase):
     def test_apps_repo_leaves_out_parts_the_gates_close(self):
         self.edit(lambda d: d.update(repos=[{"name": "slotwise", "kind": "apps", "stack": "FastAPI", "path": "slotwise"}]))
         self.edit(lambda d: d["answers"]["E1"].update(value="No"))
-        self.edit(lambda d: [d["answers"].pop(k, None) for k in ("E2",)])
-        try:
-            self.run_gen()
-        except generate.GenerateError:
-            self.skipTest("fixture has questions that depend on E1")
+        self.edit(lambda d: d["answers"].pop("E2", None))
+        self.run_gen()
         self.assertFalse((self.ws / "slotwise/apps/mobile").exists())
         self.assertTrue((self.ws / "slotwise/apps/web").is_dir())
 
@@ -192,12 +189,13 @@ class GenerateTest(unittest.TestCase):
             ],
         )
         self.assertEqual(len(report["prose"]), 4)  # one per repo
-        self.assertIn(SLOT_OPEN + SLOT_CLOSE, self.readme().read_text())  # body written empty
+        self.assertIn(SLOT_OPEN + "\n" + SLOT_CLOSE, self.readme().read_text())  # body written empty
 
     def test_normalize_empties_every_prose_body(self):
         text = f"a\n{SLOT_OPEN}\nfilled\n{SLOT_CLOSE}\nb\n<!-- buildstrata:prose two: x -->y<!-- /buildstrata:prose -->\n"
         self.assertEqual(
-            generate.normalize(text), f"a\n{SLOT_OPEN}{SLOT_CLOSE}\nb\n<!-- buildstrata:prose two: x --><!-- /buildstrata:prose -->\n"
+            generate.normalize(text),
+            f"a\n{SLOT_OPEN}\n{SLOT_CLOSE}\nb\n<!-- buildstrata:prose two: x -->\n<!-- /buildstrata:prose -->\n",
         )
         self.assertEqual(generate.digest(text), generate.digest(generate.normalize(text)))
 
@@ -211,7 +209,8 @@ class GenerateTest(unittest.TestCase):
 
     def test_rerun_keeps_filled_prose(self):
         self.run_gen()
-        text = self.readme().read_text().replace(SLOT_OPEN + SLOT_CLOSE, SLOT_OPEN + "\nSlotWise books clinic visits.\n" + SLOT_CLOSE)
+        filled = SLOT_OPEN + "\nSlotWise books clinic visits.\n" + SLOT_CLOSE
+        text = self.readme().read_text().replace(SLOT_OPEN + "\n" + SLOT_CLOSE, filled)
         self.readme().write_text(text)
         report = self.run_gen()
         self.assertEqual(self.readme().read_text(), text)
@@ -267,12 +266,89 @@ class GenerateTest(unittest.TestCase):
         self.repo().mkdir()
         subprocess.run(["git", "init", "-q", str(self.repo())], check=True)
         (self.repo() / "wip.txt").write_text("uncommitted")
+        (self.repo() / ".git" / "sentinel").write_text("keep")
         report = self.run_gen()
         self.assertTrue(report["repos"][0]["existed"])
         self.assertFalse(report["repos"][1]["existed"])
         status = subprocess.run(["git", "-C", str(self.repo()), "status", "--porcelain"], capture_output=True, text=True).stdout
         self.assertIn("wip.txt", status)
         self.assertEqual((self.repo() / "wip.txt").read_text(), "uncommitted")
+        self.assertEqual((self.repo() / ".git" / "sentinel").read_text(), "keep")  # git init did not run again
+
+    def test_rerun_touches_only_the_edited_file(self):
+        self.run_gen()
+        text = self.readme().read_text().replace(SLOT_OPEN + "\n" + SLOT_CLOSE, SLOT_OPEN + "\nFilled.\n" + SLOT_CLOSE)
+        self.readme().write_text(text)
+        (self.repo() / "Makefile").write_text("mine\n")
+        before = tree(self.ws)
+        self.run_gen()
+        after = tree(self.ws)
+        self.assertEqual(after.pop("slotwise-api/Makefile.buildstrata-new").decode(), "backend: FastAPI\n")
+        self.assertEqual(after, before)
+
+    def test_refuses_symlinked_destination(self):
+        outside = Path(self._tmp.name) / "outside.txt"
+        outside.write_text("secret")
+        self.repo().mkdir()
+        (self.repo() / "README.md").symlink_to(outside)
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertIn("symlink", str(cm.exception))
+        self.assertEqual(outside.read_text(), "secret")
+        self.assertFalse((self.repo() / "Makefile").exists())  # nothing written anywhere
+        self.assertFalse((self.ws / "slotwise-web").exists())
+
+    def test_refuses_symlinked_repo_folder(self):
+        elsewhere = Path(self._tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        (self.ws / "slotwise-api").symlink_to(elsewhere)
+        with self.assertRaises(generate.GenerateError):
+            self.run_gen()
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_refuses_symlinked_subfolder(self):
+        elsewhere = Path(self._tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        self.repo().mkdir()
+        (self.repo() / ".buildstrata").symlink_to(elsewhere)
+        with self.assertRaises(generate.GenerateError):
+            self.run_gen()
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_requirements_symlinks_are_skipped_and_reported(self):
+        secret = Path(self._tmp.name) / "secret.txt"
+        secret.write_text("secret")
+        (self.ws / "docs/requirements/source/link.txt").symlink_to(secret)
+        report = self.run_gen()
+        self.assertFalse((self.repo() / "docs/requirements/source/link.txt").exists())
+        self.assertIn("docs/requirements/source/link.txt", report["repos"][0]["skipped"])
+        self.assertTrue((self.repo() / "docs/requirements/source/clinic-prd.md").is_file())
+
+    def test_bad_manifest_and_non_utf8_file_are_problems_before_writing(self):
+        self.run_gen()
+        (self.repo() / ".buildstrata/manifest.json").write_text("{nope")
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertIn("manifest.json", str(cm.exception))
+        (self.repo() / ".buildstrata/manifest.json").write_text('{"files": {}}')
+        (self.repo() / "Makefile").write_bytes(b"\xff\xfe")
+        before = tree(self.ws)
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen()
+        self.assertIn("Makefile", str(cm.exception))
+        self.assertEqual(tree(self.ws), before)
+
+    def test_slot_without_closer_is_an_error_naming_file_and_slot(self):
+        bad = Path(self._tmp.name) / "bad-templates"
+        (bad / "common").mkdir(parents=True)
+        (bad / "common" / "x.md").write_text(
+            "<!-- buildstrata:prose one: a -->\ntext\n<!-- buildstrata:prose two: b -->\n<!-- /buildstrata:prose -->\n"
+        )
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.run_gen(templates=bad)
+        self.assertIn("x.md", str(cm.exception))
+        self.assertIn("'one'", str(cm.exception))
+        self.assertFalse(self.repo().exists())
 
     def test_workspace_gitignore_lists_repo_paths(self):
         self.run_gen()
@@ -319,6 +395,14 @@ class CliTest(unittest.TestCase):
         report = json.loads(p.stdout)
         self.assertEqual(set(report), {"repos", "prose"})
         self.assertEqual(set(report["repos"][0]), {"name", "path", "existed", "written", "kept", "new", "skipped"})
+
+    def test_bad_manifest_exits_1_with_message(self):
+        self.assertEqual(self.run_cli().returncode, 0)
+        (self.ws / "slotwise-api/.buildstrata/manifest.json").write_text("{nope")
+        p = self.run_cli()
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("manifest.json", p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
 
     def test_exits_1_with_problems_on_stderr(self):
         text = self.profile.read_text().replace("status: approved", "status: draft")

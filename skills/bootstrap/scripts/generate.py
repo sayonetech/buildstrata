@@ -50,6 +50,10 @@ PROSE = re.compile(
     r"(?P<close><!-- /buildstrata:prose -->)",
     re.DOTALL,
 )
+OPEN = re.compile(r"<!-- buildstrata:prose (?P<slot>[^\s:]+): [^\n]*? -->")
+CLOSE = "<!-- /buildstrata:prose -->"
+EMPTY_BODY = "\n"  # an emptied slot is `<opener>\n<closer>`
+UNSAFE_PARTS = {".git", "git~1"}  # `git~1` is the NTFS short name of `.git`
 
 
 class GenerateError(ValueError):
@@ -61,8 +65,17 @@ class GenerateError(ValueError):
 
 
 def normalize(text: str) -> str:
-    """The text with every prose body emptied."""
-    return PROSE.sub(lambda m: m.group("open") + m.group("close"), text)
+    """The text with every prose body emptied to one newline: `<opener>\\n<closer>`."""
+    return PROSE.sub(lambda m: m.group("open") + EMPTY_BODY + m.group("close"), text)
+
+
+def check_slots(text: str, name: str) -> None:
+    """Every prose opener needs its closer before the next opener."""
+    openers = list(OPEN.finditer(text))
+    for i, o in enumerate(openers):
+        end = openers[i + 1].start() if i + 1 < len(openers) else len(text)
+        if CLOSE not in text[o.end() : end]:
+            raise GenerateError(f"{name}: prose slot {o.group('slot')!r} has no closing {CLOSE}")
 
 
 def digest(text: str) -> str:
@@ -99,11 +112,13 @@ def repo_path_problems(repos) -> list[str]:
             problems.append(f"{label}: path is missing")
             continue
         norm = PurePosixPath(os.path.normpath(path.replace("\\", "/")))
-        if path.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", path) or ".." in norm.parts or ".git" in norm.parts:
+        unsafe = any(part.rstrip(" .").casefold() in UNSAFE_PARTS for part in norm.parts)
+        if path.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", path) or ".." in norm.parts or unsafe:
             problems.append(f"{label}: path {path!r} is outside the output folder (absolute, `..` or `.git`)")
         elif str(norm) == ".":
             problems.append(f"{label}: path {path!r} is the output folder itself")
         else:
+            repo["path"] = str(norm)  # from here on only the normalised, validated path is used
             seen.append((label, norm))
     for i, (a_label, a) in enumerate(seen):
         for b_label, b in seen[i + 1 :]:
@@ -169,7 +184,9 @@ def plan_repo(repo: dict, profile: dict, templates: Path, profile_text: str) -> 
             text = f.read_text(encoding="utf-8")
         except UnicodeDecodeError as e:
             raise GenerateError(f"{f}: templates must be UTF-8 text ({e})") from e
-        out = render(text, profile, name=f.relative_to(templates).as_posix())
+        name = f.relative_to(templates).as_posix()
+        out = render(text, profile, name=name)
+        check_slots(out, name)
         if not out.strip():
             skipped.append(rel)
         else:
@@ -185,10 +202,73 @@ def _read(path: Path) -> str:
     return path.read_bytes().decode("utf-8")
 
 
-def _write(path: Path, text: str, mode: int) -> None:
+def _write(path: Path, data, mode: int) -> None:
+    """Write beside the target and `os.replace`, never through a symlink."""
+    if path.is_symlink():
+        raise GenerateError(f"{path}: is a symlink; refusing to write through it")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(text.encode("utf-8"))
-    os.chmod(path, mode)
+    tmp = path.with_name(path.name + ".buildstrata-tmp")
+    tmp.write_bytes(data.encode("utf-8") if isinstance(data, str) else data)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def requirement_files(requirements: Path) -> tuple[list[tuple[str, Path]], list[str]]:
+    """(relpath in the repo, source) for each regular file under requirements, and the files skipped."""
+    found, skipped = [], []
+    if not requirements.is_dir():
+        return found, skipped
+    base = requirements.resolve()
+    for src in sorted(requirements.rglob("*")):
+        rel = "docs/requirements/" + src.relative_to(requirements).as_posix()
+        if src.is_symlink():
+            skipped.append(rel)
+        elif src.is_file():
+            if base in src.resolve().parents:
+                found.append((rel, src))
+            else:
+                skipped.append(rel)
+    return found, skipped
+
+
+def preflight(out: Path, repo_dir: Path, rels: list[str]) -> list[str]:
+    """Problems that would stop or misdirect a write into this repo, found before anything is written."""
+    problems = []
+    cur = out
+    for part in repo_dir.relative_to(out).parts:
+        cur = cur / part
+        if cur.is_symlink():
+            return [f"{cur}: is a symlink; repos must be real folders inside the output folder"]
+    if out.resolve() not in repo_dir.resolve().parents:
+        return [f"{repo_dir}: resolves outside the output folder"]
+    for rel in [*rels, MANIFEST]:
+        for suffix in ("", ".buildstrata-new"):
+            cur = repo_dir
+            parts = (rel + suffix).split("/")
+            for i, part in enumerate(parts):
+                cur = cur / part
+                if cur.is_symlink():
+                    problems.append(f"{cur}: is a symlink; refusing to write through it")
+                    break
+                if i < len(parts) - 1 and cur.exists() and not cur.is_dir():
+                    problems.append(f"{cur}: is a file where a folder is needed")
+                    break
+        dest = repo_dir / rel
+        if dest.is_file() and not dest.is_symlink():
+            try:
+                _read(dest)
+            except UnicodeDecodeError:
+                problems.append(f"{dest}: is not UTF-8 text; fix or remove it, then re-run")
+    manifest = repo_dir / MANIFEST
+    if manifest.is_symlink():
+        problems.append(f"{manifest}: is a symlink; refusing to write through it")
+    elif manifest.is_file():
+        try:
+            if not isinstance(json.loads(_read(manifest)).get("files"), dict):
+                raise ValueError("no `files` mapping")
+        except (ValueError, AttributeError) as e:
+            problems.append(f"{manifest}: is not a valid manifest ({e}); fix or remove it, then re-run")
+    return problems
 
 
 def git_init(repo_dir: Path) -> None:
@@ -200,7 +280,7 @@ def git_init(repo_dir: Path) -> None:
         raise GenerateError(f"git init failed in {repo_dir}: {e.stderr.strip()}") from e
 
 
-def write_repo(repo: dict, repo_dir: Path, files: dict, skipped: list[str], requirements: Path) -> tuple[dict, list]:
+def write_repo(repo: dict, repo_dir: Path, files: dict, skipped: list[str], req_files: list, req_skipped: list) -> tuple[dict, list]:
     existed = (repo_dir / ".git").exists()
     repo_dir.mkdir(parents=True, exist_ok=True)
     if not existed:
@@ -208,8 +288,16 @@ def write_repo(repo: dict, repo_dir: Path, files: dict, skipped: list[str], requ
 
     manifest_path = repo_dir / MANIFEST
     first_run = not manifest_path.exists()
-    old = json.loads(_read(manifest_path)).get("files", {}) if not first_run else {}
-    report = {"name": repo["name"], "path": repo["path"], "existed": existed, "written": [], "kept": [], "new": [], "skipped": skipped}
+    old = json.loads(_read(manifest_path))["files"] if not first_run else {}
+    report = {
+        "name": repo["name"],
+        "path": repo["path"],
+        "existed": existed,
+        "written": [],
+        "kept": [],
+        "new": [],
+        "skipped": list(skipped),
+    }
     prose, manifest = [], {}
 
     for rel in sorted(files):
@@ -234,16 +322,14 @@ def write_repo(repo: dict, repo_dir: Path, files: dict, skipped: list[str], requ
         report["written"].append(rel)
         prose += [{"repo": repo["name"], "file": rel, "slot": s, "brief": b} for s, b in empty_slots(content)]
 
-    if first_run and requirements.is_dir():
-        for src in sorted(p for p in requirements.rglob("*") if p.is_file()):
-            rel = "docs/requirements/" + src.relative_to(requirements).as_posix()
+    if first_run:
+        report["skipped"] = skipped + req_skipped
+        for rel, src in req_files:
             if not (repo_dir / rel).exists():
-                (repo_dir / rel).parent.mkdir(parents=True, exist_ok=True)
-                (repo_dir / rel).write_bytes(src.read_bytes())
+                _write(repo_dir / rel, src.read_bytes(), 0o644)
                 report["written"].append(rel)
 
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    manifest_path.write_bytes((json.dumps({"files": manifest}, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+    _write(manifest_path, json.dumps({"files": manifest}, indent=2, sort_keys=True) + "\n", 0o644)
     return report, prose
 
 
@@ -253,12 +339,12 @@ def update_gitignore(out: Path, repos: list[dict]) -> None:
     have = {line.strip() for line in existing.splitlines()}
     missing = []
     for repo in repos:
-        line = "/" + PurePosixPath(os.path.normpath(repo["path"].replace("\\", "/"))).as_posix() + "/"
+        line = "/" + repo["path"] + "/"
         if line not in have and line not in missing:
             missing.append(line)
     if missing:
         sep = "" if not existing or existing.endswith("\n") else "\n"
-        path.write_bytes((existing + sep + "\n".join(missing) + "\n").encode("utf-8"))
+        _write(path, existing + sep + "\n".join(missing) + "\n", 0o644)
 
 
 def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
@@ -274,11 +360,26 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
     # Render everything first, so a bad template stops the run before any repo is touched.
     plans = [(repo, *plan_repo(repo, profile, templates, profile_text)) for repo in profile["repos"]]
 
+    req_files, req_skipped = requirement_files(requirements)
+    problems = []
+    for repo, files, _ in plans:
+        problems += preflight(out, out / repo["path"], sorted(files) + [r for r, _ in req_files])
+    gi = out / ".gitignore"
+    if gi.is_symlink():
+        problems.append(f"{gi}: is a symlink; refusing to write through it")
+    elif gi.is_file():
+        try:
+            _read(gi)
+        except UnicodeDecodeError:
+            problems.append(f"{gi}: is not UTF-8 text")
+    if problems:
+        raise GenerateError(problems)
+
     out.mkdir(parents=True, exist_ok=True)
     update_gitignore(out, profile["repos"])
     report = {"repos": [], "prose": []}
     for repo, files, skipped in plans:
-        repo_report, prose = write_repo(repo, out / repo["path"], files, skipped, requirements)
+        repo_report, prose = write_repo(repo, out / repo["path"], files, skipped, req_files, req_skipped)
         report["repos"].append(repo_report)
         report["prose"] += prose
     return report
@@ -296,7 +397,7 @@ def main(argv=None) -> int:
         for p in e.problems:
             print(p, file=sys.stderr)
         return 1
-    except (RenderError, yaml.YAMLError, OSError) as e:
+    except (RenderError, yaml.YAMLError, OSError, ValueError) as e:
         print(str(e), file=sys.stderr)
         return 1
     print(json.dumps(report, ensure_ascii=False, indent=2))
