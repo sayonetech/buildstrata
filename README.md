@@ -11,11 +11,11 @@ Start every new project the same way, in about an hour instead of days.
 
 </div>
 
-Buildstrata is a plugin for [Claude Code](https://code.claude.com). You give it your requirements and your estimate. It asks the technical questions they leave open, proposes an architecture, and generates your repositories with everything set up: the Claude Code configuration, CI, Docker, docs, decision records and a roadmap. After that, every feature follows the same spec-driven workflow.
+Buildstrata is a plugin for [Claude Code](https://code.claude.com). You give it your requirements and your estimate. It asks the technical questions they leave open, proposes an architecture, and generates your repositories with everything set up: the Claude Code configuration, CI, docs, decision records and a roadmap. The app code skeleton for each stack (and Docker) comes with the stack packs, which are next. After that, every feature follows the same spec-driven workflow.
 
 It works with Claude Code today. Support for other coding agents is planned after v1 ([roadmap](docs/roadmap.md#platforms)).
 
-> **Early development.** Version 0.x. The architecture assistant works today; machine setup, the full questionnaire and the generator are being built. See the [roadmap](docs/roadmap.md).
+> **Early development.** Version 0.x. The architecture assistant, machine setup and bootstrap (the full questionnaire and the repo generator) are built; the stack packs, which add each stack's app skeleton, come next. See the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -71,7 +71,7 @@ Local git repositories, one per part of the project (backend, web, mobile, infra
 
 ### Re-running or updating a project
 
-Change the answers in the workspace `project-profile.yaml` and run bootstrap again. Files you have not touched are rendered again. A file you changed is left alone, and the new version is written beside it as `<file>.buildstrata-new` for you to merge. Requirements files and workspace ADRs are copied once, so a new requirements document or ADR needs a manual copy into each repo. Files that your new answers no longer produce (for example `renovate.json` after you switch to Dependabot) stay on disk and are listed as stale in the report; delete them by hand.
+Set `status: draft` in the workspace `project-profile.yaml`, run `/buildstrata:bootstrap` again, change the answers there, and approve again; bootstrap then updates the repos. Files you have not touched are rendered again. A file you changed is left alone, and the new version is written beside it as `<file>.buildstrata-new` for you to merge. Requirements files and workspace ADRs are copied once, so a new requirements document or ADR needs a manual copy into each repo. Files that your new answers no longer produce (for example `renovate.json` after you switch to Dependabot) stay on disk and are listed as stale in the report; delete them by hand.
 
 ### Get an architecture proposal (available now)
 
