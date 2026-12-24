@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Smoke test one stack pack for real: generate, install, run the first test, start it, call the health route.
+"""Smoke test one stack pack for real: generate, install, run the first test and the checks the generated CI runs
+(lint, format check, type check, build), start it, call the health route.
 
-    python3 tests/stackpacks/smoke.py <pack-id>
+    uv run --no-project --with pyyaml python3 tests/stackpacks/smoke.py <pack-id>
 
 It needs the network and the pack's toolchain, and runs the pack's generator (third-party code), so tests/run.sh
 does not run it: .github/workflows/stack-packs.yml does. Everything happens in a temp folder that is removed at the
@@ -33,7 +34,7 @@ from generate import STACK_QUESTION, load_stack_packs  # noqa: E402
 from packs import command  # noqa: E402
 from questionnaire import load_questions  # noqa: E402
 
-STEP_TIMEOUT = 1200
+STEP_TIMEOUT = 600  # below the workflow job's timeout, so a hung step is named here
 HEALTH_TIMEOUT = 60
 GRACE = 5
 
@@ -134,9 +135,11 @@ def check_health(pack: dict, repo: Path, env: dict) -> None:
     path = pack["health"]["path"]
     port = pick_port(pack["health"]["port"])
     argv = pack["commands"]["dev"]
+    if port != pack["health"]["port"] and pack["toolchain"]["name"] == "python-uv":
+        argv = [*argv, "--port", str(port)]  # do not rely on the dev server reading PORT
     say(f"step health: PORT={port} {shlex.join(argv)}, then GET http://127.0.0.1:{port}{path}")
     began = time.monotonic()
-    proc = start(argv, repo, {**env, "PORT": str(port)})  # all batch 1 dev servers read PORT
+    proc = start(argv, repo, {**env, "PORT": str(port)})  # the Node dev servers read PORT
     try:
         status = None
         while time.monotonic() - began < HEALTH_TIMEOUT:
@@ -168,6 +171,25 @@ def profile_for(pack: dict) -> dict:
     return profile
 
 
+def check_commands(pack: dict, repo: Path, env: dict) -> None:
+    """Install, test, then what the generated CI runs, the way it runs it (templates/common/.github/workflows/ci.yml.tmpl)."""
+    env = {**env, "CI": "true"}  # as on a runner: pnpm installs from the lockfile as it is
+    commands = pack["commands"]
+    locked = ["--locked"] if pack["toolchain"]["name"] == "python-uv" else []
+    run("install", [*commands["install"], *locked], repo, env)
+    run("test", commands["test"], repo, env)
+    if command(pack, "lint"):
+        run("lint", commands["lint"], repo, env)
+    if command(pack, "format"):
+        run("baseline", ["git", "init", "--quiet"], repo, env)
+        run("baseline", ["git", "add", "--all"], repo, env)
+        run("format", commands["format"], repo, env)
+        run("format-check", ["git", "diff", "--exit-code"], repo, env)
+    for step in ("typecheck", "build"):
+        if command(pack, step):
+            run(step, commands[step], repo, env)
+
+
 def smoke(pack: dict, work: Path) -> None:
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}  # the app gets its own .venv
     profile = profile_for(pack)
@@ -184,7 +206,7 @@ def smoke(pack: dict, work: Path) -> None:
     for step in ("install", "test"):
         if not command(pack, step):
             raise Failed(f"the pack sets no {step} command")
-        run(step, pack["commands"][step], repo, env)
+    check_commands(pack, repo, env)
     if not command(pack, "dev"):
         raise Failed("the pack sets no dev command")
     check_health(pack, repo, env)

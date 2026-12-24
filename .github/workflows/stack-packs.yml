@@ -11,6 +11,10 @@ on:
     paths:
       - stack-packs/**
       - skills/bootstrap/scripts/stackpack.py
+      - skills/bootstrap/scripts/packs.py
+      - skills/bootstrap/scripts/generate.py
+      - tests/stackpacks/**
+      - .github/workflows/stack-packs.yml
 
 permissions:
   contents: read
@@ -38,4 +42,4 @@ jobs:
       - name: Smoke test
         env:
           PACK: ${{ matrix.pack }}
-        run: python3 tests/stackpacks/smoke.py "$PACK"
+        run: uv run --no-project --with pyyaml python3 tests/stackpacks/smoke.py "$PACK"
