@@ -1133,6 +1133,154 @@ class CiTemplatesTest(unittest.TestCase):
                 self.assertTrue(self.has(".github/pull_request_template.md"))
 
 
+K1_NO_PRACTICE = ["API reference (OpenAPI + Scalar / Redoc)", "Glossary (GLOSSARY.md)", "Release notes", "CHANGELOG"]
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class EngineeringPracticeTest(unittest.TestCase):
+    """CODEOWNERS, .editorconfig, Renovate / Dependabot, runbooks, handover and the CLAUDE.md lines."""
+
+    setUp = RealTemplatesTest.setUp
+    run_gen = RealTemplatesTest.run_gen
+    edit = RealTemplatesTest.edit
+    gen = CiTemplatesTest.gen
+    has = CiTemplatesTest.has
+
+    def read(self, rel, repo="slotwise-api"):
+        return (self.ws / repo / rel).read_text()
+
+    def own_product(self):
+        def fn(d):
+            d["answers"]["A13"]["value"] = "Our own product"
+            for qid in ("A14", "A16", "A17"):
+                d["answers"].pop(qid, None)
+            d["answers"]["K1"]["value"] = K1_NO_PRACTICE
+
+        self.edit(fn)
+        self.run_gen()
+
+    # ---- CODEOWNERS, .editorconfig
+
+    def test_codeowners_when_i10_is_set_with_a_placeholder_owner(self):
+        self.run_gen()
+        text = self.read("CODEOWNERS")
+        self.assertRegex(text, r"(?m)^\* @\S*TODO\S*")
+        self.assertIn("replace", text.lower())
+
+    def test_no_codeowners_without_i10(self):
+        self.gen(I10=None)
+        self.assertFalse(self.has("CODEOWNERS"))
+
+    def test_editorconfig_only_for_mise(self):
+        self.run_gen()
+        text = self.read(".editorconfig")
+        self.assertIn("root = true", text)
+        self.assertIn("insert_final_newline = true", text)
+        for choice in ("asdf", "None"):
+            with self.subTest(choice):
+                shutil.rmtree(self.ws / "slotwise-api", ignore_errors=True)
+                self.gen(I11=choice)
+                self.assertFalse(self.has(".editorconfig"))
+
+    # ---- dependency updates
+
+    def test_renovate_json_parses(self):
+        self.run_gen()
+        cfg = json.loads(self.read("renovate.json"))
+        self.assertTrue(cfg["$schema"].startswith("https://docs.renovatebot.com/"))
+        self.assertIn("config:recommended", cfg["extends"])
+        self.assertIn("schedule:weekly", cfg["extends"])
+        self.assertEqual(cfg["minimumReleaseAge"], "14 days")  # Renovate's advice for automerged third-party updates
+        self.assertEqual(cfg["internalChecksFilter"], "strict")  # no PR or automerge before the age check passes
+        rules = cfg["packageRules"]
+        self.assertTrue(any(r.get("groupName") and set(r["matchUpdateTypes"]) >= {"minor", "patch"} for r in rules))
+        self.assertTrue(any(r.get("automerge") is True and r["matchUpdateTypes"] == ["patch"] for r in rules))
+        self.assertFalse(self.has(".github/dependabot.yml"))
+
+    def test_dependabot_yml_parses(self):
+        self.gen(I12="Dependabot")
+        cfg = yaml.safe_load(self.read(".github/dependabot.yml"))
+        self.assertEqual(cfg["version"], 2)
+        self.assertTrue(cfg["updates"])
+        for u in cfg["updates"]:
+            self.assertEqual(u["schedule"]["interval"], "weekly")
+            self.assertTrue(u["package-ecosystem"] and u["directory"])
+            self.assertIn("patterns", next(iter(u["groups"].values())))
+        self.assertFalse(self.has("renovate.json"))
+
+    def test_manual_updates_render_neither(self):
+        self.gen(I12="Manual")
+        self.assertFalse(self.has("renovate.json"))
+        self.assertFalse(self.has(".github/dependabot.yml"))
+
+    # ---- runbooks and handover
+
+    def test_runbooks_when_k6_is_set(self):
+        self.run_gen()
+        self.assertIn("Severity", self.read("docs/runbooks/incident.md"))
+        self.assertIn("Postmortem", self.read("docs/runbooks/postmortem-template.md"))
+
+    def test_runbooks_follow_k6_or_k1(self):
+        cases = [(None, K1_NO_PRACTICE, False), (None, K1_NO_PRACTICE + ["Runbooks (deploy, rollback, incidents)"], True)]
+        for k6, k1, want in cases:
+            with self.subTest(k1=k1):
+                shutil.rmtree(self.ws / "slotwise-api", ignore_errors=True)
+                self.gen(K6=k6, K1=k1)
+                self.assertEqual(self.has("docs/runbooks/incident.md"), want)
+                self.assertEqual(self.has("docs/runbooks/postmortem-template.md"), want)
+
+    def test_handover_only_for_client_projects(self):
+        self.run_gen()
+        text = self.read("docs/handover.md")
+        for answer in ("A14", "A16", "A17"):
+            self.assertIn(self.profile_value(answer), text)
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.own_product()
+        self.assertFalse(self.has("docs/handover.md"))
+
+    def test_handover_for_an_own_product_when_k1_asks_for_the_guide(self):
+        def fn(d):
+            d["answers"]["A13"]["value"] = "Our own product"
+            for qid in ("A14", "A16", "A17"):
+                d["answers"].pop(qid, None)
+
+        self.edit(fn)
+        self.run_gen()
+        self.assertTrue(self.has("docs/handover.md"))  # K1 still lists "Technical handover guide"
+        self.assertNotIn("None", self.read("docs/handover.md"))
+
+    def profile_value(self, qid):
+        return yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())["answers"][qid]["value"]
+
+    # ---- CLAUDE.md lines
+
+    def test_claude_md_prints_g9_and_h11_and_a12_only_off_standalone(self):
+        self.run_gen()
+        text = self.read("CLAUDE.md")
+        self.assertIn(self.profile_value("G9"), text)
+        self.assertIn(H11_TEXT, text)
+        self.assertNotIn("Platform", text)
+        shutil.rmtree(self.ws / "slotwise-api")
+
+        def slack(d):
+            a = d["answers"]
+            a["A12"]["value"] = ["Slack app"]
+            a["P1"] = {"value": "Public listing in the platform's store", "source": "user"}
+            a["P2"] = {"value": "No UI (bot or background sync only)", "source": "user"}
+            a["P3"] = {"value": "Free", "source": "user"}
+            a["P20"] = {"value": ["Slash commands"], "source": "user"}
+
+        self.edit(slack)
+        self.run_gen()
+        text = self.read("CLAUDE.md")
+        self.assertIn("Slack app", text)
+        self.assertIn("Platform", text)
+
+    def test_claude_md_definition_of_done_is_skipped_without_h11(self):
+        self.gen(H11=None)
+        self.assertNotIn("Definition of done", self.read("CLAUDE.md"))
+
+
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
 class CliTest(unittest.TestCase):
     def setUp(self):

@@ -1,0 +1,14 @@
+{{#if I12 = Dependabot}}
+# Weekly, grouped dependency updates. https://docs.github.com/en/code-security/dependabot
+# Add one `updates` entry per package ecosystem this repo uses (npm, pip, gomod, ...) once the stack is set up.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+{{/if}}

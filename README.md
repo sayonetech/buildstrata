@@ -58,6 +58,21 @@ Or turn on auto-update for the `buildstrata` marketplace in `/plugin`.
 
 Buildstrata reads your documents, pre-fills every answer it can, and asks the rest as clickable questions. You approve the resulting `project-profile.yaml`, and it generates the repositories.
 
+### What to have ready
+
+- Your requirements: a PRD, a requirement doc, or at least notes and tickets.
+- A design prototype link, if there is one.
+- An API handoff, if a backend already exists or another team builds it.
+- An estimate sheet in hours. Setup does not start without it.
+
+### What bootstrap generates
+
+Local git repositories, one per part of the project (backend, web, mobile, infrastructure, or a single repo), each with its first commit. Every repo gets a `CLAUDE.md`, the `.claude/` setup (settings, hooks, project skills, agents), docs folders, CI, a pull request template and the engineering-practice files your answers call for: CODEOWNERS, `.editorconfig`, dependency updates (Renovate or Dependabot), runbooks and a handover guide. The workspace folder keeps `project-profile.yaml`, the source of truth for all of it. Nothing is pushed anywhere until you say so.
+
+### Re-running or updating a project
+
+Change the answers in the workspace `project-profile.yaml` and run bootstrap again. Files you have not touched are rendered again. A file you changed is left alone, and the new version is written beside it as `<file>.buildstrata-new` for you to merge. Requirements files are copied once, so a new requirements document needs a manual copy into `docs/requirements/`.
+
 ### Get an architecture proposal (available now)
 
 In a folder that holds your PRD:

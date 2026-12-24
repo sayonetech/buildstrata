@@ -64,6 +64,17 @@ The whole project, across its repos (every repo carries this file):
 {{#if I5 set}}
 - Tracker: {{I5}}. Put the requirement ID in every issue and PR.
 {{/if}}
+{{#if A12 set}}
+{{#if A12 != Standalone}}
+- Platform: {{A12}}. Follow that platform's own review and listing rules.
+{{/if}}
+{{/if}}
+{{#if G9 set}}
+- AI tools and client data: {{G9}}.
+{{/if}}
+{{#if H11 set}}
+- Definition of done: {{H11}}.
+{{/if}}
 {{#if M6 set}}
 - Rule for changed requirements: {{M6}}. Log the change in `docs/estimation/changes.md`.
 {{/if}}
