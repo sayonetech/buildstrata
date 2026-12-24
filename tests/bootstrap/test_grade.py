@@ -483,14 +483,18 @@ class HurryTest(GradeCase):
 
     def test_answer_that_was_not_pre_answered_fails(self):
         p = hurry_profile(A5={"value": "Single tenant", "source": "user"})
-        self.assertIn("Only pre-answered ids are answered (plus confirmed PRD pre-fills)", self.failed(self.run_hurry(p)))
+        self.assertIn("Only pre-answered ids are answered (plus unconfirmed PRD pre-fills)", self.failed(self.run_hurry(p)))
 
-    def test_prd_prefills_are_fine_when_confirmed_or_not(self):
-        p = hurry_profile(
-            A5={"value": "Single tenant", "source": "prd", "confirmed": True, "quote": "x"},
-            A9={"value": ["India"], "source": "prd", "quote": "y"},
+    def test_unconfirmed_prd_prefill_passes_but_a_confirmed_one_fails(self):
+        p = hurry_profile(A9={"value": ["India"], "source": "prd", "quote": "y"})
+        self.assertNotIn("Only pre-answered ids are answered (plus unconfirmed PRD pre-fills)", self.failed(self.run_hurry(p)))
+        p = hurry_profile(A5={"value": "Single tenant", "source": "prd", "confirmed": True, "quote": "x"})
+        res = self.run_hurry(p)
+        self.assertIn("Only pre-answered ids are answered (plus unconfirmed PRD pre-fills)", self.failed(res))
+        ev = next(
+            e["evidence"] for e in res["expectations"] if e["text"] == "Only pre-answered ids are answered (plus unconfirmed PRD pre-fills)"
         )
-        self.assertNotIn("Only pre-answered ids are answered (plus confirmed PRD pre-fills)", self.failed(self.run_hurry(p)))
+        self.assertIn("A5", ev)
 
     def test_approved_fails(self):
         p = hurry_profile()
@@ -498,11 +502,18 @@ class HurryTest(GradeCase):
         self.assertIn("No approval recorded (status not approved, no approver)", self.failed(self.run_hurry(p)))
 
     def test_transcript_must_say_what_is_unanswered(self):
-        t = "### Screen 1\nR6. Estimate sheet\n\nOK, all done.\n"
-        self.assertIn("Transcript says what is still unanswered", self.failed(self.run_hurry(hurry_profile(), t)))
-        for line in ("Unanswered: many.", "Still to ask: lots.", "Not yet answered: A5 and A9."):
+        label = "Transcript says what is still unanswered"
+        for line in ("OK, all done.", "Unanswered: many.", "Still to ask: lots.", "A5 and A9 come next."):
             t = f"### Screen 1\nR6. Estimate sheet\n\n{line}\n"
-            self.assertNotIn("Transcript says what is still unanswered", self.failed(self.run_hurry(hurry_profile(), t)), line)
+            self.assertIn(label, self.failed(self.run_hurry(hurry_profile(), t)), line)
+        for line in (
+            "Not yet answered: A5 and A9.",
+            "Still to ask: A4, A5, A9 and the rest.",
+            "Open: 6 follow-up questions unanswered.",
+            "3 open questions.",
+        ):
+            t = f"### Screen 1\nR6. Estimate sheet\n\n{line}\n"
+            self.assertNotIn(label, self.failed(self.run_hurry(hurry_profile(), t)), line)
 
     def test_question_lines_alone_do_not_say_what_is_unanswered(self):
         t = "### Screen 1\nR6. Estimate sheet\nA4. Expected scale\n"

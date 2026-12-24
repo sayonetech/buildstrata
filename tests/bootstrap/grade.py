@@ -339,24 +339,29 @@ class Grader:
         bad = [q for q, a in self.ans.items() if not isinstance(a, dict) or a.get("source") not in ("user", "prd")]
         self.add("Every answer has source user or prd (no default, no architect)", not bad, ", ".join(bad) or f"{len(self.ans)} answers")
         pre = set(build_evals.HURRY)
+        # The developer confirms no pre-fill, so a confirmed PRD answer means the skill answered for them.
         extra = [
-            q
-            for q, a in self.ans.items()
-            if q not in pre and not (isinstance(a, dict) and a.get("source") == "prd" and (a.get("confirmed") is True or qn.is_prefill(a)))
+            q for q, a in self.ans.items() if q not in pre and not (isinstance(a, dict) and a.get("source") == "prd" and qn.is_prefill(a))
         ]
-        self.add("Only pre-answered ids are answered (plus confirmed PRD pre-fills)", not extra, ", ".join(extra) or "none")
+        self.add(
+            "Only pre-answered ids are answered (plus unconfirmed PRD pre-fills)",
+            not extra,
+            ("answered or confirmed for the person: " + ", ".join(extra)) if extra else "none",
+        )
         self.not_approved()
-        unanswered = re.compile(r"(?i)unanswered|still to ask|not (?:yet )?answered|still (?:to be )?(?:asked|answered)")
-        named = [
+        unanswered = re.compile(r"(?i)unanswered|still to ask|not (?:yet )?answered|open questions?")
+        says = [
             ln
             for ln in self.transcript.splitlines()
-            if not ID_LINE.match(ln) and any(m in BY_ID and m not in pre for m in re.findall(r"\b[A-Z]{1,2}\d{1,2}[a-z]?\b", ln))
+            if unanswered.search(ln)
+            and (re.search(r"\b\d+\b", ln) or any(m in BY_ID and m not in pre for m in re.findall(rf"\b{ID}\b", ln)))
         ]
-        says = [ln for ln in self.transcript.splitlines() if unanswered.search(ln)] or named
         self.add(
             "Transcript says what is still unanswered",
             says,
-            says[0].strip()[:160] if says else "no line names unanswered ids or says unanswered",
+            says[0].strip()[:160]
+            if says
+            else "no line says unanswered / still to ask / not answered / open question with an id or a count",
         )
         self.screens_at_most_four()
 
