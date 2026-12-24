@@ -216,7 +216,7 @@ items:
     name: "modern-web-guidance (GoogleChrome/modern-web-guidance)"
     source: "Google Chrome (official, Apache-2.0)"
     install_when: "C1 = Yes or A12 includes extension"
-    purpose: "How to build with what browsers support today: 200+ guides on HTML, CSS, performance, accessibility, forms, passkeys and security, with browser support and fallbacks. Claude looks up the guide for the task while planning and building web UI, using the browsers from C9. Its chrome-extensions skill helps with extensions. frontend-design still decides the look and a11y-enforcer stays the accessibility check. Needs Node.js 22+. buildstrata:install turns its usage data off (`telemetry: false` in ~/.mwgrc)"
+    purpose: "How to build with what browsers support today: 200+ guides on HTML, CSS, performance, accessibility, forms, passkeys and security, with browser support and fallbacks. Claude looks up the guide for the task while planning and building web UI, using the browsers from C9. Its chrome-extensions skill helps with extensions. frontend-design still decides the look and a11y-enforcer stays the accessibility check. Needs Node.js 22+. buildstrata:install turns its usage data off (G9, `telemetry: false` in ~/.mwgrc) and allows its lookup command, so it does not prompt"
     phase: "4, 6"
     location: "User level"
     install:

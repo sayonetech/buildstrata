@@ -36,7 +36,16 @@ CLI_KEYS = ("macos", "linux", "windows", "check", "when")
 
 
 ALWAYS_WORDS = {"always", "must-have", "recommended", "each developer's machine"}
-PIPE_TO_SHELL = re.compile(r"\|\s*(sudo\s+)?(ba|z)?sh\b|\|\s*iex\b", re.I)
+# A download run straight by a shell, in the spellings install docs use: `| bash`, `| /bin/sh`, `| sudo -E bash`,
+# `| env zsh`, `| pwsh`, `| iex`, `iex (irm ...)`, `bash <(curl ...)`, `sh -c "$(curl ...)"`. A lint, not a sandbox:
+# reviewers still read every install command.
+SHELLS = r"(?:\S*/)?(?:ba|z|da|k|fi|c|tc)?sh|(?:\S*/)?(?:pwsh|powershell)(?:\.exe)?|iex|invoke-expression"
+PIPE_TO_SHELL = re.compile(
+    rf"\|\s*(?:sudo(?:\s+-\S+)*\s+|env(?:\s+-\S+)*\s+)*(?:{SHELLS})\b"
+    r"|\b(?:iex|invoke-expression)\s*\("
+    r"|[<$]\(\s*(?:curl|wget|irm|iwr|invoke-restmethod|invoke-webrequest)\b",
+    re.I,
+)
 CLAUSE = re.compile(r"\s*([A-Z]+\d+)\s*(!=|=|includes)\s*(.+?)\s*")
 
 
@@ -103,9 +112,9 @@ def entry(item: dict, qids: set[str]) -> tuple[dict | None, list[str]]:
                 )
             elif field == "cli":
                 value = {k: value[k] for k in CLI_KEYS if k in value}
-                for os_name in ("macos", "linux", "windows"):
-                    if PIPE_TO_SHELL.search(str(value.get(os_name, ""))):
-                        errors.append(f"id {item['id']}: cli.{os_name} pipes a download into a shell; make it a manual step")
+                for name in ("macos", "linux", "windows", "check"):  # check runs in a shell too
+                    if PIPE_TO_SHELL.search(str(value.get(name, ""))):
+                        errors.append(f"id {item['id']}: cli.{name} runs a download in a shell; make it a manual step")
             elif field == "skills" and not re.fullmatch(r"[0-9a-f]{40}", str(value.get("ref", ""))):
                 errors.append(f"id {item['id']}: skills.ref must pin a full commit SHA")
             out[field] = value

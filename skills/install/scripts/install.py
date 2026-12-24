@@ -126,7 +126,7 @@ class Installer:
         self.plugins = installed_plugins()
         self.marketplaces = known_marketplaces()
         self.seen: set[str] = set()
-        self.refreshed = False  # marketplaces refreshed once per run, before the first plugin update
+        self.refreshed: set[str] = set()  # marketplaces refreshed this run, each before its first plugin update
         self.mcp = None  # loaded lazily: `claude mcp list` health-checks every server
 
     def selected(self) -> list[dict]:
@@ -218,9 +218,9 @@ class Installer:
                     self.plugins.add(key)
 
             def upd(key=key):
-                if not self.refreshed:
-                    claude("plugin", "marketplace", "update")  # pull every marketplace's catalogue once
-                    self.refreshed = True
+                if mp["name"] not in self.refreshed:  # only this verified marketplace, once a run
+                    claude("plugin", "marketplace", "update", mp["name"])
+                    self.refreshed.add(mp["name"])
                 p = claude("plugin", "update", key, "--scope", "user", "--json")
                 return p.returncode == 0, short(p.stdout or p.stderr)
 
@@ -284,17 +284,26 @@ class Installer:
         s = item["skills"]
         dest_root = Path.home() / ".claude" / "skills"
         key = "skills:" + ",".join(Path(rel).name for rel in s["paths"]) + f" ({s['repo']})"
-        checkout = Path.home() / ".claude" / "buildstrata" / "skill-repos" / re.sub(r"[^A-Za-z0-9._-]+", "__", s["repo"]).strip("_")
+        dirname = re.sub(r"[^A-Za-z0-9._-]+", "__", s["repo"]).strip("_.")
+        checkout = Path.home() / ".claude" / "buildstrata" / "skill-repos" / (dirname or "_")
 
         def fetch() -> str:
             """Check out exactly the pinned commit; returns an error, or '' when HEAD is the pin."""
             ref = s.get("ref", "")
             if not re.fullmatch(r"[0-9a-f]{40}", ref):
                 return "not pinned to a commit (skills.ref); not installing unreviewed code"
+            if not dirname:
+                return f"skills.repo {s['repo']!r} is not a repository"
             if not shutil.which("git"):
                 return "git is not installed"
             url = s["repo"] if ("://" in s["repo"] or s["repo"].startswith("/")) else f"https://github.com/{s['repo']}.git"
-            if not (checkout / ".git").exists():
+            if (checkout / ".git").exists():
+                origin = run(["git", "-C", str(checkout), "remote", "get-url", "origin"]).stdout.strip()
+                if norm_source(origin) != norm_source(url):
+                    return f"the origin of {checkout} is {origin or 'missing'}, not {url}; remove it and run again"
+                if run(["git", "-C", str(checkout), "status", "--porcelain"]).stdout.strip():
+                    return f"{checkout} has local changes; remove it (or move your edits out) and run again"
+            else:
                 checkout.mkdir(parents=True, exist_ok=True)
                 for cmd in (["git", "init", "-q", str(checkout)], ["git", "-C", str(checkout), "remote", "add", "origin", url]):
                     p = run(cmd)
@@ -352,6 +361,10 @@ class Installer:
         for entry in item["settings"]:
             path = Path(entry["path"]).expanduser()
             key = f"settings:{entry['path']}"
+            if path.is_symlink():
+                self.seen.add(key)
+                self.done(key, False, f"{path} is a symlink, left unchanged; set {entry['json']} in it yourself")
+                continue
             try:
                 current = json.loads(path.read_text()) if path.exists() else {}
             except (OSError, json.JSONDecodeError) as e:
@@ -362,11 +375,14 @@ class Installer:
                 self.seen.add(key)
                 self.done(key, False, f"{path} is not a JSON object, left unchanged")
                 continue
-            already = all(current.get(k) == v for k, v in entry["json"].items())
+            # type-strict: 0 is not False and 1 is not True here
+            already = all(k in current and type(current[k]) is type(v) and current[k] == v for k, v in entry["json"].items())
 
             def act(path=path, key=key, current=current, entry=entry):
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(json.dumps({**current, **entry["json"]}, indent=2) + "\n")
+                tmp = path.with_name(path.name + ".buildstrata-tmp")
+                tmp.write_text(json.dumps({**current, **entry["json"]}, indent=2) + "\n")
+                os.replace(tmp, path)  # atomic: a crash leaves the old file, not half a new one
                 self.done(key, True)
 
             self.step(key, already, act)
@@ -381,9 +397,12 @@ class Installer:
             ("settings", self.apply_settings),
         )
         for item in self.selected():
+            failed_before = len(self.report["failed"])
             for field, handler in parts:
                 if not item.get(field):
                     continue
+                if field == "settings" and len(self.report["failed"]) > failed_before:
+                    continue  # the tool itself did not install; leave its settings alone
                 try:
                     handler(item)
                 except (subprocess.TimeoutExpired, OSError, KeyError) as e:
