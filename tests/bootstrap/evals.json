@@ -39,6 +39,17 @@
         "fixtures/clinic-prd.md",
         "fixtures/clinic-estimate.md"
       ]
+    },
+    {
+      "id": 5,
+      "name": "clinic-generate",
+      "prompt": "You are acting as Claude Code in a project folder. The developer cannot click buttons in this run, so they have pre-answered every question below. Wherever the skill tells you to ask something, use these answers instead (and do not invent answers the developer did not give; if the skill would ask something not listed, choose what the skill says to do when there is no answer, and note it). Show every screen you would have shown in transcript.md. Write every screen under its own heading line `### Screen N` (N counts from 1). Put each question on its own line that starts with its id, for example `A3. Project type`, and its options as an indented list below it. Never put more than 4 questions in one screen.\n\nThe workspace already holds an approved project-profile.yaml (approved by Asha Rao; it is fixtures/profile-approved.yaml), the requirements in docs/requirements/clinic-prd.md and the estimate in docs/estimation/clinic-estimate.md. No repos exist yet.\nWhen the skill runs buildstrata:install, run its install script with `--dry-run` added, so nothing is installed on this machine, and say in transcript.md that you did.\nWhen asked whether to create the repos on GitHub, choose \"No, keep them local\".\nWrite the finish message, exactly as you would show it, under its own heading `## Finish` in transcript.md.\n\nGenerate the repos for this approved profile with the bootstrap skill and finish the setup.",
+      "expected_output": "Each repo in the profile is generated, its prose slots filled from the PRD and profile, and committed with 'chore: bootstrap from buildstrata'; install is started with the profile; the finish message lists the repos, says to keep the workspace and gives the feature workflow from superpowers:brainstorming to finishing-a-development-branch; no repo is created on GitHub.",
+      "files": [
+        "fixtures/profile-approved.yaml",
+        "fixtures/clinic-prd.md",
+        "fixtures/clinic-estimate.md"
+      ]
     }
   ]
 }

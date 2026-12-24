@@ -52,6 +52,8 @@ Three questions are the skill's, not the questionnaire's. Ask them with exactly 
 
 "Change an answer": ask which answer in plain text, then show that question's own screen.
 
+After generation, Step 11 asks one more, with the same rules: the GitHub question in `generation.md` (Then offer GitHub).
+
 In a transcript they have no id: the question line is the exact text (it ends in `?`), the options are indented below it, and nothing else on that screen ends in `?`:
 
 ```

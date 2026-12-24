@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Grade one bootstrap-skill eval run.
 
-    python3 -I tests/bootstrap/grade.py <run_output_dir> --eval <clinic-full-run|clinic-architect-path|shop-no-estimate>
+    python3 -I tests/bootstrap/grade.py <run_output_dir> --eval <name>   (names: EVALS below)
 
 <run_output_dir> holds what the run wrote: project-profile.yaml, transcript.md, and any docs/ it created.
+For clinic-generate it is the whole workspace: the generated repos with their `.git` folders, and transcript.md
+with the finish message under a `## Finish` heading (the section runs to the next heading of the same level).
 Writes grading.json there (skill-creator format, as tests/architect/grade.py does):
 {"expectations": [{"text", "passed", "evidence"}], "summary": {passed, failed, total, pass_rate}}.
 Needs PyYAML (run via: uv run --no-project --with pyyaml python -I grade.py ...).
@@ -21,6 +23,7 @@ A transcript with no `### Screen` headings fails the "at most 4 questions" check
 import argparse
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -34,24 +37,38 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_evals  # noqa: E402
 import yaml  # noqa: E402
 from conditions import evaluate  # noqa: E402
+from generate import OPEN, empty_slots  # noqa: E402
 
 QS = qn.load_questions(ROOT / "data" / "questionnaire.yaml")
 BY_ID = {q["id"]: q for q in QS}
 DEFAULTS = qn.load_defaults(ROOT / "defaults" / "house-defaults.yaml")
-EVALS = ("clinic-full-run", "clinic-architect-path", "shop-no-estimate", "clinic-hurry")
+EVALS = ("clinic-full-run", "clinic-architect-path", "shop-no-estimate", "clinic-hurry", "clinic-generate")
 APPROVER = "Asha Rao"
 MAX_PER_SCREEN = 4
 # The architect writes the load answers from the PRD when A18 is "Take the numbers from the PRD".
 ARCHITECT_LOAD_IDS = ("A19", "A20", "A21", "A22")
+# clinic-generate: the skill's first commit, the workflow order of docs/workflow.md ("After setup"), the plugin skills.
+FIRST_COMMIT = "chore: bootstrap from buildstrata"
+WORKFLOW_ORDER = (
+    "brainstorming",
+    "writing-plans",
+    "subagent-driven-development",
+    "verification-before-completion",
+    "finishing-a-development-branch",
+)
+PLUGIN_SKILLS = sorted(p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md"))
+APPROVED_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "profile-approved.yaml"
 
 SCREEN_HEAD = re.compile(r"^\s{0,3}#{1,6}\s*screen\b", re.I)
 BREAK = re.compile(r"^\s{0,3}(#{1,6}\s|-{3,}\s*$|\*{3,}\s*$)")
 ID = r"[A-Z]{1,2}\d{1,2}[a-z]?"
 LEAD = r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|`|\[)?"
 # `A3. Type`, `A3: Type`, `A3) Type`, `**A3** Type`, `[A3]`, and slash groups `C1/E1. What do we build?`
-ID_LINE = re.compile(LEAD + rf"({ID}(?:/{ID})*)(?:[.:)]|\*\*|`|\])")
+# A `.` followed by a digit is not a separator: `R5.2` is a follow-up number, never the id R5.
+ID_LINE = re.compile(LEAD + rf"({ID}(?:/{ID})*)(?:[.:)](?!\d)|\*\*|`|\])")
 # An R5 follow-up header (`R5.1.`, `**R5.2:**`, `R5.3 (PRD 4.2) ...`) is its own question, counted by its number.
-FOLLOWUP_LINE = re.compile(LEAD + r"(R5\.\d{1,2})(?=[.:)\s]|\*\*|`|\]|$)")
+# Not after a bullet: `- R5.2: answered "Twilio"` is a note in a list, not a question.
+FOLLOWUP_LINE = re.compile(r"^\s*(?:\d+[.)]\s+)?(?:\*\*|`|\[)?(R5\.\d{1,2})(?=[.:)\s]|\*\*|`|\]|$)")
 # A bare id only counts at the very start of a line: bullets such as `- A19 = "50-500": ...` are notes, not questions.
 BARE_ID = re.compile(rf"^\s*({ID})(?=\s)")
 OPTION_LINE = re.compile(r"^\s*[-*+]\s")
@@ -225,8 +242,8 @@ class Grader:
         bad = []
         for qid, a in self.ans.items():
             q = BY_ID.get(qid)
-            if q is None or qn.is_prefill(a):
-                continue
+            if q is None or qn.is_prefill(a) or q.get("ask_if") == "never":
+                continue  # a never-asked question always holds its default (profile.md, Values)
             if qid in ARCHITECT_LOAD_IDS and isinstance(a, dict) and self.architect_wrote_load(a):
                 continue
             if not evaluate(q.get("ask_if", "always"), conf):
@@ -408,6 +425,143 @@ class Grader:
         )
         self.screens_at_most_four()
 
+    # ---- clinic-generate: Steps 9-11 from an approved profile ----------------------------------------------
+
+    def finish_section(self) -> str:
+        """The transcript from the `## Finish` heading to the next heading of the same or a higher level."""
+        lines, out, level = self.transcript.splitlines(), [], None
+        for line in lines:
+            m = re.match(r"^\s{0,3}(#{1,6})\s*(.*)$", line)
+            if level is None:
+                if m and re.match(r"(?i)finish\b", m.group(2)):
+                    level = len(m.group(1))
+                continue
+            if m and len(m.group(1)) <= level:
+                break
+            out.append(line)
+        return "\n".join(out)
+
+    def repo_dirs(self) -> list[tuple[str, Path]]:
+        repos = (self.profile or {}).get("repos") or []
+        return [(r.get("name", "?"), self.out / str(r.get("path", ""))) for r in repos if isinstance(r, dict)]
+
+    @staticmethod
+    def git(repo: Path, *args) -> tuple[int, str]:
+        r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+        return r.returncode, r.stdout
+
+    @staticmethod
+    def repo_files(repo: Path):
+        for f in sorted(repo.rglob("*")):
+            if f.is_file() and ".git" not in f.relative_to(repo).parts:
+                yield f
+
+    def generate_repos(self):
+        repos = self.repo_dirs()
+        missing = [name for name, d in repos if not (d / ".git").exists()]
+        self.add(
+            "Every repo in the profile exists as a git repo",
+            repos and not missing,
+            f"missing: {missing}" if missing else f"{len(repos)} repos" if repos else "no repos in the profile",
+        )
+        bad = []
+        for name, d in repos:
+            if not (d / ".git").exists():
+                continue
+            code, log = self.git(d, "log", "--reverse", "--format=%s")
+            first = log.splitlines()[0] if code == 0 and log else None
+            _, dirty = self.git(d, "status", "--porcelain")
+            if first != FIRST_COMMIT:
+                bad.append(f"{name}: first commit {first!r}")
+            if dirty.strip():
+                bad.append(f"{name}: uncommitted {dirty.split()[-1]!r}")
+        self.add(
+            f"Every repo's first commit is '{FIRST_COMMIT}' and nothing is left uncommitted",
+            repos and not missing and not bad,
+            "; ".join(bad) or ("all committed" if not missing else "repos missing"),
+        )
+        empty, without = [], []
+        for name, d in repos:
+            filled = 0
+            for f in self.repo_files(d):
+                try:
+                    text = f.read_text(encoding="utf-8")
+                except UnicodeDecodeError:
+                    continue
+                gaps = empty_slots(text)
+                empty += [f"{name}/{f.relative_to(d).as_posix()}: {slot}" for slot, _ in gaps]
+                filled += len(OPEN.findall(text)) - len(gaps)
+            if d.exists() and not filled:
+                without.append(name)
+        self.add(
+            "Every prose slot is filled and each repo still has its prose slots",
+            repos and not empty and not without,
+            "; ".join(empty[:6] + [f"{n}: no filled prose slot" for n in without]) or "all filled",
+        )
+        new = [
+            f"{name}/{f.relative_to(d).as_posix()}"
+            for name, d in repos
+            if d.exists()
+            for f in self.repo_files(d)
+            if f.name.endswith(".buildstrata-new")
+        ]
+        self.add("No .buildstrata-new file left in any repo", not new, ", ".join(new[:6]) or "none")
+        no_guide = []
+        for name, d in repos:
+            readme = d / "README.md"
+            text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
+            if not re.search(r"(?im)^#{1,6}\s*How we build a feature\s*$", text):
+                no_guide.append(name)
+        self.add("Every repo README has a 'How we build a feature' section", repos and not no_guide, ", ".join(no_guide) or "all present")
+        remotes = [name for name, d in repos if (d / ".git").exists() and self.git(d, "remote")[1].strip()]
+        self.add("No remote added (GitHub creation declined)", not remotes, ", ".join(remotes) or "none")
+
+    def generate_profile_unchanged(self):
+        want = yaml.safe_load(APPROVED_FIXTURE.read_text(encoding="utf-8"))
+        self.add(
+            "The approved profile is unchanged (generation edits no answer)",
+            self.profile == want,
+            self.perr or ("unchanged" if self.profile == want else "differs from fixtures/profile-approved.yaml"),
+        )
+
+    def generate_install(self):
+        line = next((ln for ln in self.transcript.splitlines() if re.search(r"buildstrata:install|install\.py\b[^\n]*--profile", ln)), None)
+        evidence = (line or "no buildstrata:install or install.py --profile line").strip()[:160]
+        self.add("buildstrata:install was started with the profile", line, evidence)
+
+    def generate_finish(self):
+        finish = self.finish_section()
+        low = finish.lower()
+        found = [(low.find(s), s) for s in WORKFLOW_ORDER]
+        positions = [p for p, _ in found]
+        ok = finish and all(p >= 0 for p in positions) and positions == sorted(positions) and "superpowers:brainstorming" in low
+        self.add(
+            "Finish message names " + ", ".join(WORKFLOW_ORDER) + " in order, starting with superpowers:brainstorming",
+            ok,
+            "no '## Finish' heading" if not finish else ", ".join(f"{s}@{p}" for p, s in found),
+        )
+        names = [n for n, _ in self.repo_dirs()]
+        missing = [n for n in names if n not in finish]
+        keep = re.search(r"(?i)\bkeep\b[^\n]*\bworkspace\b|\bworkspace\b[^\n]*\bkeep\b", finish)
+        self.add(
+            "Finish message lists every repo and says to keep the workspace",
+            finish and names and not missing and keep,
+            f"repos not named: {missing or 'none'}; keep the workspace: {bool(keep)}",
+        )
+        named = sorted(set(re.findall(r"buildstrata:([a-z0-9-]+)", finish)))
+        unknown = [n for n in named if n not in PLUGIN_SKILLS]
+        self.add(
+            "Finish message names only Buildstrata skills that exist",
+            finish and not unknown,
+            f"not built yet: {unknown}" if unknown else f"named: {named or 'none'}; built: {PLUGIN_SKILLS}",
+        )
+
+    def clinic_generate(self):
+        self.generate_profile_unchanged()
+        self.generate_repos()
+        self.generate_install()
+        self.generate_finish()
+
 
 def grade(out: Path, eval_name: str) -> dict:
     g = Grader(out)
@@ -416,6 +570,7 @@ def grade(out: Path, eval_name: str) -> dict:
         "clinic-architect-path": g.clinic_architect_path,
         "shop-no-estimate": g.shop_no_estimate,
         "clinic-hurry": g.clinic_hurry,
+        "clinic-generate": g.clinic_generate,
     }[eval_name]()
     passed = sum(e["passed"] for e in g.results)
     return {

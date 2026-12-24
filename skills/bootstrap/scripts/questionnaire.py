@@ -258,11 +258,14 @@ def check_profile(qs: list[dict], profile: dict, defaults: dict, ready: bool = F
     return problems
 
 
-def summary(qs: list[dict], profile: dict, defaults: dict) -> dict:
-    """The profile grouped by who answered, plus what is never asked and what is still due."""
+def summary(qs: list[dict], profile: dict, defaults: dict, workspace=None) -> dict:
+    """The profile grouped by who answered, plus what is never asked, what is still due and the repos.
+
+    Each repo gets `abs_path`: the workspace (the profile's folder) joined with its `path`, so the person sees
+    where the files will land before approving."""
     answers = _answers(profile)
     by_id = {q["id"]: q for q in qs}
-    out = {"you": [], "prd": [], "architect": [], "default": [], "not_asked": [], "unanswered_due": []}
+    out = {"you": [], "prd": [], "architect": [], "default": [], "not_asked": [], "unanswered_due": [], "repos": []}
     group = {"user": "you", "prd": "prd", "architect": "architect", "default": "default"}
 
     def entry(qid, value):
@@ -281,6 +284,11 @@ def summary(qs: list[dict], profile: dict, defaults: dict) -> dict:
                 value = q.get("default") or unasked.get(q["id"])
             out["not_asked"].append(entry(q["id"], value))
     out["unanswered_due"] = [q["id"] for q in due_questions(qs, profile, defaults)]
+    for repo in (profile or {}).get("repos") or []:
+        if isinstance(repo, dict):
+            path = str(repo.get("path") or repo.get("name") or "")
+            abs_path = str(Path(workspace) / path) if workspace is not None else path
+            out["repos"].append({k: repo.get(k) for k in ("name", "kind", "stack", "path")} | {"abs_path": abs_path})
     return out
 
 
@@ -303,6 +311,11 @@ def format_summary(data: dict) -> str:
             lines.append(f"  {e['id']} {e['question']}: {value}")
         if not data[key]:
             lines.append("  (none)")
+    lines.append("Repos (where the files will land):")
+    for r in data.get("repos") or []:
+        lines.append(f"  {r['name']} ({r['kind']}, {r['stack']}): {r['abs_path']}")
+    if not data.get("repos"):
+        lines.append("  (none yet)")
     if data["unanswered_due"]:
         lines.append("Still to ask: " + ", ".join(data["unanswered_due"]))
     return "\n".join(lines)
@@ -318,7 +331,8 @@ def cmd_check(args) -> int:
 
 
 def cmd_summary(args) -> int:
-    data = summary(load_questions(args.questionnaire), load_yaml_file(args.profile), load_defaults(args.defaults))
+    workspace = Path(args.profile).resolve().parent
+    data = summary(load_questions(args.questionnaire), load_yaml_file(args.profile), load_defaults(args.defaults), workspace)
     print(json.dumps(data, ensure_ascii=False) if args.json else format_summary(data))
     return 0
 

@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ sys.path.insert(0, str(HERE))
 
 import build_evals as be  # noqa: E402
 import conditions  # noqa: E402
+import generate  # noqa: E402
 import questionnaire as qn  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("bootstrap_grade", HERE / "grade.py")
@@ -263,6 +265,17 @@ class FullRunTest(GradeCase):
         p["answers"]["B10"] = {"value": "Accept", "source": "user"}  # B7 is No, so B10 is never asked
         res = self.run_grade("clinic-full-run", p)
         self.assertIn("No answer for a question whose ask_if is false", self.failed(res))
+
+    def test_never_asked_defaults_are_expected_answers(self):
+        # profile.md Values: an `ask_if: never` question always gets its default, written with source default
+        p = good_profile("full")
+        unasked = DEFAULTS["unasked"]
+        for q in QS:
+            if q.get("ask_if") == "never":
+                value = unasked[q["id"]]
+                p["answers"][q["id"]] = {"value": value, "source": "default"}
+        p["answers"]["M6"]["source"] = "user"  # changed by the person at the summary
+        self.assertEqual(self.failed(self.run_grade("clinic-full-run", p)), [])
 
     def test_unconfirmed_prefill_does_not_drive_conditions(self):
         p = good_profile("full")
@@ -546,6 +559,178 @@ class HurryTest(GradeCase):
     def test_five_questions_on_a_screen_fails(self):
         t = HURRY_SCREEN.replace("A4. Expected scale\n", "A4. a\nA5. b\nA6. c\nA8. d\n")
         self.assertIn("Transcript never shows more than 4 questions on one screen", self.failed(self.run_hurry(hurry_profile(), t)))
+
+
+FIXTURES = HERE / "fixtures"
+COMMIT = "chore: bootstrap from buildstrata"
+INSTALL_LINE = "Ran buildstrata:install with the profile (`install.py --profile project-profile.yaml --json --dry-run`).\n"
+FINISH = """# Transcript
+
+### Screen 1
+Create these repos on GitHub?
+  - No, keep them local
+  - Yes, create private repos and push
+
+## Finish
+
+Ran buildstrata:install with the profile (`install.py --profile project-profile.yaml --json --dry-run`).
+
+Repos: slotwise-api, slotwise-web, slotwise-mobile and slotwise-infra, each committed. Keep this workspace folder: re-runs start here.
+
+How we build a feature:
+1. superpowers:brainstorming: the spec. Start the first feature here.
+2. superpowers:writing-plans: the plan; `impact-check` first.
+3. superpowers:subagent-driven-development with superpowers:test-driven-development.
+4. superpowers:verification-before-completion: evidence.
+5. superpowers:requesting-code-review: the PR.
+6. superpowers:finishing-a-development-branch: merge; `release-check`.
+To change an answer later, run /buildstrata:bootstrap again.
+"""
+
+
+def git(repo: Path, *args) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+
+def fill_slots(repo: Path) -> None:
+    for f in repo.rglob("*"):
+        if f.is_file() and ".git" not in f.relative_to(repo).parts and "buildstrata:prose" in f.read_text(encoding="utf-8"):
+            text = f.read_text(encoding="utf-8")
+            f.write_text(generate.PROSE.sub(lambda m: m.group("open") + "\nFrom the PRD.\n" + m.group("close"), text), encoding="utf-8")
+
+
+def generated_run(root: Path, *, fill=True, commit=True, transcript=FINISH) -> dict:
+    """A workspace as a good clinic-generate run leaves it: repos generated, slots filled, first commit made."""
+    (root / "docs/requirements").mkdir(parents=True)
+    (root / "docs/estimation").mkdir(parents=True)
+    (root / "docs/requirements/clinic-prd.md").write_bytes((FIXTURES / "clinic-prd.md").read_bytes())
+    (root / "docs/estimation/clinic-estimate.md").write_bytes((FIXTURES / "clinic-estimate.md").read_bytes())
+    (root / "project-profile.yaml").write_bytes((FIXTURES / "profile-approved.yaml").read_bytes())
+    report = generate.generate(root / "project-profile.yaml", root)
+    for r in report["repos"]:
+        repo = root / r["path"]
+        if fill:
+            fill_slots(repo)
+        if commit:
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "-m", COMMIT)
+    if transcript is not None:
+        (root / "transcript.md").write_text(transcript, encoding="utf-8")
+    return report
+
+
+@unittest.skipUnless(shutil.which("git"), "git is not installed")
+class GenerateRunTest(GradeCase):
+    def setUp(self):
+        super().setUp()
+        self.report = generated_run(self.dir)
+
+    def grade_it(self):
+        return grade.grade(self.dir, "clinic-generate")
+
+    def test_good_run_passes_everything(self):
+        res = self.grade_it()
+        self.assertEqual(self.failed(res), [])
+        self.assertEqual(res["summary"]["pass_rate"], 1.0)
+
+    def test_missing_repo_fails(self):
+        shutil.rmtree(self.dir / "slotwise-web")
+        self.assertIn("Every repo in the profile exists as a git repo", self.failed(self.grade_it()))
+
+    def test_wrong_commit_message_fails(self):
+        repo = self.dir / "slotwise-api"
+        git(repo, "commit", "-q", "--amend", "-m", "Initial commit")
+        self.assertOnlyFails(self.grade_it(), "first commit")
+
+    def test_uncommitted_files_fail(self):
+        (self.dir / "slotwise-api" / "notes.md").write_text("later\n", encoding="utf-8")
+        self.assertOnlyFails(self.grade_it(), "first commit")
+
+    def test_repo_without_commits_fails(self):
+        shutil.rmtree(self.dir / "slotwise-mobile" / ".git")
+        git(self.dir / "slotwise-mobile", "init", "-q")
+        self.assertIn("first commit", " ".join(self.failed(self.grade_it())))
+
+    def test_empty_prose_slot_fails(self):
+        claude = self.dir / "slotwise-api" / "CLAUDE.md"
+        claude.write_text(generate.normalize(claude.read_text(encoding="utf-8")), encoding="utf-8")
+        git(self.dir / "slotwise-api", "commit", "-q", "-a", "--amend", "--no-edit")
+        self.assertOnlyFails(self.grade_it(), "prose slot")
+
+    def test_prose_markers_removed_fails(self):
+        repo = self.dir / "slotwise-web"
+        for f in repo.rglob("*"):
+            if f.is_file() and ".git" not in f.relative_to(repo).parts:
+                text = f.read_text(encoding="utf-8")
+                if "buildstrata:prose" in text:
+                    f.write_text(generate.PROSE.sub("From the PRD.", text), encoding="utf-8")
+        git(repo, "commit", "-q", "-a", "--amend", "--no-edit")
+        self.assertOnlyFails(self.grade_it(), "prose slot")
+
+    def test_buildstrata_new_file_fails(self):
+        (self.dir / "slotwise-api" / "CLAUDE.md.buildstrata-new").write_text("x\n", encoding="utf-8")
+        git(self.dir / "slotwise-api", "add", "-A")
+        git(self.dir / "slotwise-api", "commit", "-q", "--amend", "--no-edit")
+        self.assertOnlyFails(self.grade_it(), ".buildstrata-new")
+
+    def test_install_not_started_fails(self):
+        (self.dir / "transcript.md").write_text(FINISH.replace(INSTALL_LINE, ""), encoding="utf-8")
+        self.assertOnlyFails(self.grade_it(), "install")
+
+    def test_workflow_skills_out_of_order_fail(self):
+        swapped = FINISH.replace("1. superpowers:brainstorming", "1. X")
+        swapped = swapped.replace("4. superpowers:verification", "4. superpowers:brainstorming, then superpowers:verification")
+        (self.dir / "transcript.md").write_text(swapped, encoding="utf-8")
+        self.assertOnlyFails(self.grade_it(), "in order")
+
+    def test_workflow_skills_before_the_finish_heading_do_not_count(self):
+        head, finish = FINISH.split("## Finish", 1)
+        moved = head + finish.split("How we build a feature:", 1)[1] + "## Finish\n" + finish.split("How we build a feature:", 1)[0]
+        (self.dir / "transcript.md").write_text(moved, encoding="utf-8")
+        self.assertOnlyFails(self.grade_it(), "in order")
+
+    def test_no_finish_heading_fails(self):
+        (self.dir / "transcript.md").write_text(FINISH.replace("## Finish", "Finish"), encoding="utf-8")
+        self.assertIn("Finish message names", " ".join(self.failed(self.grade_it())))
+
+    def test_finish_naming_a_buildstrata_skill_that_does_not_exist_fails(self):
+        (self.dir / "transcript.md").write_text(FINISH + "Then run buildstrata:archive.\n", encoding="utf-8")
+        self.assertOnlyFails(self.grade_it(), "only Buildstrata skills that exist")
+
+    def test_finish_must_list_the_repos_and_keep_the_workspace(self):
+        text = FINISH.replace("slotwise-mobile", "the app").replace("Keep this workspace folder", "Done")
+        (self.dir / "transcript.md").write_text(text, encoding="utf-8")
+        self.assertOnlyFails(self.grade_it(), "every repo and says to keep the workspace")
+
+    def test_readme_without_the_feature_guide_fails(self):
+        readme = self.dir / "slotwise-mobile" / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8").replace("## How we build a feature", "## Workflow"), encoding="utf-8")
+        git(self.dir / "slotwise-mobile", "commit", "-q", "-a", "--amend", "--no-edit")
+        self.assertOnlyFails(self.grade_it(), "How we build a feature")
+
+    def test_github_remote_added_without_confirmation_fails(self):
+        git(self.dir / "slotwise-api", "remote", "add", "origin", "https://example.com/slotwise-api.git")
+        self.assertOnlyFails(self.grade_it(), "remote")
+
+    def test_profile_changed_fails(self):
+        p = self.dir / "project-profile.yaml"
+        p.write_text(p.read_text(encoding="utf-8").replace("approved_by: Asha Rao", "approved_by: Someone"), encoding="utf-8")
+        self.assertOnlyFails(self.grade_it(), "profile")
+
+
+class FollowupLineTest(unittest.TestCase):
+    def test_a_bulleted_follow_up_is_a_note_not_a_question(self):
+        text = "### Screen 3\nR5.1. (PRD 4.1) Which SMS provider?\n  - Twilio\n- R5.2: answered later\n* R5.3 noted\n+ **R5.4:** too\n"
+        self.assertEqual(grade.parse_screens(text)[0][1], ["R5.1"])
+
+    def test_numbered_and_bold_follow_ups_still_count(self):
+        text = "### Screen 3\n1. R5.1. One?\n**R5.2:** Two?\n`R5.3` Three?\n"
+        self.assertEqual(grade.parse_screens(text)[0][1], ["R5.1", "R5.2", "R5.3"])
 
 
 class CliTest(GradeCase):

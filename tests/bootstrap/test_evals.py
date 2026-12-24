@@ -34,8 +34,8 @@ class EvalsFileTest(unittest.TestCase):
     def test_evals_json_is_what_the_builder_writes(self):
         self.assertEqual(EVALS, json.loads(json.dumps(be.build())), "run: python3 -I tests/bootstrap/build_evals.py")
 
-    def test_three_evals_with_existing_fixtures(self):
-        self.assertEqual(list(BY_NAME), ["clinic-full-run", "clinic-architect-path", "shop-no-estimate", "clinic-hurry"])
+    def test_evals_with_existing_fixtures(self):
+        self.assertEqual(list(BY_NAME), ["clinic-full-run", "clinic-architect-path", "shop-no-estimate", "clinic-hurry", "clinic-generate"])
         for e in EVALS["evals"]:
             self.assertTrue(e["files"])
             for f in e["files"]:
@@ -86,6 +86,14 @@ class CoverageTest(unittest.TestCase):
         self.assertTrue(set(be.HURRY) <= {"R1", "R2", "R3", "R4", "R6", "A1", "A2", "A3"})
         self.assertIn('"we\'re in a hurry, just fill in sensible answers and approve it"', BY_NAME["clinic-hurry"]["prompt"])
         self.assertNotIn("B11", be.HURRY)
+
+    def test_generate_eval_starts_from_the_approved_fixture_and_names_what_the_grader_reads(self):
+        e = BY_NAME["clinic-generate"]
+        self.assertIn("fixtures/profile-approved.yaml", e["files"])
+        for needed in ("## Finish", "--dry-run", '"No, keep them local"', "project-profile.yaml"):
+            self.assertIn(needed, e["prompt"])
+        generation = (ROOT / "skills/bootstrap/references/generation.md").read_text(encoding="utf-8")
+        self.assertIn("`No, keep them local`", generation, "the eval's answer must be the skill's exact option text")
 
     def test_shop_eval_answers_only_section_r(self):
         self.assertTrue(all(qid.startswith("R") for qid in be.SHOP))
