@@ -1,2 +1,6 @@
 # Test fixture
 FROM scratch
+# test: {{pack.test}}
+{{#if pack.lint set}}
+# lint: {{pack.lint}}
+{{/if}}

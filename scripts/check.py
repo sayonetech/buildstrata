@@ -7,7 +7,7 @@ Checks
   links       relative file references in skills/agents exist
   ids         question ids cited in skills/defaults exist in data/questionnaire.yaml
   defaults    defaults/house-defaults.yaml values are real options
-  templates   files under templates/ parse and use only known placeholder ids
+  templates   files under templates/ and stack-packs/*/files/ parse and use only known placeholder ids
   packs       every stack-packs/<id>/pack.yaml is valid (skills/bootstrap/scripts/packs.py)
   privacy     no private terms, internal links, personal emails or secrets in tracked files
 
@@ -311,11 +311,11 @@ def check_install_set() -> None:
         err("skills/install/install-set.json", "out of date; run scripts/build_install_set.py")
 
 
-def check_templates(templates: Path | None = None) -> None:
-    """Every template under templates/ parses, uses only known ids, and has valid `{{#if}}` expressions."""
+def check_templates(templates: Path | None = None, packs_root: Path | None = None) -> None:
+    """Every template under templates/ and stack-packs/*/files/ parses, uses only known ids, and has valid
+    `{{#if}}` expressions."""
     templates = templates or ROOT / "templates"
-    if not templates.is_dir():
-        return
+    packs_root = packs_root or ROOT / "stack-packs"
     qs = questionnaire()
     if qs is None:
         return
@@ -324,8 +324,10 @@ def check_templates(templates: Path | None = None) -> None:
 
     known = set(qs) | {"project.name", "project.slug", "approved.date", "repo.stack"}
     known |= {f"pack.{n}" for n in packs.VALUE_NAMES}
-    for f in sorted(p for p in templates.rglob("*") if p.is_file()):
-        label = f"{templates.name}/{f.relative_to(templates)}"
+    found = [(templates, p) for p in templates.rglob("*")]
+    found += [(packs_root, p) for files in packs_root.glob("*/files") for p in files.rglob("*")]
+    for top, f in sorted((t, p) for t, p in found if p.is_file() and p.name != ".DS_Store"):  # generation skips it too
+        label = f"{top.name}/{f.relative_to(top)}"
         try:
             used = render.placeholders(f.read_text())
         except (render.RenderError, UnicodeDecodeError) as e:

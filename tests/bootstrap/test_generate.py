@@ -991,6 +991,10 @@ class PackFilesTest(unittest.TestCase):
         self.assertNotIn("Dockerfile", files)
         self.assertNotIn("apps/mobile/Dockerfile", files)
         self.assertIn('TEST_CMD=""', files[".claude/hooks/commands.sh"])
+        # a pack's own files always see that pack's values, whatever the rest of the repo gets
+        self.assertIn("# test: uv run pytest\n# lint: uv run ruff check\n", files["apps/backend/Dockerfile"])
+        self.assertIn("# test: pnpm exec vitest run\n", files["apps/web/Dockerfile"])
+        self.assertNotIn("# lint:", files["apps/web/Dockerfile"])
         self.assertEqual(self.plan(self.apps(), self.probe_templates())["probe.txt"], "none\n")  # two packs: no values
 
     def test_monorepo_with_one_pack_gets_its_values(self):

@@ -20,8 +20,8 @@ Template layout under `templates/`:
                            so with I6 = "Confluence / Notion" no skeleton is written (copied workspace ADRs are not gated).
     stack-packs/<id>/files/**  (beside `templates/`, not in it) with our layer, for a backend or web part whose stack
                            has a pack: the repo root, or `apps/<kind>/`. The stack is the repo's `stack`, or for an apps
-                           repo D2 (backend part) and C2 (web part). Templates see the pack's `{{pack.<name>}}` values
-                           when exactly one part of the repo has a pack.
+                           repo D2 (backend part) and C2 (web part). A pack's own files see its `{{pack.<name>}}` values;
+                           the other templates see them only when exactly one part of the repo has a pack.
     a file name ending in `.tmpl` loses the suffix; a template with text that renders empty is skipped;
     a template that is empty to begin with (a `.gitkeep`) is written as an empty file.
     Generated files get mode 0o755 when they start with `#!` and 0o644 otherwise, whatever the template's mode.
@@ -256,27 +256,27 @@ def plan_repo(
 
     `skeletons` is False when the workspace brings its own ADRs: the ADR skeletons are then not rendered.
     `packs` is what load_packs returns; None means no stack packs."""
-    sources: dict[str, tuple[Path, str]] = {}  # relpath -> (template file, its name in errors)
+    sources: dict[str, tuple] = {}  # relpath -> (template file, its name in errors, the pack values it sees)
     parts = parts_of(repo, profile)
     folders = [(templates / "common", "")] + [(templates / "kind" / k, prefix) for k, prefix in parts]
     folders += [(templates / "holds" / k, "") for k, _ in parts]
     if skeletons:
         folders.append((templates / "adr", "docs/adr/"))
-    folders = [(base, prefix, templates, "") for base, prefix in folders]
     served = packs_of(repo, profile, packs or {})
+    repo_values = pack_values(served[0][0]) if len(served) == 1 else None  # with two packs `pack.*` would be ambiguous
+    folders = [(base, prefix, templates, "", repo_values) for base, prefix in folders]
     # A pack's files are our layer too, so they share the collision check below: the same path from a pack and
     # from a template is a bug in one of the two, and neither may silently win.
-    folders += [(pack["dir"] / "files", prefix, pack["dir"], f"stack-packs/{pack['id']}/") for pack, prefix in served]
-    values = pack_values(served[0][0]) if len(served) == 1 else None  # with two packs `pack.*` would be ambiguous
-    for base, prefix, top, label in folders:
+    folders += [(p["dir"] / "files", prefix, p["dir"], f"stack-packs/{p['id']}/", pack_values(p)) for p, prefix in served]
+    for base, prefix, top, label, values in folders:
         if not base.is_dir():
             continue
         for rel, f in _tree(base, prefix):
             if rel in sources:
                 raise GenerateError(f"{repo['name']}: two templates produce {rel}: {sources[rel][0]} and {f}")
-            sources[rel] = (f, label + f.relative_to(top).as_posix())
+            sources[rel] = (f, label + f.relative_to(top).as_posix(), values)
     files, skipped = {}, []
-    for rel, (f, name) in sources.items():
+    for rel, (f, name, values) in sources.items():
         try:
             text = f.read_text(encoding="utf-8")
         except UnicodeDecodeError as e:

@@ -159,6 +159,25 @@ class CheckTemplatesTest(unittest.TestCase):
             check.check_templates(Path(d))
             self.assertEqual([e.rsplit(" ", 1)[1] for e in check.errors], ["pack.nope"], check.errors)
 
+    def test_pack_files_are_checked_like_templates(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import check
+
+        with tempfile.TemporaryDirectory() as d:
+            templates, files = Path(d) / "templates", Path(d) / "stack-packs" / "demo" / "files"
+            templates.mkdir()
+            (files / "sub").mkdir(parents=True)
+            (files / "ok.tmpl").write_text("{{pack.test}}{{#if pack.lint set}}x{{/if}}{{project.name}}")
+            (files / "sub" / "bad.tmpl").write_text("{{pack.nope}}{{ZZ99}}{{repo.stack}}")
+            (files / "open.tmpl").write_text("{{#if pack.lint set}}")
+            check.errors.clear()
+            self.addCleanup(check.errors.clear)
+            check.check_templates(templates, files.parents[1])
+            found = "\n".join(check.errors)
+            for word in ("stack-packs/demo/files/sub/bad.tmpl", "pack.nope", "ZZ99", "repo.stack", "files/open.tmpl"):
+                self.assertIn(word, found)
+            self.assertNotIn("ok.tmpl", found)
+
     def test_ask_if_may_not_use_pack_ids(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         import check
