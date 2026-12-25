@@ -444,9 +444,9 @@ class StackPackTest(unittest.TestCase):
         self.assertEqual((repo / "marker.txt").read_text(), "slotwise-api []")
         self.assertTrue((repo / MARKER).is_file())
 
-    def test_existing_gemfile_pom_or_manage_py_is_app_exists(self):
+    def test_existing_gemfile_pom_gradle_or_manage_py_is_app_exists(self):
         repo = self.generate()
-        for name in ("Gemfile", "pom.xml", "manage.py"):
+        for name in ("Gemfile", "pom.xml", "build.gradle", "build.gradle.kts", "manage.py"):
             with self.subTest(name):
                 (repo / name).write_text("made by hand\n")
                 before = entries(repo)
@@ -472,6 +472,23 @@ print('openjdk version "17.0.9"', file=sys.stderr)
         self.assertIn("17.0.9", entry["missing"][0])
         self.edit_pack(lambda p: p["toolchain"].update(floor=["17"]))
         self.assertEqual(self.plan()["slotwise-api", ""]["status"], "ready")
+
+    def test_a_java_version_without_a_dot_is_read(self):
+        self.generate()
+        # a JDK's first release of a feature version prints no dotted number; an update release does
+        cases = (
+            ("25", 'openjdk version "25" 2025-09-16\nOpenJDK Runtime Environment (build 25+36)'),
+            ("25.0.1", 'openjdk version "25.0.1" 2025-10-21\nOpenJDK Runtime Environment (build 25.0.1+8)'),
+        )
+        for version, output in cases:
+            with self.subTest(version):
+                body = f"import sys\nprint({output!r}, file=sys.stderr)\n"
+                check = self.fake_script("java.py", body)
+                self.edit_pack(lambda p, argv=check: p["toolchain"].update(name="java-maven", check=argv, floor=["25"]))
+                entry = self.plan()["slotwise-api", ""]
+                self.assertEqual((entry["status"], entry["missing"]), ("ready", []))
+                self.edit_pack(lambda p: p["toolchain"].update(floor=["26"]))
+                self.assertIn(f"found {version};", self.plan()["slotwise-api", ""]["missing"][0])
 
     def test_a_program_an_earlier_step_installs_is_not_required_up_front(self):
         self.generate()
