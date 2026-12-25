@@ -347,9 +347,13 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # The rules are fetched from the Semgrep registry each run (Semgrep Rules License: internal use only).
       # --error fails the job on a finding. Silence one with a `nosemgrep: <rule id>` comment that says why.
+{{#if pack.id = rails}}
+      # Detailed error pages are right in development and test (production.rb turns them off), and Rails writes
+      # those two files, so they are left out of the scan instead of failing it on every new project.
+{{/if}}
       - name: SAST
         run: |
-          uvx semgrep==1.190.0 scan --config p/default --error --metrics off
+          uvx semgrep==1.190.0 scan --config p/default --error --metrics off{{#if pack.id = rails}} --exclude config/environments/development.rb --exclude config/environments/test.rb{{/if}}
 {{/if}}
 {{#if G3 includes secret or G3 includes DAST}}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

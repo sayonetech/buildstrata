@@ -52,7 +52,6 @@ DB_TIMEOUT = 60
 HEALTHY_TIMEOUT = 90  # Docker runs the first HEALTHCHECK one interval (30 s by default) after the start
 DOCKER_STOP_LIMIT = 10
 # The versions the generated security job pins (templates/common/.github/workflows/ci.yml.tmpl); a test keeps them equal.
-SEMGREP = "semgrep==1.190.0"
 GOVULNCHECK = "golang.org/x/vuln/cmd/govulncheck@v1.11.0"
 
 
@@ -218,12 +217,25 @@ def check_commands(pack: dict, repo: Path, env: dict) -> None:
 
 
 def scan(pack: dict, repo: Path, env: dict) -> None:
-    """The generated security job's scanners, with its flags."""
+    """The generated security job's scanners, with its flags. They run after install and build, so the tree is put
+    in git first: Semgrep then scans only what a CI checkout has, and OSV-Scanner skips what .gitignore lists."""
+    if not (repo / ".git").exists():
+        run("baseline", ["git", "init", "--quiet"], repo, env)
+    run("baseline", ["git", "add", "--all"], repo, env)
     osv = env.get("OSV_SCANNER", "osv-scanner")
     run("dependency-scan", [osv, "scan", "source", "--allow-no-lockfiles", "-r", "."], repo, env)
     if pack["toolchain"]["name"] == "go":
         run("govulncheck", ["go", "run", GOVULNCHECK, "./..."], repo, env)
-    run("sast", ["uvx", SEMGREP, "scan", "--config", "p/default", "--error", "--metrics", "off"], repo, env)
+    run("sast", sast_command(repo), repo, env)
+
+
+def sast_command(repo: Path) -> list[str]:
+    """The SAST step of the generated CI, run as it is there: its flags differ by pack."""
+    workflow = yaml.safe_load((repo / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    steps = [s for s in workflow["jobs"]["security"]["steps"] if s.get("name") == "SAST"]
+    if len(steps) != 1:
+        raise SystemExit("smoke: the generated CI has no single SAST step (the test profile picks SAST in G3)")
+    return shlex.split(steps[0]["run"])
 
 
 @contextlib.contextmanager

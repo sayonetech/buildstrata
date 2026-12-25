@@ -1640,11 +1640,24 @@ class ShippedPacksTest(unittest.TestCase):
 
         ci = (ROOT / "templates/common/.github/workflows/ci.yml.tmpl").read_text()
         workflow = (ROOT / ".github/workflows/stack-packs.yml").read_text()
-        self.assertIn(f"uvx {smoke.SEMGREP} scan --config p/default --error --metrics off", ci)
+        self.assertIn("uvx semgrep==1.190.0 scan --config p/default --error --metrics off", ci)
         self.assertIn(f"go run {smoke.GOVULNCHECK} ./...", ci)
         osv = re.findall(r"osv-scanner/releases/download/(v[\d.]+)/osv-scanner_linux_amd64", ci + workflow)
         sums = re.findall(r'echo "([0-9a-f]{64})  \$RUNNER_TEMP/osv-scanner"', ci + workflow)
         self.assertEqual((len(osv), len(set(osv)), len(sums), len(set(sums))), (2, 1, 2, 1))
+
+    def test_sast_leaves_out_only_the_rails_dev_and_test_configs(self):
+        sys.path.insert(0, str(ROOT / "tests" / "stackpacks"))
+        import smoke
+
+        excludes = ["--exclude", "config/environments/development.rb", "--exclude", "config/environments/test.rb"]
+        base = ["uvx", "semgrep==1.190.0", "scan", "--config", "p/default", "--error", "--metrics", "off"]
+        for name, pack in self.packs().items():
+            with self.subTest(pack=name), tempfile.TemporaryDirectory() as tmp:
+                ci = Path(tmp) / ".github/workflows/ci.yml"
+                ci.parent.mkdir(parents=True)
+                ci.write_text(self.plan(pack)[".github/workflows/ci.yml"])
+                self.assertEqual(smoke.sast_command(Path(tmp)), base + (excludes if name == "rails" else []))
 
     def test_web_packs_ship_a_playwright_smoke_that_vitest_skips(self):
         for name in ("nextjs", "react-vite"):
