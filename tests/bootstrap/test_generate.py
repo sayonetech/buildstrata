@@ -1,5 +1,6 @@
 """Tests for generate.py: repos, manifest, re-runs and prose slots."""
 
+import fnmatch
 import hashlib
 import itertools
 import json
@@ -777,7 +778,8 @@ class ClaudeSetupTest(unittest.TestCase):
                 self.assertEqual(
                     perms["deny"], ["Read(.env)", "Read(.env.*)", "Read(!.env.example)", "Read(!.env.sample)", "Read(!.env.template)"]
                 )
-                self.assertEqual(perms["ask"], ["Bash(git push *)", "Edit(./.claude/hooks/**)", "Edit(./.claude/settings*.json)"])
+                escape = ["Bash(dangerouslyDisableSandbox:true)"] if option.startswith("Auto") else []
+                self.assertEqual(perms["ask"], ["Bash(git push *)", *escape, "Edit(./.claude/hooks/**)", "Edit(./.claude/settings*.json)"])
                 for rule in perms["allow"]:  # the built-in read-only check already runs these, and still prompts on risky forms
                     for word in ("git diff", "git log", "git status", "ls", "make"):
                         self.assertFalse(rule.startswith(f"Bash({word}"), rule)
@@ -1089,18 +1091,14 @@ class CiTemplatesTest(unittest.TestCase):
         self.assertFalse(self.has(f"{WORKFLOWS}/ci.yml"))
         self.assertFalse(self.has(f"{WORKFLOWS}/e2e.yml"))
 
-    def test_actions_are_pinned_to_a_major_version_in_every_workflow(self):
+    def test_actions_are_pinned_by_full_sha_in_every_workflow(self):
         self.run_gen()
         for repo in REPOS:
             for f in (self.ws / repo / WORKFLOWS).glob("*.yml"):
                 uses = [line.split("uses:")[1].strip() for line in f.read_text().splitlines() if "uses:" in line]
                 for u in uses:
                     with self.subTest(repo=repo, file=f.name, uses=u):
-                        self.assertRegex(
-                            u,
-                            r"^(actions/(checkout|setup-python|setup-node)@v\d+|pnpm/action-setup@v\d+"
-                            r"|astral-sh/setup-uv@[0-9a-f]{40} # v\d+\.\d+\.\d+)$",
-                        )
+                        self.assertRegex(u, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
                 self.assertEqual(yaml.safe_load(f.read_text())["permissions"], {"contents": "read"})
 
     def test_jobs_that_need_a_stack_fail_with_the_stack_from_the_profile(self):
@@ -1386,7 +1384,9 @@ class ShippedPacksTest(unittest.TestCase):
 
     def test_allowlisted_make_targets_ask_before_their_definitions_change(self):
         base = ["Bash(git push *)", "Edit(./.claude/hooks/**)", "Edit(./.claude/settings*.json)"]
-        make = ["GNUmakefile", "makefile", "Makefile", "lefthook.yml"]
+        make = ["GNUmakefile", "makefile", "Makefile"]
+        node = ["package.json", "**/package.json", ".npmrc", "pnpm-workspace.yaml", ".pnpmfile.*", ".prettierrc*", "prettier.config.*"]
+        js = ["eslint.config.*", "vite.config.*", "vitest.config.*", "vitest.workspace.*"]
         own = {
             "fastapi": [
                 "pyproject.toml",
@@ -1398,18 +1398,42 @@ class ShippedPacksTest(unittest.TestCase):
                 ".pytest.ini",
                 "ruff.toml",
                 ".ruff.toml",
+                "uv.toml",
+                "mypy.ini",
+                ".mypy.ini",
             ],
-            "nestjs": ["package.json", "eslint.config.*", "vite.config.*", "vitest.config.*", "vitest.workspace.*", ".oxlintrc.*"],
-            "nextjs": ["package.json", "eslint.config.*", "vite.config.*", "vitest.config.*", "vitest.workspace.*"],
+            "nestjs": node + js + [".oxlintrc.*"],
+            "nextjs": node + js,
         }
         for name, pack in self.packs().items():
             for option in J1_OPTIONS:
                 with self.subTest(pack=name, J1=option):
                     perms = json.loads(self.plan(pack, J1=option)[SETTINGS])["permissions"]
                     # hooks run the pack's commands outside the sandbox, so Auto asks too; Conservative asks for every edit anyway
-                    guarded = [f"Edit(./{f})" for f in make + own[name]] if option != J1_OPTIONS[0] else []
+                    guarded = [f"Edit(./{f})" for f in make + own[name] + ["lefthook.yml"]] if option != J1_OPTIONS[0] else []
+                    escape = ["Bash(dangerouslyDisableSandbox:true)"] if option == J1_OPTIONS[2] else []
                     self.assertEqual(bool(perms["allow"]), option == J1_OPTIONS[1])
-                    self.assertEqual(sorted(perms["ask"]), sorted(base + guarded))
+                    self.assertEqual(perms["ask"], base[:1] + escape + base[1:] + guarded)
+
+    def test_auto_mode_sandbox_denies_writes_to_every_guarded_file(self):
+        for name, pack in self.packs().items():
+            settings = json.loads(self.plan(pack, J1=J1_OPTIONS[2])[SETTINGS])
+            deny = settings["sandbox"]["filesystem"]["denyWrite"]
+            with self.subTest(pack=name):
+                self.assertIn("./.claude/hooks", deny)
+                for rule in settings["permissions"]["ask"]:
+                    if not rule.startswith("Edit("):
+                        continue
+                    path = rule[len("Edit(") : -1].removesuffix("/**")
+                    self.assertTrue(any(fnmatch.fnmatchcase(d, path) for d in deny), f"{rule} has no denyWrite entry")
+                for entry in deny:  # Linux ignores a wildcard inside a write path, so names are spelled out
+                    self.assertNotIn("*", entry.replace("/**/", "/"), entry)
+
+    def test_readme_does_not_claim_the_ask_rules_close_the_gap(self):
+        for option in J1_OPTIONS[1:]:
+            with self.subTest(option):
+                readme = self.plan(self.packs()["fastapi"], J1=option)["README.md"]
+                self.assertIn("does not close it", readme)
 
     def apps_repo(self, **answers):
         """Generate one apps repo and return it."""
@@ -1480,12 +1504,26 @@ class ShippedPacksTest(unittest.TestCase):
                             self.assertTrue(step["with"], job)
                             self.assertNotIn(None, step["with"].values(), job)
 
-    def test_pnpm_version_is_given_only_where_the_generator_writes_none(self):
-        for name, version in (("nestjs", "12.30.1"), ("nextjs", None)):
+    def test_ci_package_manager_and_smoke_workflow_share_the_pack_versions(self):
+        smoke = yaml.safe_load((ROOT / ".github/workflows/stack-packs.yml").read_text())["jobs"]["smoke"]["steps"]
+
+        def given(steps, action, key):
+            return [s["with"][key] for s in steps if s.get("uses", "").startswith(action)]
+
+        for name in ("nestjs", "nextjs"):
+            pack = self.packs()[name]
+            pnpm, node = pack["toolchain"]["pnpm"], pack["toolchain"]["floor"][0]
+            files = self.plan(pack)
+            steps = [s for job in yaml.safe_load(files[".github/workflows/ci.yml"])["jobs"].values() for s in job["steps"]]
             with self.subTest(name):
-                ci = yaml.safe_load(self.plan(self.packs()[name])[".github/workflows/ci.yml"])
-                step = next(s for s in ci["jobs"]["lint"]["steps"] if s.get("uses", "").startswith("pnpm/"))
-                self.assertEqual((step.get("with") or {}).get("version"), version)
+                self.assertEqual(set(given(steps, "pnpm/action-setup@", "version")), {pnpm})
+                self.assertEqual(set(given(steps, "actions/setup-node@", "node-version")), {node})
+                self.assertEqual(given(smoke, "pnpm/action-setup@", "version"), [pnpm])
+                self.assertEqual(given(smoke, "actions/setup-node@", "node-version"), [node])
+                self.assertIn(["npm", "pkg", "set", f"packageManager=pnpm@{pnpm}"], pack["create"]["after"])
+                self.assertIn("corepack enable", files["Dockerfile"])
+                self.assertNotIn("npm install -g", files["Dockerfile"])
+        self.assertIn("mkdir -p public", self.plan(self.packs()["nextjs"])["Dockerfile"])
 
     def test_health_path_matches_pack(self):
         for name, pack in self.packs().items():

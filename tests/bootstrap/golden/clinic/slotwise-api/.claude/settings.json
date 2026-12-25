@@ -18,6 +18,9 @@
       "Edit(./.pytest.ini)",
       "Edit(./ruff.toml)",
       "Edit(./.ruff.toml)",
+      "Edit(./uv.toml)",
+      "Edit(./mypy.ini)",
+      "Edit(./.mypy.ini)",
       "Edit(./lefthook.yml)"
     ],
     "deny": [

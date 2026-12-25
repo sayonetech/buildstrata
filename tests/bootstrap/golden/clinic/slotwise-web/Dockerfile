@@ -6,7 +6,8 @@ ENV CI=true COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml* ./
 RUN pnpm install --frozen-lockfile
 COPY . .
-RUN pnpm run build
+# An app without a public/ folder must not fail the COPY below.
+RUN pnpm run build && mkdir -p public
 
 # `output: "standalone"` (next.config.ts) puts the server and its dependencies in .next/standalone.
 FROM node:22-slim

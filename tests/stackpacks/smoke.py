@@ -2,7 +2,10 @@
 """Smoke test one stack pack for real: generate, install, run the first test and the checks the generated CI runs
 (lint, format check, type check, build), start it, call the health route.
 
-    uv run --no-project --with pyyaml python3 tests/stackpacks/smoke.py <pack-id>
+    uv run --no-project --with pyyaml python3 tests/stackpacks/smoke.py <pack-id> [--docker-build]
+
+--docker-build also builds the image of the generated Dockerfile, right after generation, as a fresh checkout would
+(the CI workflow passes it; it needs Docker).
 
 It needs the network and the pack's toolchain, and runs the pack's generator (third-party code), so tests/run.sh
 does not run it: .github/workflows/stack-packs.yml does. Everything happens in a temp folder that is removed at the
@@ -100,6 +103,8 @@ def port_free(port: int) -> bool:
             s.settimeout(1)
             if s.connect_ex((host, port)) == 0:
                 return False
+    # Bind every interface for an instant, only to see whether a server holds the port on any of them: this socket
+    # never listens or accepts, and it is closed at once.
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # a closed connection in TIME_WAIT is not a server
         try:
@@ -190,7 +195,7 @@ def check_commands(pack: dict, repo: Path, env: dict) -> None:
             run(step, commands[step], repo, env)
 
 
-def smoke(pack: dict, work: Path) -> None:
+def smoke(pack: dict, work: Path, docker_build: bool = False) -> None:
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}  # the app gets its own .venv
     profile = profile_for(pack)
     name = profile["repos"][0]["name"]
@@ -203,6 +208,10 @@ def smoke(pack: dict, work: Path) -> None:
     run("create", [sys.executable, str(SCRIPTS / "stackpack.py"), "run", *args, "--repo", name, "--yes"], work, env)
     if not (repo / ".buildstrata" / "stack.json").is_file():
         raise Failed("stackpack.py wrote no .buildstrata/stack.json, so no generator ran")
+    if docker_build and (pack.folder / "files" / "Dockerfile.tmpl").is_file():
+        if not (repo / "Dockerfile").is_file():
+            raise Failed("the pack ships a Dockerfile but the repo has none")
+        run("docker-build", ["docker", "build", "."], repo, env)
     for step in ("install", "test"):
         if not command(pack, step):
             raise Failed(f"the pack sets no {step} command")
@@ -214,8 +223,10 @@ def smoke(pack: dict, work: Path) -> None:
 
 def main(argv: list[str]) -> int:
     packs = load_stack_packs(ROOT)
+    docker_build = "--docker-build" in argv
+    argv = [a for a in argv if a != "--docker-build"]
     if len(argv) != 1 or argv[0] not in packs:
-        print(f"usage: smoke.py <pack-id>, one of: {', '.join(packs)}", file=sys.stderr)
+        print(f"usage: smoke.py <pack-id> [--docker-build], pack-id one of: {', '.join(packs)}", file=sys.stderr)
         return 2
     pack = packs[argv[0]]
     signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))  # end through the clean-up
@@ -223,7 +234,7 @@ def main(argv: list[str]) -> int:
         work = Path(tmp).resolve()
         say(f"pack {argv[0]} in {work}")
         try:
-            smoke(pack, work)
+            smoke(pack, work, docker_build)
         except Failed as e:
             say(f"FAILED {argv[0]}: {e} (see the last step above)")
             return 1

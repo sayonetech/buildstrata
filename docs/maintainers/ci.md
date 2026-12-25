@@ -23,9 +23,10 @@ The contributor hooks in `.claude/settings.json` run `scripts/check.sh` while yo
 
 ## Stack pack smoke tests
 
-`tests/stackpacks/smoke.py <pack-id>` generates a project from a pack in a temp folder, installs it, runs its first test, then the pack's lint, format check (`git diff --exit-code` after the formatter), type check and build where the pack sets them, starts it and calls the health route. These are the commands the generated CI runs; `docker build` is not run. The workflow runs it for every pack.
+`tests/stackpacks/smoke.py <pack-id>` generates a project from a pack in a temp folder, installs it, runs its first test, then the pack's lint, format check (`git diff --exit-code` after the formatter), type check and build where the pack sets them, starts it and calls the health route. These are the commands the generated CI runs. The workflow runs it for every pack, with `--docker-build`: it also runs `docker build` on the generated Dockerfile.
 
-- **Needs:** the network, uv, pnpm and Node at the packs' floor. No Docker and no secrets.
+- **Needs:** the network, uv, pnpm and Node at the packs' floor, and Docker only for `--docker-build`. No secrets.
+- **Trust:** on a pull request that touches the paths above, it runs networked third-party generators and the pull request's own code. Its token is read-only (`contents: read`) and it gets no secrets.
 - **Why not on every PR:** it downloads and runs the pinned third-party generators and their dependencies. That is slow, and it can fail because of a change upstream that the PR did not make.
 - **Weekly run:** finds those upstream breaks.
 - **Locally:** `uv run --no-project --with pyyaml python3 tests/stackpacks/smoke.py fastapi` (the script needs PyYAML). It is not part of `tests/run.sh`.

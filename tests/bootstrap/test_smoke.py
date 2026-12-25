@@ -27,8 +27,14 @@ class SmokeStepsTest(unittest.TestCase):
                 install = run.call_args_list[0].args[1]
                 self.assertEqual("--locked" in install, name == "fastapi")
 
+    def test_docker_build_runs_only_with_the_flag(self):
+        with mock.patch.object(smoke, "smoke") as fake:
+            for flags, want in (([], False), (["--docker-build"], True)):
+                self.assertEqual(smoke.main(["fastapi", *flags]), 0)
+                self.assertEqual(fake.call_args.args[2], want)
+
     def test_a_step_times_out_before_the_job_does(self):
-        self.assertLess(smoke.STEP_TIMEOUT, 20 * 60)
+        self.assertLess(smoke.STEP_TIMEOUT, 30 * 60)
 
 
 if __name__ == "__main__":

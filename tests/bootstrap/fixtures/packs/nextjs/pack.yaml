@@ -4,6 +4,7 @@ matches: ["Next.js (React)"]
 toolchain:
   name: node-pnpm
   floor: ["22.22.3"]
+  pnpm: "10.0.0"
   check: [node, --version]
 create:
   kind: none

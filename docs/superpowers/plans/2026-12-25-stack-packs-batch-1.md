@@ -186,7 +186,7 @@
 - Modify: `skills/bootstrap/SKILL.md` (Step 9: one line pointing to the reference), `skills/bootstrap/references/generation.md` (new sub-step "Start the apps", between Step 9.1 and the first commit), `tests/bootstrap/build_evals.py` and `evals.json` (the clinic-generate eval answers the new question "Yes, run them"), `tests/bootstrap/grade.py` (new assertion: the transcript shows the generator commands before running them)
 
 - [ ] **Step 1:** Write the sub-step:
-  - Run `stackpack.py plan`. If any repo is `ready`, show each repo's exact commands and ask one AskUserQuestion: "Run these generators now?" with the options "Yes, run them (Recommended)" and "No, I'll start the apps by hand".
+  - Run `stackpack.py plan`. If any repo is `ready`, show each repo's exact commands and ask one AskUserQuestion: "Run these generators now?" with the options "Yes, run them" and "No, I'll start the apps by hand". (Ruling R31 removed the "(Recommended)" mark: this is consent to run downloaded code, so neither option is marked.)
   - On yes, run `run --yes` per repo; exit 1 shows the error and moves on.
   - List `toolchain-missing` repos with what to install.
   - Never run a generator without that answer.

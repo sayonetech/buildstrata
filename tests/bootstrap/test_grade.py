@@ -570,6 +570,7 @@ GENERATORS = (
     "- slotwise-api: `env UV_NO_SYNC=1 uvx fastapi-new==0.0.10 slotwise-api`\n"
     "- slotwise-api: `uv add --dev --no-sync pytest==9.2.0 ruff==0.17.8 mypy==2.5.0 httpx==0.29.0`\n"
     "- slotwise-web: `npx --yes create-next-app@16.5.3 slotwise-web`\n"
+    "- slotwise-web: `npm pkg set packageManager=pnpm@12.30.1`\n"
     "- slotwise-web: `pnpm add -D vitest@5.1.2 --lockfile-only`\n"
     "  - Yes, run them\n"
     "  - No, I'll start the apps by hand\n"

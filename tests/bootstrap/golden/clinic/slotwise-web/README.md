@@ -12,6 +12,8 @@ Run `make setup` once after cloning. It installs this repo's tools and git hooks
 
 `make setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:3000/api/health. `make test` runs the first test.
 
+`.claude/settings.json` makes Claude ask before it edits the known files that configure what `make test` and `make lint` run. This narrows the gap and does not close it: ordinary test files and application code are not on that list, and `make test` runs them without asking.
+
 No `package.json` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
 
 ## How we build a feature

@@ -16,7 +16,7 @@ Scope was decided earlier: in v1, every backend in the pool (Django, FastAPI, Ne
   - template files rendered by `render.py`.
 - **`pack.yaml` fields.**
   - `id`, and `matches`: the D2 or C2 option text the pack serves.
-  - `toolchain`: name, version floor, and the command that checks it.
+  - `toolchain`: name, version floor, and the command that checks it; for Node packs also the one pnpm version CI and `packageManager` use.
   - `create`, one of:
     - `generator`: argv lists with the pinned version and every flag needed for no prompts, no install, no git, and no files that overlap our layer;
     - `template`: our own starter files;

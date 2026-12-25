@@ -95,6 +95,21 @@ class PackProblemsTest(unittest.TestCase):
         self.assertProblem(lambda p: p["create"].update(run=["uvx", "demo==1"]), "create.run")
         self.assertProblem(lambda p: p["create"].update(kind="magic"), "create.kind")
 
+    def test_node_pack_writes_its_one_pnpm_version(self):
+        def node(pnpm, written):
+            def change(p):
+                p["toolchain"] = {"name": "node-pnpm", "floor": ["22.22.3"], "check": ["node", "--version"]}
+                if pnpm:
+                    p["toolchain"]["pnpm"] = pnpm
+                p["create"]["after"] = [["npm", "pkg", "set", f"packageManager=pnpm@{written}"]]
+
+            return change
+
+        self.assertEqual(self.problems(node("10.0.0", "10.0.0")), [])
+        self.assertProblem(node("10.0.0", "10.0.1"), "create.after", "packageManager=pnpm@10.0.0")
+        self.assertProblem(node(None, "10.0.0"), "toolchain.pnpm")
+        self.assertProblem(lambda p: p["toolchain"].update(pnpm="10.0.0"), "toolchain.pnpm")
+
     def test_floor_shape(self):
         def floor(value):
             return lambda p: p["toolchain"].update(floor=value)
@@ -233,6 +248,8 @@ class RealPacksTest(unittest.TestCase):
             {
                 "pack.id": "nextjs",
                 "pack.toolchain": "node-pnpm",
+                "pack.node_version": "22.22.3",
+                "pack.pnpm_version": "12.30.1",
                 "pack.health_path": "/api/health",
                 "pack.health_port": "3000",
                 "pack.install": "pnpm install",

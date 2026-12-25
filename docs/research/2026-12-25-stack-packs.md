@@ -100,7 +100,7 @@ Corrections to the plan's commands:
 | Name | Writes into `./<name>`, same package name. Capital letters are rejected (exit 1) |
 | Node 22.17.1 | Generates, with no warning |
 
-`package.json` gets `"packageManager": "pnpm@<the version on PATH>"`: 12.30.1 in one run, 10.24.0 in another. The output therefore depends on the developer's pnpm. `--import-alias '@/*'` is left out because `*` is not allowed in pack argv; the default is `@/*`, unless the developer has saved another.
+`package.json` gets `"packageManager": "pnpm@<the version on PATH>"`: 12.30.1 in one run, 10.24.0 in another. The output therefore depends on the developer's pnpm, so the pack overwrites it after generation with its own pinned version (`npm pkg set packageManager=pnpm@12.30.1`; 10.24.0 is not used). `--import-alias '@/*'` is left out because `*` is not allowed in pack argv; the default is `@/*`, unless the developer has saved another.
 
 ### What the packs do
 
@@ -164,7 +164,7 @@ Checked in the scratch output, with the health files above written by hand:
 | `astral-sh/setup-uv` | `36300bab3f61b84e19f32b6bd26b7897f3c7e951` (v10.4.2). It has no major tag after v7 | GitHub API, `repos/astral-sh/setup-uv/git/ref/tags/v10.4.2` |
 | `pnpm/action-setup` | `v6`. Fails when `version` and `packageManager` differ | GitHub API, releases and `src/install-pnpm/run.ts` |
 | `actions/setup-node` | `v7`, Node `22.22.3` (the floor) | GitHub API, releases |
-| pnpm for Nest | `12.30.1`, the version of the runs above | |
+| pnpm for both Node packs | `12.30.1`, the version of the runs above; written to `packageManager` and installed by CI | |
 | uv image | `ghcr.io/astral-sh/uv:0.14` | GitHub API, latest uv release 0.14.0 |
 
 The three pack Dockerfiles were built with Docker 29.8.0 over the scratch projects above, with the pack files copied in. Each container turned healthy and ran as a non-root user. The CI workflows were checked with actionlint only; none ran on GitHub.
@@ -210,3 +210,12 @@ How bootstrap uses it:
 - running a third-party generator from Copier needs `_tasks` with `--trust`, which is the same gate with more machinery;
 - its answers file would duplicate `project-profile.yaml`;
 - other agents would need Copier installed too.
+
+## Sandbox write-deny for guarded files (2026-12-25, PR #20 review)
+
+Ask rules on `Edit` do not bind sandboxed Bash commands: only `Edit` allow and deny rules are merged into the sandbox. Sources, fetched 2026-12-25:
+
+- [Settings reference, `sandbox.filesystem.denyWrite`](https://code.claude.com/docs/en/settings-reference#sandbox-filesystem-denywrite): an array of paths sandboxed commands cannot write; `./` is relative to the project root in project settings; on Linux and WSL2 the only wildcard that works in write lists is a trailing `/**`.
+- [Permissions, match by input parameter](https://code.claude.com/docs/en/permissions#match-by-input-parameter) and [`sandbox.allowUnsandboxedCommands`](https://code.claude.com/docs/en/settings-reference#sandbox-allowunsandboxedcommands): an ask rule `Bash(dangerouslyDisableSandbox:true)` prompts before a retry outside the sandbox, also in auto mode.
+
+So the J1 "Auto mode in sandbox" answer gets `denyWrite` entries with each file name spelled out (no wildcard except `**/`, which works on macOS only) and that ask rule. A `permissions.deny` rule was rejected: it would block the edit even after a person agrees. Not checked: how Linux treats a `denyWrite` path that does not exist yet.

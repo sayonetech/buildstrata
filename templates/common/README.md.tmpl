@@ -14,9 +14,13 @@ Run `make setup` once after cloning. It installs this repo's tools{{#if I9 = Lef
 ## Start the app
 
 `make setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}. `make test` runs the first test.
+{{#if J1 = Standard or J1 = Auto}}
+
+`.claude/settings.json` makes Claude ask before it edits the known files that configure what `make test` and `make lint` run. This narrows the gap and does not close it: ordinary test files and application code are not on that list, and `make test` runs them without asking.
+{{/if}}
 {{#if J1 = Auto}}
 
-The hooks in `.claude/settings.json` run the format, lint and test commands outside Claude Code's Bash sandbox, so Claude asks before it edits the files those commands load.
+The hooks run the format, lint and test commands outside Claude Code's Bash sandbox, so the sandbox also blocks sandboxed commands from writing those files (`sandbox.filesystem.denyWrite`), and Claude asks before it runs a command outside the sandbox. A command that changes one of them, such as `{{#if pack.toolchain = python-uv}}uv add{{/if}}{{#if pack.toolchain = node-pnpm}}pnpm add{{/if}}`, fails inside the sandbox and needs your approval to run outside it. On Linux and WSL2 the sandbox ignores wildcards inside a path, so a config file in a subfolder is covered by the question before an edit, not by the sandbox.
 {{/if}}
 
 {{#if pack.toolchain = python-uv}}

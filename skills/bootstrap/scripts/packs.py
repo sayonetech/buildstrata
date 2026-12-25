@@ -18,7 +18,7 @@ TOOLCHAINS = ("python-uv", "node-pnpm")
 KINDS = ("generator", "template", "none")
 COMMANDS = ("install", "dev", "build", "test", "lint", "format", "typecheck", "migrate")
 # The `pack.<name>` values templates may use (see pack_values).
-VALUE_NAMES = ("id", "toolchain", "health_path", "health_port") + COMMANDS
+VALUE_NAMES = ("id", "toolchain", "node_version", "pnpm_version", "health_path", "health_port") + COMMANDS
 DROP_ALWAYS = ("AGENTS.md", ".github/**", ".claude/**", "node_modules/**", ".venv/**")
 NAME = "{name}"  # the project name; only as a whole element of create.run
 SAFE = re.compile(r"[A-Za-z0-9_./:=@+,%-]+")
@@ -65,8 +65,13 @@ def _argv(value, where: str, out: list[str], placeholder: bool = False) -> None:
 
 
 def _toolchain(value, where: str, out: list[str]) -> None:
-    if not _keys(value, where, ("name", "floor", "check"), (), out):
+    if not _keys(value, where, ("name", "floor", "check"), ("pnpm",), out):
         return
+    if value.get("name") == "node-pnpm":
+        if not (isinstance(value.get("pnpm"), str) and VERSION.fullmatch(value["pnpm"])):
+            out.append(f"{where}.pnpm: a node-pnpm pack needs the exact pnpm version, such as '10.0.0'")
+    elif "pnpm" in value:
+        out.append(f"{where}.pnpm: only a node-pnpm pack has it")
     if "name" in value and value["name"] not in TOOLCHAINS:
         out.append(f"{where}.name: must be one of {', '.join(TOOLCHAINS)}")
     if "floor" in value:
@@ -108,6 +113,19 @@ def _create(value, where: str, out: list[str]) -> None:
                     out.append(f"{where}.run[{i}]: must pin a version (==1.0, @1.0 or _1.0)")
 
 
+def _package_manager(pack: dict, who: str, out: list[str]) -> None:
+    """A node-pnpm generator pack writes `toolchain.pnpm` into package.json, so CI and corepack agree."""
+    toolchain, create = pack.get("toolchain"), pack.get("create")
+    if not (isinstance(toolchain, dict) and isinstance(create, dict)):
+        return
+    if toolchain.get("name") != "node-pnpm" or create.get("kind") != "generator" or not toolchain.get("pnpm"):
+        return
+    argv = ["npm", "pkg", "set", f"packageManager=pnpm@{toolchain['pnpm']}"]
+    after = create.get("after")
+    if not (isinstance(after, list) and argv in after):
+        out.append(f"{who}: create.after: must run `{shlex.join(argv)}` (the version in toolchain.pnpm)")
+
+
 def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
     """Every reason `pack` is invalid; [] when it is fine.
 
@@ -130,6 +148,7 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
         _toolchain(pack["toolchain"], f"{who}: toolchain", out)
     if "create" in pack:
         _create(pack["create"], f"{who}: create", out)
+    _package_manager(pack, who, out)
     if "commands" in pack and _keys(pack["commands"], f"{who}: commands", (), COMMANDS, out):
         for name, argv in pack["commands"].items():
             _argv(argv, f"{who}: commands.{name}", out)
@@ -205,5 +224,8 @@ def pack_values(pack: dict) -> dict[str, str]:
         "pack.health_path": pack["health"]["path"],
         "pack.health_port": str(pack["health"]["port"]),
     }
+    if pack["toolchain"]["name"] == "node-pnpm":
+        values["pack.node_version"] = pack["toolchain"]["floor"][0]
+        values["pack.pnpm_version"] = pack["toolchain"]["pnpm"]
     values.update({f"pack.{n}": command(pack, n) for n in COMMANDS if pack["commands"].get(n)})
     return values

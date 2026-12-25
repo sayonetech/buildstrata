@@ -384,6 +384,10 @@ class StackPackTest(unittest.TestCase):
         for rel in (
             "AGENTS.md",
             "CLAUDE.md",
+            ".husky/pre-commit",
+            "apps/x/.husky/_/husky.sh",
+            ".pnpmfile.cjs",
+            "sub/.pnpmfile.mjs",
             "claude.md",
             ".mcp.json",
             ".github/a",

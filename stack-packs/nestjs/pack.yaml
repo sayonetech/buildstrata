@@ -3,13 +3,17 @@ id: nestjs
 matches: ["NestJS"]
 toolchain:
   name: node-pnpm
+  # The first entry is also the Node version generated CI installs.
   floor: [22.22.3, 24.15.0]
+  # The one pnpm version: CI installs it, and create.after writes it to package.json as packageManager.
+  pnpm: "12.30.1"
   check: [node, --version]
 create:
   kind: generator
   run:
     - [npx, --yes, "@nestjs/cli@12.1.0", new, "{name}", --skip-git, --skip-install, --no-interactive, --no-observe, --skip-skills, --package-manager, pnpm]
   after:
+    - [npm, pkg, set, packageManager=pnpm@12.30.1]
     - [pnpm, install, --lockfile-only]
   drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "dist/**"]
 commands:

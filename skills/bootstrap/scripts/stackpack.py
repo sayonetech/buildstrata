@@ -12,9 +12,10 @@ A part with no marker whose folder already has a `pyproject.toml` or `package.js
 
 `run` runs the generator of every `ready` part of one repo in a fresh temp folder, then copies the result into the
 repo. A file the repo already has is never overwritten. Never copied: symlinks, `.git`, what `create.drop` matches,
-and, whatever the pack says, `.claude/`, `.github/`, `.buildstrata/`, AGENTS.md, CLAUDE.md and .mcp.json, all at any
-depth. A part that fails leaves the repo as it was. It writes `<prefix>.buildstrata/stack.json`, so a part is only generated once, and
-prints `{"repo": NAME, "parts": [{"prefix": ..., <the marker>}]}`.
+and, whatever the pack says, `.claude/`, `.github/`, `.buildstrata/`, `.husky/`, AGENTS.md, CLAUDE.md, .mcp.json and
+.pnpmfile.cjs / .mjs, all at any depth. A part that fails leaves the repo as it was. It writes
+`<prefix>.buildstrata/stack.json`, so a part is only generated once, and prints
+`{"repo": NAME, "parts": [{"prefix": ..., <the marker>}]}`.
 
 Exit codes: 0 done; 1 a generator failed (that part copies nothing); 2 refused before running anything (no `--yes`,
 toolchain missing, profile or repo not usable); 3 already done, or the app is already there.
@@ -60,9 +61,10 @@ MARKER = ".buildstrata/stack.json"
 MARKER_FORMAT = 1  # the marker stays in the person's repo: bump this when its keys change meaning
 APP_FILES = ("pyproject.toml", "package.json")  # one of these means the app was made already, by hand or otherwise
 TIMEOUT = 900
-# never taken from a generator, whatever the pack's `drop` says: the agent setup and CI are our layer
-NAME_DROP = ("agents.md", "claude.md", ".mcp.json")  # at any depth: Claude Code loads nested ones too
-FOLDER_DROP = (".github/**", ".claude/**", ".buildstrata/**")  # at any depth
+# never taken from a generator, whatever the pack's `drop` says: the agent setup and CI are our layer, and git hooks
+# and pnpm's install hook are code that runs without being asked for
+NAME_DROP = ("agents.md", "claude.md", ".mcp.json", ".pnpmfile.cjs", ".pnpmfile.mjs")  # at any depth: Claude Code loads nested ones too
+FOLDER_DROP = (".github/**", ".claude/**", ".buildstrata/**", ".husky/**")  # at any depth
 DOTTED = re.compile(r"\d+(?:\.\d+)+")
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 

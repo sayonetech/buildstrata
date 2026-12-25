@@ -3,7 +3,10 @@ id: nextjs
 matches: ["Next.js (React)", "Next.js (full-stack)"]
 toolchain:
   name: node-pnpm
+  # The first entry is also the Node version generated CI installs.
   floor: [22.22.3, 24.15.0]
+  # The one pnpm version: CI installs it, and create.after writes it to package.json as packageManager.
+  pnpm: "12.30.1"
   check: [node, --version]
 create:
   kind: generator
@@ -11,6 +14,7 @@ create:
     # Every option is passed: --yes would fill a missing one from the developer's saved preferences.
     - [npx, --yes, create-next-app@16.5.3, "{name}", --ts, --eslint, --app, --tailwind, --no-src-dir, --no-react-compiler, --cache-components, --use-pnpm, --no-agents-md, --disable-git, --skip-install, --yes, --no-agent-feedback]
   after:
+    - [npm, pkg, set, packageManager=pnpm@12.30.1]
     - [pnpm, add, -D, vitest@5.1.2, --lockfile-only]
   drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", ".next/**"]
 # No formatter. No typecheck: `next build` checks types.
