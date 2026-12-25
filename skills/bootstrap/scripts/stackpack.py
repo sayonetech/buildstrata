@@ -9,7 +9,8 @@
 and `commands`, the exact commands `run` would start.
 
 A part with no marker whose folder already has a `pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`,
-`build.gradle` or `build.gradle.kts` is `app-exists`: it is never run.
+`build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml` is `app-exists`: it is never run. A `template` pack has
+nothing to run (generate.py writes its starter), so for it only an app file generate.py did not write counts.
 
 `run` runs the generator of every `ready` part of one repo in a fresh temp folder (with `create.cwd: project`, in an
 empty folder named after the project inside it), then copies that project folder into the
@@ -62,7 +63,17 @@ from questionnaire import load_yaml_file  # noqa: E402
 MARKER = ".buildstrata/stack.json"
 MARKER_FORMAT = 1  # the marker stays in the person's repo: bump this when its keys change meaning
 # one of these means the app was made already, by hand or otherwise
-APP_FILES = ("pyproject.toml", "package.json", "manage.py", "Gemfile", "pom.xml", "build.gradle", "build.gradle.kts")
+APP_FILES = (
+    "pyproject.toml",
+    "package.json",
+    "manage.py",
+    "Gemfile",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "go.mod",
+    "Cargo.toml",
+)
 TIMEOUT = 900
 # never taken from a generator, whatever the pack's `drop` says: the agent setup and CI are our layer, and git hooks
 # and pnpm's install hook are code that runs without being asked for
@@ -149,9 +160,18 @@ def commands_of(pack: dict, name: str) -> tuple[list[list[str]], list[list[str]]
     return [[name if e == NAME else e for e in argv] for argv in create.get("run", [])], create.get("after", [])
 
 
-def app_file(folder: Path) -> str | None:
-    """The file in `folder` that says an app is already there, if any."""
-    return next((name for name in APP_FILES if os.path.lexists(folder / name)), None)
+def app_file(folder: Path, ours: set[str] = frozenset()) -> str | None:
+    """The file in `folder` that says an app is already there, if any; the names in `ours` do not say that."""
+    return next((name for name in APP_FILES if name not in ours and os.path.lexists(folder / name)), None)
+
+
+def written(repo_dir: Path, prefix: str) -> set[str]:
+    """The files of the part `prefix` that generate.py wrote, by its manifest."""
+    path = repo_dir / MANIFEST
+    if not path.is_file():
+        return set()
+    files = json.loads(path.read_text(encoding="utf-8"))["files"]
+    return {rel[len(prefix) :] for rel in files if rel.startswith(prefix)}
 
 
 def entry(repo: dict, out: Path, prefix: str, pack: dict | None) -> dict:
@@ -161,12 +181,13 @@ def entry(repo: dict, out: Path, prefix: str, pack: dict | None) -> dict:
         return item
     item["pack"] = pack["id"]
     kind = pack["create"]["kind"]
+    ours = written(out / repo["path"], prefix) if kind == "template" else set()
     if (out / repo["path"] / prefix / MARKER).is_file():
         item["status"] = "done"
+    elif kind != "none" and app_file(out / repo["path"] / prefix, ours):
+        item["status"] = "app-exists"
     elif kind != "generator":
         item["status"] = kind
-    elif app_file(out / repo["path"] / prefix):
-        item["status"] = "app-exists"
     else:
         item["missing"] = toolchain_problems(pack)
         item["toolchain_ok"] = not item["missing"]

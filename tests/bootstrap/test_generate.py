@@ -1018,6 +1018,52 @@ class PackFilesTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
+class TemplatePackTest(unittest.TestCase):
+    """A `create.kind: template` pack in a temporary plugin root: its starter is rendered like any other file."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name).resolve()
+        self.ws, self.root = base / "ws", base / "plugin"
+        self.ws.mkdir()
+        for name in ("data", "defaults"):
+            shutil.copytree(ROOT / name, self.root / name)
+        pack = self.root / "stack-packs" / "fake"
+        (pack / "files").mkdir(parents=True)
+        data = yaml.safe_load((FIXTURES / "packs" / "fake" / "pack.yaml").read_text())
+        data["create"] = {"kind": "template"}
+        (pack / "pack.yaml").write_text(yaml.safe_dump(data, sort_keys=False))
+        (pack / "files" / "go.mod.tmpl").write_text("module app\n")
+        (pack / "files" / "main.go.tmpl").write_text("package main\n")
+        self.profile = self.ws / "project-profile.yaml"
+        data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
+        data["answers"]["D2"]["value"] = data["repos"][0]["stack"] = "Django"
+        self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+        self.repo = self.ws / "slotwise-api"
+
+    def run_gen(self):
+        return generate.generate(self.profile, self.ws, self.root, MINI)
+
+    def test_template_pack_keeps_existing_app_file(self):
+        self.repo.mkdir()
+        mine = b"module example.com/mine\r\n"
+        (self.repo / "go.mod").write_bytes(mine)
+        report = self.run_gen()
+        self.assertEqual((self.repo / "go.mod").read_bytes(), mine)
+        self.assertEqual((self.repo / "go.mod.buildstrata-new").read_text(), "module app\n")
+        self.assertIn("go.mod", report["repos"][0]["kept"])
+
+    def test_template_pack_keeps_edited_starter_file(self):
+        self.run_gen()
+        mine = "package main\n\n// mine\n"
+        (self.repo / "main.go").write_text(mine)
+        self.run_gen()
+        self.assertEqual((self.repo / "main.go").read_text(), mine)
+        self.assertEqual((self.repo / "main.go.buildstrata-new").read_text(), "package main\n")
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
 class GeneratePacksTest(unittest.TestCase):
     setUp = RealTemplatesTest.setUp
     run_gen = RealTemplatesTest.run_gen

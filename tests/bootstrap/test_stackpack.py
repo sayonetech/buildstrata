@@ -135,6 +135,25 @@ class StackPackTest(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertEqual(json.loads(done.stdout)["parts"], [])
 
+    def test_existing_go_mod_or_cargo_toml_is_app_exists(self):
+        self.edit_pack(lambda p: p.update(create={"kind": "template"}))
+        repo = self.generate()
+        for name in ("go.mod", "Cargo.toml"):
+            with self.subTest(name):
+                (repo / name).write_text("mine\n")
+                self.assertEqual(self.plan()["slotwise-api", ""]["status"], "app-exists")
+                (repo / name).unlink()
+
+    def test_template_starter_written_by_generate_is_not_an_existing_app(self):
+        self.edit_pack(lambda p: p.update(create={"kind": "template"}))
+        (self.pack_dir / "files").mkdir()
+        (self.pack_dir / "files" / "go.mod.tmpl").write_text("module app\n")
+        repo = self.generate()
+        self.assertTrue((repo / "go.mod").is_file())
+        self.assertEqual(self.plan()["slotwise-api", ""]["status"], "template")
+        (repo / "go.mod").write_text("module app\n\nrequire x v1\n")  # the team's own work on the starter
+        self.assertEqual(self.plan()["slotwise-api", ""]["status"], "template")
+
     def test_run_needs_yes(self):
         repo = self.generate()
         before = tree(repo)
