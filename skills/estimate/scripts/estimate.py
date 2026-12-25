@@ -442,6 +442,12 @@ def cmd_log(args) -> int:
         old = args.dir / ESTIMATION / "actuals" / Path(args.corrects).name
         if not old.is_file():
             raise Problem(f"--corrects: {old} not found; give the file name of the entry to replace")
+        try:
+            replaced = yaml.safe_load(old.read_text(encoding="utf-8"))
+        except yaml.YAMLError:
+            replaced = None
+        if not args.plan and isinstance(replaced, dict) and isinstance(replaced.get("plan"), str):
+            args.plan = replaced["plan"]  # the plan stays logged through the correction
     entry = {"date": date, "phase": args.phase, "hours": args.hours, "work": args.work.strip()}
     if args.corrects:
         entry["corrects"] = Path(args.corrects).name

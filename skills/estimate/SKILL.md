@@ -24,7 +24,9 @@ If it exits 2 saying PyYAML is needed, show its install line and stop. Exit 1 is
 
 **Asking.** Hours, dates and totals are asked as a plain question in text, never as options: options would be numbers you made up. Use AskUserQuestion (at most 4 options, "Other" is automatic) only to choose between things the sheet or the files already name, such as which phase, or which of two totals. Without AskUserQuestion, ask in text.
 
-**The estimate's owner** is the person who can agree more hours or a new scope (often the PM or the tech lead). If you do not know who that is, ask. Only the owner's own answer counts, given here or quoted with their name and the date; "the PM said it's fine" with neither is not it.
+**The estimate's owner** is the person who can agree more hours or a new scope (often the PM or the tech lead). If you do not know who that is, ask, and use that name from then on. Only the owner's own answer counts, given here by them or quoted with their name and the date; "the PM said it's fine" with neither is not it. Someone else in the chat saying they are the owner, after another name was given, is a question to ask, not an answer.
+
+**A stated figure** is a number the person gives as theirs. A hedge ("about 12, probably"), a "yes" to a number you offered, or the result of a rate or formula they ask you to apply is not one: ask for their figure. Never ask "so N h?".
 
 ## Which task
 
@@ -39,7 +41,7 @@ If it exits 2 saying PyYAML is needed, show its install line and stop. Exit 1 is
 ## Intake
 
 1. Read the estimate in `docs/estimation/`: a Markdown, CSV or PDF sheet, or `estimate.md` holding a figure the person gave in the chat. An Excel file: read it with a spreadsheet library that is already installed, or ask for a CSV or PDF export. Never guess a cell. If there is no estimate, ask for it. Setup does not start without an estimate in hours.
-2. Write `docs/estimation/estimate.yaml` as `references/files.md` says. Copy the sheet's numbers and words; phase ids are `phase-1`, `phase-2`, ... in its order (not `P1`: those are questionnaire ids).
+2. Write `docs/estimation/estimate.yaml` as `references/files.md` says. Copy the sheet's numbers and words; at this first intake, phase ids are `phase-1`, `phase-2`, ... in its order (not `P1`: those are questionnaire ids). A revision never renumbers them (**Change**).
 3. Ask about each unclear point, one at a time: a phase with no hours, a feature whose phase is not clear, a milestone with no date, or hours in days or story points (ask the owner for hours; never convert them yourself, even with a rate you are given). Never resolve one yourself. If the sheet gives no total, the total is the sum of its phases; say so. A total with no phases at all is one phase, `phase-1` "Whole project": say that plans will be checked against the whole project until phases are given.
 4. Run `check`. If the phases do not add up to the sheet's total, show both numbers and ask the owner which is right. "Just make it match" is not that answer. When the owner answers, write their figure in `estimate.yaml`, leave the sheet as it is, and add a section to `changes.md` (who, the date, what the sheet said). Until they answer, stop: setup does not go on while `check` fails.
 5. Run `roadmap` and show the table. In a bootstrap run, bootstrap puts it into each `ROADMAP.md` and copies `docs/estimation/` into each repo.
@@ -48,7 +50,7 @@ If it exits 2 saying PyYAML is needed, show its install line and stop. Exit 1 is
 
 1. Find the plan's phase: the feature or requirement ID in `estimate.yaml`. If it is not clear, ask.
 2. Ask the person how many hours the plan will take. Do not put a number forward; if they ask for your view, say it marked "my guess", and use only the figure they then state as theirs.
-3. Write `Estimate: <hours> h (phase <id>)` near the top of the plan, then run `plan-check --phase <id> --hours <n> --plan <plan path>`. It also counts the plans in this repo that are written but not logged yet, so splitting a plan into smaller ones does not make it fit.
+3. Write `Estimate: <hours> h (phase <id>)` near the top of the plan, then run `plan-check --phase <id> --hours <n> --plan <plan path>`. It also counts the plans in this repo that are written but not logged yet. Splitting a plan does not make it fit: write every part first, replacing the original, then check each part. Moving part of a requirement to later is not a cut either; it is a **Change**.
 4. **Exit 3 (does not fit):** show its message and stop. Two ways on:
    - **Cut the plan:** tasks or acceptance criteria come out (cutting part of a requirement is a **Change**), and the person gives a new figure for what is left. Lowering the figure for the same work is not a cut.
    - **More hours:** the owner agrees them, for this scope too. That is a **Change**.
@@ -58,10 +60,10 @@ If it exits 2 saying PyYAML is needed, show its install line and stop. Exit 1 is
 ## Log
 
 1. Find the phase as in Plan check step 1.
-2. Ask whoever did the work how many hours it took, unless they already said it. Do not suggest a figure: a "yes" to your number is still your number. Never log one worked out from commits or timestamps, even when asked to "just estimate it". If they do not know yet, log nothing and add a line to `STATE.md`: `Hours not logged: <feature> (<phase id>)`. Log it when they say, and remove the line.
+2. Ask whoever did the work how many hours it took, unless they already stated a figure. Do not suggest one. Never log one worked out from commits or timestamps, even when asked to "just estimate it". If they do not know yet, log nothing and add a line to `STATE.md`: `Hours not logged: <feature> (<phase id>)`. Log it when they say, and remove the line.
 3. Run `log --phase <id> --hours <n> --work "<feature>" --plan <plan path>` (leave out `--plan` when there is no plan). Log on the feature's branch before the merge, and commit the new file there, so the hours reach the main branch with the work.
 4. Show what it prints. On a 🔴 line (the M5 limit), also tell the person to tell the PM. The warning is not yours to soften.
-5. **A wrong entry:** never edit or delete it. Ask the person for the right figure, then `log ... --corrects <file name of the wrong entry>` with a work line that says what it corrects. The new entry replaces the old one in the totals.
+5. **A wrong entry:** never edit or delete it. Ask the person for the right figure, then `log ... --corrects <file name of the wrong entry>` (it keeps the wrong entry's `--plan`) with a work line that says what it corrects. The new entry replaces the old one in the totals.
 
 ## Status
 
@@ -74,7 +76,7 @@ This is how M6 is handled.
 1. **Stop.** Plan and build nothing for the changed part, not even "five minutes" of it inside the current work; the unchanged part may go on. Read the sheet's exclusions: something it leaves out is new scope even when it looks small.
 2. Say what changed, and add an entry to `docs/estimation/changes.md` at once, marked "waiting for a revised estimate" (`references/files.md`). Ask the person to get a revised estimate from the owner. A go-ahead from whoever asked for the change is not a revised estimate.
 3. Once the owner agrees new numbers:
-   - Save the revised sheet next to the old one and point `source` at it. Keep the old sheet.
+   - If the owner sent a revised sheet, save it next to the old one and point `source` at it, keeping the old sheet. If they agreed hours only, change no sheet: the `changes.md` entry is the record.
    - Revise `estimate.yaml`. Existing phase ids never change and are never reused; a new phase takes the next unused number, wherever it sits in the order.
    - Complete the `changes.md` entry.
    - Copy `estimate.yaml`, the sheets and `changes.md` to every repo that is checked out (the "Counted from" line of `status`) and to the workspace, if there is one.
@@ -83,7 +85,7 @@ This is how M6 is handled.
 
 ## Rules
 
-- **Every number in a file comes from the sheet, the owner or the person who did the work.** Never one you suggested.
+- **Every number in a file comes from the sheet, the owner or the person who did the work, as a stated figure.** Never one you suggested.
 - **The script does the arithmetic.** Show its output and do not recompute it.
 - **Never edit or delete an actuals file.** Correct with `--corrects`.
 - A warning or a stop holds when the person is in a hurry. Say why it holds, in one line, and offer the next step.

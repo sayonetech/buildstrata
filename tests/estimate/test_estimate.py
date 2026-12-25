@@ -271,6 +271,22 @@ class LogTest(Base):
         self.assertEqual(wrong.read_text(), before)
         self.assertEqual(estimate.tally(repo)["phases"][0]["used"], 10)
 
+    def test_a_correction_keeps_the_plan_logged(self):
+        repo = self.repo("api")
+        plans = repo / "docs/superpowers/plans"
+        plans.mkdir(parents=True)
+        (plans / "a.md").write_text("Estimate: 20 h (phase phase-2)\n")
+        plan = "docs/superpowers/plans/a.md"
+        self.run_cmd(
+            "log", "--dir", str(repo), "--phase", "phase-2", "--hours", "100", "--work", "a", "--plan", plan, "--date", "2026-02-12"
+        )
+        self.run_cmd(
+            "log", "--dir", str(repo), "--phase", "phase-2", "--hours", "10", "--work", "a, corrected", "--corrects", "2026-02-12-a.yaml"
+        )
+        _, out, _ = self.run_cmd("plan-check", "--dir", str(repo), "--phase", "phase-2", "--hours", "5")
+        self.assertIn("270 h left (10 h of 280 h used)", out)
+        self.assertNotIn("planned and not logged", out)
+
 
 class RoadmapTest(Base):
     def test_table_copies_the_numbers(self):
