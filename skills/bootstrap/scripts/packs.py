@@ -26,7 +26,7 @@ NAME = "{name}"  # the project name; only as a whole element of create.run
 PORT = "{port}"  # the port number; only in health.port_arg, as a whole element or part of one
 CWDS = ("parent", "project")
 SAFE = re.compile(r"[A-Za-z0-9_./:=@+,%-]+")
-PINNED = re.compile(r"==|@\d|_\d|[Vv]ersion=\d")
+PINNED = re.compile(r"==|@\d|_\d|^(--version|bootVersion)=\d")
 VERSION = re.compile(r"\d+(\.\d+)*")
 
 
@@ -119,7 +119,7 @@ def _create(value, where: str, out: list[str]) -> None:
             for i, argv in enumerate(argvs):
                 _argv(argv, f"{where}.{key}[{i}]", out, placeholder=key == "run")
                 if key == "run" and not any(isinstance(e, str) and PINNED.search(e) for e in argv):
-                    out.append(f"{where}.run[{i}]: must pin a version (==1.0, @1.0, _1.0 or version=1.0)")
+                    out.append(f"{where}.run[{i}]: must pin a version (==1.0, @1.0, _1.0, --version=1.0 or bootVersion=1.0)")
 
 
 def _port_arg(value, where: str, out: list[str]) -> None:

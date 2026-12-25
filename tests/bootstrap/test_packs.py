@@ -139,7 +139,7 @@ class PackProblemsTest(unittest.TestCase):
 
     def test_run_pinned_by_version_key(self):
         curl = ["curl", "-fsSL", "-G", "https://start.spring.io/starter.zip", "-d", "type=maven-project"]
-        curl += ["-d", "dependencies=web,actuator"]
+        curl += ["-d", "dependencies=web,actuator", "-d", "javaVersion=25"]
 
         def run(argv):
             return lambda p: p["create"].update(run=[argv])
@@ -148,6 +148,7 @@ class PackProblemsTest(unittest.TestCase):
         self.assertProblem(run(curl), "create.run", "pin")
         gem = ["gem", "install", "--install-dir", ".gemhome", "--no-document", "--version=8.1.4.1", "rails"]
         self.assertEqual(self.problems(run(gem)), [])
+        self.assertProblem(run(["uvx", "demo-new", "--python-version=3.12", "{name}"]), "create.run", "pin")
 
     def test_floor_shape(self):
         def floor(value):

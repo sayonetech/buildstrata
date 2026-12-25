@@ -36,7 +36,7 @@ All six top keys are required. An unknown key is a problem.
 | `toolchain.pnpm` | version string | `node-pnpm` only, required. The pnpm generated CI installs; `create.after` must write it with `npm pkg set packageManager=pnpm@<it>` |
 | `toolchain.check` | argv | Prints the installed version; the first version number in its output is compared with the floor |
 | `create.kind` | `generator`, `template` or `none` | |
-| `create.run` | list of argv | Generator only, required. Each argv pins a version: `==1.0`, `@1.0`, `_1.0` or `version=1.0` (also `Version=1.0`, such as `bootVersion=4.2.1`) |
+| `create.run` | list of argv | Generator only, required. Each argv pins a version: `==1.0`, `@1.0`, `_1.0`, or is a whole element `--version=1.0` or `bootVersion=1.0` (no other `...version=` key counts) |
 | `create.after` | list of argv | Generator only, optional |
 | `create.cwd` | `parent` or `project` | Generator only, optional, default `parent`. Where `create.run` runs: `parent` is the temp folder, `project` is an empty `{name}` folder made in it first, for a generator that writes into the current folder. `create.after` always runs in `{name}` |
 | `create.drop` | list of globs | Generated files that are not copied |
