@@ -1,5 +1,5 @@
 {{#if F11 = Dockerfile per app}}
-FROM ruby:{{pack.ruby_version}}-slim AS base
+FROM ruby:3.3-slim@sha256:235852a5d3529a82660db16a96a8fb0360674bda461c2a031ade70a390da2039 AS base
 WORKDIR /rails
 ENV RAILS_ENV=production BUNDLE_DEPLOYMENT=1 BUNDLE_PATH=/usr/local/bundle BUNDLE_WITHOUT=development:test
 

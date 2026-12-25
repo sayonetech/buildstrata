@@ -11,4 +11,18 @@ updates:
       github-actions:
         patterns:
           - "*"
+{{#if F11 = Dockerfile per app}}
+{{#if pack.id set or pack.parts set}}
+  # The base images in the Dockerfile{{#if pack.parts set}}s{{/if}}, pinned by digest: a new tag moves the digest too.
+  - package-ecosystem: "docker"
+    directories:
+      - "{{#if pack.parts set}}/apps/*{{else}}/{{/if}}"
+    schedule:
+      interval: "weekly"
+    groups:
+      docker:
+        patterns:
+          - "*"
+{{/if}}
+{{/if}}
 {{/if}}

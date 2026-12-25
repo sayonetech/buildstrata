@@ -15,6 +15,16 @@
       "description": "One grouped PR per week for minor updates, reviewed by a person",
       "matchUpdateTypes": ["minor"],
       "groupName": "minor updates"
+    },
+    {
+      "description": "One grouped PR per week for new builds of the same tag of the base images Buildstrata wrote into the Dockerfile (a new digest), merged on its own once CI is green. No minimum release age: Renovate cannot age a digest, so it would hold these back for good (ADR 0011 of Buildstrata). Images you add keep the defaults",
+      "matchManagers": ["dockerfile"],
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["digest"],
+      "matchPackageNames": ["python", "node", "nginx", "ruby", "eclipse-temurin", "golang", "rust", "gcr.io/distroless/**", "ghcr.io/astral-sh/uv"],
+      "groupName": "docker base image digests",
+      "automerge": true,
+      "minimumReleaseAge": null
     }
   ]
 }

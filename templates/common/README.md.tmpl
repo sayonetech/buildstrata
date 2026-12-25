@@ -56,6 +56,24 @@ The Standard allowlist is empty here, so Claude asks before it runs tests or a l
 {{/if}}
 
 {{/if}}
+{{#if F11 = Dockerfile per app}}
+{{#if pack.id set or pack.parts set}}
+## Base images
+
+The Dockerfile{{#if pack.parts set}}s pin{{else}} pins{{/if}} each base image by digest (`image:tag@sha256:...`), so every build uses the same image. A new build of the same tag, such as a security fix, reaches this repo only when the digest moves.
+{{#if I12 = Renovate}}
+Renovate raises that as one weekly PR, "docker base image digests", which merges on its own once CI is green.
+{{/if}}
+{{#if I12 = Dependabot}}
+Dependabot raises a PR when a newer tag comes out, with its digest. It may not raise one for a new build of the same tag, so check the digests from time to time as below.
+{{/if}}
+{{#if I12 = Manual}}
+No bot updates them: bump them by hand, at least monthly.
+{{/if}}
+To bump one by hand, `docker buildx imagetools inspect <image:tag>` prints the digest to use (its first `Digest:` line, which covers every platform).
+
+{{/if}}
+{{/if}}
 ## How we build a feature
 
 Every feature follows the same steps. Each step is a Superpowers skill; start it by describing the work to Claude, or type `/` and its name. The Buildstrata skills named under a step join it when they are installed.

@@ -16,6 +16,12 @@ Run `make setup` once after cloning. It installs this repo's tools and git hooks
 
 No `pyproject.toml` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
 
+## Base images
+
+The Dockerfile pins each base image by digest (`image:tag@sha256:...`), so every build uses the same image. A new build of the same tag, such as a security fix, reaches this repo only when the digest moves.
+Renovate raises that as one weekly PR, "docker base image digests", which merges on its own once CI is green.
+To bump one by hand, `docker buildx imagetools inspect <image:tag>` prints the digest to use (its first `Digest:` line, which covers every platform).
+
 ## How we build a feature
 
 Every feature follows the same steps. Each step is a Superpowers skill; start it by describing the work to Claude, or type `/` and its name. The Buildstrata skills named under a step join it when they are installed.

@@ -1646,6 +1646,73 @@ class ShippedPacksTest(unittest.TestCase):
         sums = re.findall(r'echo "([0-9a-f]{64})  \$RUNNER_TEMP/osv-scanner"', ci + workflow)
         self.assertEqual((len(osv), len(set(osv)), len(sums), len(set(sums))), (2, 1, 2, 1))
 
+    def test_every_base_image_is_pinned_by_digest(self):
+        """ADR 0011: each FROM is tag@index digest, or a stage named earlier in the same file."""
+        pinned = re.compile(r"^FROM\s+([^\s@]+:[^\s@]+)@sha256:[0-9a-f]{64}(\s+AS\s+(\S+))?\s*$", re.I)
+        stage = re.compile(r"^FROM\s+(\S+)(\s+AS\s+(\S+))?\s*$", re.I)
+        copy_from = re.compile(r"^COPY\s+--from=(\S+)", re.I)
+        for name in self.packs():
+            text = (ROOT / "stack-packs" / name / "files/Dockerfile.tmpl").read_text()
+            stages = set()  # Docker compares stage names without case
+            for line in text.splitlines():
+                with self.subTest(pack=name, line=line):
+                    if line.upper().startswith("FROM "):
+                        m = pinned.match(line) or stage.match(line)
+                        self.assertTrue(pinned.match(line) or (m and m.group(1).lower() in stages), "not pinned")
+                        self.assertNotIn("{{", line)
+                        if m.group(3):
+                            stages.add(m.group(3).lower())
+                    elif (c := copy_from.match(line)) and c.group(1).lower() not in stages:
+                        self.assertRegex(c.group(1), r"^[^\s@]+:[^\s@]+@sha256:[0-9a-f]{64}$", "an image, not pinned")
+
+    def test_base_image_tags_match_the_pack_toolchain(self):
+        tags = {"rails": "ruby:{}-slim", "spring-boot": "eclipse-temurin:{}-j", "go": "golang:{}-alpine", "rust": "rust:{}-slim"}
+        for name, tag in tags.items():
+            with self.subTest(pack=name):
+                text = (ROOT / "stack-packs" / name / "files/Dockerfile.tmpl").read_text()
+                self.assertIn("FROM " + tag.format(self.packs()[name]["toolchain"]["floor"][0]), text)
+
+    def test_bots_keep_the_base_image_digests_current(self):
+        renovate = json.loads(self.plan(self.packs()["fastapi"])["renovate.json"])
+        rule = next(r for r in renovate["packageRules"] if r.get("matchUpdateTypes") == ["digest"])
+        self.assertEqual((rule["matchDatasources"], rule["automerge"], rule["minimumReleaseAge"]), (["docker"], True, None))
+        self.assertEqual(rule["matchManagers"], ["dockerfile"])
+        # the automerge covers only the images the packs ship
+        shipped = set()
+        for name in self.packs():
+            text = (ROOT / "stack-packs" / name / "files/Dockerfile.tmpl").read_text()
+            shipped |= set(re.findall(r"^(?:FROM\s+|COPY\s+--from=)([^\s:@]+):", text, re.M))
+        names = rule["matchPackageNames"]
+        covered = {i for i in shipped if i in names or (i.startswith("gcr.io/distroless/") and "gcr.io/distroless/**" in names)}
+        self.assertEqual(covered, shipped)
+        for name in ("fastapi", "nextjs"):
+            with self.subTest(pack=name):
+                dependabot = yaml.safe_load(self.plan(self.packs()[name], I12="Dependabot")[".github/dependabot.yml"])
+                docker = [u for u in dependabot["updates"] if u["package-ecosystem"] == "docker"]
+                self.assertEqual(docker[0]["directories"], ["/"])
+                readmes = {i12: self.plan(self.packs()[name], I12=i12)["README.md"] for i12 in ("Renovate", "Dependabot", "Manual")}
+                self.assertIn("## Base images", readmes["Manual"])
+                self.assertIn("bump them by hand", readmes["Manual"])
+                self.assertIn('"docker base image digests"', readmes["Renovate"])
+                self.assertIn("may not raise one for a new build of the same tag", readmes["Dependabot"])
+        no_docker = self.plan(self.packs()["fastapi"], I12="Dependabot", F11="No Docker")
+        self.assertNotIn("docker", no_docker[".github/dependabot.yml"])
+        self.assertNotIn("## Base images", no_docker["README.md"])
+
+    def test_apps_repo_dependabot_watches_each_app_dockerfile(self):
+        data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
+        data["answers"]["I12"]["value"] = "Dependabot"
+        for qid, value in (("C1", "Yes"), ("D2", "FastAPI"), ("C2", "Next.js (React)")):
+            data["answers"][qid]["value"] = value
+        repo = {"name": "slotwise", "kind": "apps", "stack": "FastAPI + Next.js (React)", "path": "slotwise"}
+        files, _ = generate.plan_repo(repo, data, ROOT / "templates", "", packs=self.packs())
+        dependabot = yaml.safe_load(files[".github/dependabot.yml"][0])
+        docker = [u for u in dependabot["updates"] if u["package-ecosystem"] == "docker"]
+        self.assertEqual(docker[0]["directories"], ["/apps/*"])
+        # the glob must reach every Dockerfile the repo gets
+        self.assertEqual(sorted(p for p in files if p.endswith("Dockerfile")), ["apps/backend/Dockerfile", "apps/web/Dockerfile"])
+        self.assertIn("The Dockerfiles pin each base image", files["README.md"][0])
+
     def test_sast_leaves_out_only_the_rails_dev_and_test_configs(self):
         sys.path.insert(0, str(ROOT / "tests" / "stackpacks"))
         import smoke
@@ -2312,7 +2379,7 @@ class EngineeringPracticeTest(unittest.TestCase):
         self.assertTrue(cfg["updates"])
         for u in cfg["updates"]:
             self.assertEqual(u["schedule"]["interval"], "weekly")
-            self.assertTrue(u["package-ecosystem"] and u["directory"])
+            self.assertTrue(u["package-ecosystem"] and (u.get("directory") or u.get("directories")))
             self.assertIn("patterns", next(iter(u["groups"].values())))
         self.assertFalse(self.has("renovate.json"))
 
