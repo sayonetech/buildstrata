@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 
-CLAUSE = re.compile(r"([A-Z]+\d+[a-z]?|pack\.[a-z_]+)\s*(!=|=|includes|set)(?:\s+(.+?))?")
+CLAUSE = re.compile(r"([A-Z]+\d+[a-z]?|pack\.[a-z][a-z0-9_]*)\s*(!=|=|includes|set)(?:\s+(.+?))?")
 
 
 def parse(expr: str) -> list[list[tuple[str, str, str]]]:

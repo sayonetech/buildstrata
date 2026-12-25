@@ -22,6 +22,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+{{#if pack.e2e set}}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: "{{pack.pnpm_version}}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "{{pack.node_version}}"
+      - name: Install
+        run: |
+          {{pack.install}}
+      # Not cached: Playwright's CI docs say restoring the cache takes about as long as the download.
+      - name: Install the browser
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+      - name: E2E smoke
+        run: |
+          {{pack.e2e}}
+{{else}}
       - name: Set this up
         env:
 {{#if pack.id set}}
@@ -36,4 +54,5 @@ jobs:
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
+{{/if}}
 {{/if}}

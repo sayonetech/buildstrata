@@ -346,6 +346,7 @@ class RealPacksTest(unittest.TestCase):
                 "pack.pnpm_version": "12.30.1",
                 "pack.health_path": "/api/health",
                 "pack.health_port": "3000",
+                "pack.e2e": "pnpm exec playwright test",
                 "pack.install": "pnpm install",
                 "pack.dev": "pnpm run dev",
                 "pack.build": "pnpm run build",

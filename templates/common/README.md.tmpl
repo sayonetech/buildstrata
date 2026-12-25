@@ -94,13 +94,13 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
 {{#if pack.id set or pack.parts set}}
-{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None}}
+{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST}}
 
 ## Not generated yet
 
 {{/if}}
 {{else}}
-{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or J1 = Standard}}
+{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or J1 = Standard or G3 includes DAST}}
 
 ## Not generated yet
 
@@ -108,6 +108,9 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 {{/if}}
 {{#if N1 != GitHub Actions}}
 - TODO: CI for {{N1}} is not generated. Add a pipeline by hand that runs lint, tests and the build{{#if N4 set}}, and deploys as agreed ({{N4}}){{/if}}.
+{{/if}}
+{{#if G3 includes DAST and N1 = GitHub Actions}}
+- TODO: DAST on staging (G3) is not generated: there is no staging URL yet. Add a scan against staging to the deploy pipeline once staging exists.
 {{/if}}
 {{#if I9 != Lefthook and I9 != None}}
 - TODO: git hooks for {{I9}} are not generated. Add format, lint and secret-scan hooks by hand.

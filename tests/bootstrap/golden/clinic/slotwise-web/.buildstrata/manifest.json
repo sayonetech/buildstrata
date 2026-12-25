@@ -31,9 +31,9 @@
     ".github/ISSUE_TEMPLATE/feature.yml": "97595fdabe638e9287df50c8b50881935be0a81b8efac16294956618fd99a5e3",
     ".github/ISSUE_TEMPLATE/task.yml": "276ce9c1ee20282c23a355afdf59e49894ab86a5d2b469ebeaae5b81f52cae7f",
     ".github/pull_request_template.md": "59f2d1973ef3e29aa9c2d4dbf1279fdeee4eb991ebe7c80af7c04e978a98bad3",
-    ".github/workflows/ci.yml": "a8a2e4a8cd46731b3093bedf95d7a3d7f019652791f4dd580ec6a18bf89b9a83",
-    ".github/workflows/e2e.yml": "c915ff0d0b83415e8d9c16d48280d940d73f076fbd7831f0f39e60b57a338208",
-    ".gitignore": "cbb09e7f82d85d4a46ccb74743ade22ebb87bce859c2c19f14132979ac20fe8d",
+    ".github/workflows/ci.yml": "6b36eac311b819a04cb98b96127b15a74044db7c7b3c22c6ed0f53764b8dd3e1",
+    ".github/workflows/e2e.yml": "972de35829c2831dcd82604ab5911310b023fe5a72505544eadb2680017bb57a",
+    ".gitignore": "024eb76ed82c0208e177df6aa4f2f21d6ba4c6dcd9b9c87dbccac0a566b3f96b",
     "AGENTS.md": "123a4fb3770b621ac9b61693e63fbc8a670c20456af9b10d210fb85c7651a251",
     "CHANGELOG.md": "872dbea0302c75473fcf19df34bae55923609aeaba009092c5ba08454d3998b5",
     "CLAUDE.md": "22c43488648070edc8116e348cdc1b2ee9633169b22164fd9bbf4f8015c31743",
@@ -41,7 +41,7 @@
     "CONTRIBUTING.md": "bfa8474f75eff1c4a0a910c99d209b4c4ca383992f342861d013cc311c9ab399",
     "Dockerfile": "adcae137b614dfde2a1dd481ced52eab2014d5c19f42d0ca747df52051075910",
     "GLOSSARY.md": "9beb94f69a7fd1cd905d784013076caa18dbc8412aee0125274ebde8cc9e1c8e",
-    "Makefile": "76deea47b70f0f936061251257f5028fbbf6f15d36a4123a7bfb5977160502f3",
+    "Makefile": "e1009d65a0897988a475e790bb91d1153400ffb6a18a2bc32e1845cee85039d5",
     "README.md": "bd59a581ba4641a35f6cdf7f2d64f81a6f635dbf207b76b9d16983e00d65ade1",
     "ROADMAP.md": "b3d08e3ef413f47d24027418bc4a40a8def7e8afec438273ceb9f1c46bcdc7d3",
     "STATE.md": "bb4c135bfcc43b00ba0121408c914f9816d3294466fdaebb545895e4483c308f",
@@ -66,10 +66,13 @@
     "docs/superpowers/specs/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "docs/superpowers/verification/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "docs/system/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "e2e/smoke.spec.ts": "570e21d40046bf9e88a5dd3f72c172d180c843a863e2bd04ed5af634cff8b67f",
     "lefthook.yml": "314731565a3ee17a08709ec50474b625d7969d0e2483a366b68b23ef26a02257",
     "next.config.ts": "8151add47e55ac2f08efcf0a7c77b25eec9e653da380d7473eafcdcac015f03e",
+    "playwright.config.ts": "09116f621095289cb7a52d7d4febda0d7889eb09c13fef518acf7a8e31dd8a4c",
     "project-profile.yaml": "c757947f6f51ea1e8f016ded885032f7adee46b3fc1c950ad71f59bb44246176",
     "renovate.json": "ae865168c466a77526f38b942b141bef28e139f95fc6bd55a864120f62194917",
-    "tests/health.test.ts": "f296c8ee4df6c9f69cc39de63fb56be239fd84523e6fe53afc3164822f86c788"
+    "tests/health.test.ts": "f296c8ee4df6c9f69cc39de63fb56be239fd84523e6fe53afc3164822f86c788",
+    "vitest.config.ts": "8189254788b27fe08a3b3c2343270b811a359c19120b9f33ce78314ede0bcb66"
   }
 }

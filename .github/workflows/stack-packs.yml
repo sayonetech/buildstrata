@@ -61,7 +61,14 @@ jobs:
       - name: Install the Rust toolchain
         if: matrix.pack == 'rust'
         run: rustup toolchain install 1.100.1 --profile minimal -c clippy,rustfmt
+      # The generated security job's dependency scanner, same version and checksum (ADR 0010).
+      - name: Install OSV-Scanner
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/osv-scanner" https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
+          echo "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          echo "OSV_SCANNER=$RUNNER_TEMP/osv-scanner" >> "$GITHUB_ENV"
       - name: Smoke test
         env:
           PACK: ${{ matrix.pack }}
-        run: uv run --no-project --with pyyaml==6.0.5 python3 tests/stackpacks/smoke.py "$PACK" --docker-build
+        run: uv run --no-project --with pyyaml==6.0.5 python3 tests/stackpacks/smoke.py "$PACK" --docker-build --scan
