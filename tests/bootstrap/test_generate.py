@@ -1590,7 +1590,7 @@ class ShippedPacksTest(unittest.TestCase):
         own["go"] = ["go.mod", "go.work", ".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"]
         rust = ["Cargo.toml", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml"]
         rust += [".cargo/config.toml", ".cargo/config", ".cargo/**", "rust-toolchain.toml", "rust-toolchain"]
-        own["rust"] = rust + ["build.rs", "**/build.rs"]  # cargo runs build scripts when the hooks lint and test
+        own["rust"] = rust + ["build.rs", "**/build.rs", "**/Cargo.toml"]  # cargo runs build scripts when the hooks lint and test
         for name, pack in self.packs().items():
             for option in J1_OPTIONS:
                 with self.subTest(pack=name, J1=option):
