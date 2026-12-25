@@ -115,6 +115,17 @@ class PackProblemsTest(unittest.TestCase):
             toolchain = {"name": name, "floor": [floor], "check": ["demo", "--version"]}
             self.assertEqual(self.problems(lambda p, t=toolchain: p.update(toolchain=t)), [])
 
+    def test_go_and_rust_toolchains_are_accepted(self):
+        for name, floor in (("go", "1.27"), ("rust-cargo", "1.100.1")):
+            toolchain = {"name": name, "floor": [floor], "check": ["demo", "--version"]}
+            self.assertEqual(self.problems(lambda p, t=toolchain: p.update(toolchain=t)), [])
+
+    def test_template_pack_rejects_run(self):
+        run = [["demo", "new==1.0"]]
+        found = self.problems(lambda p: p.update(create={"kind": "template", "run": run}))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("create.run", found[0])
+
     def test_create_cwd_must_be_parent_or_project(self):
         for good in ("parent", "project"):
             self.assertEqual(self.problems(lambda p, good=good: p["create"].update(cwd=good)), [])
@@ -325,6 +336,15 @@ class RealPacksTest(unittest.TestCase):
 
     def test_pack_values_java_and_ruby_versions(self):
         for name, floor, key in (("java-maven", "21", "pack.java_version"), ("ruby-bundler", "3.4", "pack.ruby_version")):
+            pack = fixture()
+            pack["toolchain"] = {"name": name, "floor": [floor], "check": ["demo", "--version"]}
+            values = packs.pack_values(pack)
+            self.assertEqual(values.get(key), floor)
+            self.assertNotIn("pack.node_version", values)
+            self.assertIn(key.removeprefix("pack."), packs.VALUE_NAMES)
+
+    def test_pack_values_go_and_rust_versions(self):
+        for name, floor, key in (("go", "1.27", "pack.go_version"), ("rust-cargo", "1.100.1", "pack.rust_version")):
             pack = fixture()
             pack["toolchain"] = {"name": name, "floor": [floor], "check": ["demo", "--version"]}
             values = packs.pack_values(pack)

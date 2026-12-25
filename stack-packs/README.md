@@ -31,11 +31,11 @@ All six top keys are required. An unknown key is a problem.
 |---|---|---|
 | `id` | string | Same as the folder name |
 | `matches` | list of strings | D2 or C2 option texts, copied exactly. One pack per option |
-| `toolchain.name` | `python-uv`, `node-pnpm`, `ruby-bundler` or `java-maven` | |
+| `toolchain.name` | `python-uv`, `node-pnpm`, `ruby-bundler`, `java-maven`, `go` or `rust-cargo` | |
 | `toolchain.floor` | list of version strings | Lowest versions that work (see below). Quote two-part versions: `"3.11"` |
 | `toolchain.pnpm` | version string | `node-pnpm` only, required. The pnpm generated CI installs; `create.after` must write it with `npm pkg set packageManager=pnpm@<it>` |
 | `toolchain.check` | argv | Prints the installed version. Stdout is read first, then stderr without the JVM's "Picked up " lines; the first dotted version number is compared with the floor (for `java-maven`, the number after `version "`, which may have no dot) |
-| `create.kind` | `generator`, `template` or `none` | |
+| `create.kind` | `generator`, `template` or `none` | A `template` pack renders its whole starter from `files/` via `generate.py`, so it has no `run`, `after` or `cwd` |
 | `create.run` | list of argv | Generator only, required. Each argv pins a version: `==1.0`, `@1.0`, `_1.0`, or starts with `--version=1.0` or `bootVersion=1.0` (no other `...version=` key counts) |
 | `create.after` | list of argv | Generator only, optional |
 | `create.cwd` | `parent` or `project` | Generator only, optional, default `parent`. Where `create.run` runs: `parent` is the temp folder, `project` is an empty `{name}` folder made in it first, for a generator that writes into the current folder. `create.after` always runs in `{name}` |
@@ -47,7 +47,8 @@ All six top keys are required. An unknown key is a problem.
 
 Templates read a pack as `{{pack.<name>}}` and `{{#if pack.<name> set}}`: `id`, `toolchain` (the toolchain
 name), `health_path`, `health_port`, for `node-pnpm` `node_version` (the first floor entry) and `pnpm_version`, for
-`ruby-bundler` `ruby_version` and for `java-maven` `java_version` (each the first floor entry), and one per command the pack sets (`{{pack.test}}`). A pack's own `files/` always see its
+`ruby-bundler` `ruby_version`, for `java-maven` `java_version`, for `go` `go_version` and for `rust-cargo`
+`rust_version` (each the first floor entry), and one per command the pack sets (`{{pack.test}}`). A pack's own `files/` always see its
 values. The shared templates of a `kind: apps` repo see none of these, however many of its parts have a pack;
 they see only `pack.parts`, which lists those apps (`apps/backend (FastAPI), ...`).
 

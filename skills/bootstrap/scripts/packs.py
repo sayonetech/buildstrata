@@ -14,13 +14,30 @@ from pathlib import Path
 import yaml
 
 TOP_KEYS = ("id", "matches", "toolchain", "create", "commands", "health")
-TOOLCHAINS = ("python-uv", "node-pnpm", "ruby-bundler", "java-maven")
+TOOLCHAINS = ("python-uv", "node-pnpm", "ruby-bundler", "java-maven", "go", "rust-cargo")
 # toolchains whose first floor entry templates may read, and the value name it gets
-FLOOR_VALUES = {"node-pnpm": "node_version", "ruby-bundler": "ruby_version", "java-maven": "java_version"}
+FLOOR_VALUES = {
+    "node-pnpm": "node_version",
+    "ruby-bundler": "ruby_version",
+    "java-maven": "java_version",
+    "go": "go_version",
+    "rust-cargo": "rust_version",
+}
 KINDS = ("generator", "template", "none")
 COMMANDS = ("install", "dev", "build", "test", "lint", "format", "typecheck", "migrate")
 # The `pack.<name>` values templates may use (see pack_values).
-VALUE_NAMES = ("id", "toolchain", "node_version", "pnpm_version", "ruby_version", "java_version", "health_path", "health_port") + COMMANDS
+VALUE_NAMES = (
+    "id",
+    "toolchain",
+    "node_version",
+    "pnpm_version",
+    "ruby_version",
+    "java_version",
+    "go_version",
+    "rust_version",
+    "health_path",
+    "health_port",
+) + COMMANDS
 DROP_ALWAYS = ("AGENTS.md", ".github/**", ".claude/**", "node_modules/**", ".venv/**")
 NAME = "{name}"  # the project name; only as a whole element of create.run
 PORT = "{port}"  # the port number; only in health.port_arg, as a whole element or part of one
