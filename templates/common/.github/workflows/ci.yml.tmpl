@@ -100,7 +100,7 @@ jobs:
         run: |
           {{pack.typecheck}}
 {{else}}
-{{#if pack.id = nextjs}}
+{{#if pack.build set}}
 {{#if pack.toolchain = node-pnpm}}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -114,7 +114,7 @@ jobs:
         run: |
           {{pack.install}}{{#if pack.toolchain = python-uv}} --locked{{/if}}
 {{/if}}
-      - name: Type check (next build checks the types)
+      - name: Type check (the build checks the types)
         run: |
           {{pack.build}}
 {{else}}

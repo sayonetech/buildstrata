@@ -545,11 +545,11 @@ class RealTemplatesTest(unittest.TestCase):
                     self.assertNotIn(self._tmp.name, got[rel].decode())
 
     def test_stack_without_pack_unchanged(self):
-        def django(d):
-            d["repos"][0]["stack"] = "Django"
-            d["answers"]["D2"]["value"] = "Django"
+        def express(d):
+            d["repos"][0]["stack"] = "Express / Fastify"
+            d["answers"]["D2"]["value"] = "Express / Fastify"
 
-        self.edit(django)
+        self.edit(express)
         self.run_gen()
         for rel in (".claude/hooks/commands.sh", ".github/workflows/ci.yml"):
             got = (self.ws / "slotwise-api" / rel).read_bytes()
@@ -1335,7 +1335,12 @@ HEALTH_FILES = {  # pack -> the generated files that must name its health path
     "fastapi": ("main.py", "tests/test_health.py"),
     "nestjs": ("src/app.controller.ts", "test/app.e2e-spec.ts"),
     "nextjs": ("tests/health.test.ts",),  # the route's path is its folder, checked below
+    "django": ("config/urls.py", "tests/test_health.py"),
+    "rails": ("test/integration/health_test.rb",),
+    "spring-boot": (),  # the actuator serves it; the Dockerfile and README checks cover the path
+    "react-vite": (),  # the page itself
 }
+WEB_PACKS = ("nextjs", "react-vite")
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
@@ -1356,7 +1361,7 @@ class ShippedPacksTest(unittest.TestCase):
         for qid, value in answers.items():
             data["answers"][qid]["value"] = value
         stack = pack["matches"][0]
-        kind = "web" if pack["id"] == "nextjs" else "backend"
+        kind = "web" if pack["id"] in WEB_PACKS else "backend"
         repo = {"name": "slotwise-x", "kind": kind, "stack": stack, "path": "slotwise-x"}
         files, _ = generate.plan_repo(repo, data, ROOT / "templates", "", packs=self.packs())
         return {rel: content for rel, (content, _) in files.items()}
@@ -1404,7 +1409,11 @@ class ShippedPacksTest(unittest.TestCase):
             ],
             "nestjs": node + js + [".oxlintrc.*"],
             "nextjs": node + js,
+            "react-vite": node + js + [".oxlintrc.*"],
+            "rails": ["Gemfile", "Rakefile", ".rubocop.yml", "**/.rubocop.yml", ".bundle/**", "bin/**"],
+            "spring-boot": ["pom.xml", "mvnw", "mvnw.cmd", ".mvn/**"],
         }
+        own["django"] = own["fastapi"]
         for name, pack in self.packs().items():
             for option in J1_OPTIONS:
                 with self.subTest(pack=name, J1=option):
@@ -1476,7 +1485,7 @@ class ShippedPacksTest(unittest.TestCase):
             self.assertNotIn("make ", doc, "an apps repo has no Makefile targets")
 
     def test_apps_repo_without_packs_keeps_the_old_text(self):
-        repo = self.apps_repo(D2="Django", C2="Angular")
+        repo = self.apps_repo(D2="Express / Fastify", C2="Angular")
         self.assertIn("no stack pack sets them yet", (repo / ".claude/skills/project-conventions/SKILL.md").read_text())
         self.assertIn("set this up: no stack pack for", (repo / ".github/workflows/ci.yml").read_text())
         self.assertNotIn("several apps", (repo / "README.md").read_text())
@@ -1530,7 +1539,13 @@ class ShippedPacksTest(unittest.TestCase):
             files, path = self.plan(pack), pack["health"]["path"]
             for rel in HEALTH_FILES[name]:
                 with self.subTest(pack=name, file=rel):
-                    quoted = {"fastapi": f'"{path}"', "nestjs": f"'{path}'", "nextjs": f'"../app{path}/route"'}
+                    quoted = {
+                        "fastapi": f'"{path}"',
+                        "nestjs": f"'{path}'",
+                        "nextjs": f'"../app{path}/route"',
+                        "django": f'"{path}"' if rel.startswith("tests/") else f'"{path.lstrip("/")}"',
+                        "rails": f'"{path}"',
+                    }
                     self.assertIn(quoted[name], files[rel])
             with self.subTest(pack=name, file="Dockerfile"):
                 self.assertIn(f"{pack['health']['port']}{path}", files["Dockerfile"])
@@ -1576,6 +1591,10 @@ class ShippedPacksTest(unittest.TestCase):
             "fastapi": {".venv/", "__pycache__/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/"},
             "nestjs": {"node_modules/", "dist/", "coverage/"},
             "nextjs": {"node_modules/", ".next/", "out/", "next-env.d.ts"},
+            "django": {".venv/", "__pycache__/", ".mypy_cache/", "db.sqlite3"},
+            "rails": {"/.bundle", "/log/*", "/tmp/*", "/config/*.key"},
+            "spring-boot": {"target/", "HELP.md"},
+            "react-vite": {"node_modules", "dist", "*.local"},
         }
         for name, pack in self.packs().items():
             with self.subTest(pack=name):
@@ -1593,6 +1612,29 @@ class ShippedPacksTest(unittest.TestCase):
                 for doc in ("CLAUDE.md", "README.md"):
                     self.assertIn("make test", files[doc])
                 self.assertIn(f"{pack['health']['port']}{pack['health']['path']}", files["README.md"])
+
+    def test_batch_2_pack_files_render(self):
+        stacks = (
+            ("Django", "backend", "slotwise-api"),
+            ("Ruby on Rails", "backend", "slotwise-api"),
+            ("Spring Boot", "backend", "slotwise-api"),
+            ("React + Vite SPA", "web", "slotwise-web"),
+        )
+        for stack, kind, name in stacks:
+
+            def one_repo(d, stack=stack, kind=kind, name=name):
+                d["answers"]["D2" if kind == "backend" else "C2"]["value"] = stack
+                d["repos"] = [{"name": name, "kind": kind, "stack": stack, "path": name}]
+
+            with self.subTest(stack):
+                shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+                shutil.rmtree(self.ws / name, ignore_errors=True)
+                self.edit(one_repo)
+                self.run_gen()
+                for rel in ("Dockerfile", "docs/stack-conventions.md"):
+                    self.assertNotIn("{{", (self.ws / name / rel).read_text(), rel)
+                if stack == "Ruby on Rails":
+                    self.assertIn("DATABASE_URL", (self.ws / name / "docs/stack-conventions.md").read_text())
 
 
 K1_NO_PRACTICE = ["API reference (OpenAPI + Scalar / Redoc)", "Glossary (GLOSSARY.md)", "Release notes", "CHANGELOG"]

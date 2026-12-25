@@ -122,7 +122,11 @@ def toolchain_problems(pack: dict) -> list[str]:
     problems = _floor_problems(pack["toolchain"])
     create = pack["create"]
     programs = [_program(a) for a in create.get("run", []) + create.get("after", [])]
-    problems += [f"{p} is not installed" for p in dict.fromkeys(programs) if p != NAME and not shutil.which(p)]
+    for p in dict.fromkeys(programs):
+        # a relative path such as `.gemhome/bin/rails` is made by an earlier step, so there is nothing to look up yet
+        installed_later = "/" in p and not os.path.isabs(p)
+        if p != NAME and not installed_later and not shutil.which(p):
+            problems.append(f"{p} is not installed")
     return list(dict.fromkeys(problems))
 
 

@@ -473,6 +473,14 @@ print('openjdk version "17.0.9"', file=sys.stderr)
         self.edit_pack(lambda p: p["toolchain"].update(floor=["17"]))
         self.assertEqual(self.plan()["slotwise-api", ""]["status"], "ready")
 
+    def test_a_program_an_earlier_step_installs_is_not_required_up_front(self):
+        self.generate()
+        # Rails: `gem install --install-dir .gemhome ...`, then `env ... .gemhome/bin/rails new ...`
+        later = ["env", "GEM_HOME=.gemhome", ".gemhome/bin/demo", "demo==1.0", "{name}"]
+        self.edit_pack(lambda p: p["create"]["run"].append(later))
+        entry = self.plan()["slotwise-api", ""]
+        self.assertEqual((entry["status"], entry["missing"]), ("ready", []))
+
     def test_failed_download_leaves_repo_untouched(self):
         repo = self.generate()
         before = tree(repo)

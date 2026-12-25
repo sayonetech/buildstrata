@@ -1,0 +1,25 @@
+{{#if F11 = Dockerfile per app}}
+FROM ruby:{{pack.ruby_version}}-slim AS base
+WORKDIR /rails
+ENV RAILS_ENV=production BUNDLE_DEPLOYMENT=1 BUNDLE_PATH=/usr/local/bundle BUNDLE_WITHOUT=development:test
+
+# Gems are built in a stage of their own, so compilers do not ship.
+FROM base AS build
+RUN apt-get update -qq && apt-get install --no-install-recommends -y build-essential libpq-dev libyaml-dev pkg-config && rm -rf /var/lib/apt/lists/*
+# Dependencies first, so a code change does not install them again.
+COPY Gemfile Gemfile.lock ./
+RUN bundle install && rm -rf "$BUNDLE_PATH"/ruby/*/cache
+COPY . .
+
+FROM base
+RUN apt-get update -qq && apt-get install --no-install-recommends -y libpq5 && rm -rf /var/lib/apt/lists/*
+COPY --from=build /usr/local/bundle /usr/local/bundle
+COPY --from=build /rails /rails
+
+RUN useradd --system --create-home --uid 10001 rails && mkdir -p log tmp storage && chown -R rails log tmp storage
+USER rails
+# The image needs SECRET_KEY_BASE and DATABASE_URL at run time: never bake them in.
+EXPOSE {{pack.health_port}}
+HEALTHCHECK CMD ["ruby", "-rnet/http", "-e", "exit Net::HTTP.get_response(URI('http://127.0.0.1:{{pack.health_port}}{{pack.health_path}}')).is_a?(Net::HTTPSuccess)"]
+CMD ["./bin/rails", "server", "-b", "0.0.0.0", "-p", "{{pack.health_port}}"]
+{{/if}}

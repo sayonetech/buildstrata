@@ -1,0 +1,16 @@
+# Adapted from Django 6.1.4's project template, Copyright (c) Django Software Foundation and individual contributors (BSD-3-Clause); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+"""
+ASGI config for config project: what a production server loads.
+
+https://docs.djangoproject.com/en/6.1/howto/deployment/asgi/
+"""
+
+import os
+
+from django.core.asgi import get_asgi_application
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+# A production server is off debug unless the environment says otherwise.
+os.environ.setdefault("DJANGO_DEBUG", "false")
+
+application = get_asgi_application()

@@ -1,0 +1,30 @@
+# Stack conventions
+
+Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: install dependencies.
+- `{{pack.dev}}`: run the app.
+- `{{pack.test}}`: tests.
+- `{{pack.lint}}`: lint.
+- `{{pack.build}}`: type check and production build, into `dist/`.
+
+## Layout
+
+- `src/`: the app; `src/main.tsx` starts it.
+- `src/**/*.test.tsx`: Vitest tests with Testing Library. `src/App.test.tsx` renders `App` and looks for its "Get started" heading: change the test with the page.
+- `vitest.config.ts`: the test setup. It is used instead of `vite.config.ts`, so an alias or plugin the tests need goes in both.
+
+## Health check
+
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns the page. In the Docker image nginx serves `dist/` with `nginx.conf`, which sends unknown paths to `index.html`.
+
+## Rules
+
+- There is no separate type check: `{{pack.build}}` runs `tsc`, so run it before a pull request.
+- There is no formatter; `{{pack.lint}}` runs oxlint.
+- `VITE_*` variables are built into the files anyone can download: never put a secret in one. They are fixed at build time, and `.env` files are left out of the image build.
+- Add a dependency with `pnpm add` and commit `pnpm-lock.yaml`.

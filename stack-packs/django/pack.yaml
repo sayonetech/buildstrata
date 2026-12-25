@@ -1,0 +1,36 @@
+# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md.
+id: django
+matches: ["Django"]
+toolchain:
+  name: python-uv
+  floor: ["3.12"]
+  # uv picks the app's Python, not the system python3: the floor is checked against what uv can use.
+  check: [uv, python, list]
+create:
+  kind: generator
+  # startproject writes into the folder it is in; `config` is a fixed, valid module name, whatever the repo is called.
+  cwd: project
+  run:
+    - [uvx, --from, django==6.1.4, django-admin, startproject, config, .]
+  after:
+    # --python 3.12: without it uv writes the machine's own Python as the lowest the app accepts.
+    - [uv, init, --bare, --python, "3.12"]
+    - [uv, add, --no-sync, django==6.1.4, gunicorn==27.0.1]
+    - [uv, add, --dev, --no-sync, pytest==9.2.0, pytest-django==4.14.0, ruff==0.17.8, mypy==2.5.0, django-stubs==6.1.3]
+    # The generated code is not ruff-formatted.
+    - [uvx, ruff@0.17.8, format, --no-cache]
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "__pycache__/**", db.sqlite3]
+commands:
+  install: [uv, sync]
+  dev: [uv, run, python, manage.py, runserver]
+  test: [uv, run, pytest]
+  # --extend-exclude keeps ruff off our .claude/ hooks and keeps its own default excludes.
+  lint: [uv, run, ruff, check, --extend-exclude, .claude]
+  format: [uv, run, ruff, format, --extend-exclude, .claude]
+  typecheck: [uv, run, mypy, .]
+  migrate: [uv, run, python, manage.py, migrate]
+health:
+  path: /health/
+  port: 8000
+  # runserver does not read PORT.
+  port_arg: ["127.0.0.1:{port}"]

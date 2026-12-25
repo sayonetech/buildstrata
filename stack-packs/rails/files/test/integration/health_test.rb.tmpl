@@ -1,0 +1,8 @@
+require "test_helper"
+
+class HealthTest < ActionDispatch::IntegrationTest
+  test "health check answers 200" do
+    get "{{pack.health_path}}"
+    assert_response :success
+  end
+end

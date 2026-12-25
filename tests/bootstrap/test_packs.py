@@ -245,7 +245,7 @@ class RealPacksTest(unittest.TestCase):
         cls.packs = packs.load_packs(PACKS, stack_options())
 
     def test_real_packs_load(self):
-        self.assertEqual(sorted(self.packs), ["fastapi", "nestjs", "nextjs"])
+        self.assertEqual(sorted(self.packs), ["django", "fastapi", "nestjs", "nextjs", "rails", "react-vite", "spring-boot"])
         for pack in self.packs.values():
             self.assertTrue(set(pack["matches"]) <= stack_options(), pack["matches"])
 
@@ -258,7 +258,7 @@ class RealPacksTest(unittest.TestCase):
     def test_adapted_pack_files_carry_their_credit(self):
         notices = (PACKS / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
         adapted = sorted(p for p in PACKS.glob("*/files/**/*.tmpl") if "Adapted from " in p.read_text(encoding="utf-8").split("\n", 1)[0])
-        self.assertEqual(len(adapted), 6)
+        self.assertEqual(len(adapted), 10)
         for path in adapted:
             self.assertIn(f"`{path.relative_to(PACKS).as_posix()}`", notices)
 
@@ -267,8 +267,18 @@ class RealPacksTest(unittest.TestCase):
         self.assertEqual(packs.pack_for("NestJS", self.packs)["id"], "nestjs")
         for stack in ("Next.js (React)", "Next.js (full-stack)"):
             self.assertEqual(packs.pack_for(stack, self.packs)["id"], "nextjs")
-        self.assertIsNone(packs.pack_for("Django", self.packs))
+        self.assertIsNone(packs.pack_for("Laravel", self.packs))
         self.assertIsNone(packs.pack_for("fastapi", self.packs))
+
+    def test_batch_2_packs_load(self):
+        for stack, name in (
+            ("Django", "django"),
+            ("Ruby on Rails", "rails"),
+            ("Spring Boot", "spring-boot"),
+            ("React + Vite SPA", "react-vite"),
+        ):
+            with self.subTest(stack):
+                self.assertEqual(packs.pack_for(stack, self.packs)["id"], name)
 
     def test_command_joins_argv(self):
         fastapi, nextjs = self.packs["fastapi"], self.packs["nextjs"]

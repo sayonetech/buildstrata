@@ -90,9 +90,10 @@ Some pack files are adapted from the generators' own templates: see [THIRD_PARTY
 A new adapted file needs a header comment and a line there.
 
 Bootstrap shows the exact generator commands and asks once before running any of them. A part that already has a
-`pyproject.toml` or `package.json` is left alone (`app-exists`). When the person
+`pyproject.toml`, `package.json`, `manage.py`, `Gemfile` or `pom.xml` is left alone (`app-exists`). When the person
 says no, or the toolchain is missing, the repo still gets the pack's commands (hooks, CI, Makefile)
 and a "start the app by hand" note. Packs are built in three batches: FastAPI, NestJS, Next.js; then
-Django, Rails, Spring Boot, React with Vite; then the Go and Rust starters.
+Django, Rails, Spring Boot, React with Vite; then the Go and Rust starters. The first two are here:
+`fastapi`, `nestjs`, `nextjs`, `django`, `rails`, `spring-boot` and `react-vite`.
 
 A stack is never marked down in the architecture comparison for lacking a pack.
