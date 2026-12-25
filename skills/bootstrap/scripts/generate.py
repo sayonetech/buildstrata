@@ -4,7 +4,8 @@
     generate.py --profile project-profile.yaml --out DIR [--root PLUGIN_ROOT]
 
 For each entry of `repos` in the profile: create the folder (`git init` when it is not a repo yet),
-render the templates, copy the profile and the workspace requirements, write `.buildstrata/manifest.json`.
+render the templates, copy the profile, the workspace requirements and estimate (`docs/estimation/`, not its `actuals/`),
+write `.buildstrata/manifest.json`.
 Prints a JSON report; exits 1 with the problems on stderr when the profile is not ready.
 
 Template layout under `templates/`:
@@ -495,14 +496,20 @@ def _write(path: Path, data, mode: int) -> None:
         raise
 
 
-def requirement_files(requirements: Path) -> tuple[list[tuple[str, Path]], list[str]]:
-    """(relpath in the repo, source) for each regular file under requirements, and the files skipped."""
+def requirement_files(
+    requirements: Path, dest: str = "docs/requirements/", leave_out: tuple[str, ...] = ()
+) -> tuple[list[tuple[str, Path]], list[str]]:
+    """(relpath in the repo, source) for each regular file under requirements, and the files skipped.
+    `leave_out`: top-level folders not copied (each repo writes its own `docs/estimation/actuals/`)."""
     found, skipped = [], []
     if not requirements.is_dir():
         return found, skipped
     base = requirements.resolve()
     for src in sorted(requirements.rglob("*")):
-        rel = "docs/requirements/" + src.relative_to(requirements).as_posix()
+        inside = src.relative_to(requirements)
+        if inside.parts and inside.parts[0] in leave_out:
+            continue
+        rel = dest + inside.as_posix()
         if src.is_symlink():
             skipped.append(rel)
         elif src.is_file():
@@ -676,13 +683,14 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
     profile_text = _read(profile_path)
     workspace = profile_path.resolve().parent
     requirements = workspace / "docs" / "requirements"
+    estimation = workspace / "docs" / "estimation"
     adr_dir = workspace / "docs" / "adr"
     ws_problems = [
-        f"{d}: is a symlink; the workspace requirements and ADRs must be real folders"
-        for d in (workspace / "docs", requirements, adr_dir)
+        f"{d}: is a symlink; the workspace requirements, estimate and ADRs must be real folders"
+        for d in (workspace / "docs", requirements, estimation, adr_dir)
         if d.is_symlink()
     ]
-    for d in (requirements, adr_dir):
+    for d in (requirements, estimation, adr_dir):
         if d.exists() and d.resolve() != d:
             ws_problems.append(f"{d}: resolves elsewhere ({d.resolve()}); refusing to copy it")
     if ws_problems:
@@ -708,7 +716,12 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
         plans.append((repo, files, skipped, starters))
 
     req_files, req_skipped = requirement_files(requirements)
-    req_files, req_skipped = req_files + adrs, req_skipped + adr_skipped  # the workspace ADRs are copied once, like requirements
+    # the estimate (ADR 0012) goes to every repo too; each repo logs its own hours in actuals/, so those stay behind
+    est_files, est_skipped = requirement_files(estimation, "docs/estimation/", leave_out=("actuals",))
+    req_files, req_skipped = (
+        req_files + est_files + adrs,
+        req_skipped + est_skipped + adr_skipped,
+    )  # the workspace ADRs are copied once, like requirements
     problems = []
     for repo, files, *_ in plans:
         problems += preflight(out, out / repo["path"], sorted(files) + [r for r, _ in req_files])

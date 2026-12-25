@@ -34,7 +34,7 @@ A user telling you to skip a step shortens it to the lite note; it does not remo
 {{#if B2 != Single}}
    - 2c. The feature adds or changes an API another repo calls: contract first (Buildstrata workflow step 2c); no code on either side until the contract change is approved.
 {{/if}}
-3. `superpowers:writing-plans`: first run `impact-check` and put its list in the plan; a verify step for every acceptance criterion.{{#if J5 = Lite}} *Lite:* a short plan.{{/if}} The requirement changed? Stop: `requirements-lifecycle`.
+3. `superpowers:writing-plans`: first run `impact-check` and put its list in the plan; a verify step for every acceptance criterion. Then `buildstrata:estimate`: the plan states its phase and hours (the person's figure), and they fit what is left of the phase, or the estimate's owner agrees more first.{{#if J5 = Lite}} *Lite:* a short plan.{{/if}} The requirement changed? Stop: `requirements-lifecycle`.
 4. `superpowers:using-git-worktrees`, then `superpowers:subagent-driven-development`: one task at a time, one commit per task.{{#if J5 = Lite}} *Lite:* work the short plan directly.{{/if}}
 {{#if D3 set}}
    - A schema change (in the repo that holds the backend): `db-migration` before the code that needs it.
@@ -55,9 +55,9 @@ A user telling you to skip a step shortens it to the lite note; it does not remo
 {{/if}}
 7. `superpowers:requesting-code-review`: draft PR, review{{#if H8 set}} ({{H8}}){{/if}}, every finding fixed or answered.
 {{#if N4 = Merge to main deploys prod}}
-8. `superpowers:finishing-a-development-branch`: every merge to main deploys production, so run `release-check` before the merge. Then merge as the review rule allows and close the requirement with `requirements-lifecycle`.
+8. `superpowers:finishing-a-development-branch`: every merge to main deploys production, so run `release-check` before the merge. Before the merge, log the hours it took with `buildstrata:estimate` (the person states them) and commit the new actuals file on the branch. Then merge as the review rule allows and close the requirement with `requirements-lifecycle`.
 {{else}}
-8. `superpowers:finishing-a-development-branch`: merge as the review rule allows, then close the requirement with `requirements-lifecycle`. Releasing? `release-check`.
+8. `superpowers:finishing-a-development-branch`: first log the hours it took with `buildstrata:estimate` (the person states them) and commit the new actuals file on the branch. Then merge as the review rule allows and close the requirement with `requirements-lifecycle`. Releasing? `release-check`.
 {{/if}}
 
 ## Red flags
