@@ -23,7 +23,8 @@ commands:
   dev: [pnpm, run, dev, --host, 127.0.0.1]
   build: [pnpm, run, build]
   test: [pnpm, exec, vitest, run]
-  lint: [pnpm, run, lint]
+  # A config in a subfolder is not read: the sandbox cannot protect every one of them.
+  lint: [pnpm, run, lint, --disable-nested-config]
 health:
   path: /
   port: 5173

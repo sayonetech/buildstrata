@@ -33,7 +33,7 @@
     ".github/pull_request_template.md": "59f2d1973ef3e29aa9c2d4dbf1279fdeee4eb991ebe7c80af7c04e978a98bad3",
     ".github/workflows/ci.yml": "257896046b2f998441484bdcb7196b3f8b87ed291f69b8d76ae46fcea020e243",
     ".github/workflows/e2e.yml": "c915ff0d0b83415e8d9c16d48280d940d73f076fbd7831f0f39e60b57a338208",
-    ".gitignore": "924c08c1ae9dbcac4e93ace32d7619abb1893f1a8ea7633448d08fe57cc7c0ef",
+    ".gitignore": "cbb09e7f82d85d4a46ccb74743ade22ebb87bce859c2c19f14132979ac20fe8d",
     "AGENTS.md": "123a4fb3770b621ac9b61693e63fbc8a670c20456af9b10d210fb85c7651a251",
     "CHANGELOG.md": "872dbea0302c75473fcf19df34bae55923609aeaba009092c5ba08454d3998b5",
     "CLAUDE.md": "22c43488648070edc8116e348cdc1b2ee9633169b22164fd9bbf4f8015c31743",

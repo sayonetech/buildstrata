@@ -1,8 +1,8 @@
 # Third-party notices for the stack packs
 
 The files listed below are adapted from the templates of the generators the packs run. Each is under the licence
-of its project (MIT, or BSD-3-Clause for Django), copied here from the pinned release. The rest of Buildstrata is under
-Apache-2.0.
+of its project (MIT, BSD-3-Clause for Django, or Apache-2.0 for start.spring.io), copied here from the pinned release. The
+rest of Buildstrata is under Apache-2.0.
 
 ## @nestjs/schematics 12.1.0 (with @nestjs/cli)
 
@@ -42,6 +42,7 @@ SOFTWARE.
 <https://github.com/vercel/next.js/tree/canary/packages/create-next-app>
 
 - `nextjs/files/next.config.ts.tmpl`
+- `nextjs/files/.gitignore`
 
 ```text
 The MIT License (MIT)
@@ -135,3 +136,71 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## create-vite 9.4.2
+
+<https://github.com/vitejs/vite/tree/main/packages/create-vite>
+
+- `react-vite/files/.gitignore`
+
+```text
+MIT License
+
+Copyright (c) 2019-present, VoidZero Inc. and Vite contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Rails 8.1.4.1 (railties)
+
+<https://github.com/rails/rails/tree/v8.1.4.1/railties>
+
+- `rails/files/.gitignore`
+
+```text
+Copyright (c) David Heinemeier Hansson
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+## start.spring.io (Spring Initializr)
+
+<https://github.com/spring-io/initializr>
+
+- `spring-boot/files/.gitignore` (changed: secret patterns added)
+
+Licensed under the Apache License, Version 2.0. The full text is in the [LICENSE](../LICENSE) file of this repository and at
+<https://www.apache.org/licenses/LICENSE-2.0>.

@@ -40,6 +40,9 @@
       "Edit(./vitest.config.*)",
       "Edit(./vitest.workspace.*)",
       "Edit(./.oxlintrc.*)",
+      "Edit(./oxlint.config.*)",
+      "Edit(./**/.oxlintrc.*)",
+      "Edit(./**/oxlint.config.*)",
 {{/if}}
 {{#if pack.id = nextjs}}
       "Edit(./package.json)",
@@ -71,8 +74,11 @@
 {{#if pack.id = rails}}
       "Edit(./Gemfile)",
       "Edit(./Rakefile)",
+      "Edit(./.rubocop)",
       "Edit(./.rubocop.yml)",
       "Edit(./**/.rubocop.yml)",
+      "Edit(./.config/.rubocop.yml)",
+      "Edit(./.config/rubocop/config.yml)",
       "Edit(./.bundle/**)",
       "Edit(./bin/**)",
 {{/if}}
@@ -95,6 +101,9 @@
       "Edit(./vitest.config.*)",
       "Edit(./vitest.workspace.*)",
       "Edit(./.oxlintrc.*)",
+      "Edit(./oxlint.config.*)",
+      "Edit(./**/.oxlintrc.*)",
+      "Edit(./**/oxlint.config.*)",
 {{/if}}
       "Edit(./lefthook.yml)"
 {{/if}}
@@ -187,6 +196,12 @@
         "./vitest.workspace.json",
         "./.oxlintrc.json",
         "./.oxlintrc.jsonc",
+        "./oxlint.config.ts",
+        "./oxlint.config.mts",
+        "./**/.oxlintrc.json",
+        "./**/.oxlintrc.jsonc",
+        "./**/oxlint.config.ts",
+        "./**/oxlint.config.mts",
 {{/if}}
 {{#if pack.id = nextjs}}
         "./package.json",
@@ -258,8 +273,11 @@
 {{#if pack.id = rails}}
         "./Gemfile",
         "./Rakefile",
+        "./.rubocop",
         "./.rubocop.yml",
         "./**/.rubocop.yml",
+        "./.config/.rubocop.yml",
+        "./.config/rubocop/config.yml",
         "./.bundle",
         "./bin",
 {{/if}}
@@ -321,6 +339,12 @@
         "./vitest.workspace.json",
         "./.oxlintrc.json",
         "./.oxlintrc.jsonc",
+        "./oxlint.config.ts",
+        "./oxlint.config.mts",
+        "./**/.oxlintrc.json",
+        "./**/.oxlintrc.jsonc",
+        "./**/oxlint.config.ts",
+        "./**/oxlint.config.mts",
 {{/if}}
         "./lefthook.yml"
 {{/if}}

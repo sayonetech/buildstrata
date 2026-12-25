@@ -1390,6 +1390,7 @@ class ShippedPacksTest(unittest.TestCase):
     def test_allowlisted_make_targets_ask_before_their_definitions_change(self):
         base = ["Bash(git push *)", "Edit(./.claude/hooks/**)", "Edit(./.claude/settings*.json)"]
         make = ["GNUmakefile", "makefile", "Makefile"]
+        oxlint = [".oxlintrc.*", "oxlint.config.*", "**/.oxlintrc.*", "**/oxlint.config.*"]
         node = ["package.json", "**/package.json", ".npmrc", "pnpm-workspace.yaml", ".pnpmfile.*", ".prettierrc*", "prettier.config.*"]
         js = ["eslint.config.*", "vite.config.*", "vitest.config.*", "vitest.workspace.*"]
         own = {
@@ -1407,10 +1408,20 @@ class ShippedPacksTest(unittest.TestCase):
                 "mypy.ini",
                 ".mypy.ini",
             ],
-            "nestjs": node + js + [".oxlintrc.*"],
+            "nestjs": node + js + oxlint,
             "nextjs": node + js,
-            "react-vite": node + js + [".oxlintrc.*"],
-            "rails": ["Gemfile", "Rakefile", ".rubocop.yml", "**/.rubocop.yml", ".bundle/**", "bin/**"],
+            "react-vite": node + js + oxlint,
+            "rails": [
+                "Gemfile",
+                "Rakefile",
+                ".rubocop",
+                ".rubocop.yml",
+                "**/.rubocop.yml",
+                ".config/.rubocop.yml",
+                ".config/rubocop/config.yml",
+                ".bundle/**",
+                "bin/**",
+            ],
             "spring-boot": ["pom.xml", "mvnw", "mvnw.cmd", ".mvn/**"],
         }
         own["django"] = own["fastapi"]
@@ -1437,6 +1448,21 @@ class ShippedPacksTest(unittest.TestCase):
                     self.assertTrue(any(fnmatch.fnmatchcase(d, path) for d in deny), f"{rule} has no denyWrite entry")
                 for entry in deny:  # Linux ignores a wildcard inside a write path, so names are spelled out
                     self.assertNotIn("*", entry.replace("/**/", "/"), entry)
+
+    def test_auto_mode_sandbox_spells_out_every_oxlint_config_name(self):
+        names = (".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts", "oxlint.config.mts")
+        for name in ("nestjs", "react-vite"):
+            deny = json.loads(self.plan(self.packs()[name], J1=J1_OPTIONS[2])[SETTINGS])["sandbox"]["filesystem"]["denyWrite"]
+            for config in names:
+                with self.subTest(pack=name, config=config):
+                    self.assertIn(f"./{config}", deny)
+                    self.assertIn(f"./**/{config}", deny)
+
+    def test_rails_keeps_every_credentials_key_out_of_the_image_and_git(self):
+        files = self.plan(self.packs()["rails"])
+        # Docker's `*` stops at `/`: config/credentials/production.key needs `**`
+        self.assertIn("config/**/*.key", files[".dockerignore"].splitlines())
+        self.assertLessEqual({"/config/*.key", "/config/credentials/*.key"}, set(files[".gitignore"].splitlines()))
 
     def test_readme_does_not_claim_the_ask_rules_close_the_gap(self):
         for option in J1_OPTIONS[1:]:

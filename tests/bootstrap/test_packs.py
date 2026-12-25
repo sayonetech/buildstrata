@@ -262,6 +262,19 @@ class RealPacksTest(unittest.TestCase):
         for path in adapted:
             self.assertIn(f"`{path.relative_to(PACKS).as_posix()}`", notices)
 
+    def test_adapted_gitignores_carry_their_credit(self):
+        notices = (PACKS / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        adapted = sorted(p for p in PACKS.glob("*/files/.gitignore") if p.read_text(encoding="utf-8").startswith("# Adapted from "))
+        self.assertEqual([p.parts[-3] for p in adapted], ["nextjs", "rails", "react-vite", "spring-boot"])
+        for path in adapted:
+            self.assertIn(f"`{path.relative_to(PACKS).as_posix()}`", notices)
+
+    def test_oxlint_packs_ignore_nested_configs(self):
+        # the Linux sandbox does not honour `**/` in its write list, so the lint command must not read them
+        for name in ("nestjs", "react-vite"):
+            with self.subTest(name):
+                self.assertEqual(self.packs[name]["commands"]["lint"], ["pnpm", "run", "lint", "--disable-nested-config"])
+
     def test_pack_for_exact_match(self):
         self.assertEqual(packs.pack_for("FastAPI", self.packs)["id"], "fastapi")
         self.assertEqual(packs.pack_for("NestJS", self.packs)["id"], "nestjs")

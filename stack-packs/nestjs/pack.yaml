@@ -21,7 +21,8 @@ commands:
   dev: [pnpm, run, "start:dev"]
   build: [pnpm, run, build]
   test: [pnpm, run, test]
-  lint: [pnpm, run, lint]
+  # A config in a subfolder is not read: the sandbox cannot protect every one of them.
+  lint: [pnpm, run, lint, --disable-nested-config]
   format: [pnpm, run, format]
   typecheck: [pnpm, exec, tsc, --noEmit, -p, tsconfig.json]
 health:

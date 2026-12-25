@@ -1,3 +1,4 @@
+# Adapted from the .gitignore of start.spring.io (Apache-2.0), with secret patterns added; see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
 # Secrets: never commit them. .env.example holds names only.
 .env
 .env.*

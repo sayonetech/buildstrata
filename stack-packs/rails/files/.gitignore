@@ -1,3 +1,4 @@
+# Adapted from the Rails application template, Copyright (c) David Heinemeier Hansson (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
 # Secrets: never commit them. .env.example holds names only.
 .env
 .env.*
@@ -5,6 +6,7 @@
 
 # Credentials keys
 /config/*.key
+/config/credentials/*.key
 
 # Bundler
 /.bundle
