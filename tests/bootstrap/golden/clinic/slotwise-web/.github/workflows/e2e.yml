@@ -21,9 +21,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set this up
-        env:
-          MESSAGE: "not set for this stack: the nextjs pack has no E2E test, add one here"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: "12.30.1"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.22.3"
+      - name: Install
         run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1
+          pnpm install
+      # Not cached: Playwright's CI docs say restoring the cache takes about as long as the download.
+      - name: Install the browser
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+      - name: E2E smoke
+        run: |
+          pnpm exec playwright test

@@ -73,14 +73,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # ADR 0010: OSV-Scanner reads every toolchain's lockfile. --allow-no-lockfiles: a starter with no third-party
+      # package has nothing to scan; the locked installs in the other jobs catch a missing lockfile.
+      - name: Dependency scan
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/osv-scanner" https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
+          echo "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          "$RUNNER_TEMP/osv-scanner" scan source --allow-no-lockfiles -r .
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # The rules are fetched from the Semgrep registry each run (Semgrep Rules License: internal use only).
+      # --error fails the job on a finding. Silence one with a `nosemgrep: <rule id>` comment that says why.
+      - name: SAST
+        run: |
+          uvx semgrep==1.190.0 scan --config p/default --error --metrics off
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - name: Secret scan (the script Lefthook runs)
         run: git ls-files -z | xargs -0 -r python3 -I .claude/hooks/block-secrets.py --
-      - name: Dependency scan and SAST
-        env:
-          MESSAGE: "not set for this stack: the fastapi pack has no command for this job, add one here"
-        run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1

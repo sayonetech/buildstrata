@@ -24,7 +24,7 @@ FLOOR_VALUES = {
     "rust-cargo": "rust_version",
 }
 KINDS = ("generator", "template", "none")
-COMMANDS = ("install", "dev", "build", "test", "lint", "format", "typecheck", "migrate")
+COMMANDS = ("install", "dev", "build", "test", "lint", "format", "typecheck", "migrate", "e2e")
 # The `pack.<name>` values templates may use (see pack_values).
 VALUE_NAMES = (
     "id",

@@ -1351,7 +1351,10 @@ class CiTemplatesTest(unittest.TestCase):
             for job, body in ci["jobs"].items():
                 placeholders = [s for s in body["steps"] if s.get("env", {}).get("MESSAGE") == stack_message(stack)]
                 with self.subTest(repo=repo, job=job):
-                    self.assertEqual(len(placeholders), 1)
+                    # the security job's scanners need no stack (ADR 0010)
+                    self.assertEqual(len(placeholders), 0 if job == "security" else 1)
+                    if job == "security":
+                        continue
                     self.assertIn("exit 1", placeholders[0]["run"])
                     self.assertIn(stack_message(stack), (self.ws / repo / WORKFLOWS / "ci.yml").read_text())
 
@@ -1426,9 +1429,9 @@ class CiTemplatesTest(unittest.TestCase):
         e2e = self.wf("e2e.yml", "slotwise-web")
         self.assertEqual(e2e["permissions"], {"contents": "read"})
         self.assertEqual(set(e2e["jobs"]), {"e2e"})
-        self.assertIn(
-            "not set for this stack: the nextjs pack has no E2E test", (self.ws / "slotwise-web" / WORKFLOWS / "e2e.yml").read_text()
-        )
+        steps = [s.get("run", "").strip() for s in e2e["jobs"]["e2e"]["steps"]]
+        browser = steps.index("pnpm exec playwright install --with-deps --only-shell chromium")
+        self.assertLess(browser, steps.index("pnpm exec playwright test"))
         self.assertNotIn("e2e", self.jobs("slotwise-web"))
         self.assertTrue(self.has(f"{WORKFLOWS}/ci.yml", "slotwise-api"))  # the other repos keep their ci.yml
 
@@ -1610,6 +1613,61 @@ class ShippedPacksTest(unittest.TestCase):
         repo = {"name": "slotwise-x", "kind": kind, "stack": stack, "path": "slotwise-x"}
         files, _ = generate.plan_repo(repo, data, ROOT / "templates", "", packs=self.packs())
         return {rel: content for rel, (content, _) in files.items()}
+
+    def test_g3_picks_the_security_steps(self):
+        g3 = yaml.safe_load((ROOT / "data" / "questionnaire.yaml").read_text())
+        options = next(q["options"] for s in g3["sections"] for q in s["questions"] if q["id"] == "G3")
+        want = {
+            options[0]: ["Dependency scan"],
+            options[1]: ["Dependency scan", "SAST"],
+            options[2]: ["Dependency scan", "SAST", "Secret scan (the script Lefthook runs)"],
+            options[3]: ["Dependency scan", "SAST", "Secret scan (the script Lefthook runs)"],
+        }
+        for name in ("fastapi", "go"):
+            pack = self.packs()[name]
+            for option, names in want.items():
+                files = self.plan(pack, G3=option)
+                steps = yaml.safe_load(files[".github/workflows/ci.yml"])["jobs"]["security"]["steps"]
+                got = [s["name"] for s in steps if s.get("name") in ("Dependency scan", "SAST", "Secret scan (the script Lefthook runs)")]
+                with self.subTest(pack=name, G3=option):
+                    self.assertEqual(got, names)
+                    self.assertEqual("Go vulnerability check" in [s.get("name") for s in steps], name == "go")
+                    self.assertEqual("TODO: DAST on staging" in files["README.md"], option == options[3])
+
+    def test_smoke_runs_the_scanner_versions_the_security_job_pins(self):
+        sys.path.insert(0, str(ROOT / "tests" / "stackpacks"))
+        import smoke
+
+        ci = (ROOT / "templates/common/.github/workflows/ci.yml.tmpl").read_text()
+        workflow = (ROOT / ".github/workflows/stack-packs.yml").read_text()
+        self.assertIn("uvx semgrep==1.190.0 scan --config p/default --error --metrics off", ci)
+        self.assertIn(f"go run {smoke.GOVULNCHECK} ./...", ci)
+        osv = re.findall(r"osv-scanner/releases/download/(v[\d.]+)/osv-scanner_linux_amd64", ci + workflow)
+        sums = re.findall(r'echo "([0-9a-f]{64})  \$RUNNER_TEMP/osv-scanner"', ci + workflow)
+        self.assertEqual((len(osv), len(set(osv)), len(sums), len(set(sums))), (2, 1, 2, 1))
+
+    def test_sast_leaves_out_only_the_rails_dev_and_test_configs(self):
+        sys.path.insert(0, str(ROOT / "tests" / "stackpacks"))
+        import smoke
+
+        excludes = ["--exclude", "config/environments/development.rb", "--exclude", "config/environments/test.rb"]
+        base = ["uvx", "semgrep==1.190.0", "scan", "--config", "p/default", "--error", "--metrics", "off"]
+        for name, pack in self.packs().items():
+            with self.subTest(pack=name), tempfile.TemporaryDirectory() as tmp:
+                ci = Path(tmp) / ".github/workflows/ci.yml"
+                ci.parent.mkdir(parents=True)
+                ci.write_text(self.plan(pack)[".github/workflows/ci.yml"])
+                self.assertEqual(smoke.sast_command(Path(tmp)), base + (excludes if name == "rails" else []))
+
+    def test_web_packs_ship_a_playwright_smoke_that_vitest_skips(self):
+        for name in ("nextjs", "react-vite"):
+            files = self.plan(self.packs()[name])
+            with self.subTest(pack=name):
+                self.assertIn("testDir: './e2e'", files["playwright.config.ts"])
+                self.assertIn("getByRole('heading', { level: 1 })", files["e2e/smoke.spec.ts"])
+                self.assertIn("'e2e/**'", files["vitest.config.ts"])
+                self.assertIn("/test-results/", files[".gitignore"].splitlines())
+                self.assertIn("@playwright/test@1.66.1", [a for argv in self.packs()[name]["create"]["after"] for a in argv])
 
     def test_fastapi_commands_rendered(self):
         self.run_gen()
@@ -1895,9 +1953,9 @@ class ShippedPacksTest(unittest.TestCase):
     def test_shell_values_quoted(self):
         for name, pack in self.packs().items():
             files = self.plan(pack)
-            targets = dict(re.findall(r"(?m)^([a-z]+):\n\t(.+)$", files["Makefile"]))
+            targets = dict(re.findall(r"(?m)^([a-z][a-z0-9]*):\n\t(.+)$", files["Makefile"]))
             targets.pop("setup", None)
-            want = {n: packs.command(pack, n) for n in ("dev", "test", "lint", "format", "typecheck", "build")}
+            want = {n: packs.command(pack, n) for n in ("dev", "test", "lint", "format", "typecheck", "build", "e2e")}
             jobs = {j["name"]: j for j in yaml.safe_load(files["lefthook.yml"])["pre-commit"]["jobs"]}
             with self.subTest(pack=name):
                 self.assertEqual(targets, {n: c for n, c in want.items() if c})
@@ -1972,9 +2030,9 @@ class ShippedPacksTest(unittest.TestCase):
                     uses = [i for i, s in enumerate(steps) if s.get("uses", "").startswith(action)]
                     self.assertEqual(len(uses), 1, job)
                     self.assertLess(uses[0], next(i for i, s in enumerate(steps) if s.get("name") == "Install"), job)
-                # the dependency scan and SAST step is a stub in every repo; nothing else may ask for a hand edit
+                # #25: under the default N2 no step asks for a hand edit, the security job included
                 stubbed = {j for j, body in jobs.items() for s in body["steps"] if "MESSAGE" in s.get("env", {})}
-                self.assertEqual(stubbed, {"security"})
+                self.assertEqual(stubbed, set())
 
     def test_go_and_rust_ci_set_up_the_toolchain_and_need_no_hand_edits(self):
         n2 = yaml.safe_load((ROOT / "defaults" / "house-defaults.yaml").read_text())["b11"]["N2"]
@@ -2003,11 +2061,11 @@ class ShippedPacksTest(unittest.TestCase):
                 if name == "go":
                     order = [s.get("uses", s.get("run", "")).strip() for s in lint]
                     self.assertLess(next(i for i, u in enumerate(order) if u.startswith(golangci)), order.index("golangci-lint run"))
-                uses = [s.get("uses", "") for b in jobs.values() for s in b["steps"]]
+                uses = [s.get("uses", "") for j, b in jobs.items() if j != "security" for s in b["steps"]]  # Semgrep uses uv
                 self.assertFalse([u for u in uses if u.startswith(("actions/setup-node@", "astral-sh/setup-uv@"))])
-                # the dependency scan and SAST step is a stub in every repo; nothing else may ask for a hand edit
+                # #25: under the default N2 no step asks for a hand edit, the security job included
                 stubbed = {j for j, body in jobs.items() for s in body["steps"] if "MESSAGE" in s.get("env", {})}
-                self.assertEqual(stubbed, {"security"})
+                self.assertEqual(stubbed, set())
         deny = json.loads(self.plan(self.packs()["rust"], J1=J1_OPTIONS[2])[SETTINGS])["sandbox"]["filesystem"]["denyWrite"]
         self.assertIn("./.cargo/config.toml", deny)
 

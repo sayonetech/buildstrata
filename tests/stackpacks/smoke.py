@@ -2,12 +2,16 @@
 """Smoke test one stack pack for real: generate, install, run the first test and the checks the generated CI runs
 (lint, format check, type check, build), start it, call the health route.
 
-    uv run --no-project --with pyyaml python3 tests/stackpacks/smoke.py <pack-id> [--docker-build]
+    uv run --no-project --with pyyaml python3 tests/stackpacks/smoke.py <pack-id> [--docker-build] [--scan]
 
 --docker-build also builds the image of the generated Dockerfile, right after generation, as a fresh checkout would
 (the CI workflow passes it; it needs Docker). For a template pack it then runs the image, waits for its HEALTHCHECK
 to report healthy and checks that `docker stop` ends it within 10 seconds. The rails pack needs Docker with or
 without the flag, for its Postgres container.
+
+A pack with an `e2e` command gets its browser installed and its E2E smoke run, as `e2e.yml` does. --scan also runs
+the security job's scanners on the generated repo (ADR 0010): OSV-Scanner (the binary named by $OSV_SCANNER, or
+`osv-scanner` on PATH), Semgrep through uvx, and govulncheck for a Go pack.
 
 It needs the network and the pack's toolchain, and runs the pack's generator (third-party code; a template pack has
 none, generate.py writes its starter), so tests/run.sh
@@ -47,6 +51,8 @@ POSTGRES_IMAGE = "postgres:18-alpine"  # the image of the generated CI's Postgre
 DB_TIMEOUT = 60
 HEALTHY_TIMEOUT = 90  # Docker runs the first HEALTHCHECK one interval (30 s by default) after the start
 DOCKER_STOP_LIMIT = 10
+# The versions the generated security job pins (templates/common/.github/workflows/ci.yml.tmpl); a test keeps them equal.
+GOVULNCHECK = "golang.org/x/vuln/cmd/govulncheck@v1.11.0"
 
 
 class Failed(Exception):
@@ -204,6 +210,32 @@ def check_commands(pack: dict, repo: Path, env: dict) -> None:
     for step in ("typecheck", "build"):
         if command(pack, step):
             run(step, commands[step], repo, env)
+    if command(pack, "e2e"):
+        deps = ["--with-deps"] if sys.platform.startswith("linux") and env.get("GITHUB_ACTIONS") else []
+        run("e2e-browser", ["pnpm", "exec", "playwright", "install", *deps, "--only-shell", "chromium"], repo, env)
+        run("e2e", commands["e2e"], repo, env)
+
+
+def scan(pack: dict, repo: Path, env: dict) -> None:
+    """The generated security job's scanners, with its flags. They run after install and build, so the tree is put
+    in git first: Semgrep then scans only what a CI checkout has, and OSV-Scanner skips what .gitignore lists."""
+    if not (repo / ".git").exists():
+        run("baseline", ["git", "init", "--quiet"], repo, env)
+    run("baseline", ["git", "add", "--all"], repo, env)
+    osv = env.get("OSV_SCANNER", "osv-scanner")
+    run("dependency-scan", [osv, "scan", "source", "--allow-no-lockfiles", "-r", "."], repo, env)
+    if pack["toolchain"]["name"] == "go":
+        run("govulncheck", ["go", "run", GOVULNCHECK, "./..."], repo, env)
+    run("sast", sast_command(repo), repo, env)
+
+
+def sast_command(repo: Path) -> list[str]:
+    """The SAST step of the generated CI, run as it is there: its flags differ by pack."""
+    workflow = yaml.safe_load((repo / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    steps = [s for s in workflow["jobs"]["security"]["steps"] if s.get("name") == "SAST"]
+    if len(steps) != 1:
+        raise SystemExit("smoke: the generated CI has no single SAST step (the test profile picks SAST in G3)")
+    return shlex.split(steps[0]["run"])
 
 
 @contextlib.contextmanager
@@ -283,7 +315,7 @@ def check_image(pack: dict, image: str, work: Path, env: dict) -> None:
         subprocess.run(["docker", "rm", "-f", name], env=env, capture_output=True, timeout=DB_TIMEOUT, check=False)
 
 
-def smoke(pack: dict, work: Path, docker_build: bool = False) -> None:
+def smoke(pack: dict, work: Path, docker_build: bool = False, security: bool = False) -> None:
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}  # the app gets its own .venv
     profile = profile_for(pack)
     name = profile["repos"][0]["name"]
@@ -310,6 +342,8 @@ def smoke(pack: dict, work: Path, docker_build: bool = False) -> None:
             raise Failed(f"the pack sets no {step} command")
     with database(pack, work, env) as app_env:
         check_commands(pack, repo, app_env)
+        if security:
+            scan(pack, repo, app_env)
         if not command(pack, "dev"):
             raise Failed("the pack sets no dev command")
         check_health(pack, repo, app_env)
@@ -318,9 +352,10 @@ def smoke(pack: dict, work: Path, docker_build: bool = False) -> None:
 def main(argv: list[str]) -> int:
     packs = load_stack_packs(ROOT)
     docker_build = "--docker-build" in argv
-    argv = [a for a in argv if a != "--docker-build"]
+    security = "--scan" in argv
+    argv = [a for a in argv if a not in ("--docker-build", "--scan")]
     if len(argv) != 1 or argv[0] not in packs:
-        print(f"usage: smoke.py <pack-id> [--docker-build], pack-id one of: {', '.join(packs)}", file=sys.stderr)
+        print(f"usage: smoke.py <pack-id> [--docker-build] [--scan], pack-id one of: {', '.join(packs)}", file=sys.stderr)
         return 2
     pack = packs[argv[0]]
     signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))  # end through the clean-up
@@ -328,7 +363,7 @@ def main(argv: list[str]) -> int:
         work = Path(tmp).resolve()
         say(f"pack {argv[0]} in {work}")
         try:
-            smoke(pack, work, docker_build)
+            smoke(pack, work, docker_build, security)
         except Failed as e:
             say(f"FAILED {argv[0]}: {e} (see the last step above)")
             return 1

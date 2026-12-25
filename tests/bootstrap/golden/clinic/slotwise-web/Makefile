@@ -1,6 +1,6 @@
 # slotwise: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup dev test lint build
+.PHONY: setup dev test lint build e2e
 
 setup:
 	@echo "Setting up slotwise"
@@ -28,3 +28,6 @@ lint:
 
 build:
 	pnpm run build
+
+e2e:
+	pnpm exec playwright test

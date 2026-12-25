@@ -15,7 +15,7 @@ import smoke  # noqa: E402
 STEPS = {
     "fastapi": ["install", "test", "lint", "baseline", "baseline", "format", "format-check", "typecheck"],
     "nestjs": ["install", "test", "lint", "baseline", "baseline", "format", "format-check", "typecheck", "build"],
-    "nextjs": ["install", "test", "lint", "build"],
+    "nextjs": ["install", "test", "lint", "build", "e2e-browser", "e2e"],
 }
 
 

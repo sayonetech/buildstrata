@@ -1,6 +1,6 @@
 # {{project.slug}}: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup{{#if pack.dev set}} dev{{/if}}{{#if pack.test set}} test{{/if}}{{#if pack.lint set}} lint{{/if}}{{#if pack.format set}} format{{/if}}{{#if pack.typecheck set}} typecheck{{/if}}{{#if pack.build set}} build{{/if}}
+.PHONY: setup{{#if pack.dev set}} dev{{/if}}{{#if pack.test set}} test{{/if}}{{#if pack.lint set}} lint{{/if}}{{#if pack.format set}} format{{/if}}{{#if pack.typecheck set}} typecheck{{/if}}{{#if pack.build set}} build{{/if}}{{#if pack.e2e set}} e2e{{/if}}
 
 setup:
 	@echo "Setting up {{project.slug}}"
@@ -58,4 +58,9 @@ typecheck:
 
 build:
 	{{pack.build}}
+{{/if}}
+{{#if pack.e2e set}}
+
+e2e:
+	{{pack.e2e}}
 {{/if}}

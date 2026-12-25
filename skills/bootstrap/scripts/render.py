@@ -22,7 +22,7 @@ import re
 from conditions import evaluate, referenced_ids
 from questionnaire import confirmed_answers
 
-PLACEHOLDER = re.compile(r"(?:[A-Z]+\d+[a-z]?|project\.(?:name|slug)|approved\.date|repo\.stack|pack\.[a-z_]+)(?:\|esc)?")
+PLACEHOLDER = re.compile(r"(?:[A-Z]+\d+[a-z]?|project\.(?:name|slug)|approved\.date|repo\.stack|pack\.[a-z][a-z0-9_]*)(?:\|esc)?")
 ESCAPED_ONLY = {"repo.stack"}  # free text: only printable with |esc
 TOKEN = re.compile(
     r"^[ \t]*(\{\{(?:#if [^{}]*|else|/if)\}\})[ \t]*(?:\n|\Z)"  # a block tag alone on its line

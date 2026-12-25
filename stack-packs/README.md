@@ -41,7 +41,7 @@ All six top keys are required. An unknown key is a problem.
 | `create.after` | list of argv | Generator only, optional |
 | `create.cwd` | `parent` or `project` | Generator only, optional, default `parent`. Where `create.run` runs: `parent` is the temp folder, `project` is an empty `{name}` folder made in it first, for a generator that writes into the current folder. `create.after` always runs in `{name}` |
 | `create.drop` | list of globs | Generated files that are not copied |
-| `commands` | name to argv | `install`, `dev`, `build`, `test`, `lint`, `format`, `typecheck`, `migrate`. Leave out what the stack lacks |
+| `commands` | name to argv | `install`, `dev`, `build`, `test`, `lint`, `format`, `typecheck`, `migrate`, `e2e`. Leave out what the stack lacks. `e2e` runs the browser smoke test that `e2e.yml` runs when N2 includes it; its browser is installed in CI with `playwright install` |
 | `health.path` | string | Starts with `/` |
 | `health.port` | integer | |
 | `health.port_arg` | argv | Optional. The arguments that make `dev` listen on another port. At least one element contains `{port}`, alone or inside it (`127.0.0.1:{port}`) |
