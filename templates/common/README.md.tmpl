@@ -14,6 +14,10 @@ Run `make setup` once after cloning. It installs this repo's tools{{#if I9 = Lef
 ## Start the app
 
 `make setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}. `make test` runs the first test.
+{{#if pack.id = rails}}
+
+The tests need PostgreSQL. `docs/stack-conventions.md` says how to point `DATABASE_URL` at a database.
+{{/if}}
 {{#if J1 = Standard or J1 = Auto}}
 
 `.claude/settings.json` makes Claude ask before it edits the known files that configure what `make test` and `make lint` run. This narrows the gap and does not close it: ordinary test files and application code are not on that list, and `make test` runs them without asking.

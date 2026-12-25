@@ -34,9 +34,9 @@ All six top keys are required. An unknown key is a problem.
 | `toolchain.name` | `python-uv`, `node-pnpm`, `ruby-bundler` or `java-maven` | |
 | `toolchain.floor` | list of version strings | Lowest versions that work (see below). Quote two-part versions: `"3.11"` |
 | `toolchain.pnpm` | version string | `node-pnpm` only, required. The pnpm generated CI installs; `create.after` must write it with `npm pkg set packageManager=pnpm@<it>` |
-| `toolchain.check` | argv | Prints the installed version; the first version number in its output is compared with the floor |
+| `toolchain.check` | argv | Prints the installed version. Stdout is read first, then stderr without the JVM's "Picked up " lines; the first dotted version number is compared with the floor (for `java-maven`, the number after `version "`, which may have no dot) |
 | `create.kind` | `generator`, `template` or `none` | |
-| `create.run` | list of argv | Generator only, required. Each argv pins a version: `==1.0`, `@1.0`, `_1.0`, or is a whole element `--version=1.0` or `bootVersion=1.0` (no other `...version=` key counts) |
+| `create.run` | list of argv | Generator only, required. Each argv pins a version: `==1.0`, `@1.0`, `_1.0`, or starts with `--version=1.0` or `bootVersion=1.0` (no other `...version=` key counts) |
 | `create.after` | list of argv | Generator only, optional |
 | `create.cwd` | `parent` or `project` | Generator only, optional, default `parent`. Where `create.run` runs: `parent` is the temp folder, `project` is an empty `{name}` folder made in it first, for a generator that writes into the current folder. `create.after` always runs in `{name}` |
 | `create.drop` | list of globs | Generated files that are not copied |
@@ -90,7 +90,7 @@ Some pack files are adapted from the generators' own templates: see [THIRD_PARTY
 A new adapted file needs a header comment and a line there.
 
 Bootstrap shows the exact generator commands and asks once before running any of them. A part that already has a
-`pyproject.toml`, `package.json`, `manage.py`, `Gemfile` or `pom.xml` is left alone (`app-exists`). When the person
+`pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle` or `build.gradle.kts` is left alone (`app-exists`). When the person
 says no, or the toolchain is missing, the repo still gets the pack's commands (hooks, CI, Makefile)
 and a "start the app by hand" note. Packs are built in three batches: FastAPI, NestJS, Next.js; then
 Django, Rails, Spring Boot, React with Vite; then the Go and Rust starters. The first two are here:

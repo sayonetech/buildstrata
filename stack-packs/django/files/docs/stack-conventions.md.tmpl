@@ -14,6 +14,10 @@ Run them in this folder.
 - `{{pack.typecheck}}`: type check.
 - `{{pack.migrate}}`: apply database migrations. Make new ones with `uv run python manage.py makemigrations`.
 
+## Starting by hand
+
+If there is no `manage.py`, the generator was not run, and `startproject config .` would refuse to overwrite the files already in `config/`: make an empty folder outside this one, run `uvx --from django==6.1.4 django-admin startproject config <that folder>`, copy only its `manage.py` here, then run `uv init --bare --python 3.12`, `uv add django==6.1.4 gunicorn` and `uv add --dev pytest pytest-django ruff mypy django-stubs`.
+
 ## Layout
 
 - `config/`: settings, URLs and the WSGI / ASGI entry points. Add your own apps beside it with `uv run python manage.py startapp <name>` and list them in `INSTALLED_APPS`.
@@ -33,7 +37,7 @@ Set these in the server's environment, never in the code or the image:
 - `DJANGO_ALLOWED_HOSTS`: the host names you serve, comma-separated (also the one your load balancer's health check sends).
 - `DJANGO_DEBUG`: leave it unset or `false`. `config/wsgi.py` and `config/asgi.py` default it to `false`; `manage.py` commands default it to `true`, so set `false` for those on a server too.
 
-Then run `uv run python manage.py check --deploy` and read what it says about HTTPS and cookies. SQLite in a container is lost with the container: use a database server. gunicorn does not serve static files (the admin has no styles) until you add `STATIC_ROOT`, `collectstatic` and something to serve them.
+Then run `uv run python manage.py check --deploy` and read what it says about HTTPS and cookies. Use a database server: the image of the `Dockerfile` runs as a user that cannot write to `/app`, so SQLite is read-only there and `migrate` fails. gunicorn does not serve static files (the admin has no styles) until you add `STATIC_ROOT`, `collectstatic` and something to serve them.
 
 ## Rules
 

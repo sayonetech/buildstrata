@@ -1698,6 +1698,26 @@ class ShippedPacksTest(unittest.TestCase):
         jobs = yaml.safe_load(self.plan(self.packs()["react-vite"])[".github/workflows/ci.yml"])["jobs"]
         self.assertEqual(jobs["typecheck"]["steps"][-1]["run"].strip(), "pnpm run build")
 
+    def test_only_the_rails_readme_says_the_tests_need_postgres(self):
+        for name, pack in self.packs().items():
+            readme = self.plan(pack)["README.md"]
+            with self.subTest(pack=name):
+                check = self.assertIn if name == "rails" else self.assertNotIn
+                check("The tests need PostgreSQL", readme)
+                check("`DATABASE_URL`", readme)
+
+    def test_claude_md_says_what_build_and_typecheck_check(self):
+        for name, pack in self.packs().items():
+            text = self.plan(pack)["CLAUDE.md"]
+            build, typecheck = packs.command(pack, "build"), packs.command(pack, "typecheck")
+            with self.subTest(pack=name):
+                self.assertEqual("The build also checks types." in text, bool(build and not typecheck))
+                if name == "rails":
+                    self.assertIn("- `make typecheck`: load every file", text)
+                    self.assertNotIn("check types", text)
+                elif typecheck:
+                    self.assertIn("- `make typecheck`: check types.", text)
+
     def test_readme_names_the_toolchain_manifest_and_add_command(self):
         cases = {
             "python-uv": ("pyproject.toml", "uv add"),

@@ -39,6 +39,7 @@ A URL that names an existing database is used by both development and tests (tes
 ## Deploying
 
 - Set `SECRET_KEY_BASE` (the output of `bin/rails secret`) in the server's environment; production does not start without it. The generator's `config/master.key` and `config/credentials.yml.enc` were left out of the repo. If you want encrypted credentials, run `bin/rails credentials:edit` and keep the key out of git.
-- Set `DATABASE_URL`. `config/database.yml` also lists `cache`, `queue` and `cable` databases for production, although the Solid gems are only in the `Gemfile`, not installed. Until you remove those three entries (keeping `primary`), or set `CACHE_DATABASE_URL`, `QUEUE_DATABASE_URL` and `CABLE_DATABASE_URL`, `bin/rails db:prepare` and `db:migrate` fail in production.
+- Set `DATABASE_URL`.
+- The Solid gems (database-backed cache, jobs and Action Cable) were left out. `config/cable.yml` names Redis for Action Cable in production: before you use it, uncomment `gem "redis"` in the `Gemfile`, run `bundle install` and set `REDIS_URL`.
 - The image has no libvips, so it logs a warning at start. Add it to the `Dockerfile` if you process images with Active Storage.
 - Production redirects to HTTPS and expects TLS to end at a proxy in front of it.

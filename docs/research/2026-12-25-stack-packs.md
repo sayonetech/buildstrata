@@ -197,7 +197,7 @@ Each pinned command ran in a scratch folder outside the repo, with no TTY. macOS
 | pytest-django | 4.14.0 (2026-08-10) | latest. Its classifiers stop at Django 6.0; the test passed on 6.1.4 |
 | django-stubs | 6.1.3 (2026-12-05) | latest, lists Django 6.1. Its `compatible-mypy` extra says `mypy<2.5`; without the extra it installs and ran with mypy 2.5.0 |
 | Rails | 8.1.4.1 (2026-11-04) | plan pin, `required_ruby_version >= 3.2.0` |
-| Spring Boot | 4.2.1 | plan pin, the Initializr default. Its wrapper fetches Maven 3.10.2 |
+| Spring Boot | 4.2.1 | plan pin, the Initializr default ([metadata](https://start.spring.io/metadata/client), seen 2026-12-25). Its wrapper fetches Maven 3.10.2 |
 | create-vite, Vite, Vitest | 9.4.2 (2026-12-21), 8.4.6 (2026-12-24), 5.1.2 (2026-11-25) | plan pins; Vite is what the template's `^8.4.5` resolved to |
 | jsdom | 31.3.0 (2026-12-13) | latest. `engines` `^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0` fits our Node floor |
 | @testing-library/react, @testing-library/dom | 16.3.3 (2026-08-27), 10.4.2 (2026-09-13) | latest. `dom` is a peer dependency of `react`, so it is added by name |
@@ -239,7 +239,7 @@ Sources: PyPI JSON, the npm registry and the RubyGems API, seen 2026-12-25.
 | Point | Result |
 |---|---|
 | Install | `gem install --install-dir .gemhome --no-document --version=8.1.4.1 rails` (66 gems) |
-| Command | `env GEM_HOME=.gemhome GEM_PATH=.gemhome .gemhome/bin/rails _8.1.4.1_ new <name> --api -d postgresql --skip-ci --skip-docker --skip-kamal --skip-git --skip-bundle --no-rc` |
+| Command | `env GEM_HOME=.gemhome GEM_PATH=.gemhome .gemhome/bin/rails _8.1.4.1_ new <name> --api -d postgresql --skip-ci --skip-docker --skip-kamal --skip-solid --skip-git --skip-bundle --no-rc` |
 | Exit, prompts | 0, none. Nothing lands in the person's gems; `.gemhome` stays beside the project, not in it |
 | Name | `slotwise-api` keeps its folder; the module is `SlotwiseApi`, the databases `slotwise_api_*` |
 | Files | `Gemfile`, `Rakefile`, `README.md`, `config.ru`, `.ruby-version`, `.rubocop.yml`; `app/` (controller, job, mailer, record, mailer layouts); `bin/` (`brakeman`, `bundler-audit`, `ci`, `dev`, `rails`, `rake`, `rubocop`, `setup`, `thrust`); `config/` (`application`, `boot`, `cable`, `ci`, `database`, `environment`, `environments/*`, `initializers/{cors,filter_parameter_logging,inflections}`, `locales/en.yml`, `puma`, `routes`, `storage`, `bundler-audit`, **`credentials.yml.enc`, `master.key`**); `db/seeds.rb`; `public/robots.txt`; `test/test_helper.rb` and `.keep` files; `lib/`, `log/`, `script/`, `storage/`, `tmp/`, `vendor/` |
@@ -251,6 +251,7 @@ Sources: PyPI JSON, the npm registry and the RubyGems API, seen 2026-12-25.
 
 - **`master.key` is written even with `--skip-git`, and `--skip-git` also drops `.gitignore`**, so a commit would take the key with it. There is no flag to skip credentials. The pack must drop `config/master.key` and `config/credentials.yml.enc` and ship its own `.gitignore`. Without both files, rubocop, the tests and the development server still passed. Production then needs `SECRET_KEY_BASE`: without it the server stops with `Missing secret_key_base`.
 - The generator's `.gitignore` (without `--skip-git`) ignores `/.bundle`, `/.env*`, `/log/*`, `/tmp/*`, `/storage/*` (keeping their `.keep` files) and `/config/*.key`.
+- **`--skip-solid`** (added 2026-12-25 after the final review; `rails new --help` of 8.1.4.1: "Skip Solid Cache, Queue, and Cable setup", and [the generator options](https://github.com/rails/rails/blob/v8.1.4.1/railties/lib/rails/generators/app_base.rb), seen 2026-12-25). Without it, `--skip-bundle` means the Solid install tasks never run: `solid_cache`, `solid_queue` and `solid_cable` stay in the `Gemfile` and `config/database.yml` lists `cache`, `queue` and `cable` production databases that have no schema files. With it, compared by generating both ways: those three gems are gone, production has one database, `config/puma.rb` has no Solid Queue plugin, and the `Gemfile` gets a commented-out `gem "redis"`. `config/cable.yml` names the `redis` adapter in production either way. The locked-gem counts and names in this section come from the run without the flag.
 - **`--no-rc`** stops `rails new` reading the person's `~/.railsrc`. The tree is the same with it.
 - **`gem exec --version=8.1.4.1 rails new …` also works, but not for us.** On RubyGems 4.0.11 it installs into the default gem folder (`Gem.dir`), and with a relative `GEM_HOME` it crashed (`undefined method 'name' for nil`).
 - `--skip-ci` leaves `bin/ci` and `config/ci.rb` (a local script, not a workflow). `--skip-rubocop`, `--skip-brakeman` and `--skip-bundler-audit` exist; our lint command needs RuboCop.
@@ -264,7 +265,7 @@ Sources: PyPI JSON, the npm registry and the RubyGems API, seen 2026-12-25.
 | Point | Result |
 |---|---|
 | Command | `curl -fsSL -G https://start.spring.io/starter.zip -d type=maven-project -d bootVersion=4.2.1 -d javaVersion=25 -d dependencies=web,actuator -d groupId=com.example -d artifactId=app -d packageName=com.example.app -o starter.zip`, then `unzip -q starter.zip` |
-| Java | The metadata accepts 17 (default), 21, 25 and 27. 25 is the newest LTS |
+| Java | The metadata accepts 17 (default), 21, 25 and 27 ([metadata](https://start.spring.io/metadata/client), seen 2026-12-25). 25 is the newest LTS |
 | Files | `pom.xml`, `mvnw`, `mvnw.cmd`, `.mvn/wrapper/maven-wrapper.properties`, `.gitignore`, `.gitattributes`, `HELP.md`, `src/main/java/com/example/app/AppApplication.java`, `src/main/resources/application.properties`, `src/test/java/com/example/app/AppApplicationTests.java`, plus `starter.zip`. `mvnw` stays executable |
 | Overlap with our layer | None. It has its own `.gitignore` (`target/`, IDE files; no `.env`) |
 | `./mvnw -B test` | 1 test, pass |
