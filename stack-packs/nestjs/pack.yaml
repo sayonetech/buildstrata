@@ -23,7 +23,8 @@ commands:
   test: [pnpm, run, test]
   # A config in a subfolder is not read: the sandbox cannot protect every one of them.
   lint: [pnpm, run, lint, --disable-nested-config]
-  format: [pnpm, run, format]
+  # Only the root .prettierrc is read: no nested config or .editorconfig can change it.
+  format: [pnpm, run, format, --config, .prettierrc, --no-editorconfig]
   typecheck: [pnpm, exec, tsc, --noEmit, -p, tsconfig.json]
 health:
   path: /health

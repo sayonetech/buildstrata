@@ -1653,7 +1653,7 @@ class ShippedPacksTest(unittest.TestCase):
                 "mypy.ini",
                 ".mypy.ini",
             ],
-            "nestjs": node + js + oxlint,
+            "nestjs": node + ["**/.prettierrc*", "**/prettier.config.*"] + js + oxlint,  # its format runs Prettier
             "nextjs": node + js,
             "react-vite": node + js + oxlint,
             "rails": [
@@ -1707,6 +1707,18 @@ class ShippedPacksTest(unittest.TestCase):
                 with self.subTest(pack=name, config=config):
                     self.assertIn(f"./{config}", deny)
                     self.assertIn(f"./**/{config}", deny)
+
+    def test_nestjs_guards_and_pins_every_prettier_config(self):
+        names = (".prettierrc", ".prettierrc.json", ".prettierrc.yaml", ".prettierrc.mjs", "prettier.config.js", "prettier.config.ts")
+        pack = self.packs()["nestjs"]
+        settings = json.loads(self.plan(pack, J1=J1_OPTIONS[2])[SETTINGS])
+        deny = settings["sandbox"]["filesystem"]["denyWrite"]
+        for config in names:
+            with self.subTest(config=config):
+                self.assertIn(f"./{config}", deny)
+                self.assertIn(f"./**/{config}", deny)
+        self.assertLessEqual({"Edit(./**/.prettierrc*)", "Edit(./**/prettier.config.*)"}, set(settings["permissions"]["ask"]))
+        self.assertEqual(pack["commands"]["format"][-3:], ["--config", ".prettierrc", "--no-editorconfig"])
 
     def test_auto_mode_sandbox_spells_out_every_nested_go_guard(self):
         deny = json.loads(self.plan(self.packs()["go"], J1=J1_OPTIONS[2])[SETTINGS])["sandbox"]["filesystem"]["denyWrite"]
