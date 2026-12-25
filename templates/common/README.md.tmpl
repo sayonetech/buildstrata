@@ -20,13 +20,20 @@ Run `make setup` once after cloning. It installs this repo's tools{{#if I9 = Lef
 {{/if}}
 {{#if J1 = Auto}}
 
-The hooks run the format, lint and test commands outside Claude Code's Bash sandbox, so the sandbox also blocks sandboxed commands from writing those files (`sandbox.filesystem.denyWrite`), and Claude asks before it runs a command outside the sandbox. A command that changes one of them, such as `{{#if pack.toolchain = python-uv}}uv add{{/if}}{{#if pack.toolchain = node-pnpm}}pnpm add{{/if}}`, fails inside the sandbox and needs your approval to run outside it. On Linux and WSL2 the sandbox ignores wildcards inside a path, so a config file in a subfolder is covered by the question before an edit, not by the sandbox.
+The hooks run the format, lint and test commands outside Claude Code's Bash sandbox, so the sandbox also blocks sandboxed commands from writing those files (`sandbox.filesystem.denyWrite`), and Claude asks before it runs a command outside the sandbox. A command that changes one of them{{#if pack.toolchain != java-maven}}, such as `{{#if pack.toolchain = python-uv}}uv add{{/if}}{{#if pack.toolchain = node-pnpm}}pnpm add{{/if}}{{#if pack.toolchain = ruby-bundler}}bundle add{{/if}}`,{{/if}} fails inside the sandbox and needs your approval to run outside it. On Linux and WSL2 the sandbox ignores wildcards inside a path, so a config file in a subfolder is covered by the question before an edit, not by the sandbox.
 {{/if}}
 
 {{#if pack.toolchain = python-uv}}
 No `pyproject.toml` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
-{{else}}
+{{/if}}
+{{#if pack.toolchain = node-pnpm}}
 No `package.json` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
+{{/if}}
+{{#if pack.toolchain = ruby-bundler}}
+No `Gemfile` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
+{{/if}}
+{{#if pack.toolchain = java-maven}}
+No `pom.xml` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
 {{/if}}
 
 {{/if}}
@@ -35,7 +42,7 @@ No `package.json` here yet means the project generator was not run: create the a
 
 This repo holds {{pack.parts}}. Note that repo-level commands are not set for a repo with several apps: the commands and conventions of the apps named above are under `apps/<kind>/` (see each one's `docs/stack-conventions.md`).
 
-One of those apps with no `pyproject.toml` or `package.json` in its `apps/<kind>/` folder was not started by its generator: create it there by hand and keep the files already in this repo.
+One of those apps with no dependency manifest (`pyproject.toml`, `package.json`, `Gemfile` or `pom.xml`) in its `apps/<kind>/` folder was not started by its generator: create it there by hand and keep the files already in this repo.
 {{#if J1 = Standard}}
 The Standard allowlist is empty here, so Claude asks before it runs tests or a linter.
 {{/if}}

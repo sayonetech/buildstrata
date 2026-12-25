@@ -1498,6 +1498,8 @@ class ShippedPacksTest(unittest.TestCase):
                 self.assertIn(parts, text)
                 self.assertIn("repo-level commands are not set for a repo with several apps", text)
                 self.assertIn("docs/stack-conventions.md", text)
+                if rel == "README.md":
+                    self.assertIn("(`pyproject.toml`, `package.json`, `Gemfile` or `pom.xml`)", text)
                 for false_claim in ("no stack pack", "a stack pack adds"):
                     self.assertNotIn(false_claim, text)
         self.assertIn('TEST_CMD=""', (repo / ".claude/hooks/commands.sh").read_text())
@@ -1638,6 +1640,81 @@ class ShippedPacksTest(unittest.TestCase):
                 for doc in ("CLAUDE.md", "README.md"):
                     self.assertIn("make test", files[doc])
                 self.assertIn(f"{pack['health']['port']}{pack['health']['path']}", files["README.md"])
+
+    def test_batch_2_ci_sets_up_the_toolchain_and_needs_no_hand_edits(self):
+        n2 = yaml.safe_load((ROOT / "defaults" / "house-defaults.yaml").read_text())["b11"]["N2"]
+        setup = {
+            "django": "astral-sh/setup-uv@",
+            "rails": "ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973",
+            "spring-boot": "actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880",
+            "react-vite": "actions/setup-node@",
+        }
+        for name, action in setup.items():
+            pack = self.packs()[name]
+            jobs = yaml.safe_load(self.plan(pack, N2=n2)[".github/workflows/ci.yml"])["jobs"]
+            with self.subTest(pack=name):
+                for job in ("lint", "typecheck", "unit-tests"):
+                    steps = jobs[job]["steps"]
+                    uses = [i for i, s in enumerate(steps) if s.get("uses", "").startswith(action)]
+                    self.assertEqual(len(uses), 1, job)
+                    self.assertLess(uses[0], next(i for i, s in enumerate(steps) if s.get("name") == "Install"), job)
+                # the dependency scan and SAST step is a stub in every repo; nothing else may ask for a hand edit
+                stubbed = {j for j, body in jobs.items() for s in body["steps"] if "MESSAGE" in s.get("env", {})}
+                self.assertEqual(stubbed, {"security"})
+
+    def test_ruby_and_java_setup_use_the_pack_floor(self):
+        cases = (
+            ("rails", "ruby/setup-ruby@", {"ruby-version": "3.3", "bundler-cache": True}),
+            ("spring-boot", "actions/setup-java@", {"distribution": "temurin", "java-version": "25", "cache": "maven"}),
+        )
+        for name, action, want in cases:
+            pack = self.packs()[name]
+            jobs = yaml.safe_load(self.plan(pack)[".github/workflows/ci.yml"])["jobs"]
+            given = [s["with"] for body in jobs.values() for s in body["steps"] if s.get("uses", "").startswith(action)]
+            with self.subTest(name):
+                self.assertEqual(given, [want] * 3)
+
+    def test_only_the_rails_unit_tests_get_a_database(self):
+        for name, pack in self.packs().items():
+            jobs = yaml.safe_load(self.plan(pack)[".github/workflows/ci.yml"])["jobs"]
+            with self.subTest(pack=name):
+                with_db = {j for j, body in jobs.items() if "services" in body or "env" in body}
+                self.assertEqual(with_db, {"unit-tests"} if name == "rails" else set())
+        jobs = yaml.safe_load(self.plan(self.packs()["rails"])[".github/workflows/ci.yml"])["jobs"]
+        postgres = jobs["unit-tests"]["services"]["postgres"]
+        self.assertEqual(postgres["image"], "postgres:18-alpine")
+        self.assertIn("pg_isready", postgres["options"])
+        url = "postgres://postgres:{}@localhost:5432/{}".format(postgres["env"]["POSTGRES_PASSWORD"], postgres["env"]["POSTGRES_DB"])
+        self.assertEqual(jobs["unit-tests"]["env"], {"DATABASE_URL": url})
+        self.assertEqual(postgres["ports"], ["5432:5432"])
+
+    def test_the_type_check_job_says_when_the_build_checks_the_types(self):
+        for name, pack in self.packs().items():
+            job = yaml.safe_load(self.plan(pack)[".github/workflows/ci.yml"])["jobs"]["typecheck"]
+            built = not packs.command(pack, "typecheck")
+            with self.subTest(pack=name):
+                self.assertEqual(job["name"], "Type check (the build checks the types)" if built else "Type check")
+                self.assertEqual(job["steps"][-1]["run"].strip(), packs.command(pack, "build" if built else "typecheck"))
+        jobs = yaml.safe_load(self.plan(self.packs()["react-vite"])[".github/workflows/ci.yml"])["jobs"]
+        self.assertEqual(jobs["typecheck"]["steps"][-1]["run"].strip(), "pnpm run build")
+
+    def test_readme_names_the_toolchain_manifest_and_add_command(self):
+        cases = {
+            "python-uv": ("pyproject.toml", "uv add"),
+            "node-pnpm": ("package.json", "pnpm add"),
+            "ruby-bundler": ("Gemfile", "bundle add"),
+            "java-maven": ("pom.xml", None),
+        }
+        for name, pack in self.packs().items():
+            manifest, add = cases[pack["toolchain"]["name"]]
+            readme = self.plan(pack, J1=J1_OPTIONS[2])["README.md"]
+            with self.subTest(pack=name):
+                self.assertIn(f"No `{manifest}` here yet", readme)
+                self.assertNotIn("``", readme)
+                if add:
+                    self.assertIn(f"one of them, such as `{add}`, fails", readme)
+                else:
+                    self.assertIn("one of them fails", readme)
 
     def test_batch_2_pack_files_render(self):
         stacks = (

@@ -39,6 +39,19 @@ jobs:
         with:
           node-version: "{{pack.node_version}}"
 {{/if}}
+{{#if pack.toolchain = ruby-bundler}}
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "{{pack.ruby_version}}"
+          bundler-cache: true
+{{/if}}
+{{#if pack.toolchain = java-maven}}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "{{pack.java_version}}"
+          cache: maven
+{{/if}}
 {{#if pack.install set}}
       - name: Install
         run: |
@@ -72,7 +85,15 @@ jobs:
 {{/if}}
 {{#if N2 includes Type check}}
   typecheck:
+{{#if pack.typecheck set}}
     name: Type check
+{{else}}
+{{#if pack.build set}}
+    name: Type check (the build checks the types)
+{{else}}
+    name: Type check
+{{/if}}
+{{/if}}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -91,6 +112,19 @@ jobs:
         with:
           node-version: "{{pack.node_version}}"
 {{/if}}
+{{#if pack.toolchain = ruby-bundler}}
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "{{pack.ruby_version}}"
+          bundler-cache: true
+{{/if}}
+{{#if pack.toolchain = java-maven}}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "{{pack.java_version}}"
+          cache: maven
+{{/if}}
 {{#if pack.install set}}
       - name: Install
         run: |
@@ -108,6 +142,19 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "{{pack.node_version}}"
+{{/if}}
+{{#if pack.toolchain = ruby-bundler}}
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "{{pack.ruby_version}}"
+          bundler-cache: true
+{{/if}}
+{{#if pack.toolchain = java-maven}}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "{{pack.java_version}}"
+          cache: maven
 {{/if}}
 {{#if pack.install set}}
       - name: Install
@@ -140,6 +187,20 @@ jobs:
     name: Unit tests and coverage gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
+{{#if pack.id = rails}}
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/app_test
+{{/if}}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,6 +216,19 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "{{pack.node_version}}"
+{{/if}}
+{{#if pack.toolchain = ruby-bundler}}
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "{{pack.ruby_version}}"
+          bundler-cache: true
+{{/if}}
+{{#if pack.toolchain = java-maven}}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "{{pack.java_version}}"
+          cache: maven
 {{/if}}
 {{#if pack.install set}}
       - name: Install

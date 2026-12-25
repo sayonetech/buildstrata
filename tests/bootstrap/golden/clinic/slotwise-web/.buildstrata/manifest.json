@@ -31,7 +31,7 @@
     ".github/ISSUE_TEMPLATE/feature.yml": "97595fdabe638e9287df50c8b50881935be0a81b8efac16294956618fd99a5e3",
     ".github/ISSUE_TEMPLATE/task.yml": "276ce9c1ee20282c23a355afdf59e49894ab86a5d2b469ebeaae5b81f52cae7f",
     ".github/pull_request_template.md": "59f2d1973ef3e29aa9c2d4dbf1279fdeee4eb991ebe7c80af7c04e978a98bad3",
-    ".github/workflows/ci.yml": "257896046b2f998441484bdcb7196b3f8b87ed291f69b8d76ae46fcea020e243",
+    ".github/workflows/ci.yml": "a8a2e4a8cd46731b3093bedf95d7a3d7f019652791f4dd580ec6a18bf89b9a83",
     ".github/workflows/e2e.yml": "c915ff0d0b83415e8d9c16d48280d940d73f076fbd7831f0f39e60b57a338208",
     ".gitignore": "cbb09e7f82d85d4a46ccb74743ade22ebb87bce859c2c19f14132979ac20fe8d",
     "AGENTS.md": "123a4fb3770b621ac9b61693e63fbc8a670c20456af9b10d210fb85c7651a251",
