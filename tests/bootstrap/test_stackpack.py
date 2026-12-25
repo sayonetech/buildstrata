@@ -427,6 +427,90 @@ class StackPackTest(unittest.TestCase):
         self.assertEqual([p["prefix"] for p in json.loads(done.stdout)["parts"]], ["apps/web/"])
         self.assertFalse((repo / "apps/backend" / MARKER).exists())
 
+    def fake_script(self, name, body):
+        """A stand-in command beside the fake pack. Returns its argv."""
+        script = self.pack_dir / name
+        script.write_text(body)
+        return ["python3", "-I", str(script)]
+
+    def test_cwd_project_runs_inside_named_folder(self):
+        repo = self.generate()
+        # marker.txt says where the command ran and what was in there when it started
+        body = "import os\nfound = os.listdir()\nopen('marker.txt', 'w').write(f'{os.path.basename(os.getcwd())} {found}')\n"
+        argv = self.fake_script("here.py", body) + ["fake-gen==1.0"]
+        self.edit_pack(lambda p: p["create"].update(cwd="project", run=[argv]))
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((repo / "marker.txt").read_text(), "slotwise-api []")
+        self.assertTrue((repo / MARKER).is_file())
+
+    def test_existing_gemfile_pom_gradle_or_manage_py_is_app_exists(self):
+        repo = self.generate()
+        for name in ("Gemfile", "pom.xml", "build.gradle", "build.gradle.kts", "manage.py"):
+            with self.subTest(name):
+                (repo / name).write_text("made by hand\n")
+                before = entries(repo)
+                self.assertEqual(self.plan()["slotwise-api", ""]["status"], "app-exists")
+                self.mode("fail")  # it must not even start
+                done = self.run_repo()
+                self.assertEqual(done.returncode, 3, done.stderr)
+                self.assertIn(name, done.stderr)
+                self.assertEqual(entries(repo), before)
+                (repo / name).unlink()
+
+    def test_java_version_on_stderr_is_read(self):
+        self.generate()
+        # `java -version` prints to stderr, after a line about JAVA_TOOL_OPTIONS when that is set
+        body = """import sys
+print('Picked up JAVA_TOOL_OPTIONS: -Dhttp.proxyHost=10.0.0.1', file=sys.stderr)
+print('openjdk version "17.0.9"', file=sys.stderr)
+"""
+        check = self.fake_script("java.py", body)
+        self.edit_pack(lambda p: p["toolchain"].update(name="java-maven", check=check, floor=["21"]))
+        entry = self.plan()["slotwise-api", ""]
+        self.assertEqual(entry["status"], "toolchain-missing")
+        self.assertIn("17.0.9", entry["missing"][0])
+        self.edit_pack(lambda p: p["toolchain"].update(floor=["17"]))
+        self.assertEqual(self.plan()["slotwise-api", ""]["status"], "ready")
+
+    def test_a_java_version_without_a_dot_is_read(self):
+        self.generate()
+        # a JDK's first release of a feature version prints no dotted number; an update release does
+        cases = (
+            ("25", 'openjdk version "25" 2025-09-16\nOpenJDK Runtime Environment (build 25+36)'),
+            ("25.0.1", 'openjdk version "25.0.1" 2025-10-21\nOpenJDK Runtime Environment (build 25.0.1+8)'),
+        )
+        for version, output in cases:
+            with self.subTest(version):
+                body = f"import sys\nprint({output!r}, file=sys.stderr)\n"
+                check = self.fake_script("java.py", body)
+                self.edit_pack(lambda p, argv=check: p["toolchain"].update(name="java-maven", check=argv, floor=["25"]))
+                entry = self.plan()["slotwise-api", ""]
+                self.assertEqual((entry["status"], entry["missing"]), ("ready", []))
+                self.edit_pack(lambda p: p["toolchain"].update(floor=["26"]))
+                self.assertIn(f"found {version};", self.plan()["slotwise-api", ""]["missing"][0])
+
+    def test_a_program_an_earlier_step_installs_is_not_required_up_front(self):
+        self.generate()
+        # Rails: `gem install --install-dir .gemhome ...`, then `env ... .gemhome/bin/rails new ...`
+        later = ["env", "GEM_HOME=.gemhome", ".gemhome/bin/demo", "demo==1.0", "{name}"]
+        self.edit_pack(lambda p: p["create"]["run"].append(later))
+        entry = self.plan()["slotwise-api", ""]
+        self.assertEqual((entry["status"], entry["missing"]), ("ready", []))
+
+    def test_failed_download_leaves_repo_untouched(self):
+        repo = self.generate()
+        before = tree(repo)
+        body = "open('starter.zip', 'w').write('half')\nraise SystemExit(22)\n"  # curl -f on an HTTP error
+        argv = self.fake_script("download.py", body) + ["fake-gen==1.0"]
+        self.edit_pack(lambda p: p["create"].update(run=[argv]))
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("download.py", done.stderr)
+        self.assertIn("exit code 22", done.stderr)
+        self.assertEqual(tree(repo), before)
+        self.assertEqual(list(self.tmpdir.iterdir()), [])
+
     def test_second_run_is_noop(self):
         repo = self.generate()
         self.assertEqual(self.run_repo().returncode, 0)

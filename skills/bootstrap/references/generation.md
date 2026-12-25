@@ -35,7 +35,7 @@ It runs no generator and changes nothing, and prints `{"repos": [...]}`: one ent
 | `ready` | Offer it (below) |
 | `toolchain-missing` | List the repo with each line of `missing`: what to install. Its commands are not offered; once installed, running bootstrap again offers them |
 | `done` | Already started: say so |
-| `app-exists` | The folder already has a `pyproject.toml` or `package.json`: the app is left as it is; say so |
+| `app-exists` | The folder already has a `pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle` or `build.gradle.kts`: the app is left as it is; say so |
 | `no-pack`, `template`, `none` | Nothing to run; that app is created by hand |
 
 A repo is offered when a part is `ready` and none is `toolchain-missing` (`run` refuses the whole repo otherwise). No such repo: go on without asking.

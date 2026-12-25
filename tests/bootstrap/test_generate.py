@@ -545,11 +545,11 @@ class RealTemplatesTest(unittest.TestCase):
                     self.assertNotIn(self._tmp.name, got[rel].decode())
 
     def test_stack_without_pack_unchanged(self):
-        def django(d):
-            d["repos"][0]["stack"] = "Django"
-            d["answers"]["D2"]["value"] = "Django"
+        def express(d):
+            d["repos"][0]["stack"] = "Express / Fastify"
+            d["answers"]["D2"]["value"] = "Express / Fastify"
 
-        self.edit(django)
+        self.edit(express)
         self.run_gen()
         for rel in (".claude/hooks/commands.sh", ".github/workflows/ci.yml"):
             got = (self.ws / "slotwise-api" / rel).read_bytes()
@@ -1335,7 +1335,12 @@ HEALTH_FILES = {  # pack -> the generated files that must name its health path
     "fastapi": ("main.py", "tests/test_health.py"),
     "nestjs": ("src/app.controller.ts", "test/app.e2e-spec.ts"),
     "nextjs": ("tests/health.test.ts",),  # the route's path is its folder, checked below
+    "django": ("config/urls.py", "tests/test_health.py"),
+    "rails": ("test/integration/health_test.rb",),
+    "spring-boot": (),  # the actuator serves it; the Dockerfile and README checks cover the path
+    "react-vite": (),  # the page itself
 }
+WEB_PACKS = ("nextjs", "react-vite")
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
@@ -1356,7 +1361,7 @@ class ShippedPacksTest(unittest.TestCase):
         for qid, value in answers.items():
             data["answers"][qid]["value"] = value
         stack = pack["matches"][0]
-        kind = "web" if pack["id"] == "nextjs" else "backend"
+        kind = "web" if pack["id"] in WEB_PACKS else "backend"
         repo = {"name": "slotwise-x", "kind": kind, "stack": stack, "path": "slotwise-x"}
         files, _ = generate.plan_repo(repo, data, ROOT / "templates", "", packs=self.packs())
         return {rel: content for rel, (content, _) in files.items()}
@@ -1385,6 +1390,7 @@ class ShippedPacksTest(unittest.TestCase):
     def test_allowlisted_make_targets_ask_before_their_definitions_change(self):
         base = ["Bash(git push *)", "Edit(./.claude/hooks/**)", "Edit(./.claude/settings*.json)"]
         make = ["GNUmakefile", "makefile", "Makefile"]
+        oxlint = [".oxlintrc.*", "oxlint.config.*", "**/.oxlintrc.*", "**/oxlint.config.*"]
         node = ["package.json", "**/package.json", ".npmrc", "pnpm-workspace.yaml", ".pnpmfile.*", ".prettierrc*", "prettier.config.*"]
         js = ["eslint.config.*", "vite.config.*", "vitest.config.*", "vitest.workspace.*"]
         own = {
@@ -1402,9 +1408,23 @@ class ShippedPacksTest(unittest.TestCase):
                 "mypy.ini",
                 ".mypy.ini",
             ],
-            "nestjs": node + js + [".oxlintrc.*"],
+            "nestjs": node + js + oxlint,
             "nextjs": node + js,
+            "react-vite": node + js + oxlint,
+            "rails": [
+                "Gemfile",
+                "Rakefile",
+                ".rubocop",
+                ".rubocop.yml",
+                "**/.rubocop.yml",
+                ".config/.rubocop.yml",
+                ".config/rubocop/config.yml",
+                ".bundle/**",
+                "bin/**",
+            ],
+            "spring-boot": ["pom.xml", "mvnw", "mvnw.cmd", ".mvn/**"],
         }
+        own["django"] = own["fastapi"]
         for name, pack in self.packs().items():
             for option in J1_OPTIONS:
                 with self.subTest(pack=name, J1=option):
@@ -1428,6 +1448,50 @@ class ShippedPacksTest(unittest.TestCase):
                     self.assertTrue(any(fnmatch.fnmatchcase(d, path) for d in deny), f"{rule} has no denyWrite entry")
                 for entry in deny:  # Linux ignores a wildcard inside a write path, so names are spelled out
                     self.assertNotIn("*", entry.replace("/**/", "/"), entry)
+
+    def test_auto_mode_sandbox_spells_out_every_oxlint_config_name(self):
+        names = (".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts", "oxlint.config.mts")
+        for name in ("nestjs", "react-vite"):
+            deny = json.loads(self.plan(self.packs()[name], J1=J1_OPTIONS[2])[SETTINGS])["sandbox"]["filesystem"]["denyWrite"]
+            for config in names:
+                with self.subTest(pack=name, config=config):
+                    self.assertIn(f"./{config}", deny)
+                    self.assertIn(f"./**/{config}", deny)
+
+    def test_rails_keeps_every_credentials_key_out_of_the_image_and_git(self):
+        files = self.plan(self.packs()["rails"])
+        # Docker's `*` stops at `/`: config/credentials/production.key needs `**`
+        self.assertIn("config/**/*.key", files[".dockerignore"].splitlines())
+        self.assertLessEqual({"/config/*.key", "/config/credentials/*.key"}, set(files[".gitignore"].splitlines()))
+
+    def test_django_debug_is_off_unless_dev_and_test_ask_for_it(self):
+        pack = self.packs()["django"]
+        files = self.plan(pack)
+        self.assertIn('os.environ.get("DJANGO_DEBUG", "false")', files["config/settings.py"])
+        self.assertIn('os.environ.setdefault("DJANGO_DEBUG", "true")', files["config/settings_dev.py"])
+        self.assertIn("DJANGO_SETTINGS_MODULE = config.settings_dev\n", files["pytest.ini"])
+        self.assertIn("django_settings_module = config.settings_dev\n", files["mypy.ini"])
+        for name in ("dev", "migrate"):  # manage.py alone uses config.settings, which is off debug
+            self.assertIn("--settings=config.settings_dev", pack["commands"][name], name)
+        for rel in ("config/wsgi.py", "config/asgi.py"):
+            self.assertIn('os.environ.setdefault("DJANGO_DEBUG", "false")', files[rel])
+
+    def test_rails_tests_that_the_locked_gems_run_on_the_ci_ruby(self):
+        pack = self.packs()["rails"]
+        files = self.plan(pack)
+        floor = pack["toolchain"]["floor"][0]
+        self.assertIn(f'Gem::Version.new("{floor}.99")', files["test/gems_ruby_test.rb"])
+        self.assertIn(f"CI and the Docker image run Ruby {floor}", files["docs/stack-conventions.md"])
+
+    def test_nginx_listens_on_ipv4_only(self):
+        listens = re.findall(r"(?m)^\s*listen .*$", self.plan(self.packs()["react-vite"])["nginx.conf"])
+        self.assertEqual([line.strip() for line in listens], ["listen 5173;"])
+
+    def test_spring_initializr_download_is_https_only(self):
+        curl = self.packs()["spring-boot"]["create"]["run"][0]
+        self.assertEqual(curl[curl.index("--proto") + 1], "=https")
+        self.assertIn("--tlsv1.2", curl)
+        self.assertIn("-fsSL", curl)
 
     def test_readme_does_not_claim_the_ask_rules_close_the_gap(self):
         for option in J1_OPTIONS[1:]:
@@ -1463,6 +1527,8 @@ class ShippedPacksTest(unittest.TestCase):
                 self.assertIn(parts, text)
                 self.assertIn("repo-level commands are not set for a repo with several apps", text)
                 self.assertIn("docs/stack-conventions.md", text)
+                if rel == "README.md":
+                    self.assertIn("(`pyproject.toml`, `package.json`, `Gemfile` or `pom.xml`)", text)
                 for false_claim in ("no stack pack", "a stack pack adds"):
                     self.assertNotIn(false_claim, text)
         self.assertIn('TEST_CMD=""', (repo / ".claude/hooks/commands.sh").read_text())
@@ -1476,7 +1542,7 @@ class ShippedPacksTest(unittest.TestCase):
             self.assertNotIn("make ", doc, "an apps repo has no Makefile targets")
 
     def test_apps_repo_without_packs_keeps_the_old_text(self):
-        repo = self.apps_repo(D2="Django", C2="Angular")
+        repo = self.apps_repo(D2="Express / Fastify", C2="Angular")
         self.assertIn("no stack pack sets them yet", (repo / ".claude/skills/project-conventions/SKILL.md").read_text())
         self.assertIn("set this up: no stack pack for", (repo / ".github/workflows/ci.yml").read_text())
         self.assertNotIn("several apps", (repo / "README.md").read_text())
@@ -1530,7 +1596,13 @@ class ShippedPacksTest(unittest.TestCase):
             files, path = self.plan(pack), pack["health"]["path"]
             for rel in HEALTH_FILES[name]:
                 with self.subTest(pack=name, file=rel):
-                    quoted = {"fastapi": f'"{path}"', "nestjs": f"'{path}'", "nextjs": f'"../app{path}/route"'}
+                    quoted = {
+                        "fastapi": f'"{path}"',
+                        "nestjs": f"'{path}'",
+                        "nextjs": f'"../app{path}/route"',
+                        "django": f'"{path}"' if rel.startswith("tests/") else f'"{path.lstrip("/")}"',
+                        "rails": f'"{path}"',
+                    }
                     self.assertIn(quoted[name], files[rel])
             with self.subTest(pack=name, file="Dockerfile"):
                 self.assertIn(f"{pack['health']['port']}{path}", files["Dockerfile"])
@@ -1566,7 +1638,7 @@ class ShippedPacksTest(unittest.TestCase):
                     if want:
                         self.assertRegex(files["Dockerfile"], r"(?m)^USER (?!root)\S+$")
                         ignored = files[".dockerignore"].splitlines()
-                        for entry in ("**/.env", "**/.env.*", "!**/.env.example", ".git"):
+                        for entry in ("**/.env", "**/.env.*", "!**/.env.example", ".git", "**/*.pem", "**/*.key"):
                             self.assertIn(entry, ignored)
                         self.assertFalse({".env", ".env.*"} & set(ignored), "root-only patterns miss nested files")
                         self.assertLess(ignored.index("**/.env.*"), ignored.index("!**/.env.example"))
@@ -1576,6 +1648,10 @@ class ShippedPacksTest(unittest.TestCase):
             "fastapi": {".venv/", "__pycache__/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/"},
             "nestjs": {"node_modules/", "dist/", "coverage/"},
             "nextjs": {"node_modules/", ".next/", "out/", "next-env.d.ts"},
+            "django": {".venv/", "__pycache__/", ".mypy_cache/", "db.sqlite3"},
+            "rails": {"/.bundle", "/log/*", "/tmp/*", "/config/*.key"},
+            "spring-boot": {"target/", "HELP.md"},
+            "react-vite": {"node_modules", "dist", "*.local"},
         }
         for name, pack in self.packs().items():
             with self.subTest(pack=name):
@@ -1593,6 +1669,124 @@ class ShippedPacksTest(unittest.TestCase):
                 for doc in ("CLAUDE.md", "README.md"):
                     self.assertIn("make test", files[doc])
                 self.assertIn(f"{pack['health']['port']}{pack['health']['path']}", files["README.md"])
+
+    def test_batch_2_ci_sets_up_the_toolchain_and_needs_no_hand_edits(self):
+        n2 = yaml.safe_load((ROOT / "defaults" / "house-defaults.yaml").read_text())["b11"]["N2"]
+        setup = {
+            "django": "astral-sh/setup-uv@",
+            "rails": "ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973",
+            "spring-boot": "actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880",
+            "react-vite": "actions/setup-node@",
+        }
+        for name, action in setup.items():
+            pack = self.packs()[name]
+            jobs = yaml.safe_load(self.plan(pack, N2=n2)[".github/workflows/ci.yml"])["jobs"]
+            with self.subTest(pack=name):
+                for job in ("lint", "typecheck", "unit-tests"):
+                    steps = jobs[job]["steps"]
+                    uses = [i for i, s in enumerate(steps) if s.get("uses", "").startswith(action)]
+                    self.assertEqual(len(uses), 1, job)
+                    self.assertLess(uses[0], next(i for i, s in enumerate(steps) if s.get("name") == "Install"), job)
+                # the dependency scan and SAST step is a stub in every repo; nothing else may ask for a hand edit
+                stubbed = {j for j, body in jobs.items() for s in body["steps"] if "MESSAGE" in s.get("env", {})}
+                self.assertEqual(stubbed, {"security"})
+
+    def test_ruby_and_java_setup_use_the_pack_floor(self):
+        cases = (
+            ("rails", "ruby/setup-ruby@", {"ruby-version": "3.3", "bundler-cache": True}),
+            ("spring-boot", "actions/setup-java@", {"distribution": "temurin", "java-version": "25", "cache": "maven"}),
+        )
+        for name, action, want in cases:
+            pack = self.packs()[name]
+            jobs = yaml.safe_load(self.plan(pack)[".github/workflows/ci.yml"])["jobs"]
+            given = [s["with"] for body in jobs.values() for s in body["steps"] if s.get("uses", "").startswith(action)]
+            with self.subTest(name):
+                self.assertEqual(given, [want] * 3)
+
+    def test_only_the_rails_unit_tests_get_a_database(self):
+        for name, pack in self.packs().items():
+            jobs = yaml.safe_load(self.plan(pack)[".github/workflows/ci.yml"])["jobs"]
+            with self.subTest(pack=name):
+                with_db = {j for j, body in jobs.items() if "services" in body or "env" in body}
+                self.assertEqual(with_db, {"unit-tests"} if name == "rails" else set())
+        jobs = yaml.safe_load(self.plan(self.packs()["rails"])[".github/workflows/ci.yml"])["jobs"]
+        postgres = jobs["unit-tests"]["services"]["postgres"]
+        self.assertEqual(postgres["image"], "postgres:18-alpine")
+        self.assertIn("pg_isready", postgres["options"])
+        url = "postgres://postgres:{}@localhost:5432/{}".format(postgres["env"]["POSTGRES_PASSWORD"], postgres["env"]["POSTGRES_DB"])
+        self.assertEqual(jobs["unit-tests"]["env"], {"DATABASE_URL": url})
+        self.assertEqual(postgres["ports"], ["5432:5432"])
+
+    def test_the_type_check_job_says_when_the_build_checks_the_types(self):
+        for name, pack in self.packs().items():
+            job = yaml.safe_load(self.plan(pack)[".github/workflows/ci.yml"])["jobs"]["typecheck"]
+            built = not packs.command(pack, "typecheck")
+            with self.subTest(pack=name):
+                self.assertEqual(job["name"], "Type check (the build checks the types)" if built else "Type check")
+                self.assertEqual(job["steps"][-1]["run"].strip(), packs.command(pack, "build" if built else "typecheck"))
+        jobs = yaml.safe_load(self.plan(self.packs()["react-vite"])[".github/workflows/ci.yml"])["jobs"]
+        self.assertEqual(jobs["typecheck"]["steps"][-1]["run"].strip(), "pnpm run build")
+
+    def test_only_the_rails_readme_says_the_tests_need_postgres(self):
+        for name, pack in self.packs().items():
+            readme = self.plan(pack)["README.md"]
+            with self.subTest(pack=name):
+                check = self.assertIn if name == "rails" else self.assertNotIn
+                check("The tests need PostgreSQL", readme)
+                check("`DATABASE_URL`", readme)
+
+    def test_claude_md_says_what_build_and_typecheck_check(self):
+        for name, pack in self.packs().items():
+            text = self.plan(pack)["CLAUDE.md"]
+            build, typecheck = packs.command(pack, "build"), packs.command(pack, "typecheck")
+            with self.subTest(pack=name):
+                self.assertEqual("The build also checks types." in text, bool(build and not typecheck))
+                if name == "rails":
+                    self.assertIn("- `make typecheck`: load every file", text)
+                    self.assertNotIn("check types", text)
+                elif typecheck:
+                    self.assertIn("- `make typecheck`: check types.", text)
+
+    def test_readme_names_the_toolchain_manifest_and_add_command(self):
+        cases = {
+            "python-uv": ("pyproject.toml", "uv add"),
+            "node-pnpm": ("package.json", "pnpm add"),
+            "ruby-bundler": ("Gemfile", "bundle add"),
+            "java-maven": ("pom.xml", None),
+        }
+        for name, pack in self.packs().items():
+            manifest, add = cases[pack["toolchain"]["name"]]
+            readme = self.plan(pack, J1=J1_OPTIONS[2])["README.md"]
+            with self.subTest(pack=name):
+                self.assertIn(f"No `{manifest}` here yet", readme)
+                self.assertNotIn("``", readme)
+                if add:
+                    self.assertIn(f"one of them, such as `{add}`, fails", readme)
+                else:
+                    self.assertIn("one of them fails", readme)
+
+    def test_batch_2_pack_files_render(self):
+        stacks = (
+            ("Django", "backend", "slotwise-api"),
+            ("Ruby on Rails", "backend", "slotwise-api"),
+            ("Spring Boot", "backend", "slotwise-api"),
+            ("React + Vite SPA", "web", "slotwise-web"),
+        )
+        for stack, kind, name in stacks:
+
+            def one_repo(d, stack=stack, kind=kind, name=name):
+                d["answers"]["D2" if kind == "backend" else "C2"]["value"] = stack
+                d["repos"] = [{"name": name, "kind": kind, "stack": stack, "path": name}]
+
+            with self.subTest(stack):
+                shutil.copy(FIXTURES / "profile-approved.yaml", self.profile)
+                shutil.rmtree(self.ws / name, ignore_errors=True)
+                self.edit(one_repo)
+                self.run_gen()
+                for rel in ("Dockerfile", "docs/stack-conventions.md"):
+                    self.assertNotIn("{{", (self.ws / name / rel).read_text(), rel)
+                if stack == "Ruby on Rails":
+                    self.assertIn("DATABASE_URL", (self.ws / name / "docs/stack-conventions.md").read_text())
 
 
 K1_NO_PRACTICE = ["API reference (OpenAPI + Scalar / Redoc)", "Glossary (GLOSSARY.md)", "Release notes", "CHANGELOG"]

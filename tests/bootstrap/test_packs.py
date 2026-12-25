@@ -110,6 +110,46 @@ class PackProblemsTest(unittest.TestCase):
         self.assertProblem(node(None, "10.0.0"), "toolchain.pnpm")
         self.assertProblem(lambda p: p["toolchain"].update(pnpm="10.0.0"), "toolchain.pnpm")
 
+    def test_ruby_and_java_toolchains_are_accepted(self):
+        for name, floor in (("ruby-bundler", "3.4"), ("java-maven", "21")):
+            toolchain = {"name": name, "floor": [floor], "check": ["demo", "--version"]}
+            self.assertEqual(self.problems(lambda p, t=toolchain: p.update(toolchain=t)), [])
+
+    def test_create_cwd_must_be_parent_or_project(self):
+        for good in ("parent", "project"):
+            self.assertEqual(self.problems(lambda p, good=good: p["create"].update(cwd=good)), [])
+        found = self.problems(lambda p: p["create"].update(cwd="tmp"))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("create.cwd", found[0])
+        for kind in ("template", "none"):
+            found = self.problems(lambda p, kind=kind: p.update(create={"kind": kind, "cwd": "project"}))
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("create.cwd", found[0])
+
+    def test_port_arg_must_be_argv_with_port_placeholder(self):
+        def port_arg(value):
+            return lambda p: p["health"].update(port_arg=value)
+
+        for good in (["--port", "{port}"], ["127.0.0.1:{port}"]):
+            self.assertEqual(self.problems(port_arg(good)), [])
+        for bad in ("--port", ["--port", "8000"], [], ["{port};id"], ["{ports}", "{port}"], ["{port}", 1]):
+            found = self.problems(port_arg(bad))
+            self.assertEqual(len(found), 1, (bad, found))
+            self.assertIn("health.port_arg", found[0])
+
+    def test_run_pinned_by_version_key(self):
+        curl = ["curl", "-fsSL", "-G", "https://start.spring.io/starter.zip", "-d", "type=maven-project"]
+        curl += ["-d", "dependencies=web,actuator", "-d", "javaVersion=25"]
+
+        def run(argv):
+            return lambda p: p["create"].update(run=[argv])
+
+        self.assertEqual(self.problems(run(curl + ["-d", "bootVersion=4.2.1"])), [])
+        self.assertProblem(run(curl), "create.run", "pin")
+        gem = ["gem", "install", "--install-dir", ".gemhome", "--no-document", "--version=8.1.4.1", "rails"]
+        self.assertEqual(self.problems(run(gem)), [])
+        self.assertProblem(run(["uvx", "demo-new", "--python-version=3.12", "{name}"]), "create.run", "pin")
+
     def test_floor_shape(self):
         def floor(value):
             return lambda p: p["toolchain"].update(floor=value)
@@ -205,7 +245,7 @@ class RealPacksTest(unittest.TestCase):
         cls.packs = packs.load_packs(PACKS, stack_options())
 
     def test_real_packs_load(self):
-        self.assertEqual(sorted(self.packs), ["fastapi", "nestjs", "nextjs"])
+        self.assertEqual(sorted(self.packs), ["django", "fastapi", "nestjs", "nextjs", "rails", "react-vite", "spring-boot"])
         for pack in self.packs.values():
             self.assertTrue(set(pack["matches"]) <= stack_options(), pack["matches"])
 
@@ -218,17 +258,40 @@ class RealPacksTest(unittest.TestCase):
     def test_adapted_pack_files_carry_their_credit(self):
         notices = (PACKS / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
         adapted = sorted(p for p in PACKS.glob("*/files/**/*.tmpl") if "Adapted from " in p.read_text(encoding="utf-8").split("\n", 1)[0])
-        self.assertEqual(len(adapted), 6)
+        self.assertEqual(len(adapted), 10)
         for path in adapted:
             self.assertIn(f"`{path.relative_to(PACKS).as_posix()}`", notices)
+
+    def test_adapted_gitignores_carry_their_credit(self):
+        notices = (PACKS / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        adapted = sorted(p for p in PACKS.glob("*/files/.gitignore") if p.read_text(encoding="utf-8").startswith("# Adapted from "))
+        self.assertEqual([p.parts[-3] for p in adapted], ["nextjs", "rails", "react-vite", "spring-boot"])
+        for path in adapted:
+            self.assertIn(f"`{path.relative_to(PACKS).as_posix()}`", notices)
+
+    def test_oxlint_packs_ignore_nested_configs(self):
+        # the Linux sandbox does not honour `**/` in its write list, so the lint command must not read them
+        for name in ("nestjs", "react-vite"):
+            with self.subTest(name):
+                self.assertEqual(self.packs[name]["commands"]["lint"], ["pnpm", "run", "lint", "--disable-nested-config"])
 
     def test_pack_for_exact_match(self):
         self.assertEqual(packs.pack_for("FastAPI", self.packs)["id"], "fastapi")
         self.assertEqual(packs.pack_for("NestJS", self.packs)["id"], "nestjs")
         for stack in ("Next.js (React)", "Next.js (full-stack)"):
             self.assertEqual(packs.pack_for(stack, self.packs)["id"], "nextjs")
-        self.assertIsNone(packs.pack_for("Django", self.packs))
+        self.assertIsNone(packs.pack_for("Laravel", self.packs))
         self.assertIsNone(packs.pack_for("fastapi", self.packs))
+
+    def test_batch_2_packs_load(self):
+        for stack, name in (
+            ("Django", "django"),
+            ("Ruby on Rails", "rails"),
+            ("Spring Boot", "spring-boot"),
+            ("React + Vite SPA", "react-vite"),
+        ):
+            with self.subTest(stack):
+                self.assertEqual(packs.pack_for(stack, self.packs)["id"], name)
 
     def test_command_joins_argv(self):
         fastapi, nextjs = self.packs["fastapi"], self.packs["nextjs"]
@@ -259,6 +322,15 @@ class RealPacksTest(unittest.TestCase):
                 "pack.lint": "pnpm run lint",
             },
         )
+
+    def test_pack_values_java_and_ruby_versions(self):
+        for name, floor, key in (("java-maven", "21", "pack.java_version"), ("ruby-bundler", "3.4", "pack.ruby_version")):
+            pack = fixture()
+            pack["toolchain"] = {"name": name, "floor": [floor], "check": ["demo", "--version"]}
+            values = packs.pack_values(pack)
+            self.assertEqual(values.get(key), floor)
+            self.assertNotIn("pack.node_version", values)
+            self.assertIn(key.removeprefix("pack."), packs.VALUE_NAMES)
 
 
 if __name__ == "__main__":

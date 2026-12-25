@@ -1,0 +1,28 @@
+# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md.
+id: spring-boot
+matches: ["Spring Boot"]
+toolchain:
+  name: java-maven
+  # Java 25 is the newest LTS, and what the project is generated for. CI and the Docker image use it too.
+  floor: ["25"]
+  check: [java, -version]
+create:
+  kind: generator
+  cwd: project
+  run:
+    # An unknown bootVersion is not refused by start.spring.io: it fails at the first Maven run.
+    - [curl, -fsSL, --proto, "=https", --tlsv1.2, -G, "https://start.spring.io/starter.zip", -d, type=maven-project, -d, bootVersion=4.2.1, -d, javaVersion=25, -d, "dependencies=web,actuator", -d, groupId=com.example, -d, artifactId=app, -d, packageName=com.example.app, -o, starter.zip]
+  after:
+    - [unzip, -q, starter.zip]
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", HELP.md, starter.zip]
+commands:
+  install: [./mvnw, -B, -q, "dependency:go-offline"]
+  dev: [./mvnw, "spring-boot:run"]
+  test: [./mvnw, -B, test]
+  # clean: a compile of up-to-date classes reports no warnings and would pass.
+  lint: [./mvnw, -B, -q, -DskipTests, clean, compile, -Dmaven.compiler.failOnWarning=true]
+  build: [./mvnw, -B, -q, -DskipTests, package]
+# The dev server takes another port from SERVER_PORT.
+health:
+  path: /actuator/health
+  port: 8080

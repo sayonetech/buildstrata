@@ -1,0 +1,33 @@
+# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md.
+id: rails
+matches: ["Ruby on Rails"]
+toolchain:
+  name: ruby-bundler
+  # The locked gems need Ruby 3.3. The first entry is also the Ruby of CI and of the Docker image.
+  floor: ["3.3"]
+  check: [ruby, --version]
+create:
+  kind: generator
+  run:
+    # Rails is installed beside the project, not into the person's gems, then run from there.
+    - [gem, install, --install-dir, .gemhome, --no-document, --version=8.1.4.1, rails]
+    # --skip-solid: with --skip-bundle the Solid install tasks never run, which leaves production databases with no schema.
+    # --no-rc: the person's ~/.railsrc must not change what is generated.
+    - [env, GEM_HOME=.gemhome, GEM_PATH=.gemhome, .gemhome/bin/rails, _8.1.4.1_, new, "{name}", --api, -d, postgresql, --skip-ci, --skip-docker, --skip-kamal, --skip-solid, --skip-git, --skip-bundle, --no-rc]
+  after:
+    - [bundle, lock]
+  # The credentials key must never reach git, and .ruby-version names the generating machine's Ruby.
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", config/master.key, config/credentials.yml.enc, .ruby-version]
+commands:
+  install: [bundle, install]
+  dev: [bin/rails, server]
+  test: [bin/rails, test]
+  lint: [bin/rubocop]
+  format: [bin/rubocop, -a]
+  # Not a type checker: loads every file and checks that names match file names.
+  typecheck: [bin/rails, "zeitwerk:check"]
+  migrate: [bin/rails, "db:migrate"]
+health:
+  path: /up
+  port: 3000
+  port_arg: [-p, "{port}"]

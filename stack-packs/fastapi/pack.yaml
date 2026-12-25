@@ -25,3 +25,4 @@ commands:
 health:
   path: /health
   port: 8000
+  port_arg: [--port, "{port}"]

@@ -26,7 +26,7 @@ jobs:
           git ls-files -z '.claude/*.json' '.buildstrata/*.json' | xargs -0 -r -n1 python3 -m json.tool > /dev/null
       - name: Format and lint
         env:
-          MESSAGE: "set this up: no stack pack for Django yet"
+          MESSAGE: "set this up: no stack pack for Express / Fastify yet"
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
@@ -40,7 +40,7 @@ jobs:
           persist-credentials: false
       - name: Set this up
         env:
-          MESSAGE: "set this up: no stack pack for Django yet"
+          MESSAGE: "set this up: no stack pack for Express / Fastify yet"
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
@@ -54,7 +54,7 @@ jobs:
           persist-credentials: false
       - name: Set this up
         env:
-          MESSAGE: "set this up: no stack pack for Django yet"
+          MESSAGE: "set this up: no stack pack for Express / Fastify yet"
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
@@ -73,7 +73,7 @@ jobs:
         run: git ls-files -z | xargs -0 -r python3 -I .claude/hooks/block-secrets.py --
       - name: Dependency scan and SAST
         env:
-          MESSAGE: "set this up: no stack pack for Django yet"
+          MESSAGE: "set this up: no stack pack for Express / Fastify yet"
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1

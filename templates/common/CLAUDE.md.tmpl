@@ -55,10 +55,14 @@ The whole project, across its repos (every repo carries this file):
 - `make format`: format the code.
 {{/if}}
 {{#if pack.typecheck set}}
+{{#if pack.id = rails}}
+- `make typecheck`: load every file and check that names match file names (Zeitwerk). It is not a type check.
+{{else}}
 - `make typecheck`: check types.
 {{/if}}
+{{/if}}
 {{#if pack.build set}}
-- `make build`: build for production.{{#if pack.id = nextjs}} The build also checks types.{{/if}}
+- `make build`: build for production.{{#if pack.typecheck set}}{{else}} The build also checks types.{{/if}}
 {{/if}}
 - Every command people need (run, test, lint, build) goes into the `Makefile` and into this list. Claude can only run what is written down.
 

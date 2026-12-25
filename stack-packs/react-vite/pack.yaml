@@ -1,0 +1,31 @@
+# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md.
+id: react-vite
+matches: ["React + Vite SPA"]
+toolchain:
+  name: node-pnpm
+  # The first entry is also the Node version generated CI installs.
+  floor: [22.22.3, 24.15.0]
+  # The one pnpm version: CI installs it, and create.after writes it to package.json as packageManager.
+  pnpm: "12.30.1"
+  check: [node, --version]
+create:
+  kind: generator
+  run:
+    - [npx, --yes, create-vite@9.4.2, "{name}", --template, react-ts, --no-interactive, --no-immediate]
+  after:
+    - [npm, pkg, set, packageManager=pnpm@12.30.1]
+    - [pnpm, add, -D, vitest@5.1.2, jsdom@31.3.0, "@testing-library/react@16.3.3", "@testing-library/dom@10.4.2", --lockfile-only]
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "dist/**"]
+# No formatter. No typecheck: `pnpm run build` runs tsc.
+commands:
+  install: [pnpm, install]
+  # 127.0.0.1: without --host, Vite may listen on ::1 only.
+  dev: [pnpm, run, dev, --host, 127.0.0.1]
+  build: [pnpm, run, build]
+  test: [pnpm, exec, vitest, run]
+  # A config in a subfolder is not read: the sandbox cannot protect every one of them.
+  lint: [pnpm, run, lint, --disable-nested-config]
+health:
+  path: /
+  port: 5173
+  port_arg: [--port, "{port}"]

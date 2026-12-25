@@ -1,0 +1,46 @@
+# Stack conventions
+
+Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: install dependencies.
+- `{{pack.dev}}`: run the app.
+- `{{pack.test}}`: tests (they need a database, see below).
+- `{{pack.lint}}`: lint (RuboCop, the Rails omakase style).
+- `{{pack.format}}`: fix what RuboCop can.
+- `{{pack.typecheck}}`: Rails has no type checker here; this loads every file and fails when a class or module name does not match its file.
+- `{{pack.migrate}}`: apply database migrations.
+
+## Database
+
+PostgreSQL. `config/database.yml` uses the local server by default; `DATABASE_URL` overrides it:
+
+```sh
+export DATABASE_URL=postgres://USER:PASSWORD@localhost:5432/DATABASE
+bin/rails db:prepare
+```
+
+A URL that names an existing database is used by both development and tests (tests rewrite its contents, so give them one of their own). With a URL that names no database, run `bin/rails db:prepare` for development and `RAILS_ENV=test bin/rails db:create` for tests. Without a reachable database `{{pack.test}}` fails and `{{pack.health_path}}` answers 500 in development. Keep the URL out of git.
+
+## Layout
+
+- `app/`: models, controllers, jobs and mailers (API only).
+- `config/routes.rb`: routes.
+- `test/`: Minitest. `test/integration/health_test.rb` is the first one.
+- `Gemfile` and `Gemfile.lock`: dependencies. Add one with `bundle add <name>` and commit both.
+- CI and the Docker image run Ruby {{pack.ruby_version}}, so the lock must resolve on it. Bundler resolves for the Ruby that runs it: on a newer Ruby it can lock a gem that {{pack.ruby_version}} cannot install. `test/gems_ruby_test.rb` fails when that happens; run `bundle update <gem>` on Ruby {{pack.ruby_version}}, or raise the Ruby in CI and the `Dockerfile`.
+
+## Health check
+
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns 200 when the app has booted. Docker calls it, and the first test asks for it.
+
+## Deploying
+
+- Set `SECRET_KEY_BASE` (the output of `bin/rails secret`) in the server's environment; production does not start without it. The generator's `config/master.key` and `config/credentials.yml.enc` were left out of the repo. If you want encrypted credentials, run `bin/rails credentials:edit` and keep the key out of git.
+- Set `DATABASE_URL`.
+- The Solid gems (database-backed cache, jobs and Action Cable) were left out. `config/cable.yml` names Redis for Action Cable in production: before you use it, uncomment `gem "redis"` in the `Gemfile`, run `bundle install` and set `REDIS_URL`.
+- The image has no libvips, so it logs a warning at start. Add it to the `Dockerfile` if you process images with Active Storage.
+- Production redirects to HTTPS and expects TLS to end at a proxy in front of it.

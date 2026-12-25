@@ -1,0 +1,19 @@
+{{#if F11 = Dockerfile per app}}
+FROM python:3.12-slim
+COPY --from=ghcr.io/astral-sh/uv:0.14 /uv /bin/uv
+WORKDIR /app
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=0
+
+# Dependencies first, so a code change does not install them again.
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project
+COPY . .
+
+RUN useradd --system --uid 10001 app
+USER app
+# The image needs DJANGO_SECRET_KEY and DJANGO_ALLOWED_HOSTS at run time: never bake them in.
+ENV DJANGO_DEBUG=false
+EXPOSE {{pack.health_port}}
+HEALTHCHECK CMD ["/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:{{pack.health_port}}{{pack.health_path}}', timeout=3)"]
+CMD ["/app/.venv/bin/gunicorn", "--no-control-socket", "--bind", "0.0.0.0:{{pack.health_port}}", "config.wsgi:application"]
+{{/if}}

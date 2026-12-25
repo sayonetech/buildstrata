@@ -5,7 +5,8 @@
     uv run --no-project --with pyyaml python3 tests/stackpacks/smoke.py <pack-id> [--docker-build]
 
 --docker-build also builds the image of the generated Dockerfile, right after generation, as a fresh checkout would
-(the CI workflow passes it; it needs Docker).
+(the CI workflow passes it; it needs Docker). The rails pack needs Docker with or without it, for its Postgres
+container.
 
 It needs the network and the pack's toolchain, and runs the pack's generator (third-party code), so tests/run.sh
 does not run it: .github/workflows/stack-packs.yml does. Everything happens in a temp folder that is removed at the
@@ -40,6 +41,8 @@ from questionnaire import load_questions  # noqa: E402
 STEP_TIMEOUT = 600  # below the workflow job's timeout, so a hung step is named here
 HEALTH_TIMEOUT = 60
 GRACE = 5
+POSTGRES_IMAGE = "postgres:18-alpine"  # the image of the generated CI's Postgres service
+DB_TIMEOUT = 60
 
 
 class Failed(Exception):
@@ -118,11 +121,15 @@ def pick_port(wanted: int) -> int:
     """The pack's health port, or a free one when something on this machine already listens there."""
     if port_free(wanted):
         return wanted
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    port = free_port()
     say(f"port {wanted} is busy on this machine; using {port}")
     return port
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def status_of(port: int, path: str) -> int | None:
@@ -140,11 +147,11 @@ def check_health(pack: dict, repo: Path, env: dict) -> None:
     path = pack["health"]["path"]
     port = pick_port(pack["health"]["port"])
     argv = pack["commands"]["dev"]
-    if port != pack["health"]["port"] and pack["toolchain"]["name"] == "python-uv":
-        argv = [*argv, "--port", str(port)]  # do not rely on the dev server reading PORT
+    if port != pack["health"]["port"]:  # not every dev server reads PORT
+        argv = [*argv, *(arg.replace("{port}", str(port)) for arg in pack["health"].get("port_arg", []))]
     say(f"step health: PORT={port} {shlex.join(argv)}, then GET http://127.0.0.1:{port}{path}")
     began = time.monotonic()
-    proc = start(argv, repo, {**env, "PORT": str(port)})  # the Node dev servers read PORT
+    proc = start(argv, repo, {**env, "PORT": str(port), "SERVER_PORT": str(port)})  # Node reads PORT, Spring SERVER_PORT
     try:
         status = None
         while time.monotonic() - began < HEALTH_TIMEOUT:
@@ -195,6 +202,46 @@ def check_commands(pack: dict, repo: Path, env: dict) -> None:
             run(step, commands[step], repo, env)
 
 
+@contextlib.contextmanager
+def database(pack: dict, work: Path, env: dict):
+    """The environment the app runs in: for Rails, with DATABASE_URL set to a Postgres container that lives as long
+    as this block."""
+    if pack["id"] != "rails":
+        yield env
+        return
+    name = f"smoke-postgres-{os.getpid()}"
+    port = free_port()
+    try:
+        run(
+            "database",
+            [
+                "docker",
+                "run",
+                "--rm",
+                "-d",
+                "--name",
+                name,
+                "-p",
+                f"127.0.0.1:{port}:5432",
+                "-e",
+                "POSTGRES_PASSWORD=postgres",
+                POSTGRES_IMAGE,
+            ],
+            work,
+            env,
+        )
+        # -h: the server that initialises the database listens on the socket only, so TCP answers when it is done.
+        ready = ["docker", "exec", name, "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"]
+        deadline = time.monotonic() + DB_TIMEOUT
+        while subprocess.run(ready, env=env, capture_output=True, timeout=DB_TIMEOUT).returncode != 0:
+            if time.monotonic() > deadline:
+                raise Failed(f"Postgres was not ready within {DB_TIMEOUT} seconds")
+            time.sleep(0.5)
+        yield {**env, "DATABASE_URL": f"postgres://postgres:postgres@127.0.0.1:{port}/postgres"}
+    finally:
+        subprocess.run(["docker", "stop", name], env=env, capture_output=True, timeout=DB_TIMEOUT, check=False)
+
+
 def smoke(pack: dict, work: Path, docker_build: bool = False) -> None:
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}  # the app gets its own .venv
     profile = profile_for(pack)
@@ -215,10 +262,11 @@ def smoke(pack: dict, work: Path, docker_build: bool = False) -> None:
     for step in ("install", "test"):
         if not command(pack, step):
             raise Failed(f"the pack sets no {step} command")
-    check_commands(pack, repo, env)
-    if not command(pack, "dev"):
-        raise Failed("the pack sets no dev command")
-    check_health(pack, repo, env)
+    with database(pack, work, env) as app_env:
+        check_commands(pack, repo, app_env)
+        if not command(pack, "dev"):
+            raise Failed("the pack sets no dev command")
+        check_health(pack, repo, app_env)
 
 
 def main(argv: list[str]) -> int:

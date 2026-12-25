@@ -1,0 +1,42 @@
+# Adapted from the .gitignore of start.spring.io (Apache-2.0), with secret patterns added; see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+# Secrets: never commit them. .env.example holds names only.
+.env
+.env.*
+!.env.example
+
+# Build output
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+HELP.md
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+.DS_Store

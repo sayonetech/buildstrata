@@ -1,0 +1,29 @@
+# Stack conventions
+
+Paths are relative to this project's folder. Java {{pack.java_version}} is needed (set `JAVA_HOME` if another Java is the default).
+
+## Commands
+
+Run them in this folder. Maven comes with the project (`./mvnw`).
+
+- `{{pack.install}}`: download dependencies.
+- `{{pack.dev}}`: run the app (`SERVER_PORT` changes the port).
+- `{{pack.test}}`: tests.
+- `{{pack.lint}}`: compile from clean, with warnings as errors.
+- `{{pack.build}}`: package the jar into `target/`.
+
+## Layout
+
+- `src/main/java/com/example/app/`: the application. Rename the package from `com.example.app` before there is much code.
+- `src/main/resources/application.properties`: settings. Keep secrets in environment variables.
+- `src/test/java/`: tests. The first one, `AppApplicationTests`, checks that the application context starts.
+- `pom.xml`: dependencies.
+
+## Health check
+
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "UP"}`, served by Spring Boot Actuator. `/` answers 404 until you add a controller. Docker calls the health route.
+
+## Rules
+
+- A new endpoint gets a test (`@WebMvcTest` or `@SpringBootTest`).
+- There is no formatter; keep warnings at zero so `{{pack.lint}}` passes.

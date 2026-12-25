@@ -8,9 +8,11 @@
 `prefix`, `pack`, `status` (ready, no-pack, toolchain-missing, app-exists, done, template, none), `toolchain_ok`, `missing`
 and `commands`, the exact commands `run` would start.
 
-A part with no marker whose folder already has a `pyproject.toml` or `package.json` is `app-exists`: it is never run.
+A part with no marker whose folder already has a `pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`,
+`build.gradle` or `build.gradle.kts` is `app-exists`: it is never run.
 
-`run` runs the generator of every `ready` part of one repo in a fresh temp folder, then copies the result into the
+`run` runs the generator of every `ready` part of one repo in a fresh temp folder (with `create.cwd: project`, in an
+empty folder named after the project inside it), then copies that project folder into the
 repo. A file the repo already has is never overwritten. Never copied: symlinks, `.git`, what `create.drop` matches,
 and, whatever the pack says, `.claude/`, `.github/`, `.buildstrata/`, `.husky/`, AGENTS.md, CLAUDE.md, .mcp.json and
 .pnpmfile.cjs / .mjs, all at any depth. A part that fails leaves the repo as it was. It writes
@@ -59,13 +61,16 @@ from questionnaire import load_yaml_file  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
 MARKER_FORMAT = 1  # the marker stays in the person's repo: bump this when its keys change meaning
-APP_FILES = ("pyproject.toml", "package.json")  # one of these means the app was made already, by hand or otherwise
+# one of these means the app was made already, by hand or otherwise
+APP_FILES = ("pyproject.toml", "package.json", "manage.py", "Gemfile", "pom.xml", "build.gradle", "build.gradle.kts")
 TIMEOUT = 900
 # never taken from a generator, whatever the pack's `drop` says: the agent setup and CI are our layer, and git hooks
 # and pnpm's install hook are code that runs without being asked for
 NAME_DROP = ("agents.md", "claude.md", ".mcp.json", ".pnpmfile.cjs", ".pnpmfile.mjs")  # at any depth: Claude Code loads nested ones too
 FOLDER_DROP = (".github/**", ".claude/**", ".buildstrata/**", ".husky/**")  # at any depth
 DOTTED = re.compile(r"\d+(?:\.\d+)+")
+# a JDK's first release of a feature version has no dot: `openjdk version "25"`
+JAVA_VERSION = re.compile(r'version "(\d+(?:\.\d+)*)')
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 
 
@@ -93,13 +98,17 @@ def _floor_problems(toolchain: dict) -> list[str]:
         return [f"{check[0]} is not installed (needs {needs})"]
     except (OSError, subprocess.TimeoutExpired) as e:
         return [f"`{shown}` could not run: {e}"]
-    match = DOTTED.search(done.stdout)
+    # `java -version` prints to stderr; the JVM's "Picked up JAVA_TOOL_OPTIONS: ..." line there may hold an address
+    errors = "\n".join(line for line in done.stderr.splitlines() if not line.startswith("Picked up "))
+    patterns = (JAVA_VERSION, DOTTED) if toolchain["name"] == "java-maven" else (DOTTED,)
+    match = next((m for p in patterns for text in (done.stdout, errors) if (m := p.search(text))), None)
     if done.returncode != 0 or not match:
         return [f"`{shown}` printed no version (needs {needs})"]
-    found, floors = _version(match.group()), [_version(f) for f in floor]
+    version = match.group(match.lastindex or 0)
+    found, floors = _version(version), [_version(f) for f in floor]
     if any(found[0] == f[0] and found >= f for f in floors) or found[0] > max(f[0] for f in floors):
         return []
-    return [f"`{shown}` found {match.group()}; needs {needs}"]
+    return [f"`{shown}` found {version}; needs {needs}"]
 
 
 def _program(argv: list[str]) -> str:
@@ -117,7 +126,11 @@ def toolchain_problems(pack: dict) -> list[str]:
     problems = _floor_problems(pack["toolchain"])
     create = pack["create"]
     programs = [_program(a) for a in create.get("run", []) + create.get("after", [])]
-    problems += [f"{p} is not installed" for p in dict.fromkeys(programs) if p != NAME and not shutil.which(p)]
+    for p in dict.fromkeys(programs):
+        # a relative path such as `.gemhome/bin/rails` is made by an earlier step, so there is nothing to look up yet
+        installed_later = "/" in p and not os.path.isabs(p)
+        if p != NAME and not installed_later and not shutil.which(p):
+            problems.append(f"{p} is not installed")
     return list(dict.fromkeys(problems))
 
 
@@ -306,8 +319,12 @@ def run_part(repo: dict, dest: Path, prefix: str, pack: dict) -> dict:
             raise GeneratorFailed(f"`{shlex.join(run[-1])}` left no real folder named {name}")
 
     try:
+        cwd = tmp
+        if pack["create"].get("cwd") == "project":  # the generator writes into the folder it is in
+            project.mkdir()
+            cwd = project
         for argv in run:
-            execute(argv, tmp)
+            execute(argv, cwd)
         check_project()
         for argv in after:
             execute(argv, project)

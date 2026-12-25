@@ -37,7 +37,7 @@ jobs:
         run: |
           pnpm run lint
   typecheck:
-    name: Type check
+    name: Type check (the build checks the types)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -53,7 +53,7 @@ jobs:
       - name: Install
         run: |
           pnpm install
-      - name: Type check (next build checks the types)
+      - name: Type check (the build checks the types)
         run: |
           pnpm run build
   unit-tests:
