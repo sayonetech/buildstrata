@@ -1,6 +1,6 @@
 # CI on GitHub Actions
 
-Everything runs on GitHub: checks, releases and supply-chain scoring. All actions are pinned to a commit SHA (with the version in a comment) and Dependabot bumps them weekly.
+Everything runs on GitHub: checks, releases and supply-chain scoring. All actions are pinned to a commit SHA (with the version in a comment). CI-only npm tools, such as the Claude Code CLI used for plugin validation, are pinned in [`.github/ci-tools/package-lock.json`](../../.github/ci-tools/package-lock.json) and installed with `npm ci`. Dependabot bumps both weekly.
 
 | Workflow | Runs on | Jobs | Required for merge |
 |---|---|---|---|
