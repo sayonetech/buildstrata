@@ -169,12 +169,158 @@ Checked in the scratch output, with the health files above written by hand:
 
 The three pack Dockerfiles were built with Docker 29.8.0 over the scratch projects above, with the pack files copied in. Each container turned healthy and ran as a non-root user. The CI workflows were checked with actionlint only; none ran on GitHub.
 
+Batch 2 pins, from the GitHub API and the Docker Hub API (seen 2026-12-25):
+
+| Pin | Value | Source |
+|---|---|---|
+| `ruby/setup-ruby` | `d04e0ade5751d863a3a446549819cebffb0a6973` (v1.349.0, 2026-12-08). `v1` is not a tag | `repos/ruby/setup-ruby/git/ref/tags/v1.349.0` |
+| `actions/setup-java` | `d1374f8ac74474200d16ef8ecee22c7ae7a51880` (v6.3.0, 2026-11-14; tag `v6` is the same commit), `distribution: temurin`, `java-version: "25"` | `repos/actions/setup-java/git/ref/tags/v6.3.0` |
+| Django image | `python:3.12-slim`, uv from `ghcr.io/astral-sh/uv:0.14` (the FastAPI pack uses `python:3.13-slim`) | Docker Hub |
+| Rails image | `ruby:3.3-slim` | Docker Hub |
+| Spring Boot images | build `eclipse-temurin:25-jdk`, run `eclipse-temurin:25-jre` | Docker Hub |
+| React + Vite images | build with Node (`node:22-slim` and `node:24-slim` exist), serve `dist/` with `nginx:1.30-alpine` (stable is 1.30.9) | Docker Hub, [nginx downloads](https://nginx.org/en/download.html) |
+| PostgreSQL for the Rails smoke test and CI | `postgres:18-alpine` | Docker Hub |
+
+The batch 2 images were not built locally (no Docker daemon); the tags above were only checked to exist.
+
+## Runs on 2026-12-25 (batch 2)
+
+Each pinned command ran in a scratch folder outside the repo, with no TTY. macOS (arm64), uv 0.8.19, Node 26.15.0, pnpm 12.30.1, Ruby 4.0.5 (Homebrew; the system Ruby 2.6 is below the Rails floor), RubyGems 4.0.11, PostgreSQL 14, Temurin JDK 25.0.5.1 unpacked into the scratch folder. The Docker daemon was not running, so nothing ran in a container and no image was built.
+
+### Versions chosen
+
+| Package | Version (released) | Why |
+|---|---|---|
+| Django | 6.1.4 (2026-12-02) | plan pin |
+| gunicorn | 27.0.1 (2026-11-12) | latest |
+| pytest, ruff, mypy | 9.2.0 (2026-10-27), 0.17.8 (2026-12-17), 2.5.0 (2026-12-16) | same pins as the FastAPI pack |
+| pytest-django | 4.14.0 (2026-08-10) | latest. Its classifiers stop at Django 6.0; the test passed on 6.1.4 |
+| django-stubs | 6.1.3 (2026-12-05) | latest, lists Django 6.1. Its `compatible-mypy` extra says `mypy<2.5`; without the extra it installs and ran with mypy 2.5.0 |
+| Rails | 8.1.4.1 (2026-11-04) | plan pin, `required_ruby_version >= 3.2.0` |
+| Spring Boot | 4.2.1 | plan pin, the Initializr default. Its wrapper fetches Maven 3.10.2 |
+| create-vite, Vite, Vitest | 9.4.2 (2026-12-21), 8.4.6 (2026-12-24), 5.1.2 (2026-11-25) | plan pins; Vite is what the template's `^8.4.5` resolved to |
+| jsdom | 31.3.0 (2026-12-13) | latest. `engines` `^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0` fits our Node floor |
+| @testing-library/react, @testing-library/dom | 16.3.3 (2026-08-27), 10.4.2 (2026-09-13) | latest. `dom` is a peer dependency of `react`, so it is added by name |
+
+Sources: PyPI JSON, the npm registry and the RubyGems API, seen 2026-12-25.
+
+### Django
+
+| Point | Result |
+|---|---|
+| Command | `uvx --from django==6.1.4 django-admin startproject config .`, in the project folder |
+| Exit, prompts | 0, none |
+| Name | `startproject slotwise-api` fails: not a valid identifier. With `config .` the folder name does not matter |
+| Files | `manage.py`, `config/{__init__,asgi,settings,urls,wsgi}.py`; after the `uv` steps, `pyproject.toml` and `uv.lock` |
+| Overlap with our layer | None. No `.gitignore`, no README, no test |
+| `uv sync`, `manage.py check` | pass |
+| `runserver 127.0.0.1:8000` | `/` answered 200 (the welcome page). Once `health/` is in `urls.py`, `/` answers 404 |
+
+- **`uv init --bare` takes the Python of the machine.** Here it wrote `requires-python = ">=3.14"`, which no 3.12 image can install. `uv init --bare --python 3.12` writes `>=3.12`; sync, check, test and mypy then passed on Python 3.12.11.
+- **The generated files are not ruff-formatted** (single quotes): `ruff format --check` fails on 5 of them. `uvx ruff@0.17.8 format --no-cache` in the project folder rewrites them without installing anything into it (without `--no-cache` it leaves `.ruff_cache/`).
+- **mypy fails on the generated settings**: `config/settings.py: Need type annotation for "ALLOWED_HOSTS"`, with or without the django-stubs plugin. This `mypy.ini` passed:
+
+  ```ini
+  [mypy]
+  plugins = mypy_django_plugin.main
+
+  [mypy.plugins.django-stubs]
+  django_settings_module = config.settings
+
+  [mypy-config.settings]
+  disable_error_code = var-annotated
+  ```
+- **pytest needs `pytest.ini`** with `DJANGO_SETTINGS_MODULE = config.settings` (also used: `pythonpath = .`, `testpaths = tests`). Without it the test fails with `ImproperlyConfigured`.
+- With a `health` view returning `{"status": "ok"}` and `tests/test_health.py` using `django.test.Client`: pytest, `ruff check`, `ruff format --check`, mypy and `uv lock --locked` passed. `gunicorn config.wsgi:application` answered `/health/` with 200; `/health` without the slash gave 301.
+- The settings have `DEBUG = True`, `ALLOWED_HOSTS = []`, a literal `django-insecure-` `SECRET_KEY` and SQLite. They are development settings, not production ones.
+
+### Rails
+
+| Point | Result |
+|---|---|
+| Install | `gem install --install-dir .gemhome --no-document --version=8.1.4.1 rails` (66 gems) |
+| Command | `env GEM_HOME=.gemhome GEM_PATH=.gemhome .gemhome/bin/rails _8.1.4.1_ new <name> --api -d postgresql --skip-ci --skip-docker --skip-kamal --skip-git --skip-bundle --no-rc` |
+| Exit, prompts | 0, none. Nothing lands in the person's gems; `.gemhome` stays beside the project, not in it |
+| Name | `slotwise-api` keeps its folder; the module is `SlotwiseApi`, the databases `slotwise_api_*` |
+| Files | `Gemfile`, `Rakefile`, `README.md`, `config.ru`, `.ruby-version`, `.rubocop.yml`; `app/` (controller, job, mailer, record, mailer layouts); `bin/` (`brakeman`, `bundler-audit`, `ci`, `dev`, `rails`, `rake`, `rubocop`, `setup`, `thrust`); `config/` (`application`, `boot`, `cable`, `ci`, `database`, `environment`, `environments/*`, `initializers/{cors,filter_parameter_logging,inflections}`, `locales/en.yml`, `puma`, `routes`, `storage`, `bundler-audit`, **`credentials.yml.enc`, `master.key`**); `db/seeds.rb`; `public/robots.txt`; `test/test_helper.rb` and `.keep` files; `lib/`, `log/`, `script/`, `storage/`, `tmp/`, `vendor/` |
+| Test generated | None, only `test_helper.rb` (0 runs) |
+| `/up` | In `config/routes.rb`. Default port 3000 (`ENV PORT`), `-p` works |
+| `bundle lock` | Exit 0, writes `Gemfile.lock` with Linux and macOS platforms, installs nothing |
+| `bin/rubocop` | No offences, also with our health test |
+| `bin/rails zeitwerk:check` | Passes, with no database |
+
+- **`master.key` is written even with `--skip-git`, and `--skip-git` also drops `.gitignore`**, so a commit would take the key with it. There is no flag to skip credentials. The pack must drop `config/master.key` and `config/credentials.yml.enc` and ship its own `.gitignore`. Without both files, rubocop, the tests and the development server still passed. Production then needs `SECRET_KEY_BASE`: without it the server stops with `Missing secret_key_base`.
+- The generator's `.gitignore` (without `--skip-git`) ignores `/.bundle`, `/.env*`, `/log/*`, `/tmp/*`, `/storage/*` (keeping their `.keep` files) and `/config/*.key`.
+- **`--no-rc`** stops `rails new` reading the person's `~/.railsrc`. The tree is the same with it.
+- **`gem exec --version=8.1.4.1 rails new …` also works, but not for us.** On RubyGems 4.0.11 it installs into the default gem folder (`Gem.dir`), and with a relative `GEM_HOME` it crashed (`undefined method 'name' for nil`).
+- `--skip-ci` leaves `bin/ci` and `config/ci.rb` (a local script, not a workflow). `--skip-rubocop`, `--skip-brakeman` and `--skip-bundler-audit` exist; our lint command needs RuboCop.
+- **Tests need a database that exists.** With nothing listening, `bin/rails test` fails with `DatabaseConnectionError` as soon as there is one test; with a server but no database, `NoDatabaseError`. It passed with `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:<port>/<existing database>`, or after `RAILS_ENV=test bin/rails db:create`. `bin/rails db:prepare` alone, with a `DATABASE_URL` that names no database, creates only the development one.
+- **The development server's `/up` answers 500 without its database** (`NoDatabaseError`), and 200 after `bin/rails db:prepare`, or with a `DATABASE_URL` that names an existing database. In production mode it answered 200 with no database, given `SECRET_KEY_BASE`, also over plain HTTP.
+- **The Ruby floor must be 3.3, not 3.2.** The lock resolved here holds `net-imap` 0.7.0, `parallel` 2.3.0, `rbs` 4.4.0 and `solid_cable` 4.1.0, which all need Ruby ≥3.3 (all 98 locked gems checked against the RubyGems API; none needs more). Ruby 3.2 reached end of life on 2026-04-01 ([branches](https://www.ruby-lang.org/en/downloads/branches/)). A lock made on a newer Ruby could later ask for more than 3.3.
+- `.ruby-version` holds the generating Ruby (`ruby-4.0.5` here), so it differs from machine to machine.
+
+### Spring Boot
+
+| Point | Result |
+|---|---|
+| Command | `curl -fsSL -G https://start.spring.io/starter.zip -d type=maven-project -d bootVersion=4.2.1 -d javaVersion=25 -d dependencies=web,actuator -d groupId=com.example -d artifactId=app -d packageName=com.example.app -o starter.zip`, then `unzip -q starter.zip` |
+| Java | The metadata accepts 17 (default), 21, 25 and 27. 25 is the newest LTS |
+| Files | `pom.xml`, `mvnw`, `mvnw.cmd`, `.mvn/wrapper/maven-wrapper.properties`, `.gitignore`, `.gitattributes`, `HELP.md`, `src/main/java/com/example/app/AppApplication.java`, `src/main/resources/application.properties`, `src/test/java/com/example/app/AppApplicationTests.java`, plus `starter.zip`. `mvnw` stays executable |
+| Overlap with our layer | None. It has its own `.gitignore` (`target/`, IDE files; no `.env`) |
+| `./mvnw -B test` | 1 test, pass |
+| `./mvnw -B -q -DskipTests package` | pass, `target/app-0.0.1-SNAPSHOT.jar` |
+| Compile with `-Dmaven.compiler.failOnWarning=true` | pass |
+| `SERVER_PORT=8081 ./mvnw spring-boot:run` | `/actuator/health` 200, `"status":"UP"`. `/` is 404 |
+
+- **The lint command needs `clean`.** After a plain compile, `compile -Dmaven.compiler.failOnWarning=true` skips the up-to-date classes and passes even with a warning in them. `./mvnw -B -q -DskipTests clean compile -Dmaven.compiler.failOnWarning=true` failed, as it should, on a warning added for the check.
+- `./mvnw -B -q dependency:go-offline` passed.
+- **The floor is Java 25.** With `javaVersion=25`, JDK 21 fails: `release version 25 not supported`.
+- **An unknown `bootVersion` is not rejected.** `9.9.9`, `5.0.0` and `4.2.9` all returned 200 and a zip whose `pom.xml` names that parent version, so the failure only shows at the first Maven run. Below the supported range (`3.5.0`: `compatibility range is >=4.0.0`) or malformed, it returns 400 and `curl -f` fails.
+
+### React + Vite
+
+| Point | Result |
+|---|---|
+| Command | `npx --yes create-vite@9.4.2 <name> --template react-ts --no-interactive --no-immediate` |
+| Exit, prompts | 0, none. Installs nothing |
+| Files | `.gitignore`, `.oxlintrc.json`, `README.md`, `index.html`, `package.json`, `public/{favicon,icons}.svg`, `src/{App.tsx,App.css,main.tsx,index.css}`, `src/assets/{hero.png,react.svg,vite.svg}`, `tsconfig.json`, `tsconfig.app.json`, `tsconfig.node.json`, `vite.config.ts` |
+| Overlap with our layer | `README.md`. Its `.gitignore` does not ignore `.env` (only `*.local`) |
+| `npm pkg set`, `pnpm add -D … --lockfile-only` | pass, `pnpm-lock.yaml`, no `node_modules` |
+| `pnpm run lint` (oxlint), `pnpm run build` (`tsc -b && vite build`) | pass; output in `dist/`. A type error fails the build |
+| `pnpm run dev --port 5174` | `http://localhost:5174/` 200. **`127.0.0.1` is refused**: on this machine Vite listens on `[::1]` only |
+
+- Test setup that renders `App`: `src/App.test.tsx` (`render(<App />)`, then `getByRole('heading', { name: 'Get started' })`) with this `vitest.config.ts`. Without a config the test fails (no DOM).
+
+  ```ts
+  import react from '@vitejs/plugin-react'
+  import { defineConfig } from 'vitest/config'
+
+  export default defineConfig({
+    plugins: [react()],
+    test: { environment: 'jsdom' },
+  })
+  ```
+- Lint and build still passed with the test file in `src/`. Test, lint and build also passed on Node 22.22.3, the floor, with pnpm 12.30.1.
+- `tests/stackpacks/smoke.py` asks `127.0.0.1`, so for this pack the dev server needs `--host 127.0.0.1`; `pnpm run dev --host 127.0.0.1 --port 5175` answered there with 200.
+
+### Differences from the plan
+
+- **Rails run**: two `create.run` steps (`gem install --install-dir`, then the installed binstub) instead of `gem exec`; add `--no-rc`; floor `3.3`; drop `config/master.key` and `config/credentials.yml.enc`; ship a `.gitignore`.
+- **Django**: `uv init --bare --python 3.12`; format the generated code in `create.after` (`uvx ruff@0.17.8 format --no-cache`); `mypy.ini` needs the override above.
+- **Spring Boot**: lint is `clean compile`; an unknown `bootVersion` returns 200; the generator ships a `.gitignore`, so the pack needs none unless it adds lines.
+- **React + Vite**: add `@testing-library/dom@10.4.2`; bind `127.0.0.1` for the smoke test.
+
+### What batch 2 has not run
+
+- No Dockerfile was drafted into an image: the four are **not built locally**.
+- Nothing ran on Linux or in CI. Rails was not run on Ruby 3.3 or on PostgreSQL 18, only on Ruby 4.0.5 and PostgreSQL 14.
+- The offline behaviour of the four generators was not tried.
+
 ## Not verified
 - None of the generators states a licence for the code it writes. The usual practice is that the person who generates it owns it, but no source says so. The full-stack FastAPI template is a copy of a repo, so its MIT notice would have to be kept; it is not used here.
-- The Django, Rails, Spring Boot CLI and Vite generators were not run. Their file trees come from the template sources.
+- The Spring Boot CLI generator was not run; the pack downloads from start.spring.io instead.
 - Batch 1, Node: only generation was tried on 22.17.1 (with pnpm 10.24.0). Install, build, test, lint and the health checks ran on Node 26.15.0 only. The floor, 22.22.3 or 24.15, was never run.
 - Batch 1: the runs also did not cover pnpm older than 10.24, Linux or Windows hosts, or the offline behaviour of the `after` steps.
-- Rails: the `rails _8.1.4.1_ new` pinning syntax, and what `--api` generates for tests.
 - Spring Boot CLI: its version and maintenance status.
 - Where Nest fetches its agent skills from.
 - The minimum supported Rust version for Axum 0.8.9.
