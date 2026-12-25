@@ -1588,6 +1588,7 @@ class ShippedPacksTest(unittest.TestCase):
         }
         own["django"] = own["fastapi"]
         own["go"] = ["go.mod", "go.work", ".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"]
+        own["go"] += ["**/go.mod", "**/.golangci.*"]  # go and golangci-lint read the nearest one
         rust = ["Cargo.toml", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml"]
         rust += [".cargo/config.toml", ".cargo/config", ".cargo/**", "rust-toolchain.toml", "rust-toolchain"]
         own["rust"] = rust + ["build.rs", "**/build.rs", "**/Cargo.toml"]  # cargo runs build scripts when the hooks lint and test
@@ -1623,6 +1624,12 @@ class ShippedPacksTest(unittest.TestCase):
                 with self.subTest(pack=name, config=config):
                     self.assertIn(f"./{config}", deny)
                     self.assertIn(f"./**/{config}", deny)
+
+    def test_auto_mode_sandbox_spells_out_every_nested_go_guard(self):
+        deny = json.loads(self.plan(self.packs()["go"], J1=J1_OPTIONS[2])[SETTINGS])["sandbox"]["filesystem"]["denyWrite"]
+        for config in ("go.mod", ".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"):
+            with self.subTest(config):
+                self.assertIn(f"./**/{config}", deny)
 
     def test_rails_keeps_every_credentials_key_out_of_the_image_and_git(self):
         files = self.plan(self.packs()["rails"])

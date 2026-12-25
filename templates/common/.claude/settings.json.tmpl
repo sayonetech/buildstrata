@@ -112,6 +112,8 @@
       "Edit(./.golangci.yaml)",
       "Edit(./.golangci.toml)",
       "Edit(./.golangci.json)",
+      "Edit(./**/go.mod)",
+      "Edit(./**/.golangci.*)",
 {{/if}}
 {{#if pack.id = rust}}
       "Edit(./Cargo.toml)",
@@ -376,6 +378,11 @@
         "./.golangci.yaml",
         "./.golangci.toml",
         "./.golangci.json",
+        "./**/go.mod",
+        "./**/.golangci.yml",
+        "./**/.golangci.yaml",
+        "./**/.golangci.toml",
+        "./**/.golangci.json",
 {{/if}}
 {{#if pack.id = rust}}
         "./Cargo.toml",
