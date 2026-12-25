@@ -107,8 +107,11 @@
 {{/if}}
 {{#if pack.id = go}}
       "Edit(./go.mod)",
+      "Edit(./go.work)",
       "Edit(./.golangci.yml)",
       "Edit(./.golangci.yaml)",
+      "Edit(./.golangci.toml)",
+      "Edit(./.golangci.json)",
 {{/if}}
 {{#if pack.id = rust}}
       "Edit(./Cargo.toml)",
@@ -117,7 +120,12 @@
       "Edit(./clippy.toml)",
       "Edit(./.clippy.toml)",
       "Edit(./.cargo/config.toml)",
+      "Edit(./.cargo/config)",
+      "Edit(./.cargo/**)",
       "Edit(./rust-toolchain.toml)",
+      "Edit(./rust-toolchain)",
+      "Edit(./build.rs)",
+      "Edit(./**/build.rs)",
 {{/if}}
       "Edit(./lefthook.yml)"
 {{/if}}
@@ -362,8 +370,11 @@
 {{/if}}
 {{#if pack.id = go}}
         "./go.mod",
+        "./go.work",
         "./.golangci.yml",
         "./.golangci.yaml",
+        "./.golangci.toml",
+        "./.golangci.json",
 {{/if}}
 {{#if pack.id = rust}}
         "./Cargo.toml",
@@ -372,7 +383,12 @@
         "./clippy.toml",
         "./.clippy.toml",
         "./.cargo/config.toml",
+        "./.cargo/config",
+        "./.cargo",
         "./rust-toolchain.toml",
+        "./rust-toolchain",
+        "./build.rs",
+        "./**/build.rs",
 {{/if}}
         "./lefthook.yml"
 {{/if}}
