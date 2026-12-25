@@ -153,6 +153,8 @@ class StackPackTest(unittest.TestCase):
         self.assertEqual(self.plan()["slotwise-api", ""]["status"], "template")
         self.generate()  # a re-run keeps it that way
         self.assertEqual(self.plan()["slotwise-api", ""]["status"], "template")
+        (repo / "package.json").write_text("{}\n")  # a second app file does not make our starter someone's app
+        self.assertEqual(self.plan()["slotwise-api", ""]["status"], "template")
         (repo / "go.mod").write_text("module app\n\nrequire x v1\n")  # the team's own work on the starter
         self.assertEqual(self.plan()["slotwise-api", ""]["status"], "template")
 

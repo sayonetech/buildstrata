@@ -10,8 +10,8 @@ and `commands`, the exact commands `run` would start.
 
 A part with no marker whose folder already has a `pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`,
 `build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml` is `app-exists`: it is never run. A `template` pack has
-nothing to run (generate.py writes its starter), so for it only an app file generate.py did not write counts, and
-generate.py then writes none of that starter.
+nothing to run (generate.py writes its starter), so it is `app-exists` only when generate.py holds that starter back:
+there is an app file, and the manifest lists none of the pack's files for the part.
 
 `run` runs the generator of every `ready` part of one repo in a fresh temp folder (with `create.cwd: project`, in an
 empty folder named after the project inside it), then copies that project folder into the
@@ -53,12 +53,12 @@ from generate import (  # noqa: E402
     GenerateError,
     _write,
     app_file,
+    holds_back,
     load_stack_packs,
     packs_of,
     parts_of,
     preflight,
     validate,
-    written,
 )
 from packs import NAME  # noqa: E402
 from questionnaire import load_yaml_file  # noqa: E402
@@ -158,13 +158,14 @@ def entry(repo: dict, out: Path, prefix: str, pack: dict | None) -> dict:
         return item
     item["pack"] = pack["id"]
     kind = pack["create"]["kind"]
-    ours = written(out / repo["path"], prefix) if kind == "template" else set()
     if (out / repo["path"] / prefix / MARKER).is_file():
         item["status"] = "done"
-    elif kind != "none" and app_file(out / repo["path"] / prefix, ours):
+    elif kind == "template" and holds_back(out / repo["path"], prefix, pack):
         item["status"] = "app-exists"
     elif kind != "generator":
         item["status"] = kind
+    elif app_file(out / repo["path"] / prefix):
+        item["status"] = "app-exists"
     else:
         item["missing"] = toolchain_problems(pack)
         item["toolchain_ok"] = not item["missing"]

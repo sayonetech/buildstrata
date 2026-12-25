@@ -1068,6 +1068,19 @@ class TemplatePackTest(unittest.TestCase):
         self.assertTrue((self.repo / "main.go").is_file())
         self.assertNotIn("main.go", report["skipped"])
 
+    def test_template_pack_starter_we_wrote_is_never_held_back_or_stale(self):
+        self.run_gen()
+        before = {rel: (self.repo / rel).read_bytes() for rel in ("go.mod", "main.go")}
+        (self.repo / "package.json").write_text("{}\n")
+        for gone in (None, "go.mod"):  # without our go.mod the second app file is the only one, and it changes nothing
+            with self.subTest(gone=gone):
+                if gone:
+                    (self.repo / gone).unlink()
+                report = self.run_gen()["repos"][0]
+                self.assertEqual(report["stale"], [])
+                self.assertFalse({"go.mod", "main.go"} & set(report["skipped"]))
+                self.assertEqual({rel: (self.repo / rel).read_bytes() for rel in before}, before)
+
     def test_template_pack_holds_back_only_the_part_that_has_an_app(self):
         data = yaml.safe_load(self.profile.read_text())
         data["repos"] = [{"name": "app", "kind": "apps", "stack": "Django + Next.js (React)", "path": "app"}]
