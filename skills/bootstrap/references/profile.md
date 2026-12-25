@@ -67,16 +67,16 @@ For every key in the `b11` block of `../../defaults/house-defaults.yaml` whose q
 - skip ids already answered by the person, the PRD or the architect, and ids holding an unconfirmed pre-fill (step 4 of Pre-fills settles those);
 - write `{value: <default>, source: default}` under `answers` (never a top-level `b11:` key), fitted by the `b11_fitting` rules.
 
-Applying the fitting rules:
+Apply each `b11_fitting` line in `../../defaults/house-defaults.yaml` as written. How to write what a line says:
 
-| Rule says | Write |
+| The line says | Write |
 |---|---|
 | An id whose `ask_if` is false (for example H4 when H3 = "No") | nothing |
-| "Leave out" an id whose `ask_if` is still true | the question's "nothing" option, as the `b11_fitting` line names it (H1b, H6) |
-| No UI at all | H3 "No"; N2 without "E2E (Playwright) smoke" |
-| I3 | the default value, with the actual formatter and linter of the chosen stack in `other` |
-| I7 | the option that holds the real team size (from R6, R8 or the estimate) |
-| J3 | the list of agent names from `../../agents/catalog.yaml` whose `generated_when` matches the profile, only names that are J3 options; never the rule sentence. An unanswered id in a condition makes it false, as in the engine |
+| A value it states (H1b, H3, H6) | that value |
+| "Drop" an item of a list (N2) | the list without that item |
+| I3's detail "in other" | the default value, with the stack's linter and formatter in `other` |
+| I4 | nothing: it is asked (`no_default`); the line only gives the suggestion to show |
+| A value it derives (I7 team size; J3 agent names) | an option of the question: for I7 the one holding the team size from R6, R8 or the estimate; for J3 the names from `../../agents/catalog.yaml` whose `generated_when` matches, never the rule sentence. An unanswered id in a condition makes it false, as in the engine |
 
 Every value written must be an option of its question: run `questionnaire.py check` after writing.
 

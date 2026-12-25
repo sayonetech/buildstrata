@@ -1,6 +1,6 @@
 ---
 name: bootstrap
-description: Use when a developer wants to set up a new project from an empty folder with Buildstrata, run its technical questionnaire from a PRD and estimate, resume a draft project-profile.yaml, or generate or update the repos from an approved one. Not for adding a feature to an existing codebase or only choosing an architecture (use buildstrata:architect).
+description: Use when a developer wants to set up a new project from an empty folder with Buildstrata, run its technical questionnaire from a PRD and estimate, resume a draft project-profile.yaml, or generate or update the repos from an approved one. Not for adding a feature to an existing codebase. To only choose an architecture, use buildstrata:architect.
 ---
 
 # Bootstrap
@@ -47,7 +47,7 @@ Below, `next`, `check` and `summary` mean this command with that subcommand. A m
 
 Follow the loop through section R.
 
-- **R1 = the "No, write them now" option**: hand over to `grill-me` when installed; otherwise write a short PRD with the person. Save it as `docs/requirements/prd.md`, then continue.
+- **R1 = its fourth option** ("No, write them now (grill-me / to-prd)" in `data/questionnaire.yaml`): hand over to `grill-me` when installed; otherwise write a short PRD with the person. Save it as `docs/requirements/prd.md`, then continue.
 - **R2**: files already in `docs/requirements/` or `docs/estimation/` stay put; documents named from elsewhere are copied into `docs/requirements/source/`. A link you cannot open: ask the person to export the file into that folder.
 - **R6, the estimate gate.** Required, in hours, and answered before any pre-fill or follow-up (the engine holds R5 until R6 is answered). Save the path and total hours (and team size when given).
   - **No estimate** (no file, no figure from the person): save the section R answers so far, ask for the estimate, and **stop**: setup does not start without an estimate in hours; running bootstrap again resumes here. Never invent one, never write into `docs/estimation/`, never go on to other sections.
@@ -83,7 +83,7 @@ Whatever B11 says, write every question whose `ask_if` is `never` ("Default, not
 
 ## Step 8: Approval
 
-Ask the approval question exactly as `references/asking.md` (The skill's own screens) gives it: "Approve this profile and generate the repos?" with "Approve and generate (I am the tech lead)" and "Not yet: save the draft". Mark neither option.
+Ask the approval question with the exact text and options `references/asking.md` (The skill's own screens) gives for Step 8. Mark neither option.
 
 **Approve**: ask the approver-name question (`references/asking.md`). Write `status`, `approved_by`, `approved_at` and `project`, keep `repos` as shown, and turn each of the architect's ADRs from `Proposed` to `Accepted` when every answer its Decision records equals the profile's current confirmed answer, whatever its source (`user`, `prd`, `architect` or `default`); it stays `Proposed` only when an answer it records no longer matches (`references/profile.md`, Approval). Run `check` once more: with `status: approved` it applies the `--ready` rules too. Say how many answers came from the person, the PRD, the architect and the house defaults, then go to Step 9.
 
@@ -107,24 +107,14 @@ One message: the repos, what was left by hand, keep the workspace, the first fea
 - **No answer on a screen**: pause, save the draft, say what is still open.
 - **"Hurry up" or "just fill it in"**: never fill in answers, pick options for the person, or approve for them. Offer B11 and the pre-fills as the fast path; the person still confirms.
 - **Answers given early** (a message that already answers a later question): hold them; show them first on their screen, marked "(from your message)". Never write an answer before its screen.
+- **R7 / R8 pre-fills** quote the estimate's line, with file and section.
 - **An answer that contradicts the PRD**: keep it, and add a follow-up or open question naming both, with the PRD section.
 - **Option text is copied**, never paraphrased. Marks are not part of the value.
 - **"(Recommended)" only for design recommendations**, never on a `no_default` id and never on a pre-fill.
-- **At most 4 questions per screen**, also when a hand-over batches more.
+- **At most 4 questions per screen**, also when a hand-over batches more (B8 and B9 on one screen, B12 on its own, as `buildstrata:architect` lays them out; a follow-up gets a screen of its own).
 - **Write the profile after every screen**, so a stopped run resumes where it was.
 - **Questions only in the main conversation**; without buttons, follow the fallback in `references/asking.md`.
 - **Nothing before approval**: no repo, no install. After it, nothing remote without the person's yes, and no generator without a yes to `Run these generators now?`, asked after the commands are shown.
-
-## Common mistakes
-
-| Mistake | Instead |
-|---|---|
-| Answers from the opening message written before their screens | Hold them; show them as "(from your message)" |
-| Filling in or approving because the person is in a hurry | Ask every due question; only the person approves |
-| R7 / R8 pre-fills without a quote from the estimate | Quote the estimate's line, with file and section |
-| A pre-answer that contradicts the PRD kept without a word | Keep it; add a follow-up or open question naming both |
-| B8, B9 and B12 shown as 5 questions on one screen | Split into screens of at most 4 |
-| Editing generated text outside a prose slot, or inventing a name for a slot | Only the reported slots; `TODO:` where the sources say nothing |
-| Deleting a stale or `.buildstrata-new` file, or committing on a re-run | Report them with what to do; the person commits |
-| Creating the GitHub repos because the person said "set it all up" | Only after "Yes, create private repos and push" |
-| Running the generators because the profile was approved or the person is in a hurry | Only after "Yes, run them" to `Run these generators now?` |
+- **Generated text**: edit only the prose slots generate.py reports, never invent a slot; write `TODO:` where the sources say nothing.
+- **On a re-run**: never delete a stale or `.buildstrata-new` file, and never commit in a repo that already has commits, even when asked during the run; report them with what to do and give the commands, and the person commits.
+- **GitHub repos**: created only after "Yes, create private repos and push", never because the person said "set it all up".
