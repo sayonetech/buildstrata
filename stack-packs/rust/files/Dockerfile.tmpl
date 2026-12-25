@@ -1,6 +1,6 @@
 {{#if F11 = Dockerfile per app}}
-# rust-toolchain.toml is not copied into the build, so this image tag pins the toolchain here. Raise both together.
-FROM rust:{{pack.rust_version}}-slim AS build
+# rust-toolchain.toml is not copied into the build, so this image tag pins the toolchain here. Raise both together, and replace the digest with the new tag's (README, "Base images").
+FROM rust:1.100.1-slim@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS build
 WORKDIR /src
 
 # Dependencies first, so a code change does not download them again.
@@ -9,7 +9,7 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs && cargo fetch --locked
 COPY src src
 RUN cargo build --release --locked
 
-FROM gcr.io/distroless/cc-debian13:nonroot
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=build /src/target/release/app /app
 EXPOSE {{pack.health_port}}
 # The image has no shell or curl: the binary itself calls http://127.0.0.1:{{pack.health_port}}{{pack.health_path}} (PORT changes the port).

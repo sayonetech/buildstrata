@@ -15,6 +15,14 @@
       "description": "One grouped PR per week for minor updates, reviewed by a person",
       "matchUpdateTypes": ["minor"],
       "groupName": "minor updates"
+    },
+    {
+      "description": "One grouped PR per week for new builds of the same Docker base image tag (a new digest), merged on its own once CI is green. No minimum release age: Renovate cannot age a digest, so it would hold these back for good (ADR 0011 of Buildstrata)",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "docker base image digests",
+      "automerge": true,
+      "minimumReleaseAge": null
     }
   ]
 }

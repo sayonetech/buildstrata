@@ -42,6 +42,7 @@ Because the plugin and its marketplace live in one repo, there is no separate ma
 - [ ] CI is green on the release PR.
 - [ ] `oss-hygiene-auditor` agent run: no private data, licenses checked, nothing vendored.
 - [ ] Skills changed since the last release were scenario-tested.
+- [ ] `scripts/pin-base-images.py --check` reports no moved pins (ADR 0011). If some moved, run it without `--check` in a PR of its own, and merge that PR first, once the stack-packs smoke is green.
 - [ ] The release notes follow the section above.
 - [ ] The issues this release fixes are listed, one `Fixes #N` per line.
 - [ ] Squash-merged as `chore(main): release X.Y.Z` (keep release-please's title).

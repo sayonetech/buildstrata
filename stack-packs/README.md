@@ -74,6 +74,7 @@ names one pack: `nextjs` type-checks by building.
 `packs.py` refuses a pack where the two differ. Change them together with `.github/workflows/stack-packs.yml`
 (a test compares them). An app made by hand has no `packageManager` until you add it; a different one there makes
 `pnpm/action-setup` fail. The Dockerfiles use `node:22-slim`.
+**Base images.** Every `FROM` in `files/Dockerfile.tmpl` is `image:tag@sha256:<digest>`, the image index digest that covers every platform (ADR 0011). A later stage may name an earlier one. Tags are literal, not placeholders, and the Ruby, Java, Go and Rust tags must equal `toolchain.floor` (a test checks both). `scripts/pin-base-images.py` refreshes the digests before a release.
 Every pack ships a `.gitignore`: generation writes it before the generator runs, and it is not overwritten.
 The Go pack serves "Gin / Echo / chi" and starts with the standard library's `net/http`.
 
