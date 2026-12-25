@@ -23,6 +23,8 @@ Template layout under `templates/`:
                            repo D2 (backend part) and C2 (web part). A pack's own files see its `{{pack.<name>}}` values;
                            the other templates see them in a backend or web repo. A `kind: apps` repo's shared templates see
                            only `{{pack.parts}}`, the apps that have a pack.
+                           A `create.kind: template` pack's files are all skipped where the part already has an app file
+                           (APP_FILES) that the manifest does not list.
     a file name ending in `.tmpl` loses the suffix; a template with text that renders empty is skipped;
     a template that is empty to begin with (a `.gitkeep`) is written as an empty file.
     Generated files get mode 0o755 when they start with `#!` and 0o644 otherwise, whatever the template's mode.
@@ -66,6 +68,18 @@ KINDS = ("backend", "web", "mobile", "infra")
 STACK_QUESTION = {"backend": "D2", "web": "C2"}  # the parts a stack pack can serve, and who names an apps repo's stack
 PROFILE_HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
 MANIFEST = ".buildstrata/manifest.json"
+# one of these means the app was made already, by hand or otherwise
+APP_FILES = (
+    "pyproject.toml",
+    "package.json",
+    "manage.py",
+    "Gemfile",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "go.mod",
+    "Cargo.toml",
+)
 SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 PROSE = re.compile(
@@ -254,6 +268,21 @@ def load_stack_packs(root: Path) -> dict:
         raise GenerateError(e.problems) from e
 
 
+def app_file(folder: Path, ours: set[str] = frozenset()) -> str | None:
+    """The file in `folder` that says an app is already there, if any; the names in `ours` do not say that."""
+    return next((name for name in APP_FILES if name not in ours and os.path.lexists(folder / name)), None)
+
+
+def written(repo_dir: Path, prefix: str) -> set[str]:
+    """The files under `prefix` that generate.py wrote, by the repo's manifest; none when it cannot be read
+    (preflight reports a bad manifest before anything is written)."""
+    try:
+        files = json.loads((repo_dir / MANIFEST).read_text(encoding="utf-8"))["files"]
+        return {rel[len(prefix) :] for rel in files if rel.startswith(prefix)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
 def plan_repo(
     repo: dict,
     profile: dict,
@@ -262,11 +291,14 @@ def plan_repo(
     skeletons: bool = True,
     agents: tuple[dict, list[str]] = ({}, []),
     packs: dict | None = None,
+    repo_dir: Path | None = None,
 ) -> tuple[dict, list[str]]:
-    """{relpath: (content, mode)} for one repo and the relpaths that rendered empty. Writes nothing.
+    """{relpath: (content, mode)} for one repo and the relpaths skipped: rendered empty, or held back. Writes nothing.
 
     `skeletons` is False when the workspace brings its own ADRs: the ADR skeletons are then not rendered.
-    `packs` is what load_packs returns; None means no stack packs."""
+    `packs` is what load_packs returns; None means no stack packs.
+    `repo_dir` is where the repo will be written. A template pack's part that already has an app there, one that
+    generate.py did not write, gets none of the pack's files."""
     sources: dict[str, tuple] = {}  # relpath -> (template file, its name in errors, the pack values it sees)
     parts = parts_of(repo, profile)
     folders = [(templates / "common", "")] + [(templates / "kind" / k, prefix) for k, prefix in parts]
@@ -287,10 +319,21 @@ def plan_repo(
     # A pack's files are our layer too, so they share the collision check below: the same path from a pack and
     # from a template is a bug in one of the two, and neither may silently win.
     folders += [(p.folder / "files", prefix, p.folder, f"stack-packs/{p['id']}/", pack_values(p)) for p, prefix in served]
+    held_folders = set()
+    if repo_dir is not None:
+        held_folders = {
+            p.folder / "files"
+            for p, prefix in served
+            if p["create"]["kind"] == "template" and app_file(repo_dir / prefix, written(repo_dir, prefix))
+        }
+    held = []
     for base, prefix, top, label, values in folders:
         if not base.is_dir():
             continue
         for rel, f in _tree(base, prefix):
+            if base in held_folders:  # someone's app: no starter file may land in it
+                held.append(rel)
+                continue
             if rel in sources:
                 raise GenerateError(f"{repo['name']}: two templates produce {rel}: {sources[rel][0]} and {f}")
             sources[rel] = (f, label + f.relative_to(top).as_posix(), values)
@@ -312,7 +355,7 @@ def plan_repo(
             raise GenerateError(f"{repo['name']}: a template and the agent catalog both produce {rel}")
     files.update(agent_files)
     files["project-profile.yaml"] = (PROFILE_HEADER + profile_text, 0o644)
-    return files, skipped + agent_skipped
+    return files, skipped + held + agent_skipped
 
 
 # ---- agents -----------------------------------------------------------------------------------------------
@@ -594,7 +637,10 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
     agents = plan_agents(profile, templates.parent / "agents" / "catalog.yaml")
     packs = load_stack_packs(root)
     plans = [
-        (repo, *plan_repo(repo, profile, templates, profile_text, skeletons=not adrs, agents=agents, packs=packs))
+        (
+            repo,
+            *plan_repo(repo, profile, templates, profile_text, skeletons=not adrs, agents=agents, packs=packs, repo_dir=out / repo["path"]),
+        )
         for repo in profile["repos"]
     ]
 

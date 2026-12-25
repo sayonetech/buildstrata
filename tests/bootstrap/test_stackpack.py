@@ -151,6 +151,8 @@ class StackPackTest(unittest.TestCase):
         repo = self.generate()
         self.assertTrue((repo / "go.mod").is_file())
         self.assertEqual(self.plan()["slotwise-api", ""]["status"], "template")
+        self.generate()  # a re-run keeps it that way
+        self.assertEqual(self.plan()["slotwise-api", ""]["status"], "template")
         (repo / "go.mod").write_text("module app\n\nrequire x v1\n")  # the team's own work on the starter
         self.assertEqual(self.plan()["slotwise-api", ""]["status"], "template")
 

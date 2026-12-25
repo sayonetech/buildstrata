@@ -1046,13 +1046,42 @@ class TemplatePackTest(unittest.TestCase):
         return generate.generate(self.profile, self.ws, self.root, MINI)
 
     def test_template_pack_keeps_existing_app_file(self):
-        self.repo.mkdir()
         mine = b"module example.com/mine\r\n"
-        (self.repo / "go.mod").write_bytes(mine)
-        report = self.run_gen()
-        self.assertEqual((self.repo / "go.mod").read_bytes(), mine)
-        self.assertEqual((self.repo / "go.mod.buildstrata-new").read_text(), "module app\n")
-        self.assertIn("go.mod", report["repos"][0]["kept"])
+        for name in ("go.mod", "Cargo.toml"):
+            with self.subTest(name):
+                shutil.rmtree(self.repo, ignore_errors=True)
+                self.repo.mkdir()
+                (self.repo / name).write_bytes(mine)
+                for _ in range(2):  # a re-run holds the starter back too
+                    report = self.run_gen()["repos"][0]
+                    self.assertEqual((self.repo / name).read_bytes(), mine)
+                    for rel in ("main.go", "go.mod", name):
+                        self.assertEqual((self.repo / rel).exists(), rel == name, rel)
+                        self.assertFalse((self.repo / f"{rel}.buildstrata-new").exists(), rel)
+                    self.assertLessEqual({"go.mod", "main.go"}, set(report["skipped"]))
+                    self.assertTrue((self.repo / "README.md").is_file())  # only the pack's files are held back
+
+    def test_template_pack_fresh_starter_is_rendered_again_on_a_rerun(self):
+        self.run_gen()
+        (self.repo / "main.go").unlink()
+        report = self.run_gen()["repos"][0]
+        self.assertTrue((self.repo / "main.go").is_file())
+        self.assertNotIn("main.go", report["skipped"])
+
+    def test_template_pack_holds_back_only_the_part_that_has_an_app(self):
+        data = yaml.safe_load(self.profile.read_text())
+        data["repos"] = [{"name": "app", "kind": "apps", "stack": "Django + Next.js (React)", "path": "app"}]
+        self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+        part = self.ws / "app" / "apps" / "backend"
+        part.mkdir(parents=True)
+        (part / "go.mod").write_text("module mine\n")
+        (self.ws / "app" / "go.mod").write_text("module root\n")  # not in the part folder
+        report = self.run_gen()["repos"][0]
+        self.assertFalse((part / "main.go").exists())
+        self.assertIn("apps/backend/main.go", report["skipped"])
+        (part / "go.mod").unlink()
+        self.run_gen()
+        self.assertTrue((part / "main.go").is_file())
 
     def test_template_pack_keeps_edited_starter_file(self):
         self.run_gen()
