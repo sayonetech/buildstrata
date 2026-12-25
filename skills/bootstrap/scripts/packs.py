@@ -104,7 +104,7 @@ def _toolchain(value, where: str, out: list[str]) -> None:
 
 
 def _create(value, where: str, out: list[str]) -> None:
-    if not _keys(value, where, ("kind",), ("run", "after", "drop", "cwd"), out):
+    if not _keys(value, where, ("kind",), ("run", "after", "drop", "cwd", "starter"), out):
         return
     kind = value.get("kind")
     if kind not in KINDS:
@@ -119,6 +119,12 @@ def _create(value, where: str, out: list[str]) -> None:
         out += [f"{where}.drop: a generator pack must drop {g}" for g in DROP_ALWAYS if g not in drop]
         if "run" not in value:
             out.append(f"{where}.run: a generator pack needs it")
+    if "starter" in value:
+        starter = value["starter"]
+        if kind != "template":
+            out.append(f"{where}.starter: only a template pack has a starter")
+        elif not (isinstance(starter, list) and starter and all(isinstance(g, str) and g for g in starter)):
+            out.append(f"{where}.starter: must be a non-empty list of globs")
     if "cwd" in value:
         if not generator:
             out.append(f"{where}.cwd: only a generator pack runs commands")

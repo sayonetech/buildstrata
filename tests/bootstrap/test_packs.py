@@ -126,6 +126,20 @@ class PackProblemsTest(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn("create.run", found[0])
 
+    def test_create_starter_is_a_list_of_globs_of_a_template_pack(self):
+        def template(value):
+            return lambda p: p.update(create={"kind": "template", "starter": value})
+
+        self.assertEqual(self.problems(template(["go.mod", "src/**"])), [])
+        for bad in ([], "go.mod", [1], [""], None):
+            found = self.problems(template(bad))
+            self.assertEqual(len(found), 1, (bad, found))
+            self.assertIn("create.starter", found[0])
+        for change in (lambda p: p["create"].update(starter=["go.mod"]), lambda p: p.update(create={"kind": "none", "starter": ["x"]})):
+            found = self.problems(change)
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("create.starter", found[0])
+
     def test_create_cwd_must_be_parent_or_project(self):
         for good in ("parent", "project"):
             self.assertEqual(self.problems(lambda p, good=good: p["create"].update(cwd=good)), [])

@@ -1021,6 +1021,9 @@ class PackFilesTest(unittest.TestCase):
 class TemplatePackTest(unittest.TestCase):
     """A `create.kind: template` pack in a temporary plugin root: its starter is rendered like any other file."""
 
+    STARTER = ("go.mod", "main.go", "main_test.go", ".golangci.yml", "Cargo.toml", "src/main.rs")
+    REST = (".gitignore", ".dockerignore", "Dockerfile", "docs/stack-conventions.md")
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -1032,10 +1035,12 @@ class TemplatePackTest(unittest.TestCase):
         pack = self.root / "stack-packs" / "fake"
         (pack / "files").mkdir(parents=True)
         data = yaml.safe_load((FIXTURES / "packs" / "fake" / "pack.yaml").read_text())
-        data["create"] = {"kind": "template"}
+        data["create"] = {"kind": "template", "starter": list(self.STARTER)}
         (pack / "pack.yaml").write_text(yaml.safe_dump(data, sort_keys=False))
-        (pack / "files" / "go.mod.tmpl").write_text("module app\n")
-        (pack / "files" / "main.go.tmpl").write_text("package main\n")
+        for sub in ("docs", "src"):
+            (pack / "files" / sub).mkdir()
+        for rel in (*self.STARTER, *self.REST):
+            (pack / "files" / f"{rel}.tmpl").write_text("module app\n" if rel == "go.mod" else "package main\n")
         self.profile = self.ws / "project-profile.yaml"
         data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
         data["answers"]["D2"]["value"] = data["repos"][0]["stack"] = "Django"
@@ -1060,6 +1065,41 @@ class TemplatePackTest(unittest.TestCase):
                         self.assertFalse((self.repo / f"{rel}.buildstrata-new").exists(), rel)
                     self.assertLessEqual({"go.mod", "main.go"}, set(report["skipped"]))
                     self.assertTrue((self.repo / "README.md").is_file())  # only the pack's files are held back
+
+    def test_template_pack_holds_back_only_the_starter_of_an_existing_app(self):
+        self.repo.mkdir()
+        (self.repo / "go.mod").write_text("module mine\n")
+        (self.repo / ".gitignore").write_text("mine\n")
+        for _ in range(2):  # the files we did write must not turn the starter into ours
+            report = self.run_gen()["repos"][0]
+            for rel in self.REST:
+                self.assertTrue((self.repo / rel).is_file(), rel)
+                self.assertNotIn(rel, report["skipped"])
+            for rel in ("main.go", "main_test.go", ".golangci.yml", "src/main.rs"):
+                self.assertFalse((self.repo / rel).exists(), rel)
+                self.assertIn(rel, report["skipped"])
+            self.assertEqual((self.repo / ".gitignore").read_text(), "mine\n")
+            self.assertEqual((self.repo / ".gitignore.buildstrata-new").read_text(), "package main\n")
+
+    def test_shipped_go_and_rust_packs_hold_back_only_their_starter(self):
+        cases = {
+            "Gin / Echo / chi": ("go.mod", ("main.go", "main_test.go", ".golangci.yml")),
+            "Axum": ("Cargo.toml", ("Cargo.lock", "rust-toolchain.toml", "src/main.rs")),
+        }
+        for stack, (mine, starter) in cases.items():
+            with self.subTest(stack):
+                data = yaml.safe_load(self.profile.read_text())
+                data["answers"]["D2"]["value"] = data["repos"][0]["stack"] = stack
+                self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+                shutil.rmtree(self.repo, ignore_errors=True)
+                self.repo.mkdir()
+                (self.repo / mine).write_text("mine\n")
+                report = generate.generate(self.profile, self.ws, ROOT, MINI)["repos"][0]
+                for rel in (".gitignore", ".dockerignore", "Dockerfile", "docs/stack-conventions.md"):
+                    self.assertTrue((self.repo / rel).is_file(), rel)
+                for rel in starter:
+                    self.assertFalse((self.repo / rel).exists(), rel)
+                self.assertLessEqual({mine, *starter}, set(report["skipped"]))
 
     def test_template_pack_fresh_starter_is_rendered_again_on_a_rerun(self):
         self.run_gen()

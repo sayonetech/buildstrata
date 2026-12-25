@@ -35,7 +35,7 @@ It runs no generator and changes nothing, and prints `{"repos": [...]}`: one ent
 | `ready` | Offer it (below) |
 | `toolchain-missing` | List the repo with each line of `missing`: what to install. Its commands are not offered; once installed, running bootstrap again offers them |
 | `done` | Already started: say so |
-| `app-exists` | The folder already has an app (`pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml`). A `generator` pack's app: left as it is, nothing is run; say so. A `template` pack's, when generate.py wrote none of its starter there before: all the pack's files for that part are held back (an `apps` repo's other parts are still written); name the ones step 1's report lists under `skipped` |
+| `app-exists` | The folder already has an app (`pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml`). A `generator` pack's app: left as it is, nothing is run; say so. A `template` pack's, when generate.py wrote none of its starter there before: only the pack's starter (its app code) is held back for that part; its `.gitignore`, Docker files and conventions doc are written as usual (an existing one is kept); name the held-back files, the ones step 1's report lists under `skipped` |
 | `template` | The starter is written by generate.py; nothing to run |
 | `no-pack`, `none` | Nothing to run; that app is created by hand |
 
@@ -98,7 +98,7 @@ The report says what happened to each file. Tell the person what to do with each
 |---|---|---|
 | `kept` + `new` | They changed this file, so it was left as is; the new version is in `<file>.buildstrata-new` beside it | Compare the two, merge what they want into the file, then delete the `.buildstrata-new` file. The file stays theirs: later runs leave it alone and write a fresh `.buildstrata-new` when the rendered version differs |
 | `stale` | The new answers no longer produce this file (for example `renovate.json` after switching to Dependabot); it is still on disk | Delete it by hand if it is no longer needed; it is listed on every run until it is gone |
-| `skipped` | A template that does not apply to these answers, or a `template` pack's file held back because the app is already there | Nothing for a template that does not apply. Name the held-back files of an `app-exists` part (step 2) |
+| `skipped` | A template that does not apply to these answers, or a `template` pack's starter file held back because the app is already there | Nothing for a template that does not apply. Name the held-back starter files of an `app-exists` part (step 2) |
 
 Never delete a stale file or a `.buildstrata-new` file, and never overwrite a kept file.
 

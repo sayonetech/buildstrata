@@ -19,7 +19,7 @@ Scope was decided earlier: in v1, every backend in the pool (Django, FastAPI, Ne
   - `toolchain`: name, version floor, and the command that checks it; for Node packs also the one pnpm version CI and `packageManager` use.
   - `create`, one of:
     - `generator`: argv lists with the pinned version and every flag needed for no prompts, no install, no git, and no files that overlap our layer;
-    - `template`: our own starter files;
+    - `template`: our own starter files; `starter` globs name the app code, left out where the folder already has an app;
     - `none`.
   - `commands`: install, dev, build, test, lint, format, typecheck and migrate, each as argv.
   - `health`: path and port.

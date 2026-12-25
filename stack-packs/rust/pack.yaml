@@ -9,6 +9,8 @@ toolchain:
 # Our own starter, in files/: nothing runs at generation.
 create:
   kind: template
+  # The app code: left out where the folder already has an app. The other files are written either way.
+  starter: [Cargo.toml, Cargo.lock, rust-toolchain.toml, "src/**"]
 commands:
   install: [cargo, fetch, --locked]
   dev: [cargo, run]

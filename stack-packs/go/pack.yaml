@@ -10,6 +10,8 @@ toolchain:
 # Our own starter, in files/: nothing runs at generation.
 create:
   kind: template
+  # The app code: left out where the folder already has an app. The other files are written either way.
+  starter: [go.mod, main.go, main_test.go, .golangci.yml]
 commands:
   install: [go, mod, download]
   dev: [go, run, .]

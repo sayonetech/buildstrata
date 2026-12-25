@@ -158,6 +158,18 @@ class StackPackTest(unittest.TestCase):
         (repo / "go.mod").write_text("module app\n\nrequire x v1\n")  # the team's own work on the starter
         self.assertEqual(self.plan()["slotwise-api", ""]["status"], "template")
 
+    def test_app_stays_existing_after_generate_wrote_the_other_pack_files(self):
+        self.edit_pack(lambda p: p.update(create={"kind": "template", "starter": ["go.mod", "main.go"]}))
+        (self.pack_dir / "files").mkdir()
+        for name in ("go.mod.tmpl", ".gitignore"):
+            (self.pack_dir / "files" / name).write_text("x\n")
+        repo = self.ws / "slotwise-api"
+        repo.mkdir()
+        (repo / "go.mod").write_text("mine\n")
+        self.generate()
+        self.assertTrue((repo / ".gitignore").is_file())
+        self.assertEqual(self.plan()["slotwise-api", ""]["status"], "app-exists")
+
     def test_run_needs_yes(self):
         repo = self.generate()
         before = tree(repo)

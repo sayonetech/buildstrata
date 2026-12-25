@@ -23,8 +23,9 @@ Template layout under `templates/`:
                            repo D2 (backend part) and C2 (web part). A pack's own files see its `{{pack.<name>}}` values;
                            the other templates see them in a backend or web repo. A `kind: apps` repo's shared templates see
                            only `{{pack.parts}}`, the apps that have a pack.
-                           A `create.kind: template` pack's files are all skipped where the part has an app we did not
-                           write: an app file (APP_FILES), and none of the pack's files in the manifest.
+                           A `create.kind: template` pack's starter (`create.starter`; every file when it is left out)
+                           is skipped where the part has an app we did not write: an app file (APP_FILES), and none of
+                           the starter in the manifest. The pack's other files are written as usual.
     a file name ending in `.tmpl` loses the suffix; a template with text that renders empty is skipped;
     a template that is empty to begin with (a `.gitkeep`) is written as an empty file.
     Generated files get mode 0o755 when they start with `#!` and 0o644 otherwise, whatever the template's mode.
@@ -52,6 +53,7 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
+from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
 HERE = Path(__file__).resolve().parent
@@ -283,12 +285,18 @@ def written(repo_dir: Path, prefix: str) -> set[str]:
         return set()
 
 
+def is_starter(pack: dict, rel: str) -> bool:
+    """True when `rel`, a path in the part folder, is the pack's app code. A pack with no `create.starter` is all app code."""
+    globs = pack["create"].get("starter")
+    return globs is None or any(fnmatchcase(rel, g) for g in globs)
+
+
 def holds_back(repo_dir: Path, prefix: str, pack: dict) -> bool:
     """True when the template pack's starter must not be written into the part `prefix`: an app we did not write is
-    there. Once the manifest lists any of the pack's files for the part, the starter is ours and is never held back."""
+    there. Once the manifest lists any of the starter's files for the part, it is ours and is never held back."""
     ours = written(repo_dir, prefix)
     files = pack.folder / "files"
-    if files.is_dir() and any(rel in ours for rel, _ in _tree(files, "")):
+    if files.is_dir() and any(rel in ours and is_starter(pack, rel) for rel, _ in _tree(files, "")):
         return False
     return app_file(repo_dir / prefix, ours) is not None
 
@@ -308,7 +316,7 @@ def plan_repo(
     `skeletons` is False when the workspace brings its own ADRs: the ADR skeletons are then not rendered.
     `packs` is what load_packs returns; None means no stack packs.
     `repo_dir` is where the repo will be written. A template pack's part that `holds_back` names gets none of the
-    pack's files."""
+    pack's starter."""
     sources: dict[str, tuple] = {}  # relpath -> (template file, its name in errors, the pack values it sees)
     parts = parts_of(repo, profile)
     folders = [(templates / "common", "")] + [(templates / "kind" / k, prefix) for k, prefix in parts]
@@ -329,15 +337,17 @@ def plan_repo(
     # A pack's files are our layer too, so they share the collision check below: the same path from a pack and
     # from a template is a bug in one of the two, and neither may silently win.
     folders += [(p.folder / "files", prefix, p.folder, f"stack-packs/{p['id']}/", pack_values(p)) for p, prefix in served]
-    held_folders = set()
+    held_packs = {}  # files folder -> pack, for the template packs that must not write their starter
     if repo_dir is not None:
-        held_folders = {p.folder / "files" for p, prefix in served if p["create"]["kind"] == "template" and holds_back(repo_dir, prefix, p)}
+        held_packs = {
+            p.folder / "files": p for p, prefix in served if p["create"]["kind"] == "template" and holds_back(repo_dir, prefix, p)
+        }
     held = []
     for base, prefix, top, label, values in folders:
         if not base.is_dir():
             continue
         for rel, f in _tree(base, prefix):
-            if base in held_folders:  # someone's app: no starter file may land in it
+            if base in held_packs and is_starter(held_packs[base], rel[len(prefix) :]):  # someone's app
                 held.append(rel)
                 continue
             if rel in sources:
