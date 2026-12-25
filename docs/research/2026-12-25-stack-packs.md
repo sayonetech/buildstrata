@@ -307,8 +307,8 @@ Sources: PyPI JSON, the npm registry and the RubyGems API, seen 2026-12-25.
 
 - **Rails run**: two `create.run` steps (`gem install --install-dir`, then the installed binstub) instead of `gem exec`; add `--no-rc`; floor `3.3`; drop `config/master.key` and `config/credentials.yml.enc`; ship a `.gitignore`.
 - **Django**: `uv init --bare --python 3.12`; format the generated code in `create.after` (`uvx ruff@0.17.8 format --no-cache`); `mypy.ini` needs the override above.
-- **Spring Boot**: lint is `clean compile`; an unknown `bootVersion` returns 200; the generator ships a `.gitignore`, so the pack needs none unless it adds lines.
-- **React + Vite**: add `@testing-library/dom@10.4.2`; bind `127.0.0.1` for the smoke test.
+- **Spring Boot**: lint is `clean compile`; an unknown `bootVersion` returns 200; the pack ships its own `.gitignore` (written before the generator runs, so it replaces the generator's). The generator's does not ignore `.env`: the pack's must hold `.env`, `.env.*` and `!.env.example`, and carry over `target/`, the other generated entries (`HELP.md`, `.mvn/wrapper/maven-wrapper.jar`) and the IDE lines.
+- **React + Vite**: add `@testing-library/dom@10.4.2`; bind `127.0.0.1` for the smoke test. The pack also ships its own `.gitignore`, which the plan's file list lacks: the generator's does not ignore `.env`. It replaces the generator's, so it must hold `.env`, `.env.*` and `!.env.example`, and carry over `node_modules`, `dist`, `dist-ssr`, `*.local`, the log lines and the editor and IDE lines.
 
 ### What batch 2 has not run
 
