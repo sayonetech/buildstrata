@@ -10,6 +10,8 @@ toolchain:
 create:
   kind: template
   # The app code: left out where the folder already has an app. The other files are written either way.
+  # Whether it was written or held back is recorded per part at first render (.buildstrata/manifest.json), so
+  # widening these globs later does not change it.
   starter: [Cargo.toml, Cargo.lock, rust-toolchain.toml, "src/**"]
 commands:
   install: [cargo, fetch, --locked]

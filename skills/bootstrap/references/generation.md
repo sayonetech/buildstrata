@@ -35,7 +35,7 @@ It runs no generator and changes nothing, and prints `{"repos": [...]}`: one ent
 | `ready` | Offer it (below) |
 | `toolchain-missing` | List the repo with each line of `missing`: what to install. Its commands are not offered; once installed, running bootstrap again offers them |
 | `done` | Already started: say so |
-| `app-exists` | The folder already has an app (`pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml`). A `generator` pack's app: left as it is, nothing is run; say so. A `template` pack's, when generate.py wrote none of its starter there before: only the pack's starter (its app code) is held back for that part; its `.gitignore`, Docker files and conventions doc are written as usual (an existing one is kept); name the held-back files, the ones step 1's report lists under `skipped` |
+| `app-exists` | The folder already has an app (`pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml`). A `generator` pack's app: left as it is, nothing is run; say so. A `template` pack's, when generate.py wrote none of its starter there before (decided at the first run and recorded in `.buildstrata/manifest.json`): only the pack's starter (its app code) is held back for that part; its `.gitignore`, Docker files and conventions doc are written as usual (an existing one is kept); name the held-back files, the ones step 1's report lists under `skipped` |
 | `template` | The starter is written by generate.py; nothing to run |
 | `no-pack`, `none` | Nothing to run; that app is created by hand |
 

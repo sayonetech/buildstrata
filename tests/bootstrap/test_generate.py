@@ -1132,9 +1132,92 @@ class TemplatePackTest(unittest.TestCase):
         report = self.run_gen()["repos"][0]
         self.assertFalse((part / "main.go").exists())
         self.assertIn("apps/backend/main.go", report["skipped"])
-        (part / "go.mod").unlink()
+        manifest = json.loads((self.ws / "app" / ".buildstrata/manifest.json").read_text())
+        self.assertEqual(manifest["starters"], {"apps/backend/": {"fake": "held"}})
+
+    def set_starter(self, *globs):
+        """What a later release of the pack does to `create.starter`; no globs leaves the key out."""
+        path = self.root / "stack-packs" / "fake" / "pack.yaml"
+        data = yaml.safe_load(path.read_text())
+        data["create"] = {"kind": "template", **({"starter": list(globs)} if globs else {})}
+        path.write_text(yaml.safe_dump(data, sort_keys=False))
+
+    def manifest(self):
+        return json.loads((self.repo / ".buildstrata/manifest.json").read_text())
+
+    def drop_record(self):
+        """A manifest written before the record existed."""
+        data = self.manifest()
+        del data["starters"]
+        (self.repo / ".buildstrata/manifest.json").write_text(json.dumps(data))
+
+    def test_a_held_starter_stays_held_when_a_later_pack_widens_it(self):
+        self.repo.mkdir()
+        (self.repo / "go.mod").write_text("module mine\n")
         self.run_gen()
-        self.assertTrue((part / "main.go").is_file())
+        self.assertEqual(self.manifest()["starters"], {"": {"fake": "held"}})
+        self.set_starter(*self.STARTER, ".gitignore")  # a file we did write beside their app is now app code
+        for gone in (None, "go.mod"):  # nor does removing their app file decide again
+            with self.subTest(gone=gone):
+                if gone:
+                    (self.repo / gone).unlink()
+                report = self.run_gen()["repos"][0]
+                for rel in ("go.mod", "main.go", "main_test.go", "src/main.rs"):
+                    self.assertEqual((self.repo / rel).exists(), rel == "go.mod" and not gone, rel)
+                self.assertIn("main.go", report["skipped"])
+                self.assertEqual(report["stale"], [])  # what we wrote before stays ours
+                self.assertIn(".gitignore", report["written"])
+                self.assertEqual(self.manifest()["starters"], {"": {"fake": "held"}})
+
+    def test_a_written_starter_stays_ours_when_a_later_pack_changes_it(self):
+        self.run_gen()
+        self.assertEqual(self.manifest()["starters"], {"": {"fake": "written"}})
+        (self.repo / "package.json").write_text("{}\n")
+        for globs in (("new.go",), (*self.STARTER, "new.go")):  # narrowed to a file we never wrote, then widened
+            with self.subTest(globs=globs):
+                self.set_starter(*globs)
+                (self.root / "stack-packs" / "fake" / "files" / "new.go.tmpl").write_text("package main\n")
+                (self.repo / "new.go").unlink(missing_ok=True)
+                report = self.run_gen()["repos"][0]
+                self.assertTrue((self.repo / "new.go").is_file())
+                self.assertNotIn("new.go", report["skipped"])
+                self.assertEqual(self.manifest()["starters"], {"": {"fake": "written"}})
+
+    def test_a_manifest_with_no_record_is_decided_as_before_and_gains_it(self):
+        for mine, record in ((None, "written"), ("go.mod", "held")):
+            with self.subTest(record):
+                shutil.rmtree(self.repo, ignore_errors=True)
+                self.repo.mkdir()
+                if mine:
+                    (self.repo / mine).write_text("module mine\n")
+                self.run_gen()
+                self.drop_record()
+                report = self.run_gen()["repos"][0]
+                self.assertEqual((self.repo / "main.go").is_file(), record == "written")
+                self.assertEqual("main.go" in report["skipped"], record == "held")
+                self.assertEqual(self.manifest()["starters"], {"": {"fake": record}})
+
+    def test_a_bad_record_is_a_problem_before_writing(self):
+        self.run_gen()
+        for bad in ([], {"": "held"}, {"": {"fake": "writen"}}):
+            with self.subTest(bad=bad):
+                data = self.manifest() | {"starters": bad}
+                (self.repo / ".buildstrata/manifest.json").write_text(json.dumps(data))
+                before = tree(self.ws)
+                with self.assertRaises(generate.GenerateError) as cm:
+                    self.run_gen()
+                self.assertIn("manifest.json", str(cm.exception))
+                self.assertEqual(tree(self.ws), before)
+
+    def test_template_pack_with_no_starter_is_held_back_whole(self):
+        self.set_starter()
+        self.repo.mkdir()
+        (self.repo / "go.mod").write_text("module mine\n")
+        report = self.run_gen()["repos"][0]
+        for rel in (*self.STARTER, *self.REST):
+            self.assertEqual((self.repo / rel).exists(), rel == "go.mod", rel)
+            self.assertIn(rel, report["skipped"])
+        self.assertTrue((self.repo / "README.md").is_file())
 
     def test_template_pack_keeps_edited_starter_file(self):
         self.run_gen()
@@ -2289,6 +2372,29 @@ class CliTest(unittest.TestCase):
         self.assertEqual(p.returncode, 1)
         self.assertIn("manifest.json", p.stderr)
         self.assertNotIn("Traceback", p.stderr)
+
+    def test_malformed_or_unreadable_manifest_exits_1_and_writes_nothing(self):
+        self.assertEqual(self.run_cli().returncode, 0)
+        manifest = self.ws / "slotwise-api/.buildstrata/manifest.json"
+
+        def refused():
+            p = self.run_cli()
+            self.assertEqual(p.returncode, 1)
+            self.assertEqual(p.stdout, "")
+            self.assertIn("manifest.json", p.stderr)
+            self.assertNotIn("Traceback", p.stderr)
+
+        for bad in (b"[]", b'{"files": []}', b"\xff\xfe"):
+            with self.subTest(bad=bad):
+                manifest.write_bytes(bad)
+                refused()
+                self.assertEqual(manifest.read_bytes(), bad)
+        with self.subTest("unreadable"):
+            if not hasattr(os, "geteuid") or os.geteuid() == 0:
+                self.skipTest("root reads any file")
+            manifest.chmod(0)
+            self.addCleanup(manifest.chmod, 0o644)
+            refused()
 
     def test_exits_1_with_problems_on_stderr(self):
         text = self.profile.read_text().replace("status: approved", "status: draft")

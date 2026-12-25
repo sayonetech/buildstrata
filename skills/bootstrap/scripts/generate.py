@@ -25,7 +25,9 @@ Template layout under `templates/`:
                            only `{{pack.parts}}`, the apps that have a pack.
                            A `create.kind: template` pack's starter (`create.starter`; every file when it is left out)
                            is skipped where the part has an app we did not write: an app file (APP_FILES), and none of
-                           the starter in the manifest. The pack's other files are written as usual.
+                           the starter in the manifest. The pack's other files are written as usual. That is decided at
+                           the first render and recorded in the manifest, `starters[<prefix>][<pack id>]` = "written" or
+                           "held"; a recorded part is never decided again.
     a file name ending in `.tmpl` loses the suffix; a template with text that renders empty is skipped;
     a template that is empty to begin with (a `.gitkeep`) is written as an empty file.
     Generated files get mode 0o755 when they start with `#!` and 0o644 otherwise, whatever the template's mode.
@@ -70,6 +72,7 @@ KINDS = ("backend", "web", "mobile", "infra")
 STACK_QUESTION = {"backend": "D2", "web": "C2"}  # the parts a stack pack can serve, and who names an apps repo's stack
 PROFILE_HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
 MANIFEST = ".buildstrata/manifest.json"
+WRITTEN, HELD = "written", "held"  # what the manifest records about a template pack's starter in one part
 # one of these means the app was made already, by hand or otherwise
 APP_FILES = (
     "pyproject.toml",
@@ -285,6 +288,16 @@ def written(repo_dir: Path, prefix: str) -> set[str]:
         return set()
 
 
+def recorded_starter(repo_dir: Path, prefix: str, pack: dict) -> str | None:
+    """WRITTEN or HELD as the manifest records it for this pack and part; None when there is no record to read
+    (preflight reports a bad one)."""
+    try:
+        record = json.loads((repo_dir / MANIFEST).read_text(encoding="utf-8"))["starters"][prefix][pack["id"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return record if record in (WRITTEN, HELD) else None
+
+
 def is_starter(pack: dict, rel: str) -> bool:
     """True when `rel`, a path in the part folder, is the pack's app code. A pack with no `create.starter` is all app code."""
     globs = pack["create"].get("starter")
@@ -293,7 +306,11 @@ def is_starter(pack: dict, rel: str) -> bool:
 
 def holds_back(repo_dir: Path, prefix: str, pack: dict) -> bool:
     """True when the template pack's starter must not be written into the part `prefix`: an app we did not write is
-    there. Once the manifest lists any of the starter's files for the part, it is ours and is never held back."""
+    there. The manifest's record decides when it has one, so a later change to `create.starter` changes nothing.
+    Without one (first render, or an older manifest): once the manifest lists any of the starter's files for the
+    part, it is ours and is never held back."""
+    if record := recorded_starter(repo_dir, prefix, pack):
+        return record == HELD
     ours = written(repo_dir, prefix)
     files = pack.folder / "files"
     if files.is_dir() and any(rel in ours and is_starter(pack, rel) for rel, _ in _tree(files, "")):
@@ -310,13 +327,15 @@ def plan_repo(
     agents: tuple[dict, list[str]] = ({}, []),
     packs: dict | None = None,
     repo_dir: Path | None = None,
+    starters: dict | None = None,
 ) -> tuple[dict, list[str]]:
     """{relpath: (content, mode)} for one repo and the relpaths skipped: rendered empty, or held back. Writes nothing.
 
     `skeletons` is False when the workspace brings its own ADRs: the ADR skeletons are then not rendered.
     `packs` is what load_packs returns; None means no stack packs.
     `repo_dir` is where the repo will be written. A template pack's part that `holds_back` names gets none of the
-    pack's starter."""
+    pack's starter, except files the manifest shows we already wrote. `starters`, when given, is filled with
+    {prefix: {pack id: WRITTEN or HELD}} for the template packs, for the manifest."""
     sources: dict[str, tuple] = {}  # relpath -> (template file, its name in errors, the pack values it sees)
     parts = parts_of(repo, profile)
     folders = [(templates / "common", "")] + [(templates / "kind" / k, prefix) for k, prefix in parts]
@@ -337,19 +356,26 @@ def plan_repo(
     # A pack's files are our layer too, so they share the collision check below: the same path from a pack and
     # from a template is a bug in one of the two, and neither may silently win.
     folders += [(p.folder / "files", prefix, p.folder, f"stack-packs/{p['id']}/", pack_values(p)) for p, prefix in served]
-    held_packs = {}  # files folder -> pack, for the template packs that must not write their starter
-    if repo_dir is not None:
-        held_packs = {
-            p.folder / "files": p for p, prefix in served if p["create"]["kind"] == "template" and holds_back(repo_dir, prefix, p)
-        }
+    held_packs = {}  # files folder -> (pack, files we already wrote), for the template packs that must not write their starter
+    for p, prefix in served if repo_dir is not None else []:
+        if p["create"]["kind"] != "template":
+            continue
+        hold = holds_back(repo_dir, prefix, p)
+        if hold:
+            held_packs[p.folder / "files"] = (p, written(repo_dir, prefix))
+        if starters is not None:
+            starters.setdefault(prefix, {})[p["id"]] = HELD if hold else WRITTEN
     held = []
     for base, prefix, top, label, values in folders:
         if not base.is_dir():
             continue
         for rel, f in _tree(base, prefix):
-            if base in held_packs and is_starter(held_packs[base], rel[len(prefix) :]):  # someone's app
-                held.append(rel)
-                continue
+            if base in held_packs:
+                pack, ours = held_packs[base]
+                name = rel[len(prefix) :]
+                if name not in ours and is_starter(pack, name):  # someone's app
+                    held.append(rel)
+                    continue
             if rel in sources:
                 raise GenerateError(f"{repo['name']}: two templates produce {rel}: {sources[rel][0]} and {f}")
             sources[rel] = (f, label + f.relative_to(top).as_posix(), values)
@@ -536,8 +562,14 @@ def preflight(out: Path, repo_dir: Path, rels: list[str]) -> list[str]:
         problems.append(f"{manifest}: is a symlink; refusing to write through it")
     elif manifest.is_file():
         try:
-            if not isinstance(json.loads(_read(manifest)).get("files"), dict):
+            data = json.loads(_read(manifest))
+            if not isinstance(data.get("files"), dict):
                 raise ValueError("no `files` mapping")
+            starters = data.get("starters", {})
+            if not isinstance(starters, dict) or not all(
+                isinstance(part, dict) and all(v in (WRITTEN, HELD) for v in part.values()) for part in starters.values()
+            ):
+                raise ValueError(f'`starters` must map each part to {{pack id: "{WRITTEN}" or "{HELD}"}}')
         except (ValueError, AttributeError) as e:
             problems.append(f"{manifest}: is not a valid manifest ({e}); fix or remove it, then re-run")
     return problems
@@ -552,7 +584,9 @@ def git_init(repo_dir: Path) -> None:
         raise GenerateError(f"git init failed in {repo_dir}: {e.stderr.strip()}") from e
 
 
-def write_repo(repo: dict, repo_dir: Path, files: dict, skipped: list[str], req_files: list, req_skipped: list) -> tuple[dict, list]:
+def write_repo(
+    repo: dict, repo_dir: Path, files: dict, skipped: list[str], req_files: list, req_skipped: list, starters: dict
+) -> tuple[dict, list]:
     existed = (repo_dir / ".git").exists()
     repo_dir.mkdir(parents=True, exist_ok=True)
     if not existed:
@@ -560,7 +594,11 @@ def write_repo(repo: dict, repo_dir: Path, files: dict, skipped: list[str], req_
 
     manifest_path = repo_dir / MANIFEST
     first_run = not manifest_path.exists()
-    old = json.loads(_read(manifest_path))["files"] if not first_run else {}
+    previous = json.loads(_read(manifest_path)) if not first_run else {}
+    old = previous.get("files", {})
+    records = previous.get("starters", {})
+    for prefix, part in starters.items():
+        records[prefix] = part | records.get(prefix, {})  # the first decision stands
     report = {
         "name": repo["name"],
         "path": repo["path"],
@@ -608,7 +646,8 @@ def write_repo(repo: dict, repo_dir: Path, files: dict, skipped: list[str], req_
                 _write(repo_dir / rel, src.read_bytes(), 0o644)
                 report["written"].append(rel)
 
-    _write(manifest_path, json.dumps({"files": manifest}, indent=2, sort_keys=True) + "\n", 0o644)
+    data = {"files": manifest} | ({"starters": records} if records else {})
+    _write(manifest_path, json.dumps(data, indent=2, sort_keys=True) + "\n", 0o644)
     return report, prose
 
 
@@ -652,18 +691,26 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
     # Render everything first, so a bad template stops the run before any repo is touched.
     agents = plan_agents(profile, templates.parent / "agents" / "catalog.yaml")
     packs = load_stack_packs(root)
-    plans = [
-        (
+    plans = []
+    for repo in profile["repos"]:
+        starters = {}
+        files, skipped = plan_repo(
             repo,
-            *plan_repo(repo, profile, templates, profile_text, skeletons=not adrs, agents=agents, packs=packs, repo_dir=out / repo["path"]),
+            profile,
+            templates,
+            profile_text,
+            skeletons=not adrs,
+            agents=agents,
+            packs=packs,
+            repo_dir=out / repo["path"],
+            starters=starters,
         )
-        for repo in profile["repos"]
-    ]
+        plans.append((repo, files, skipped, starters))
 
     req_files, req_skipped = requirement_files(requirements)
     req_files, req_skipped = req_files + adrs, req_skipped + adr_skipped  # the workspace ADRs are copied once, like requirements
     problems = []
-    for repo, files, _ in plans:
+    for repo, files, *_ in plans:
         problems += preflight(out, out / repo["path"], sorted(files) + [r for r, _ in req_files])
     gi = out / ".gitignore"
     if gi.is_symlink():
@@ -679,8 +726,8 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     update_gitignore(out, profile["repos"])
     report = {"repos": [], "prose": []}
-    for repo, files, skipped in plans:
-        repo_report, prose = write_repo(repo, out / repo["path"], files, skipped, req_files, req_skipped)
+    for repo, files, skipped, starters in plans:
+        repo_report, prose = write_repo(repo, out / repo["path"], files, skipped, req_files, req_skipped, starters)
         report["repos"].append(repo_report)
         report["prose"] += prose
     return report

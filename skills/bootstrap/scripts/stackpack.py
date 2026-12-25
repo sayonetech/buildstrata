@@ -11,7 +11,8 @@ and `commands`, the exact commands `run` would start.
 A part with no marker whose folder already has a `pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`,
 `build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml` is `app-exists`: it is never run. A `template` pack has
 nothing to run (generate.py writes its starter), so it is `app-exists` only when generate.py holds that starter back:
-there is an app file, and the manifest lists none of the starter's files for the part.
+there is an app file, and the manifest lists none of the starter's files for the part. Once the manifest records that
+decision, `plan` follows the record.
 
 `run` runs the generator of every `ready` part of one repo in a fresh temp folder (with `create.cwd: project`, in an
 empty folder named after the project inside it), then copies that project folder into the

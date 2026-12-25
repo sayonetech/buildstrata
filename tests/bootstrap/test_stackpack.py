@@ -137,12 +137,14 @@ class StackPackTest(unittest.TestCase):
 
     def test_existing_go_mod_or_cargo_toml_is_app_exists(self):
         self.edit_pack(lambda p: p.update(create={"kind": "template"}))
-        repo = self.generate()
+        repo = self.ws / "slotwise-api"
         for name in ("go.mod", "Cargo.toml"):
             with self.subTest(name):
-                (repo / name).write_text("mine\n")
+                shutil.rmtree(repo, ignore_errors=True)
+                repo.mkdir()
+                (repo / name).write_text("mine\n")  # there before the first render, which records the decision
+                self.generate()
                 self.assertEqual(self.plan()["slotwise-api", ""]["status"], "app-exists")
-                (repo / name).unlink()
 
     def test_template_starter_written_by_generate_is_not_an_existing_app(self):
         self.edit_pack(lambda p: p.update(create={"kind": "template"}))
@@ -168,6 +170,8 @@ class StackPackTest(unittest.TestCase):
         (repo / "go.mod").write_text("mine\n")
         self.generate()
         self.assertTrue((repo / ".gitignore").is_file())
+        self.assertEqual(self.plan()["slotwise-api", ""]["status"], "app-exists")
+        (repo / "go.mod").unlink()  # plan reads the record, as generate.py does
         self.assertEqual(self.plan()["slotwise-api", ""]["status"], "app-exists")
 
     def test_run_needs_yes(self):
