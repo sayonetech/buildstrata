@@ -40,7 +40,7 @@ It runs no generator and changes nothing, and prints `{"repos": [...]}`: one ent
 
 A repo is offered when a part is `ready` and none is `toolchain-missing` (`run` refuses the whole repo otherwise). No such repo: go on without asking.
 
-In your reply, say that the generators run with their environment variables, tokens included, and show the `commands` of the `ready` parts of each offered repo (not of `done` or other parts), exactly as printed, one per line under the repo's name (and `prefix`). Then ask with AskUserQuestion, on a screen of its own, marking neither option:
+In your reply, say that the generators run with the person's environment variables, tokens included, and show the `commands` of the `ready` parts of each offered repo (not of `done` or other parts), exactly as printed, one per line under the repo's name (and `prefix`). Then ask with AskUserQuestion, on a screen of its own, marking neither option:
 
 | Question (exact) | Options (exact) |
 |---|---|
