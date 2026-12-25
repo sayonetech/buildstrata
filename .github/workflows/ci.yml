@@ -43,7 +43,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      # Version and integrity hashes are in .github/ci-tools/package-lock.json; Dependabot bumps them.
       - name: Install Claude Code
-        run: npm install --global @anthropic-ai/claude-code
+        run: npm ci --prefix .github/ci-tools --no-audit --no-fund
       - name: Validate plugin and marketplace
-        run: claude plugin validate .
+        run: .github/ci-tools/node_modules/.bin/claude plugin validate .
