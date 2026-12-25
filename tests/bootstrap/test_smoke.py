@@ -1,5 +1,6 @@
 """Which steps smoke.py runs for each pack. Offline: nothing is executed."""
 
+import socket
 import sys
 import tempfile
 import unittest
@@ -64,3 +65,20 @@ class SmokeStepsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PortFreeTest(unittest.TestCase):
+    def test_a_port_held_by_a_local_server_is_busy(self):
+        with socket.socket() as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen()
+            self.assertFalse(smoke.port_free(server.getsockname()[1]))
+
+    def test_a_port_bound_but_not_listening_is_busy(self):
+        with socket.socket() as held:
+            held.bind(("127.0.0.1", 0))
+            self.assertFalse(smoke.port_free(held.getsockname()[1]))
+
+    def test_a_closed_port_is_free(self):
+        port = smoke.free_port()
+        self.assertTrue(smoke.port_free(port))
