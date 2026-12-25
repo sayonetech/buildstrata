@@ -14,6 +14,10 @@ Run `make setup` once after cloning. It installs this repo's tools{{#if I9 = Lef
 ## Start the app
 
 `make setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}. `make test` runs the first test.
+{{#if pack.toolchain = go}}
+
+Install golangci-lint too: `make lint` needs it, and `make setup` stops at its end until it is there. `docs/stack-conventions.md` has the command.
+{{/if}}
 {{#if pack.id = rails}}
 
 The tests need PostgreSQL. `docs/stack-conventions.md` says how to point `DATABASE_URL` at a database.

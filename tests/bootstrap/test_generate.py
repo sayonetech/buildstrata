@@ -1904,6 +1904,68 @@ class ShippedPacksTest(unittest.TestCase):
         deny = json.loads(self.plan(self.packs()["rust"], J1=J1_OPTIONS[2])[SETTINGS])["sandbox"]["filesystem"]["denyWrite"]
         self.assertIn("./.cargo/config.toml", deny)
 
+    def test_golangci_lint_version_is_the_same_everywhere(self):
+        found = {}
+        for rel in (
+            "templates/common/.github/workflows/ci.yml.tmpl",
+            "stack-packs/go/files/docs/stack-conventions.md.tmpl",
+            ".github/workflows/stack-packs.yml",
+            "templates/common/Makefile.tmpl",
+            "templates/common/.claude/hooks/lint.sh.tmpl",
+        ):
+            text = (ROOT / rel).read_text()
+            pins = re.findall(r"install\.sh \| sh -s -- .*?(v\d+\.\d+\.\d+)", text)
+            pins += re.findall(r"golangci-lint-action@[^\n]*\n(?:[^\n]*\n){0,3}?\s+version: (v\d+\.\d+\.\d+)", text)
+            found[rel] = set(pins)
+        self.assertEqual(found, {rel: {"v2.16.0"} for rel in found})
+
+    def _run_generated(self, argv, **stubs):
+        """Run `argv` in the generated repo with only the basic tools and `stubs` on PATH."""
+        tools = self.ws / "tools"
+        shutil.rmtree(tools, ignore_errors=True)
+        tools.mkdir()
+        for name in ("bash", "sh", "dirname", "cat"):
+            (tools / name).symlink_to(shutil.which(name))
+        (tools / "python3").symlink_to(sys.executable)
+        for name, body in stubs.items():
+            tool = tools / name.replace("_", "-")
+            tool.write_text(f"#!/bin/sh\n{body}\n")
+            tool.chmod(0o755)
+        env = {"PATH": str(tools), "CLAUDE_PROJECT_DIR": str(argv[1])}
+        return subprocess.run(argv[0], cwd=argv[1], env=env, input="{}", capture_output=True, text=True, timeout=60)
+
+    def _write_go_repo(self):
+        repo = self.ws / "gorepo"
+        for rel, content in self.plan(self.packs()["go"]).items():
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(content)
+        return repo
+
+    @unittest.skipUnless(shutil.which("make"), "make is not installed")
+    def test_go_setup_stops_with_the_install_line_when_golangci_lint_is_missing(self):
+        repo = self._write_go_repo()
+        argv = ([shutil.which("make"), "setup"], repo)
+        done = self._run_generated(argv, go="exit 0", claude="exit 1", lefthook="exit 0")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0', done.stdout)
+        done = self._run_generated(argv, go="exit 0", claude="exit 1", lefthook="exit 0", golangci_lint="exit 0")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertNotIn("install.sh", done.stdout)
+
+    def test_go_lint_hook_says_how_to_install_a_missing_golangci_lint(self):
+        repo = self._write_go_repo()
+        argv = ([shutil.which("bash"), str(repo / ".claude/hooks/lint.sh")], repo)
+        done = self._run_generated(argv)
+        self.assertEqual(done.returncode, 2, done.stderr)  # like any failing lint command
+        self.assertIn('curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0', done.stderr)
+        self.assertNotIn("command not found", done.stderr)
+        done = self._run_generated(argv, golangci_lint="echo real lint output; exit 1")
+        self.assertEqual(done.returncode, 2)
+        self.assertEqual(done.stderr, "real lint output\n")
+        commands = repo / ".claude/hooks/commands.sh"
+        commands.write_text(commands.read_text().replace('LINT_CMD="golangci-lint run"', 'LINT_CMD="true"'))
+        self.assertEqual(self._run_generated(argv).returncode, 0)  # the team chose another linter
+
     def test_ruby_and_java_setup_use_the_pack_floor(self):
         cases = (
             ("rails", "ruby/setup-ruby@", {"ruby-version": "3.3", "bundler-cache": True}),
