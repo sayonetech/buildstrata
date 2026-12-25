@@ -1720,6 +1720,11 @@ class ShippedPacksTest(unittest.TestCase):
         self.assertLessEqual({"Edit(./**/.prettierrc*)", "Edit(./**/prettier.config.*)"}, set(settings["permissions"]["ask"]))
         self.assertEqual(pack["commands"]["format"][-3:], ["--config", ".prettierrc", "--no-editorconfig"])
 
+    def test_only_nestjs_formats_with_a_node_tool(self):
+        # The nested Prettier guards are written for nestjs only: a node pack that gains a formatter needs them too.
+        node_formatters = {n for n, p in self.packs().items() if p["commands"].get("format", [""])[0] in ("pnpm", "npx", "npm")}
+        self.assertEqual(node_formatters, {"nestjs"})
+
     def test_auto_mode_sandbox_spells_out_every_nested_go_guard(self):
         deny = json.loads(self.plan(self.packs()["go"], J1=J1_OPTIONS[2])[SETTINGS])["sandbox"]["filesystem"]["denyWrite"]
         for config in ("go.mod", ".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"):

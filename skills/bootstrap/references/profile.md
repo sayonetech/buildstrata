@@ -72,7 +72,7 @@ Apply each `b11_fitting` line in `../../defaults/house-defaults.yaml` as written
 | The line says | Write |
 |---|---|
 | An id whose `ask_if` is false (for example H4 when H3 = "No") | nothing |
-| A value it states (H1b, H3, H6) | that value |
+| A value it states (H1b with C6 = SSR, H3 with no UI, H6 unless B4 is REST) | that value, only when its condition holds |
 | "Drop" an item of a list (N2) | the list without that item |
 | I3's detail "in other" | the default value, with the stack's linter and formatter in `other` |
 | I4 | nothing: it is asked (`no_default`); the line only gives the suggestion to show |

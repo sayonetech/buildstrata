@@ -63,10 +63,6 @@ class SmokeStepsTest(unittest.TestCase):
         self.assertLess(smoke.STEP_TIMEOUT, 30 * 60)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PortFreeTest(unittest.TestCase):
     def test_a_port_held_by_a_local_server_is_busy(self):
         with socket.socket() as server:
@@ -82,3 +78,7 @@ class PortFreeTest(unittest.TestCase):
     def test_a_closed_port_is_free(self):
         port = smoke.free_port()
         self.assertTrue(smoke.port_free(port))
+
+
+if __name__ == "__main__":
+    unittest.main()
