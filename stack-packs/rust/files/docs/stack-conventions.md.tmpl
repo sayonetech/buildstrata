@@ -14,7 +14,7 @@ Run them in this folder.
 - `{{pack.typecheck}}`: check without building.
 - `{{pack.build}}`: release build.
 
-These commands need `Cargo.toml` and a committed `Cargo.lock` (they pass `--locked`), plus the `clippy` and `rustfmt` components.
+These commands need `Cargo.toml` and a committed `Cargo.lock` (they pass `--locked`), plus the `clippy` and `rustfmt` components. No `Cargo.lock` yet: run `cargo generate-lockfile` and commit it.
 
 This page describes the starter. If your app was here before Buildstrata, it kept its own code and got no starter, `Cargo.toml`, `Cargo.lock` or `rust-toolchain.toml`: check the commands and the sections below against your app, and the Dockerfile too if Buildstrata added one.
 

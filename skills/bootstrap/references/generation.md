@@ -39,6 +39,11 @@ It runs no generator and changes nothing, and prints `{"repos": [...]}`: one ent
 | `template` | The starter is written by generate.py; nothing to run |
 | `no-pack`, `none` | Nothing to run; that app is created by hand |
 
+When a `template` pack held its starter back, tell the person:
+
+- A Dockerfile Buildstrata wrote there assumes the starter: a binary named `app` that answers `app healthcheck`, and for Rust a committed `Cargo.lock`. It may need editing for their app.
+- Rust with no `Cargo.lock`: the commands pass `--locked` and fail. Run `cargo generate-lockfile` there and commit the file.
+
 A repo is offered when a part is `ready` and none is `toolchain-missing` (`run` refuses the whole repo otherwise). No such repo: go on without asking.
 
 In your reply, say that the generators run with the person's environment variables, tokens included, and show the `commands` of the `ready` parts of each offered repo (not of `done` or other parts), exactly as printed, one per line under the repo's name (and `prefix`). Then ask with AskUserQuestion, on a screen of its own, marking neither option:
