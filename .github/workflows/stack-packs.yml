@@ -1,8 +1,8 @@
 name: Stack packs
 
 # Smoke test per stack pack: generate, install, run the first test, call the health route,
-# and build the Docker image (tests/stackpacks/smoke.py). It runs the pinned generators from the network, so it is not part of
-# every pull request: see docs/maintainers/ci.md.
+# and build the Docker image (tests/stackpacks/smoke.py). It runs pinned generators and dependencies from the network,
+# so it is not part of every pull request: see docs/maintainers/ci.md.
 on:
   schedule:
     - cron: "17 5 * * 1"
@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pack: [fastapi, nestjs, nextjs, django, rails, spring-boot, react-vite]
+        pack: [fastapi, nestjs, nextjs, django, rails, spring-boot, react-vite, go, rust]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,6 +48,19 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.pack == 'go'
+        with:
+          go-version: "1.27.5"
+          cache: false # the repository root has no go.mod for the cache to key on
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        if: matrix.pack == 'go'
+        with:
+          version: v2.16.0
+          install-only: true
+      - name: Install the Rust toolchain
+        if: matrix.pack == 'rust'
+        run: rustup toolchain install 1.100.1 --profile minimal -c clippy,rustfmt
       - name: Smoke test
         env:
           PACK: ${{ matrix.pack }}

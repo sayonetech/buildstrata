@@ -5,10 +5,12 @@
     uv run --no-project --with pyyaml python3 tests/stackpacks/smoke.py <pack-id> [--docker-build]
 
 --docker-build also builds the image of the generated Dockerfile, right after generation, as a fresh checkout would
-(the CI workflow passes it; it needs Docker). The rails pack needs Docker with or without it, for its Postgres
-container.
+(the CI workflow passes it; it needs Docker). For a template pack it then runs the image, waits for its HEALTHCHECK
+to report healthy and checks that `docker stop` ends it within 10 seconds. The rails pack needs Docker with or
+without the flag, for its Postgres container.
 
-It needs the network and the pack's toolchain, and runs the pack's generator (third-party code), so tests/run.sh
+It needs the network and the pack's toolchain, and runs the pack's generator (third-party code; a template pack has
+none, generate.py writes its starter), so tests/run.sh
 does not run it: .github/workflows/stack-packs.yml does. Everything happens in a temp folder that is removed at the
 end. Exits 1 at the first step that fails, naming it.
 """
@@ -43,6 +45,8 @@ HEALTH_TIMEOUT = 60
 GRACE = 5
 POSTGRES_IMAGE = "postgres:18-alpine"  # the image of the generated CI's Postgres service
 DB_TIMEOUT = 60
+HEALTHY_TIMEOUT = 90  # Docker runs the first HEALTHCHECK one interval (30 s by default) after the start
+DOCKER_STOP_LIMIT = 10
 
 
 class Failed(Exception):
@@ -242,6 +246,43 @@ def database(pack: dict, work: Path, env: dict):
         subprocess.run(["docker", "stop", name], env=env, capture_output=True, timeout=DB_TIMEOUT, check=False)
 
 
+def check_image(pack: dict, image: str, work: Path, env: dict) -> None:
+    """Run the built image, wait for its HEALTHCHECK to pass, then time `docker stop`."""
+    name = f"smoke-{pack['id']}-{os.getpid()}"
+
+    def docker(*args: str) -> str:
+        argv = ["docker", *args]
+        try:
+            done = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=DB_TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise Failed(f"`{shlex.join(argv)}` did not run: {e}") from e
+        if done.returncode != 0:
+            raise Failed(f"`{shlex.join(argv)}` exited with code {done.returncode}: {done.stderr.strip()}")
+        return done.stdout.strip()
+
+    try:
+        run("docker-run", ["docker", "run", "-d", "--name", name, image], work, env)
+        began = time.monotonic()
+        while True:
+            running, health = docker("inspect", "-f", "{{.State.Running}} {{.State.Health.Status}}", name).split()
+            if health == "healthy":
+                break
+            if running != "true" or health == "unhealthy" or time.monotonic() - began > HEALTHY_TIMEOUT:
+                subprocess.run(["docker", "logs", name], env=env, stdout=sys.stderr, timeout=DB_TIMEOUT, check=False)
+                raise Failed(f"the container did not turn healthy (running: {running}, health: {health})")
+            time.sleep(1)
+        say(f"step docker-healthy: healthy after {time.monotonic() - began:.0f}s")
+        began = time.monotonic()
+        docker("stop", "-t", str(DOCKER_STOP_LIMIT), name)  # explicit: the daemon's default can be shorter
+        took = time.monotonic() - began
+        code = docker("inspect", "-f", "{{.State.ExitCode}}", name)
+        if took > DOCKER_STOP_LIMIT:
+            raise Failed(f"docker stop took {took:.1f}s (exit code {code}): the app did not end on SIGTERM")
+        say(f"step docker-stop: ok ({took:.1f}s, exit code {code})")
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], env=env, capture_output=True, timeout=DB_TIMEOUT, check=False)
+
+
 def smoke(pack: dict, work: Path, docker_build: bool = False) -> None:
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}  # the app gets its own .venv
     profile = profile_for(pack)
@@ -252,13 +293,18 @@ def smoke(pack: dict, work: Path, docker_build: bool = False) -> None:
     repo = work / name
 
     run("generate", [sys.executable, str(SCRIPTS / "generate.py"), *args], work, env)
-    run("create", [sys.executable, str(SCRIPTS / "stackpack.py"), "run", *args, "--repo", name, "--yes"], work, env)
-    if not (repo / ".buildstrata" / "stack.json").is_file():
-        raise Failed("stackpack.py wrote no .buildstrata/stack.json, so no generator ran")
+    template = pack["create"]["kind"] == "template"  # generate.py wrote the starter: there is no generator to run
+    if not template:
+        run("create", [sys.executable, str(SCRIPTS / "stackpack.py"), "run", *args, "--repo", name, "--yes"], work, env)
+        if not (repo / ".buildstrata" / "stack.json").is_file():
+            raise Failed("stackpack.py wrote no .buildstrata/stack.json, so no generator ran")
     if docker_build and (pack.folder / "files" / "Dockerfile.tmpl").is_file():
         if not (repo / "Dockerfile").is_file():
             raise Failed("the pack ships a Dockerfile but the repo has none")
-        run("docker-build", ["docker", "build", "."], repo, env)
+        image_id = work / "image-id"
+        run("docker-build", ["docker", "build", "--iidfile", str(image_id), "."], repo, env)
+        if template:
+            check_image(pack, image_id.read_text(encoding="utf-8").strip(), work, env)
     for step in ("install", "test"):
         if not command(pack, step):
             raise Failed(f"the pack sets no {step} command")

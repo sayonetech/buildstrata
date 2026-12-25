@@ -1018,6 +1018,217 @@ class PackFilesTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
+class TemplatePackTest(unittest.TestCase):
+    """A `create.kind: template` pack in a temporary plugin root: its starter is rendered like any other file."""
+
+    STARTER = ("go.mod", "main.go", "main_test.go", ".golangci.yml", "Cargo.toml", "src/main.rs")
+    REST = (".gitignore", ".dockerignore", "Dockerfile", "docs/stack-conventions.md")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name).resolve()
+        self.ws, self.root = base / "ws", base / "plugin"
+        self.ws.mkdir()
+        for name in ("data", "defaults"):
+            shutil.copytree(ROOT / name, self.root / name)
+        pack = self.root / "stack-packs" / "fake"
+        (pack / "files").mkdir(parents=True)
+        data = yaml.safe_load((FIXTURES / "packs" / "fake" / "pack.yaml").read_text())
+        data["create"] = {"kind": "template", "starter": list(self.STARTER)}
+        (pack / "pack.yaml").write_text(yaml.safe_dump(data, sort_keys=False))
+        for sub in ("docs", "src"):
+            (pack / "files" / sub).mkdir()
+        for rel in (*self.STARTER, *self.REST):
+            (pack / "files" / f"{rel}.tmpl").write_text("module app\n" if rel == "go.mod" else "package main\n")
+        self.profile = self.ws / "project-profile.yaml"
+        data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
+        data["answers"]["D2"]["value"] = data["repos"][0]["stack"] = "Django"
+        self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+        self.repo = self.ws / "slotwise-api"
+
+    def run_gen(self):
+        return generate.generate(self.profile, self.ws, self.root, MINI)
+
+    def test_template_pack_keeps_existing_app_file(self):
+        mine = b"module example.com/mine\r\n"
+        for name in ("go.mod", "Cargo.toml"):
+            with self.subTest(name):
+                shutil.rmtree(self.repo, ignore_errors=True)
+                self.repo.mkdir()
+                (self.repo / name).write_bytes(mine)
+                for _ in range(2):  # a re-run holds the starter back too
+                    report = self.run_gen()["repos"][0]
+                    self.assertEqual((self.repo / name).read_bytes(), mine)
+                    for rel in ("main.go", "go.mod", name):
+                        self.assertEqual((self.repo / rel).exists(), rel == name, rel)
+                        self.assertFalse((self.repo / f"{rel}.buildstrata-new").exists(), rel)
+                    self.assertLessEqual({"go.mod", "main.go"}, set(report["skipped"]))
+                    self.assertTrue((self.repo / "README.md").is_file())  # only the pack's files are held back
+
+    def test_template_pack_holds_back_only_the_starter_of_an_existing_app(self):
+        self.repo.mkdir()
+        (self.repo / "go.mod").write_text("module mine\n")
+        (self.repo / ".gitignore").write_text("mine\n")
+        for _ in range(2):  # the files we did write must not turn the starter into ours
+            report = self.run_gen()["repos"][0]
+            for rel in self.REST:
+                self.assertTrue((self.repo / rel).is_file(), rel)
+                self.assertNotIn(rel, report["skipped"])
+            for rel in ("main.go", "main_test.go", ".golangci.yml", "src/main.rs"):
+                self.assertFalse((self.repo / rel).exists(), rel)
+                self.assertIn(rel, report["skipped"])
+            self.assertEqual((self.repo / ".gitignore").read_text(), "mine\n")
+            self.assertEqual((self.repo / ".gitignore.buildstrata-new").read_text(), "package main\n")
+
+    def test_shipped_go_and_rust_packs_hold_back_only_their_starter(self):
+        cases = {
+            "Gin / Echo / chi": ("go.mod", ("main.go", "main_test.go", ".golangci.yml")),
+            "Axum": ("Cargo.toml", ("Cargo.lock", "rust-toolchain.toml", "src/main.rs")),
+        }
+        for stack, (mine, starter) in cases.items():
+            with self.subTest(stack):
+                data = yaml.safe_load(self.profile.read_text())
+                data["answers"]["D2"]["value"] = data["repos"][0]["stack"] = stack
+                self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+                shutil.rmtree(self.repo, ignore_errors=True)
+                self.repo.mkdir()
+                (self.repo / mine).write_text("mine\n")
+                report = generate.generate(self.profile, self.ws, ROOT, MINI)["repos"][0]
+                for rel in (".gitignore", ".dockerignore", "Dockerfile", "docs/stack-conventions.md"):
+                    self.assertTrue((self.repo / rel).is_file(), rel)
+                for rel in starter:
+                    self.assertFalse((self.repo / rel).exists(), rel)
+                self.assertLessEqual({mine, *starter}, set(report["skipped"]))
+
+    def test_template_pack_fresh_starter_is_rendered_again_on_a_rerun(self):
+        self.run_gen()
+        (self.repo / "main.go").unlink()
+        report = self.run_gen()["repos"][0]
+        self.assertTrue((self.repo / "main.go").is_file())
+        self.assertNotIn("main.go", report["skipped"])
+
+    def test_template_pack_starter_we_wrote_is_never_held_back_or_stale(self):
+        self.run_gen()
+        before = {rel: (self.repo / rel).read_bytes() for rel in ("go.mod", "main.go")}
+        (self.repo / "package.json").write_text("{}\n")
+        for gone in (None, "go.mod"):  # without our go.mod the second app file is the only one, and it changes nothing
+            with self.subTest(gone=gone):
+                if gone:
+                    (self.repo / gone).unlink()
+                report = self.run_gen()["repos"][0]
+                self.assertEqual(report["stale"], [])
+                self.assertFalse({"go.mod", "main.go"} & set(report["skipped"]))
+                self.assertEqual({rel: (self.repo / rel).read_bytes() for rel in before}, before)
+
+    def test_template_pack_holds_back_only_the_part_that_has_an_app(self):
+        data = yaml.safe_load(self.profile.read_text())
+        data["repos"] = [{"name": "app", "kind": "apps", "stack": "Django + Next.js (React)", "path": "app"}]
+        self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+        part = self.ws / "app" / "apps" / "backend"
+        part.mkdir(parents=True)
+        (part / "go.mod").write_text("module mine\n")
+        (self.ws / "app" / "go.mod").write_text("module root\n")  # not in the part folder
+        report = self.run_gen()["repos"][0]
+        self.assertFalse((part / "main.go").exists())
+        self.assertIn("apps/backend/main.go", report["skipped"])
+        manifest = json.loads((self.ws / "app" / ".buildstrata/manifest.json").read_text())
+        self.assertEqual(manifest["starters"], {"apps/backend/": {"fake": "held"}})
+
+    def set_starter(self, *globs):
+        """What a later release of the pack does to `create.starter`; no globs leaves the key out."""
+        path = self.root / "stack-packs" / "fake" / "pack.yaml"
+        data = yaml.safe_load(path.read_text())
+        data["create"] = {"kind": "template", **({"starter": list(globs)} if globs else {})}
+        path.write_text(yaml.safe_dump(data, sort_keys=False))
+
+    def manifest(self):
+        return json.loads((self.repo / ".buildstrata/manifest.json").read_text())
+
+    def drop_record(self):
+        """A manifest written before the record existed."""
+        data = self.manifest()
+        del data["starters"]
+        (self.repo / ".buildstrata/manifest.json").write_text(json.dumps(data))
+
+    def test_a_held_starter_stays_held_when_a_later_pack_widens_it(self):
+        self.repo.mkdir()
+        (self.repo / "go.mod").write_text("module mine\n")
+        self.run_gen()
+        self.assertEqual(self.manifest()["starters"], {"": {"fake": "held"}})
+        self.set_starter(*self.STARTER, ".gitignore")  # a file we did write beside their app is now app code
+        for gone in (None, "go.mod"):  # nor does removing their app file decide again
+            with self.subTest(gone=gone):
+                if gone:
+                    (self.repo / gone).unlink()
+                report = self.run_gen()["repos"][0]
+                for rel in ("go.mod", "main.go", "main_test.go", "src/main.rs"):
+                    self.assertEqual((self.repo / rel).exists(), rel == "go.mod" and not gone, rel)
+                self.assertIn("main.go", report["skipped"])
+                self.assertEqual(report["stale"], [])  # what we wrote before stays ours
+                self.assertIn(".gitignore", report["written"])
+                self.assertEqual(self.manifest()["starters"], {"": {"fake": "held"}})
+
+    def test_a_written_starter_stays_ours_when_a_later_pack_changes_it(self):
+        self.run_gen()
+        self.assertEqual(self.manifest()["starters"], {"": {"fake": "written"}})
+        (self.repo / "package.json").write_text("{}\n")
+        for globs in (("new.go",), (*self.STARTER, "new.go")):  # narrowed to a file we never wrote, then widened
+            with self.subTest(globs=globs):
+                self.set_starter(*globs)
+                (self.root / "stack-packs" / "fake" / "files" / "new.go.tmpl").write_text("package main\n")
+                (self.repo / "new.go").unlink(missing_ok=True)
+                report = self.run_gen()["repos"][0]
+                self.assertTrue((self.repo / "new.go").is_file())
+                self.assertNotIn("new.go", report["skipped"])
+                self.assertEqual(self.manifest()["starters"], {"": {"fake": "written"}})
+
+    def test_a_manifest_with_no_record_is_decided_as_before_and_gains_it(self):
+        for mine, record in ((None, "written"), ("go.mod", "held")):
+            with self.subTest(record):
+                shutil.rmtree(self.repo, ignore_errors=True)
+                self.repo.mkdir()
+                if mine:
+                    (self.repo / mine).write_text("module mine\n")
+                self.run_gen()
+                self.drop_record()
+                report = self.run_gen()["repos"][0]
+                self.assertEqual((self.repo / "main.go").is_file(), record == "written")
+                self.assertEqual("main.go" in report["skipped"], record == "held")
+                self.assertEqual(self.manifest()["starters"], {"": {"fake": record}})
+
+    def test_a_bad_record_is_a_problem_before_writing(self):
+        self.run_gen()
+        for bad in ([], {"": "held"}, {"": {"fake": "writen"}}):
+            with self.subTest(bad=bad):
+                data = self.manifest() | {"starters": bad}
+                (self.repo / ".buildstrata/manifest.json").write_text(json.dumps(data))
+                before = tree(self.ws)
+                with self.assertRaises(generate.GenerateError) as cm:
+                    self.run_gen()
+                self.assertIn("manifest.json", str(cm.exception))
+                self.assertEqual(tree(self.ws), before)
+
+    def test_template_pack_with_no_starter_is_held_back_whole(self):
+        self.set_starter()
+        self.repo.mkdir()
+        (self.repo / "go.mod").write_text("module mine\n")
+        report = self.run_gen()["repos"][0]
+        for rel in (*self.STARTER, *self.REST):
+            self.assertEqual((self.repo / rel).exists(), rel == "go.mod", rel)
+            self.assertIn(rel, report["skipped"])
+        self.assertTrue((self.repo / "README.md").is_file())
+
+    def test_template_pack_keeps_edited_starter_file(self):
+        self.run_gen()
+        mine = "package main\n\n// mine\n"
+        (self.repo / "main.go").write_text(mine)
+        self.run_gen()
+        self.assertEqual((self.repo / "main.go").read_text(), mine)
+        self.assertEqual((self.repo / "main.go.buildstrata-new").read_text(), "package main\n")
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
 class GeneratePacksTest(unittest.TestCase):
     setUp = RealTemplatesTest.setUp
     run_gen = RealTemplatesTest.run_gen
@@ -1028,6 +1239,38 @@ class GeneratePacksTest(unittest.TestCase):
         root, options = load.call_args.args
         self.assertEqual(root, ROOT / "stack-packs")
         self.assertLessEqual({"FastAPI", "Next.js (React)"}, options)
+
+    edit = RealTemplatesTest.edit
+
+    def test_batch_3_pack_files_render(self):
+        starters = {
+            "Gin / Echo / chi": ("go.mod", "main.go", "main_test.go", ".golangci.yml"),
+            "Axum": ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "src/main.rs"),
+        }
+        repo = self.ws / "slotwise-api"
+        for stack, starter in starters.items():
+            with self.subTest(stack):
+
+                def one_repo(d, stack=stack):
+                    d["repos"] = d["repos"][:1]
+                    d["repos"][0]["stack"] = d["answers"]["D2"]["value"] = stack
+
+                shutil.rmtree(repo, ignore_errors=True)
+                self.edit(one_repo)
+                self.run_gen()
+                text = {}
+                for rel in starter + ("Dockerfile", ".dockerignore", ".gitignore", "docs/stack-conventions.md"):
+                    self.assertTrue((repo / rel).is_file(), rel)
+                    text[rel] = (repo / rel).read_text()
+                    self.assertNotIn("{{", text[rel], rel)
+                self.assertIn("**/*.pem\n**/*.key\n", text[".dockerignore"])
+                if stack == "Axum":
+                    self.assertIn('channel = "1.100.1"', text["rust-toolchain.toml"])
+                    self.assertIn("FROM rust:1.100.1-slim", text["Dockerfile"])
+                else:
+                    doc = text["docs/stack-conventions.md"]
+                    for word in ("Gin", "Echo", "chi", "recorded as an ADR", ".golangci.yml"):
+                        self.assertRegex(doc, rf"(?<!\w){re.escape(word)}(?!\w)")
 
     def test_a_bad_pack_is_a_generate_error_before_any_write(self):
         with mock.patch.object(generate, "load_packs", side_effect=packs.PackError(["x/pack.yaml: broken"])):
@@ -1339,6 +1582,8 @@ HEALTH_FILES = {  # pack -> the generated files that must name its health path
     "rails": ("test/integration/health_test.rb",),
     "spring-boot": (),  # the actuator serves it; the Dockerfile and README checks cover the path
     "react-vite": (),  # the page itself
+    "go": ("main.go", "main_test.go"),
+    "rust": ("src/main.rs",),
 }
 WEB_PACKS = ("nextjs", "react-vite")
 
@@ -1425,6 +1670,11 @@ class ShippedPacksTest(unittest.TestCase):
             "spring-boot": ["pom.xml", "mvnw", "mvnw.cmd", ".mvn/**"],
         }
         own["django"] = own["fastapi"]
+        own["go"] = ["go.mod", "go.work", ".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"]
+        own["go"] += ["**/go.mod", "**/.golangci.*"]  # go and golangci-lint read the nearest one
+        rust = ["Cargo.toml", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml"]
+        rust += [".cargo/config.toml", ".cargo/config", ".cargo/**", "rust-toolchain.toml", "rust-toolchain"]
+        own["rust"] = rust + ["build.rs", "**/build.rs", "**/Cargo.toml"]  # cargo runs build scripts when the hooks lint and test
         for name, pack in self.packs().items():
             for option in J1_OPTIONS:
                 with self.subTest(pack=name, J1=option):
@@ -1457,6 +1707,12 @@ class ShippedPacksTest(unittest.TestCase):
                 with self.subTest(pack=name, config=config):
                     self.assertIn(f"./{config}", deny)
                     self.assertIn(f"./**/{config}", deny)
+
+    def test_auto_mode_sandbox_spells_out_every_nested_go_guard(self):
+        deny = json.loads(self.plan(self.packs()["go"], J1=J1_OPTIONS[2])[SETTINGS])["sandbox"]["filesystem"]["denyWrite"]
+        for config in ("go.mod", ".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"):
+            with self.subTest(config):
+                self.assertIn(f"./**/{config}", deny)
 
     def test_rails_keeps_every_credentials_key_out_of_the_image_and_git(self):
         files = self.plan(self.packs()["rails"])
@@ -1528,7 +1784,7 @@ class ShippedPacksTest(unittest.TestCase):
                 self.assertIn("repo-level commands are not set for a repo with several apps", text)
                 self.assertIn("docs/stack-conventions.md", text)
                 if rel == "README.md":
-                    self.assertIn("(`pyproject.toml`, `package.json`, `Gemfile` or `pom.xml`)", text)
+                    self.assertIn("(`pyproject.toml`, `package.json`, `Gemfile`, `pom.xml`, `go.mod` or `Cargo.toml`)", text)
                 for false_claim in ("no stack pack", "a stack pack adds"):
                     self.assertNotIn(false_claim, text)
         self.assertIn('TEST_CMD=""', (repo / ".claude/hooks/commands.sh").read_text())
@@ -1591,6 +1847,14 @@ class ShippedPacksTest(unittest.TestCase):
                 self.assertNotIn("npm install -g", files["Dockerfile"])
         self.assertIn("mkdir -p public", self.plan(self.packs()["nextjs"])["Dockerfile"])
 
+    def test_smoke_workflow_sets_up_go_and_rust_as_the_packs_say(self):
+        smoke = yaml.safe_load((ROOT / ".github/workflows/stack-packs.yml").read_text())["jobs"]["smoke"]
+        self.assertLessEqual(set(self.packs()), set(smoke["strategy"]["matrix"]["pack"]))
+        steps = {s.get("uses", s.get("name", "")).split("@")[0]: s for s in smoke["steps"]}
+        go, rust = (self.packs()[name]["toolchain"]["floor"][0] for name in ("go", "rust"))
+        self.assertEqual(steps["actions/setup-go"]["with"]["go-version"], go)
+        self.assertIn(f"rustup toolchain install {rust} ", steps["Install the Rust toolchain"]["run"])
+
     def test_health_path_matches_pack(self):
         for name, pack in self.packs().items():
             files, path = self.plan(pack), pack["health"]["path"]
@@ -1602,6 +1866,8 @@ class ShippedPacksTest(unittest.TestCase):
                         "nextjs": f'"../app{path}/route"',
                         "django": f'"{path}"' if rel.startswith("tests/") else f'"{path.lstrip("/")}"',
                         "rails": f'"{path}"',
+                        "go": f'"GET {path}"' if rel == "main.go" else f'"{path}"',
+                        "rust": f'"{path}"',
                     }
                     self.assertIn(quoted[name], files[rel])
             with self.subTest(pack=name, file="Dockerfile"):
@@ -1652,6 +1918,8 @@ class ShippedPacksTest(unittest.TestCase):
             "rails": {"/.bundle", "/log/*", "/tmp/*", "/config/*.key"},
             "spring-boot": {"target/", "HELP.md"},
             "react-vite": {"node_modules", "dist", "*.local"},
+            "go": {"/app"},
+            "rust": {"/target"},
         }
         for name, pack in self.packs().items():
             with self.subTest(pack=name):
@@ -1690,6 +1958,103 @@ class ShippedPacksTest(unittest.TestCase):
                 # the dependency scan and SAST step is a stub in every repo; nothing else may ask for a hand edit
                 stubbed = {j for j, body in jobs.items() for s in body["steps"] if "MESSAGE" in s.get("env", {})}
                 self.assertEqual(stubbed, {"security"})
+
+    def test_go_and_rust_ci_set_up_the_toolchain_and_need_no_hand_edits(self):
+        n2 = yaml.safe_load((ROOT / "defaults" / "house-defaults.yaml").read_text())["b11"]["N2"]
+        setup_go = "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5"
+        golangci = "golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6"
+        for name in ("go", "rust"):
+            pack = self.packs()[name]
+            files = self.plan(pack, N2=n2, J1=J1_OPTIONS[2])
+            jobs = yaml.safe_load(files[".github/workflows/ci.yml"])["jobs"]
+            with self.subTest(pack=name):
+                for job in ("lint", "typecheck", "unit-tests"):
+                    steps = jobs[job]["steps"]
+                    if name == "go":
+                        setup = [i for i, s in enumerate(steps) if s.get("uses", "").startswith(setup_go)]
+                        self.assertEqual(len(setup), 1, job)
+                        want = {"go-version": pack["toolchain"]["floor"][0], "cache": True}
+                        self.assertEqual(steps[setup[0]]["with"], want)
+                    else:
+                        setup = [i for i, s in enumerate(steps) if s.get("run", "").strip() == "rustup toolchain install"]
+                        self.assertEqual(len(setup), 1, job)
+                    first = next(i for i, s in enumerate(steps) if s.get("run", "").strip().startswith(name if name == "go" else "cargo"))
+                    self.assertLess(setup[0], first, job)
+                lint = jobs["lint"]["steps"]
+                linters = [(job, s["with"]) for job, b in jobs.items() for s in b["steps"] if s.get("uses", "").startswith(golangci)]
+                self.assertEqual(linters, [("lint", {"version": "v2.16.0", "install-only": True})] if name == "go" else [])
+                if name == "go":
+                    order = [s.get("uses", s.get("run", "")).strip() for s in lint]
+                    self.assertLess(next(i for i, u in enumerate(order) if u.startswith(golangci)), order.index("golangci-lint run"))
+                uses = [s.get("uses", "") for b in jobs.values() for s in b["steps"]]
+                self.assertFalse([u for u in uses if u.startswith(("actions/setup-node@", "astral-sh/setup-uv@"))])
+                # the dependency scan and SAST step is a stub in every repo; nothing else may ask for a hand edit
+                stubbed = {j for j, body in jobs.items() for s in body["steps"] if "MESSAGE" in s.get("env", {})}
+                self.assertEqual(stubbed, {"security"})
+        deny = json.loads(self.plan(self.packs()["rust"], J1=J1_OPTIONS[2])[SETTINGS])["sandbox"]["filesystem"]["denyWrite"]
+        self.assertIn("./.cargo/config.toml", deny)
+
+    def test_golangci_lint_version_is_the_same_everywhere(self):
+        found = {}
+        for rel in (
+            "templates/common/.github/workflows/ci.yml.tmpl",
+            "stack-packs/go/files/docs/stack-conventions.md.tmpl",
+            ".github/workflows/stack-packs.yml",
+            "templates/common/Makefile.tmpl",
+            "templates/common/.claude/hooks/lint.sh.tmpl",
+        ):
+            text = (ROOT / rel).read_text()
+            pins = re.findall(r"install\.sh \| sh -s -- .*?(v\d+\.\d+\.\d+)", text)
+            pins += re.findall(r"golangci-lint-action@[^\n]*\n(?:[^\n]*\n){0,3}?\s+version: (v\d+\.\d+\.\d+)", text)
+            found[rel] = set(pins)
+        self.assertEqual(found, {rel: {"v2.16.0"} for rel in found})
+
+    def _run_generated(self, argv, **stubs):
+        """Run `argv` in the generated repo with only the basic tools and `stubs` on PATH."""
+        tools = self.ws / "tools"
+        shutil.rmtree(tools, ignore_errors=True)
+        tools.mkdir()
+        for name in ("bash", "sh", "dirname", "cat"):
+            (tools / name).symlink_to(shutil.which(name))
+        (tools / "python3").symlink_to(sys.executable)
+        for name, body in stubs.items():
+            tool = tools / name.replace("_", "-")
+            tool.write_text(f"#!/bin/sh\n{body}\n")
+            tool.chmod(0o755)
+        env = {"PATH": str(tools), "CLAUDE_PROJECT_DIR": str(argv[1])}
+        return subprocess.run(argv[0], cwd=argv[1], env=env, input="{}", capture_output=True, text=True, timeout=60)
+
+    def _write_go_repo(self):
+        repo = self.ws / "gorepo"
+        for rel, content in self.plan(self.packs()["go"]).items():
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(content)
+        return repo
+
+    @unittest.skipUnless(shutil.which("make"), "make is not installed")
+    def test_go_setup_stops_with_the_install_line_when_golangci_lint_is_missing(self):
+        repo = self._write_go_repo()
+        argv = ([shutil.which("make"), "setup"], repo)
+        done = self._run_generated(argv, go="exit 0", claude="exit 1", lefthook="exit 0")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0', done.stdout)
+        done = self._run_generated(argv, go="exit 0", claude="exit 1", lefthook="exit 0", golangci_lint="exit 0")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertNotIn("install.sh", done.stdout)
+
+    def test_go_lint_hook_says_how_to_install_a_missing_golangci_lint(self):
+        repo = self._write_go_repo()
+        argv = ([shutil.which("bash"), str(repo / ".claude/hooks/lint.sh")], repo)
+        done = self._run_generated(argv)
+        self.assertEqual(done.returncode, 2, done.stderr)  # like any failing lint command
+        self.assertIn('curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0', done.stderr)
+        self.assertNotIn("command not found", done.stderr)
+        done = self._run_generated(argv, golangci_lint="echo real lint output; exit 1")
+        self.assertEqual(done.returncode, 2)
+        self.assertEqual(done.stderr, "real lint output\n")
+        commands = repo / ".claude/hooks/commands.sh"
+        commands.write_text(commands.read_text().replace('LINT_CMD="golangci-lint run"', 'LINT_CMD="true"'))
+        self.assertEqual(self._run_generated(argv).returncode, 0)  # the team chose another linter
 
     def test_ruby_and_java_setup_use_the_pack_floor(self):
         cases = (
@@ -1753,12 +2118,17 @@ class ShippedPacksTest(unittest.TestCase):
             "node-pnpm": ("package.json", "pnpm add"),
             "ruby-bundler": ("Gemfile", "bundle add"),
             "java-maven": ("pom.xml", None),
+            "go": ("go.mod", "go get"),
+            "rust-cargo": ("Cargo.toml", "cargo add"),
         }
         for name, pack in self.packs().items():
             manifest, add = cases[pack["toolchain"]["name"]]
             readme = self.plan(pack, J1=J1_OPTIONS[2])["README.md"]
             with self.subTest(pack=name):
-                self.assertIn(f"No `{manifest}` here yet", readme)
+                if pack["create"].get("kind") == "template":  # the starter is written here: there is no generator to run
+                    self.assertNotIn("here yet", readme)
+                else:
+                    self.assertIn(f"No `{manifest}` here yet", readme)
                 self.assertNotIn("``", readme)
                 if add:
                     self.assertIn(f"one of them, such as `{add}`, fails", readme)
@@ -2002,6 +2372,29 @@ class CliTest(unittest.TestCase):
         self.assertEqual(p.returncode, 1)
         self.assertIn("manifest.json", p.stderr)
         self.assertNotIn("Traceback", p.stderr)
+
+    def test_malformed_or_unreadable_manifest_exits_1_and_writes_nothing(self):
+        self.assertEqual(self.run_cli().returncode, 0)
+        manifest = self.ws / "slotwise-api/.buildstrata/manifest.json"
+
+        def refused():
+            p = self.run_cli()
+            self.assertEqual(p.returncode, 1)
+            self.assertEqual(p.stdout, "")
+            self.assertIn("manifest.json", p.stderr)
+            self.assertNotIn("Traceback", p.stderr)
+
+        for bad in (b"[]", b'{"files": []}', b"\xff\xfe"):
+            with self.subTest(bad=bad):
+                manifest.write_bytes(bad)
+                refused()
+                self.assertEqual(manifest.read_bytes(), bad)
+        with self.subTest("unreadable"):
+            if not hasattr(os, "geteuid") or os.geteuid() == 0:
+                self.skipTest("root reads any file")
+            manifest.chmod(0)
+            self.addCleanup(manifest.chmod, 0o644)
+            refused()
 
     def test_exits_1_with_problems_on_stderr(self):
         text = self.profile.read_text().replace("status: approved", "status: draft")

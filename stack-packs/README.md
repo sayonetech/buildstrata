@@ -31,11 +31,12 @@ All six top keys are required. An unknown key is a problem.
 |---|---|---|
 | `id` | string | Same as the folder name |
 | `matches` | list of strings | D2 or C2 option texts, copied exactly. One pack per option |
-| `toolchain.name` | `python-uv`, `node-pnpm`, `ruby-bundler` or `java-maven` | |
+| `toolchain.name` | `python-uv`, `node-pnpm`, `ruby-bundler`, `java-maven`, `go` or `rust-cargo` | |
 | `toolchain.floor` | list of version strings | Lowest versions that work (see below). Quote two-part versions: `"3.11"` |
 | `toolchain.pnpm` | version string | `node-pnpm` only, required. The pnpm generated CI installs; `create.after` must write it with `npm pkg set packageManager=pnpm@<it>` |
 | `toolchain.check` | argv | Prints the installed version. Stdout is read first, then stderr without the JVM's "Picked up " lines; the first dotted version number is compared with the floor (for `java-maven`, the number after `version "`, which may have no dot) |
-| `create.kind` | `generator`, `template` or `none` | |
+| `create.kind` | `generator`, `template` or `none` | A `template` pack renders its whole starter from `files/` via `generate.py`, so it has no `run`, `after` or `cwd`. Its `starter` is not written over an app we did not write |
+| `create.starter` | list of globs | Template only, optional. The app code among `files/` (paths as written in the repo, without `.tmpl`). Where the folder already has an app, these are left out; the other files are written as usual, so an existing file is kept. Left out: every file is the starter. Whether a part's starter was written or held back is recorded in the repo's manifest at first render, so changing the list later does not change it |
 | `create.run` | list of argv | Generator only, required. Each argv pins a version: `==1.0`, `@1.0`, `_1.0`, or starts with `--version=1.0` or `bootVersion=1.0` (no other `...version=` key counts) |
 | `create.after` | list of argv | Generator only, optional |
 | `create.cwd` | `parent` or `project` | Generator only, optional, default `parent`. Where `create.run` runs: `parent` is the temp folder, `project` is an empty `{name}` folder made in it first, for a generator that writes into the current folder. `create.after` always runs in `{name}` |
@@ -47,7 +48,8 @@ All six top keys are required. An unknown key is a problem.
 
 Templates read a pack as `{{pack.<name>}}` and `{{#if pack.<name> set}}`: `id`, `toolchain` (the toolchain
 name), `health_path`, `health_port`, for `node-pnpm` `node_version` (the first floor entry) and `pnpm_version`, for
-`ruby-bundler` `ruby_version` and for `java-maven` `java_version` (each the first floor entry), and one per command the pack sets (`{{pack.test}}`). A pack's own `files/` always see its
+`ruby-bundler` `ruby_version`, for `java-maven` `java_version`, for `go` `go_version` and for `rust-cargo`
+`rust_version` (each the first floor entry), and one per command the pack sets (`{{pack.test}}`). A pack's own `files/` always see its
 values. The shared templates of a `kind: apps` repo see none of these, however many of its parts have a pack;
 they see only `pack.parts`, which lists those apps (`apps/backend (FastAPI), ...`).
 
@@ -90,10 +92,10 @@ Some pack files are adapted from the generators' own templates: see [THIRD_PARTY
 A new adapted file needs a header comment and a line there.
 
 Bootstrap shows the exact generator commands and asks once before running any of them. A part that already has a
-`pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle` or `build.gradle.kts` is left alone (`app-exists`). When the person
+`pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml` is left alone (`app-exists`). When the person
 says no, or the toolchain is missing, the repo still gets the pack's commands (hooks, CI, Makefile)
 and a "start the app by hand" note. Packs are built in three batches: FastAPI, NestJS, Next.js; then
-Django, Rails, Spring Boot, React with Vite; then the Go and Rust starters. The first two are here:
-`fastapi`, `nestjs`, `nextjs`, `django`, `rails`, `spring-boot` and `react-vite`.
+Django, Rails, Spring Boot, React with Vite; then the Go and Rust starters. All three are here:
+`fastapi`, `nestjs`, `nextjs`, `django`, `rails`, `spring-boot`, `react-vite`, `go` and `rust`.
 
 A stack is never marked down in the architecture comparison for lacking a pack.

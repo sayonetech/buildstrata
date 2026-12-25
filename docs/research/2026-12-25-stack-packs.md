@@ -183,6 +183,19 @@ Batch 2 pins, from the GitHub API and the Docker Hub API (seen 2026-12-25):
 
 The batch 2 images were not built locally (no Docker daemon); the tags above were only checked to exist.
 
+Batch 3 pins (seen 2026-12-25):
+
+| Pin | Value | Source |
+|---|---|---|
+| `actions/setup-go` | `d8cbb8045d7f43706b9177cceb36c1f91a6644d5` (v7.1.0, 2026-11-17; tag `v7` is the same commit) | GitHub API, `repos/actions/setup-go/commits/v7.1.0` |
+| `golangci/golangci-lint-action` | `7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6` (v10.0.0, 2026-12-19). The tag is annotated: this is the commit it points to. There is no `v10` tag | GitHub API, `repos/golangci/golangci-lint-action/commits/v10.0.0` |
+| Go, golangci-lint | `1.27.5`, `v2.16.0` (2026-12-09) | [go.dev/dl](https://go.dev/dl/?mode=json), GitHub API, releases |
+| Rust | `1.100.1`, not 1.101.0: see the runs below | [official-images `library/rust`](https://github.com/docker-library/official-images/blob/master/library/rust) |
+| Go images | build `golang:1.27.5-alpine`, run `gcr.io/distroless/static-debian13:nonroot` | Docker Hub, `docker buildx imagetools inspect` |
+| Rust images | build `rust:1.100.1-slim`, run `gcr.io/distroless/cc-debian13:nonroot` | the same |
+
+All four images have `linux/amd64` and `linux/arm64` manifests.
+
 ## Runs on 2026-12-25 (batch 2)
 
 Each pinned command ran in a scratch folder outside the repo, with no TTY. macOS (arm64), uv 0.8.19, Node 26.15.0, pnpm 12.30.1, Ruby 4.0.5 (Homebrew; the system Ruby 2.6 is below the Rails floor), RubyGems 4.0.11, PostgreSQL 14, Temurin JDK 25.0.5.1 unpacked into the scratch folder. The Docker daemon was not running, so nothing ran in a container and no image was built.
@@ -334,6 +347,65 @@ Decision: detect it. The pack ships `test/gems_ruby_test.rb`, which fails when a
 - Nothing ran on Linux or in CI. Rails was not run on Ruby 3.3 or on PostgreSQL 18, only on Ruby 4.0.5 and PostgreSQL 14.
 - The offline behaviour of the four generators was not tried.
 
+## Runs on 2026-12-25 (batch 3)
+
+Hand-written Go and Rust starters, built in a scratch folder outside the repo. macOS (arm64), Go 1.27.5 (downloaded by `GOTOOLCHAIN=auto` from 1.26.4), golangci-lint 2.16.0 (release archive, checksum verified), Docker 29.8.0. Rust is not installed on the host: every Cargo command ran in `rust:1.100.1-slim`.
+
+### Go
+
+| Point | Result |
+|---|---|
+| Files | `go.mod` (`module app`, `go 1.27.5`), `main.go`, `main_test.go`, `.golangci.yml` (`version: "2"`). Standard library only, so no `go.sum` |
+| `go test ./...`, `go vet ./...`, `gofmt -l .` | pass |
+| `golangci-lint run` | `0 issues.` (the 2.16.0 binary is built with Go 1.27.4; it accepted `go 1.27.5`) |
+| `PORT=8081 go run .` | `/health` 200, `{"status":"ok"}` |
+| `go run . healthcheck` | exit 0 with the server up, exit 1 with it down |
+| SIGTERM | exit 0 |
+
+**golangci-lint install.** The project recommends the release binary, through `install.sh` with a version: `curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b $(go env GOPATH)/bin v2.16.0`. It says `go install` and `go tool` are not guaranteed to work ([local installation](https://golangci-lint.run/docs/welcome/install/local/), updated 2026-12-22, seen 2026-12-25).
+
+**`install-only`.** `golangci-lint-action` v10.0.0 has the input. It installs, adds the binary to `PATH` and returns before linting ([action.yml](https://github.com/golangci/golangci-lint-action/blob/v10.0.0/action.yml), [src/run.ts](https://github.com/golangci/golangci-lint-action/blob/v10.0.0/src/run.ts), seen 2026-12-25). Pass `version: v2.16.0` with it. Read in the source; not run on GitHub.
+
+`actions/setup-go` v7 keys its module cache on `go.mod` by default, so `cache: true` works with no `go.sum` ([README](https://github.com/actions/setup-go/blob/v7.1.0/README.md), seen 2026-12-25).
+
+### Rust
+
+**The pin is 1.100.1, not 1.101.0.** Rust 1.101.0 was released on 2026-12-24 ([release](https://github.com/rust-lang/rust/releases/tag/1.101.0)), and Docker Hub had no official `rust:1.101.0` image the next day: the newest tag in [official-images](https://github.com/docker-library/official-images/blob/master/library/rust) was 1.100.1 (seen 2026-12-25). `rust-toolchain.toml`, CI, `rust-version` and the Dockerfile must name one version, so it is 1.100.1. It is also the Rust on the `ubuntu-latest` image ([Ubuntu 26.04 readme](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md), seen 2026-12-25).
+
+| Point | Result |
+|---|---|
+| Files | `Cargo.toml` (package `app`, edition 2024, `rust-version = "1.100.1"`), `Cargo.lock`, `rust-toolchain.toml` (`channel = "1.100.1"`, `clippy` and `rustfmt`), `src/main.rs` |
+| Direct dependencies | axum `=0.8.9` (default features); tokio `=1.55.0` with `io-util`, `macros`, `net`, `rt-multi-thread`, `signal`, `time` |
+| Dev dependencies | tower `=0.5.3` (`util`), http-body-util `=0.1.5`, both the latest on crates.io ([tower](https://crates.io/api/v1/crates/tower), [http-body-util](https://crates.io/api/v1/crates/http-body-util), seen 2026-12-25) |
+| `cargo generate-lockfile` | 53 packages besides `app`. One held back: `matchit` 0.8.4 (axum asks for exactly that) |
+| Highest MSRV | **1.85** (tokio 1.55.0, hyper-util 0.1.22, windows-link 0.101.0). axum declares 1.80 |
+| `cargo test --locked` | 3 tests pass |
+| `cargo clippy --all-targets --locked -- -D warnings`, `cargo fmt --check`, `cargo check --all-targets --locked` | pass |
+| `PORT=3001 cargo run` | `/health` 200, `{"status":"ok"}`; `app healthcheck` exit 0 up, 1 down |
+
+**rustup and `rust-toolchain.toml`.** Auto-installation is on by default (`RUSTUP_AUTO_INSTALL`, [environment variables](https://rust-lang.github.io/rustup/environment-variables.html), seen 2026-12-25; restored in rustup 1.28.1, 2025-03-05, [changelog](https://github.com/rust-lang/rustup/blob/main/CHANGELOG.md), seen 2026-12-25). `ubuntu-latest` is Ubuntu 26.04 with rustup 1.29.3 ([runner image](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md), seen 2026-12-25), so a first `cargo` command installs the pinned channel by itself.
+- Tried in `rust:1.100.1-slim` (rustup 1.29.4) with `channel = "1.101.0"`: `cargo clippy` installed the toolchain with `clippy` and `rustfmt`, then passed.
+- rustup 1.30 stops auto-installing for most `rustup` subcommands, not for the `cargo` proxy ([issue 4836](https://github.com/rust-lang/rustup/issues/4836#issuecomment-4467247352), seen 2026-12-25).
+- CI should still run `rustup toolchain install` (no argument) first: it installed the channel and both components from the file, is a visible step, and does not depend on the setting. Not run on GitHub.
+
+### Docker
+
+Both images built, ran as user 65532 and turned healthy through `HEALTHCHECK CMD ["/app", "healthcheck"]` (first check after the default 30 s). Go: 15.1 MB. Rust: 56.6 MB. Built for arm64 only.
+
+| `docker stop` | Go | Rust |
+|---|---|---|
+| Idle server | under 1 s, exit 0 | under 1 s, exit 0 |
+| With a half-sent request open, `-t 10` | 4.9 s, exit 0 (`ReadHeaderTimeout` 5 s) | without a limit: killed at 10 s, exit 137. With an 8 s limit: 8.2 s, exit 1 |
+
+- **The Rust starter needs its own shutdown limit.** `with_graceful_shutdown` waits for open connections with no end. After the signal the starter now exits with code 1 after 8 s.
+- **On this machine `docker stop` without `-t` kills after about 3 s**, also for a plain `sleep` container. The documented default is 10 s ([docker stop](https://docs.docker.com/reference/cli/docker/container/stop/), seen 2026-12-25). A smoke test should pass `-t 10`.
+
+### Differences from the plan (batch 3)
+
+- Rust is `1.100.1`, not `1.101.0` (no official image yet). Raise it when `rust:<version>-slim` exists.
+- `src/main.rs` adds the 8 s shutdown limit.
+- The smoke test's `docker stop` should pass `-t 10`.
+
 ## Not verified
 - None of the generators states a licence for the code it writes. The usual practice is that the person who generates it owns it, but no source says so. The full-stack FastAPI template is a copy of a repo, so its MIT notice would have to be kept; it is not used here.
 - The Spring Boot CLI generator was not run; the pack downloads from start.spring.io instead.
@@ -341,8 +413,7 @@ Decision: detect it. The pack ships `test/gems_ruby_test.rb`, which fails when a
 - Batch 1: the runs also did not cover pnpm older than 10.24, Linux or Windows hosts, or the offline behaviour of the `after` steps.
 - Spring Boot CLI: its version and maintenance status.
 - Where Nest fetches its agent skills from.
-- The minimum supported Rust version for Axum 0.8.9.
-- golangci-lint's recommended install method.
+- Batch 3: nothing ran in CI or on an amd64 host, and the Go starter was not run outside Docker on Linux.
 
 ## Recommendation
 

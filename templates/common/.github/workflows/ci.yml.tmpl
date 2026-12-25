@@ -52,6 +52,21 @@ jobs:
           java-version: "{{pack.java_version}}"
           cache: maven
 {{/if}}
+{{#if pack.toolchain = go}}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "{{pack.go_version}}"
+          cache: true
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: v2.16.0
+          install-only: true
+{{/if}}
+{{#if pack.toolchain = rust-cargo}}
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install
+{{/if}}
 {{#if pack.install set}}
       - name: Install
         run: |
@@ -124,6 +139,17 @@ jobs:
           distribution: temurin
           java-version: "{{pack.java_version}}"
           cache: maven
+{{/if}}
+{{#if pack.toolchain = go}}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "{{pack.go_version}}"
+          cache: true
+{{/if}}
+{{#if pack.toolchain = rust-cargo}}
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install
 {{/if}}
 {{#if pack.install set}}
       - name: Install
@@ -229,6 +255,17 @@ jobs:
           distribution: temurin
           java-version: "{{pack.java_version}}"
           cache: maven
+{{/if}}
+{{#if pack.toolchain = go}}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "{{pack.go_version}}"
+          cache: true
+{{/if}}
+{{#if pack.toolchain = rust-cargo}}
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install
 {{/if}}
 {{#if pack.install set}}
       - name: Install

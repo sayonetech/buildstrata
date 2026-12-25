@@ -22,6 +22,13 @@ setup:
 		echo "  /plugin marketplace add sayonetech/buildstrata"; \
 		echo "  /plugin install buildstrata@buildstrata"; \
 	fi
+{{#if pack.toolchain = go}}
+	@command -v golangci-lint >/dev/null 2>&1 || { \
+		echo 'golangci-lint is not installed, and `make lint` needs it. Install it, with $$(go env GOPATH)/bin on your PATH:'; \
+		echo '  curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$$(go env GOPATH)/bin" v2.16.0'; \
+		exit 1; \
+	}
+{{/if}}
 {{#if pack.dev set}}
 
 dev:

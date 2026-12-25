@@ -1,0 +1,48 @@
+# Stack conventions
+
+Paths are relative to this project's folder. Go {{pack.go_version}} or newer is needed.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: download dependencies.
+- `{{pack.dev}}`: start the app on port {{pack.health_port}} (`PORT` changes it).
+- `{{pack.test}}`: tests.
+- `{{pack.lint}}`: lint with golangci-lint.
+- `{{pack.format}}`: format.
+- `{{pack.typecheck}}`: `go vet`.
+- `{{pack.build}}`: compile.
+
+These commands need `go.mod` and, for the same lint rules as a new project, `.golangci.yml` in this folder.
+
+This page describes the starter. If your app was here before Buildstrata, it kept its own code and got no starter, `go.mod` or `.golangci.yml`: check the commands and the sections below against your app, and the Dockerfile too if Buildstrata added one.
+
+## The linter
+
+Install the golangci-lint release binary, at the version CI uses (`go install` is not supported by the project):
+
+```sh
+curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+```
+
+Put `$(go env GOPATH)/bin` on your `PATH`. `.golangci.yml` holds the settings; it starts with the default linters.
+
+## Layout
+
+- `main.go`: the server, its routes and the shutdown.
+- `main_test.go`: tests. The first one calls `GET {{pack.health_path}}` in-process (`httptest`) and checks status 200 and the body.
+- `go.mod`: the module is named `app`. Rename it to the repo's URL before publishing it as a library.
+
+## Router
+
+The app starts on the standard library's `net/http` router, with no framework. Gin, Echo and chi are the usual choices if it grows out of that: choosing one is your first decision, recorded as an ADR.
+
+## Health check
+
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status":"ok"}`. `app healthcheck` calls it and exits 0 on a 200; Docker uses it, because the image has no shell or curl.
+
+## Rules
+
+- A new endpoint gets a test (`httptest`).
+- Keep secrets in environment variables.

@@ -115,6 +115,31 @@ class PackProblemsTest(unittest.TestCase):
             toolchain = {"name": name, "floor": [floor], "check": ["demo", "--version"]}
             self.assertEqual(self.problems(lambda p, t=toolchain: p.update(toolchain=t)), [])
 
+    def test_go_and_rust_toolchains_are_accepted(self):
+        for name, floor in (("go", "1.27"), ("rust-cargo", "1.100.1")):
+            toolchain = {"name": name, "floor": [floor], "check": ["demo", "--version"]}
+            self.assertEqual(self.problems(lambda p, t=toolchain: p.update(toolchain=t)), [])
+
+    def test_template_pack_rejects_run(self):
+        run = [["demo", "new==1.0"]]
+        found = self.problems(lambda p: p.update(create={"kind": "template", "run": run}))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("create.run", found[0])
+
+    def test_create_starter_is_a_list_of_globs_of_a_template_pack(self):
+        def template(value):
+            return lambda p: p.update(create={"kind": "template", "starter": value})
+
+        self.assertEqual(self.problems(template(["go.mod", "src/**"])), [])
+        for bad in ([], "go.mod", [1], [""], None):
+            found = self.problems(template(bad))
+            self.assertEqual(len(found), 1, (bad, found))
+            self.assertIn("create.starter", found[0])
+        for change in (lambda p: p["create"].update(starter=["go.mod"]), lambda p: p.update(create={"kind": "none", "starter": ["x"]})):
+            found = self.problems(change)
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("create.starter", found[0])
+
     def test_create_cwd_must_be_parent_or_project(self):
         for good in ("parent", "project"):
             self.assertEqual(self.problems(lambda p, good=good: p["create"].update(cwd=good)), [])
@@ -245,7 +270,7 @@ class RealPacksTest(unittest.TestCase):
         cls.packs = packs.load_packs(PACKS, stack_options())
 
     def test_real_packs_load(self):
-        self.assertEqual(sorted(self.packs), ["django", "fastapi", "nestjs", "nextjs", "rails", "react-vite", "spring-boot"])
+        self.assertEqual(sorted(self.packs), ["django", "fastapi", "go", "nestjs", "nextjs", "rails", "react-vite", "rust", "spring-boot"])
         for pack in self.packs.values():
             self.assertTrue(set(pack["matches"]) <= stack_options(), pack["matches"])
 
@@ -293,6 +318,12 @@ class RealPacksTest(unittest.TestCase):
             with self.subTest(stack):
                 self.assertEqual(packs.pack_for(stack, self.packs)["id"], name)
 
+    def test_batch_3_packs_load(self):
+        for stack, name in (("Gin / Echo / chi", "go"), ("Axum", "rust")):
+            with self.subTest(stack):
+                self.assertIn(name, self.packs)
+                self.assertEqual(packs.pack_for(stack, self.packs)["id"], name)
+
     def test_command_joins_argv(self):
         fastapi, nextjs = self.packs["fastapi"], self.packs["nextjs"]
         self.assertEqual(packs.command(fastapi, "test"), "uv run pytest")
@@ -325,6 +356,15 @@ class RealPacksTest(unittest.TestCase):
 
     def test_pack_values_java_and_ruby_versions(self):
         for name, floor, key in (("java-maven", "21", "pack.java_version"), ("ruby-bundler", "3.4", "pack.ruby_version")):
+            pack = fixture()
+            pack["toolchain"] = {"name": name, "floor": [floor], "check": ["demo", "--version"]}
+            values = packs.pack_values(pack)
+            self.assertEqual(values.get(key), floor)
+            self.assertNotIn("pack.node_version", values)
+            self.assertIn(key.removeprefix("pack."), packs.VALUE_NAMES)
+
+    def test_pack_values_go_and_rust_versions(self):
+        for name, floor, key in (("go", "1.27", "pack.go_version"), ("rust-cargo", "1.100.1", "pack.rust_version")):
             pack = fixture()
             pack["toolchain"] = {"name": name, "floor": [floor], "check": ["demo", "--version"]}
             values = packs.pack_values(pack)

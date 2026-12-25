@@ -1,0 +1,166 @@
+//! Serves GET {{pack.health_path}}. `app healthcheck` checks a running server.
+
+use std::env;
+use std::io;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use axum::{Router, http::header, routing::get};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::timeout;
+
+const DEFAULT_PORT: u16 = {{pack.health_port}};
+
+fn port() -> io::Result<u16> {
+    // to_string_lossy: a value that is not Unicode is refused below, not taken as unset.
+    let value = env::var_os("PORT");
+    parse_port(value.as_ref().map(|v| v.to_string_lossy()).as_deref())
+}
+
+/// Unset or empty means the default; anything else must be a port number.
+fn parse_port(value: Option<&str>) -> io::Result<u16> {
+    match value {
+        None | Some("") => Ok(DEFAULT_PORT),
+        Some(text) => text
+            .parse()
+            .map_err(|_| io::Error::other(format!("invalid PORT: {text:?}"))),
+    }
+}
+
+fn app() -> Router {
+    Router::new().route("{{pack.health_path}}", get(health))
+}
+
+async fn health() -> ([(header::HeaderName, &'static str); 1], &'static str) {
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        r#"{"status":"ok"}"#,
+    )
+}
+
+/// The container HEALTHCHECK: the runtime image has no shell or curl.
+async fn healthcheck(port: u16) -> io::Result<()> {
+    let request = async {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await?;
+        stream.write_all(b"GET {{pack.health_path}} HTTP/1.0\r\n\r\n").await?;
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await?;
+        let status = response.lines().next().unwrap_or_default();
+        if status.split_whitespace().nth(1) == Some("200") {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!("unhealthy: {status:?}")))
+        }
+    };
+    timeout(Duration::from_secs(3), request).await?
+}
+
+/// Resolves on Ctrl-C or SIGTERM ("docker stop").
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("cannot listen for Ctrl-C");
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        use tokio::signal::unix::{SignalKind, signal};
+        signal(SignalKind::terminate())
+            .expect("cannot listen for SIGTERM")
+            .recv()
+            .await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
+    }
+}
+
+async fn serve(port: u16) -> io::Result<()> {
+    let listener = TcpListener::bind(("0.0.0.0", port)).await?;
+    println!("listening on port {port}");
+    axum::serve(listener, app())
+        .with_graceful_shutdown(async {
+            shutdown_signal().await;
+            // A half-sent request would otherwise hold the server open until
+            // "docker stop" kills it, 10 seconds after the signal.
+            tokio::spawn(async {
+                tokio::time::sleep(Duration::from_secs(8)).await;
+                eprintln!("shutdown timed out");
+                std::process::exit(1);
+            });
+        })
+        .await
+}
+
+async fn run() -> io::Result<()> {
+    let port = port()?;
+    if env::args().nth(1).as_deref() == Some("healthcheck") {
+        healthcheck(port).await
+    } else {
+        serve(port).await
+    }
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn health_answers_ok() {
+        let request = Request::get("{{pack.health_path}}").body(Body::empty()).unwrap();
+        let response = app().oneshot(request).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], br#"{"status":"ok"}"#);
+    }
+
+    #[test]
+    fn port_comes_from_the_value_or_the_default() {
+        assert_eq!(parse_port(Some("9999")).unwrap(), 9999);
+        assert_eq!(parse_port(Some("")).unwrap(), DEFAULT_PORT);
+        assert_eq!(parse_port(None).unwrap(), DEFAULT_PORT);
+    }
+
+    #[test]
+    fn port_that_is_no_number_is_refused() {
+        for text in ["nope", "70000"] {
+            let error = parse_port(Some(text)).unwrap_err().to_string();
+            assert_eq!(error, format!("invalid PORT: {text:?}"));
+        }
+    }
+
+    #[tokio::test]
+    async fn healthcheck_follows_the_server() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move { axum::serve(listener, app()).await });
+
+        assert!(healthcheck(port).await.is_ok());
+        server.abort();
+        let _ = server.await;
+        assert!(healthcheck(port).await.is_err());
+    }
+}

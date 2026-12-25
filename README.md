@@ -11,11 +11,11 @@ Start every new project the same way, in about an hour instead of days.
 
 </div>
 
-Buildstrata is a plugin for [Claude Code](https://code.claude.com). You give it your requirements and your estimate. It asks the technical questions they leave open, proposes an architecture, and generates your repositories with everything set up: the Claude Code configuration, CI, docs, decision records and a roadmap. For FastAPI, Django, Rails, Spring Boot, NestJS, Next.js and React + Vite, stack packs also start the app and, if your answers ask for it, add its Dockerfile; packs for the other stacks come next. After that, every feature follows the same spec-driven workflow.
+Buildstrata is a plugin for [Claude Code](https://code.claude.com). You give it your requirements and your estimate. It asks the technical questions they leave open, proposes an architecture, and generates your repositories with everything set up: the Claude Code configuration, CI, docs, decision records and a roadmap. For FastAPI, Django, Rails, Spring Boot, NestJS, Next.js, React + Vite, Go and Rust (Axum), stack packs also start the app and, if your answers ask for it, add its Dockerfile; other stacks start by hand for now. After that, every feature follows the same spec-driven workflow.
 
 It works with Claude Code today. Support for other coding agents is planned after v1 ([roadmap](docs/roadmap.md#platforms)).
 
-> **Early development.** Version 0.x. The architecture assistant, machine setup and bootstrap (the full questionnaire and the repo generator) are built; stack packs, which add each stack's app skeleton, are built for FastAPI, Django, Rails, Spring Boot, NestJS, Next.js and React + Vite, and the rest come next. See the [roadmap](docs/roadmap.md).
+> **Early development.** Version 0.x. The architecture assistant, machine setup and bootstrap (the full questionnaire and the repo generator) are built; stack packs, which add each stack's app skeleton, are built for FastAPI, Django, Rails, Spring Boot, NestJS, Next.js, React + Vite, Go and Rust (Axum). See the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -69,7 +69,7 @@ Buildstrata reads your documents, pre-fills every answer it can, and asks the re
 
 Local git repositories, one per part of the project (backend, web, mobile, infrastructure, or a single repo), each started as a git repo. After the documents are filled in, the skill makes the first commit (`chore: bootstrap from buildstrata`). Every repo gets a `CLAUDE.md`, the `.claude/` setup (settings, hooks, project skills, agents), docs folders, CI, a pull request template and the engineering-practice files your answers call for: CODEOWNERS, `.editorconfig`, dependency updates (Renovate or Dependabot), runbooks and a handover guide. The workspace folder keeps `project-profile.yaml`, the source of truth for all of it. Nothing is pushed anywhere until you say so.
 
-For FastAPI, Django, Rails, Spring Boot, NestJS, Next.js and React + Vite, bootstrap can also start the app. It shows the exact generator commands, which run third-party code from the network, and runs them only after you agree. It installs nothing; `make setup` does that. Other stacks start by hand for now.
+For FastAPI, Django, Rails, Spring Boot, NestJS, Next.js and React + Vite, bootstrap can also start the app. It shows the exact generator commands, which run third-party code from the network, and runs them only after you agree. For Go and Rust (Axum) it writes our own starter instead, so no generator runs. It installs nothing; `make setup` does that. Other stacks start by hand for now.
 
 ### Re-running or updating a project
 

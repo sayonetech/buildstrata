@@ -1,0 +1,13 @@
+# Secrets: never commit them. .env.example holds names only.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Build output
+/target
+
+.idea
+.vscode/
+.DS_Store

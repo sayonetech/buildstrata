@@ -22,7 +22,7 @@ It runs `git init` in each new repo; it never commits.
 
 ### 2. Start the apps
 
-A stack pack creates the app itself by running the framework's official generator: third-party code, downloaded from the network, running as the person with their environment variables (tokens included). So the person sees the commands and agrees before anything runs.
+A stack pack creates the app in one of two ways. A `generator` pack runs the framework's official generator: third-party code, downloaded from the network, running as the person with their environment variables (tokens included). So the person sees the commands and agrees before anything runs. A `template` pack runs nothing: generate.py already wrote its starter, unless it held it back (`app-exists`).
 
 ```bash
 python3 -I <this skill's folder>/scripts/stackpack.py plan --profile project-profile.yaml --out .
@@ -35,8 +35,15 @@ It runs no generator and changes nothing, and prints `{"repos": [...]}`: one ent
 | `ready` | Offer it (below) |
 | `toolchain-missing` | List the repo with each line of `missing`: what to install. Its commands are not offered; once installed, running bootstrap again offers them |
 | `done` | Already started: say so |
-| `app-exists` | The folder already has a `pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle` or `build.gradle.kts`: the app is left as it is; say so |
-| `no-pack`, `template`, `none` | Nothing to run; that app is created by hand |
+| `app-exists` | The folder already has an app (`pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml`). A `generator` pack's app: left as it is, nothing is run; say so. A `template` pack's, when generate.py wrote none of its starter there before (decided at the first run that has no record of it, and recorded in `.buildstrata/manifest.json`; the record stands on later runs, even if the app is removed): only the pack's starter (its app code) is held back for that part; its `.gitignore`, Docker files and conventions doc are written as usual (an existing one is kept); name the held-back files, the ones step 1's report lists under `skipped` |
+| `template` | The starter is written by generate.py; nothing to run |
+| `no-pack`, `none` | Nothing to run; that app is created by hand |
+
+When a `template` pack held its starter back, put these under **Left by hand** in the Step 11 message:
+
+- The Dockerfile and `.dockerignore` Buildstrata wrote there assume the starter: the binary answers `app healthcheck`. Go: `package main` in that folder, and `.dockerignore` (and a `.gitignore` Buildstrata wrote) exclude a root `app` path. Rust: a binary named `app`, built from `Cargo.toml`, `Cargo.lock` and `src/` only. They may need editing for their app.
+- Rust with a `Cargo.toml` but no `Cargo.lock`: install, build, test, lint and typecheck pass `--locked` and fail. Run `cargo generate-lockfile` there and commit the file (if their `.gitignore` ignores `Cargo.lock`, remove that line).
+- The held-back decision stays. If that app file was not theirs (a stray file, or a first run that stopped part-way): remove it and that part's entry under `starters` in `.buildstrata/manifest.json`, then run bootstrap again.
 
 A repo is offered when a part is `ready` and none is `toolchain-missing` (`run` refuses the whole repo otherwise). No such repo: go on without asking.
 
@@ -97,7 +104,7 @@ The report says what happened to each file. Tell the person what to do with each
 |---|---|---|
 | `kept` + `new` | They changed this file, so it was left as is; the new version is in `<file>.buildstrata-new` beside it | Compare the two, merge what they want into the file, then delete the `.buildstrata-new` file. The file stays theirs: later runs leave it alone and write a fresh `.buildstrata-new` when the rendered version differs |
 | `stale` | The new answers no longer produce this file (for example `renovate.json` after switching to Dependabot); it is still on disk | Delete it by hand if it is no longer needed; it is listed on every run until it is gone |
-| `skipped` | A template that does not apply to these answers | Nothing |
+| `skipped` | A template that does not apply to these answers, or a `template` pack's starter file held back because the app is already there | Nothing for a template that does not apply. Name the held-back starter files of an `app-exists` part (step 2) |
 
 Never delete a stale file or a `.buildstrata-new` file, and never overwrite a kept file.
 
@@ -112,7 +119,7 @@ Invoke `buildstrata:install` from the workspace. It finds `project-profile.yaml`
 Show one message, in this order:
 
 1. **Repos**: each repo's name, absolute path, kind and stack, and whether its first commit was made.
-2. **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install, not tried after a failure, or no generator); the `TODO` lines under "Not generated yet" in each README; install's "Only you can do these" list and restart line; any repo left uncommitted; on a re-run, the `stale` and `.buildstrata-new` files with what to do (above); any `TODO:` written into a prose slot.
+2. **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install, not tried after a failure, or no generator), except a `template` part (its starter was written, or its app was already there), plus the points step 2 lists for a held-back starter; the `TODO` lines under "Not generated yet" in each README; install's "Only you can do these" list and restart line; any repo left uncommitted; on a re-run, the `stale` and `.buildstrata-new` files with what to do (above); any `TODO:` written into a prose slot.
 3. **Keep the workspace**: keep this folder (or make it a private repo of its own). Re-runs and updates start from its `project-profile.yaml`; the copy in each repo is only a copy. To change an answer: set `status: draft` in the workspace profile, run `/buildstrata:bootstrap` again, approve, and the re-run updates the repos while keeping human edits.
 4. **First feature**: start it with `superpowers:brainstorming`, in the repo the feature belongs to.
 5. **How we build a feature**, as below: one line per skill, `<skill>: <purpose> (start: …)`. Skill names are copied exactly. It names Superpowers skills and the project skills generated into each repo's `.claude/skills/`; name no `buildstrata:*` skill and no skill that is not built yet (the README guide also lists planned ones, marked "when installed"; this message does not).

@@ -9,7 +9,10 @@
 and `commands`, the exact commands `run` would start.
 
 A part with no marker whose folder already has a `pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`,
-`build.gradle` or `build.gradle.kts` is `app-exists`: it is never run.
+`build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml` is `app-exists`: it is never run. A `template` pack has
+nothing to run (generate.py writes its starter), so it is `app-exists` only when generate.py holds that starter back:
+there is an app file, and the manifest lists none of the starter's files for the part. Once the manifest records that
+decision, `plan` follows the record.
 
 `run` runs the generator of every `ready` part of one repo in a fresh temp folder (with `create.cwd: project`, in an
 empty folder named after the project inside it), then copies that project folder into the
@@ -50,6 +53,8 @@ from generate import (  # noqa: E402
     UNSAFE_PARTS,
     GenerateError,
     _write,
+    app_file,
+    holds_back,
     load_stack_packs,
     packs_of,
     parts_of,
@@ -61,8 +66,6 @@ from questionnaire import load_yaml_file  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
 MARKER_FORMAT = 1  # the marker stays in the person's repo: bump this when its keys change meaning
-# one of these means the app was made already, by hand or otherwise
-APP_FILES = ("pyproject.toml", "package.json", "manage.py", "Gemfile", "pom.xml", "build.gradle", "build.gradle.kts")
 TIMEOUT = 900
 # never taken from a generator, whatever the pack's `drop` says: the agent setup and CI are our layer, and git hooks
 # and pnpm's install hook are code that runs without being asked for
@@ -149,11 +152,6 @@ def commands_of(pack: dict, name: str) -> tuple[list[list[str]], list[list[str]]
     return [[name if e == NAME else e for e in argv] for argv in create.get("run", [])], create.get("after", [])
 
 
-def app_file(folder: Path) -> str | None:
-    """The file in `folder` that says an app is already there, if any."""
-    return next((name for name in APP_FILES if os.path.lexists(folder / name)), None)
-
-
 def entry(repo: dict, out: Path, prefix: str, pack: dict | None) -> dict:
     item = {"name": repo["name"], "path": repo["path"], "prefix": prefix, "pack": None, "status": "no-pack"}
     item.update(toolchain_ok=True, missing=[], commands=[])
@@ -163,6 +161,8 @@ def entry(repo: dict, out: Path, prefix: str, pack: dict | None) -> dict:
     kind = pack["create"]["kind"]
     if (out / repo["path"] / prefix / MARKER).is_file():
         item["status"] = "done"
+    elif kind == "template" and holds_back(out / repo["path"], prefix, pack):
+        item["status"] = "app-exists"
     elif kind != "generator":
         item["status"] = kind
     elif app_file(out / repo["path"] / prefix):
