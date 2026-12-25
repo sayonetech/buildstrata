@@ -1,7 +1,8 @@
 # Ruff settings for the repo's own Python (scripts, hooks, tests).
 line-length = 140
 target-version = "py311"
-extend-exclude = ["internal"]
+# Golden files are rendered output and must stay byte for byte; their imports are judged inside the generated project.
+extend-exclude = ["internal", "tests/bootstrap/golden"]
 
 [lint]
 select = ["E", "F", "W", "I", "B", "UP"]

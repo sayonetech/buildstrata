@@ -1,11 +1,26 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
-    "allow": [],
+    "allow": ["Bash(make test)", "Bash(make lint)"],
     "ask": [
       "Bash(git push *)",
       "Edit(./.claude/hooks/**)",
-      "Edit(./.claude/settings*.json)"
+      "Edit(./.claude/settings*.json)",
+      "Edit(./GNUmakefile)",
+      "Edit(./makefile)",
+      "Edit(./Makefile)",
+      "Edit(./package.json)",
+      "Edit(./**/package.json)",
+      "Edit(./.npmrc)",
+      "Edit(./pnpm-workspace.yaml)",
+      "Edit(./.pnpmfile.*)",
+      "Edit(./.prettierrc*)",
+      "Edit(./prettier.config.*)",
+      "Edit(./eslint.config.*)",
+      "Edit(./vite.config.*)",
+      "Edit(./vitest.config.*)",
+      "Edit(./vitest.workspace.*)",
+      "Edit(./lefthook.yml)"
     ],
     "deny": [
       "Read(.env)",

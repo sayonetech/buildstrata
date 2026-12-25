@@ -1,15 +1,18 @@
 """Tests for generate.py: repos, manifest, re-runs and prose slots."""
 
+import fnmatch
 import hashlib
 import itertools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -20,6 +23,7 @@ sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import generate  # noqa: E402
+import packs  # noqa: E402
 from render import RenderError  # noqa: E402
 
 HAVE_GIT = shutil.which("git") is not None
@@ -487,6 +491,7 @@ class GenerateTest(unittest.TestCase):
 
 
 GOLDEN = Path(__file__).resolve().parent / "golden" / "clinic"
+NO_PACK_GOLDEN = Path(__file__).resolve().parent / "golden" / "no-pack"
 REPOS = ["slotwise-api", "slotwise-web", "slotwise-mobile", "slotwise-infra"]
 ADR_SKELETONS = [
     "docs/adr/0001-architecture-style.md",
@@ -538,6 +543,22 @@ class RealTemplatesTest(unittest.TestCase):
                     self.assertEqual(os.access(self.ws / name / rel, os.X_OK), os.access(GOLDEN / name / rel, os.X_OK))
                     # nothing machine-specific may leak into a generated file
                     self.assertNotIn(self._tmp.name, got[rel].decode())
+
+    def test_stack_without_pack_unchanged(self):
+        def django(d):
+            d["repos"][0]["stack"] = "Django"
+            d["answers"]["D2"]["value"] = "Django"
+
+        self.edit(django)
+        self.run_gen()
+        for rel in (".claude/hooks/commands.sh", ".github/workflows/ci.yml"):
+            got = (self.ws / "slotwise-api" / rel).read_bytes()
+            want = NO_PACK_GOLDEN / Path(rel).name
+            if os.environ.get("UPDATE_GOLDEN"):
+                want.parent.mkdir(parents=True, exist_ok=True)
+                want.write_bytes(got)
+            with self.subTest(file=rel):
+                self.assertEqual(got.decode(), want.read_text())
 
     def test_adr_skeletons_rendered_when_workspace_has_none(self):
         self.run_gen()
@@ -671,14 +692,15 @@ class RealTemplatesTest(unittest.TestCase):
 
     def test_standard_allowlist_readme_line_says_it_is_empty_until_a_stack_pack(self):
         self.run_gen()  # the fixture's J1 is the Standard allowlist
-        lines = [line for line in (self.ws / "slotwise-api" / "README.md").read_text().splitlines() if "allowlist" in line]
+        lines = [line for line in (self.ws / "slotwise-infra" / "README.md").read_text().splitlines() if "allowlist" in line]
         self.assertEqual(len(lines), 1, lines)
         for word in ("empty", "`make test`", "`make lint`", "stack pack"):
             self.assertIn(word, lines[0])
-        shutil.rmtree(self.ws / "slotwise-api")
+        self.assertNotIn("allowlist", (self.ws / "slotwise-api" / "README.md").read_text(), "the pack fills it")
+        shutil.rmtree(self.ws / "slotwise-infra")
         self.edit(lambda d: d["answers"]["J1"].update(value=J1_OPTIONS[0]))
         self.run_gen()
-        readme = (self.ws / "slotwise-api" / "README.md").read_text()
+        readme = (self.ws / "slotwise-infra" / "README.md").read_text()
         self.assertNotIn("allowlist", readme)
         self.assertNotIn("Not generated yet", readme, "nothing else is missing for this profile")
 
@@ -756,7 +778,8 @@ class ClaudeSetupTest(unittest.TestCase):
                 self.assertEqual(
                     perms["deny"], ["Read(.env)", "Read(.env.*)", "Read(!.env.example)", "Read(!.env.sample)", "Read(!.env.template)"]
                 )
-                self.assertEqual(perms["ask"], ["Bash(git push *)", "Edit(./.claude/hooks/**)", "Edit(./.claude/settings*.json)"])
+                escape = ["Bash(dangerouslyDisableSandbox:true)"] if option.startswith("Auto") else []
+                self.assertEqual(perms["ask"], ["Bash(git push *)", *escape, "Edit(./.claude/hooks/**)", "Edit(./.claude/settings*.json)"])
                 for rule in perms["allow"]:  # the built-in read-only check already runs these, and still prompts on risky forms
                     for word in ("git diff", "git log", "git status", "ls", "make"):
                         self.assertFalse(rule.startswith(f"Bash({word}"), rule)
@@ -929,6 +952,91 @@ def stack_message(stack: str) -> str:
     return f"set this up: no stack pack for {stack} yet"
 
 
+class PackFilesTest(unittest.TestCase):
+    """plan_repo with test-only packs; nothing is written to disk."""
+
+    PROBE = "{{#if pack.test set}}{{pack.test}}{{else}}none{{/if}}\n"
+
+    def setUp(self):
+        self.profile = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
+        self.packs = packs.load_packs(FIXTURES / "packs")
+
+    def plan(self, repo, templates=ROOT / "templates", packs=None):
+        files, _ = generate.plan_repo(repo, self.profile, templates, "", packs=self.packs if packs is None else packs)
+        return {rel: content for rel, (content, _) in files.items()}
+
+    def apps(self):
+        return {"name": "slotwise", "kind": "apps", "stack": "FastAPI + Next.js (React) + Flutter", "path": "slotwise"}
+
+    def probe_templates(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        (Path(tmp.name) / "common").mkdir()
+        (Path(tmp.name) / "common" / "probe.txt.tmpl").write_text(self.PROBE)
+        return Path(tmp.name)
+
+    def test_backend_repo_gets_pack_files(self):
+        files = self.plan(self.profile["repos"][0])
+        for rel in ("Dockerfile", "main.py", "tests/test_health.py"):
+            self.assertIn(rel, files)
+        self.assertIn("SlotWise", files["main.py"])
+        self.assertNotIn("Dockerfile", self.plan(self.profile["repos"][2]))  # mobile has no pack
+
+    def test_repo_templates_and_pack_files_see_the_pack_values(self):
+        templates = self.probe_templates()
+        self.assertEqual(self.plan(self.profile["repos"][0], templates)["probe.txt"], "uv run pytest\n")
+        self.assertEqual(self.plan(self.profile["repos"][3], templates)["probe.txt"], "none\n")
+
+    def test_monorepo_pack_files_under_apps(self):
+        files = self.plan(self.apps())
+        self.assertIn("apps/backend/Dockerfile", files)
+        self.assertIn("apps/web/Dockerfile", files)
+        self.assertIn("apps/backend/main.py", files)
+        self.assertNotIn("Dockerfile", files)
+        self.assertNotIn("apps/mobile/Dockerfile", files)
+        self.assertIn('TEST_CMD=""', files[".claude/hooks/commands.sh"])
+        # a pack's own files always see that pack's values, whatever the rest of the repo gets
+        self.assertIn("# test: uv run pytest\n# lint: uv run ruff check\n", files["apps/backend/Dockerfile"])
+        self.assertIn("# test: pnpm exec vitest run\n", files["apps/web/Dockerfile"])
+        self.assertNotIn("# lint:", files["apps/web/Dockerfile"])
+        self.assertEqual(self.plan(self.apps(), self.probe_templates())["probe.txt"], "none\n")  # apps: no root values
+
+    def test_monorepo_with_one_pack_keeps_the_root_without_values(self):
+        # root commands run from the repo root, the pack's project lives in apps/backend/
+        only = {"fastapi": self.packs["fastapi"]}
+        files = self.plan(self.apps(), packs=only)
+        self.assertIn('TEST_CMD=""', files[".claude/hooks/commands.sh"])
+        self.assertIn("# test: uv run pytest\n", files["apps/backend/Dockerfile"])
+        self.assertEqual(self.plan(self.apps(), self.probe_templates(), only)["probe.txt"], "none\n")
+
+    def test_pack_file_colliding_with_a_template_is_refused(self):
+        templates = self.probe_templates()
+        (templates / "common" / "Dockerfile").write_text("FROM ours\n")
+        with self.assertRaises(generate.GenerateError) as cm:
+            self.plan(self.profile["repos"][0], templates)
+        self.assertIn("two templates produce Dockerfile", str(cm.exception))
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class GeneratePacksTest(unittest.TestCase):
+    setUp = RealTemplatesTest.setUp
+    run_gen = RealTemplatesTest.run_gen
+
+    def test_generate_loads_the_shipped_packs_with_the_stack_options(self):
+        with mock.patch.object(generate, "load_packs", wraps=generate.load_packs) as load:
+            self.run_gen()
+        root, options = load.call_args.args
+        self.assertEqual(root, ROOT / "stack-packs")
+        self.assertLessEqual({"FastAPI", "Next.js (React)"}, options)
+
+    def test_a_bad_pack_is_a_generate_error_before_any_write(self):
+        with mock.patch.object(generate, "load_packs", side_effect=packs.PackError(["x/pack.yaml: broken"])):
+            with self.assertRaises(generate.GenerateError) as cm:
+                self.run_gen()
+        self.assertEqual(cm.exception.problems, ["x/pack.yaml: broken"])
+        self.assertFalse((self.ws / "slotwise-api").exists())
+
+
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
 class CiTemplatesTest(unittest.TestCase):
     """CI workflows, Lefthook and the `.github/` templates of the shipped templates."""
@@ -983,19 +1091,19 @@ class CiTemplatesTest(unittest.TestCase):
         self.assertFalse(self.has(f"{WORKFLOWS}/ci.yml"))
         self.assertFalse(self.has(f"{WORKFLOWS}/e2e.yml"))
 
-    def test_actions_are_pinned_to_a_major_version_in_every_workflow(self):
+    def test_actions_are_pinned_by_full_sha_in_every_workflow(self):
         self.run_gen()
         for repo in REPOS:
             for f in (self.ws / repo / WORKFLOWS).glob("*.yml"):
                 uses = [line.split("uses:")[1].strip() for line in f.read_text().splitlines() if "uses:" in line]
                 for u in uses:
                     with self.subTest(repo=repo, file=f.name, uses=u):
-                        self.assertRegex(u, r"^actions/(checkout|setup-python)@v\d+$")
+                        self.assertRegex(u, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
                 self.assertEqual(yaml.safe_load(f.read_text())["permissions"], {"contents": "read"})
 
     def test_jobs_that_need_a_stack_fail_with_the_stack_from_the_profile(self):
         self.run_gen()
-        for repo, stack in (("slotwise-api", "FastAPI"), ("slotwise-web", "Next.js (React)"), ("slotwise-infra", "Terraform")):
+        for repo, stack in (("slotwise-mobile", "Flutter"), ("slotwise-infra", "Terraform")):
             ci = self.wf("ci.yml", repo)
             for job, body in ci["jobs"].items():
                 placeholders = [s for s in body["steps"] if s.get("env", {}).get("MESSAGE") == stack_message(stack)]
@@ -1075,7 +1183,9 @@ class CiTemplatesTest(unittest.TestCase):
         e2e = self.wf("e2e.yml", "slotwise-web")
         self.assertEqual(e2e["permissions"], {"contents": "read"})
         self.assertEqual(set(e2e["jobs"]), {"e2e"})
-        self.assertIn(stack_message("Next.js (React)"), (self.ws / "slotwise-web" / WORKFLOWS / "e2e.yml").read_text())
+        self.assertIn(
+            "not set for this stack: the nextjs pack has no E2E test", (self.ws / "slotwise-web" / WORKFLOWS / "e2e.yml").read_text()
+        )
         self.assertNotIn("e2e", self.jobs("slotwise-web"))
         self.assertTrue(self.has(f"{WORKFLOWS}/ci.yml", "slotwise-api"))  # the other repos keep their ci.yml
 
@@ -1143,7 +1253,9 @@ class CiTemplatesTest(unittest.TestCase):
         if shutil.which("lefthook") is None:
             self.skipTest("lefthook is not installed")
         self.run_gen()
-        repo = self.ws / "slotwise-api"
+        v = subprocess.run(["lefthook", "validate"], cwd=self.ws / "slotwise-api", capture_output=True, text=True)
+        self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
+        repo = self.ws / "slotwise-infra"  # no pack: its format and lint jobs need no app to commit in
         v = subprocess.run(["lefthook", "validate"], cwd=repo, capture_output=True, text=True)
         self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
         env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
@@ -1216,6 +1328,271 @@ class CiTemplatesTest(unittest.TestCase):
                 self.gen(I5=tracker)
                 self.assertFalse((self.ws / "slotwise-api/.github/ISSUE_TEMPLATE").exists())
                 self.assertTrue(self.has(".github/pull_request_template.md"))
+
+
+PACK_REPOS = {"slotwise-api": "fastapi", "slotwise-web": "nextjs"}
+HEALTH_FILES = {  # pack -> the generated files that must name its health path
+    "fastapi": ("main.py", "tests/test_health.py"),
+    "nestjs": ("src/app.controller.ts", "test/app.e2e-spec.ts"),
+    "nextjs": ("tests/health.test.ts",),  # the route's path is its folder, checked below
+}
+
+
+@unittest.skipUnless(HAVE_GIT, "git is not installed")
+class ShippedPacksTest(unittest.TestCase):
+    """The shipped templates and stack-packs/, one backend or web repo per pack."""
+
+    setUp = RealTemplatesTest.setUp
+    run_gen = RealTemplatesTest.run_gen
+    edit = RealTemplatesTest.edit
+
+    def packs(self):
+        return packs.load_packs(ROOT / "stack-packs")
+
+    def plan(self, pack, **answers):
+        """{relpath: content} for a repo of `pack`'s first stack, with every N2 job asked for."""
+        data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
+        data["answers"]["N2"]["value"] = list(N2_JOBS) + [E2E_OPTION]
+        for qid, value in answers.items():
+            data["answers"][qid]["value"] = value
+        stack = pack["matches"][0]
+        kind = "web" if pack["id"] == "nextjs" else "backend"
+        repo = {"name": "slotwise-x", "kind": kind, "stack": stack, "path": "slotwise-x"}
+        files, _ = generate.plan_repo(repo, data, ROOT / "templates", "", packs=self.packs())
+        return {rel: content for rel, (content, _) in files.items()}
+
+    def test_fastapi_commands_rendered(self):
+        self.run_gen()
+        api = self.ws / "slotwise-api"
+        commands = (api / ".claude/hooks/commands.sh").read_text()
+        self.assertIn('TEST_CMD="uv run pytest"\n', commands)
+        self.assertNotIn("TODO", commands)
+        ci = yaml.safe_load((api / WORKFLOWS / "ci.yml").read_text())
+        for job in ("lint", "typecheck", "unit-tests"):
+            with self.subTest(job=job):
+                steps = ci["jobs"][job]["steps"]
+                self.assertFalse([s for s in steps if "MESSAGE" in s.get("env", {})], "no placeholder step")
+                self.assertTrue(any(s.get("uses", "").startswith("astral-sh/setup-uv@") for s in steps))
+        allow = json.loads((api / SETTINGS).read_text())["permissions"]["allow"]
+        self.assertEqual(allow, ["Bash(make test)", "Bash(make lint)"])
+
+    def test_no_allowlist_without_the_standard_option(self):
+        for option in (J1_OPTIONS[0], J1_OPTIONS[2]):
+            with self.subTest(option):
+                settings = json.loads(self.plan(self.packs()["fastapi"], J1=option)[SETTINGS])
+                self.assertEqual(settings["permissions"]["allow"], [])
+
+    def test_allowlisted_make_targets_ask_before_their_definitions_change(self):
+        base = ["Bash(git push *)", "Edit(./.claude/hooks/**)", "Edit(./.claude/settings*.json)"]
+        make = ["GNUmakefile", "makefile", "Makefile"]
+        node = ["package.json", "**/package.json", ".npmrc", "pnpm-workspace.yaml", ".pnpmfile.*", ".prettierrc*", "prettier.config.*"]
+        js = ["eslint.config.*", "vite.config.*", "vitest.config.*", "vitest.workspace.*"]
+        own = {
+            "fastapi": [
+                "pyproject.toml",
+                "**/conftest.py",
+                "setup.cfg",
+                "tox.ini",
+                "pytest.ini",
+                "pytest.toml",
+                ".pytest.ini",
+                "ruff.toml",
+                ".ruff.toml",
+                "uv.toml",
+                "mypy.ini",
+                ".mypy.ini",
+            ],
+            "nestjs": node + js + [".oxlintrc.*"],
+            "nextjs": node + js,
+        }
+        for name, pack in self.packs().items():
+            for option in J1_OPTIONS:
+                with self.subTest(pack=name, J1=option):
+                    perms = json.loads(self.plan(pack, J1=option)[SETTINGS])["permissions"]
+                    # hooks run the pack's commands outside the sandbox, so Auto asks too; Conservative asks for every edit anyway
+                    guarded = [f"Edit(./{f})" for f in make + own[name] + ["lefthook.yml"]] if option != J1_OPTIONS[0] else []
+                    escape = ["Bash(dangerouslyDisableSandbox:true)"] if option == J1_OPTIONS[2] else []
+                    self.assertEqual(bool(perms["allow"]), option == J1_OPTIONS[1])
+                    self.assertEqual(perms["ask"], base[:1] + escape + base[1:] + guarded)
+
+    def test_auto_mode_sandbox_denies_writes_to_every_guarded_file(self):
+        for name, pack in self.packs().items():
+            settings = json.loads(self.plan(pack, J1=J1_OPTIONS[2])[SETTINGS])
+            deny = settings["sandbox"]["filesystem"]["denyWrite"]
+            with self.subTest(pack=name):
+                self.assertIn("./.claude/hooks", deny)
+                for rule in settings["permissions"]["ask"]:
+                    if not rule.startswith("Edit("):
+                        continue
+                    path = rule[len("Edit(") : -1].removesuffix("/**")
+                    self.assertTrue(any(fnmatch.fnmatchcase(d, path) for d in deny), f"{rule} has no denyWrite entry")
+                for entry in deny:  # Linux ignores a wildcard inside a write path, so names are spelled out
+                    self.assertNotIn("*", entry.replace("/**/", "/"), entry)
+
+    def test_readme_does_not_claim_the_ask_rules_close_the_gap(self):
+        for option in J1_OPTIONS[1:]:
+            with self.subTest(option):
+                readme = self.plan(self.packs()["fastapi"], J1=option)["README.md"]
+                self.assertIn("does not close it", readme)
+
+    def apps_repo(self, **answers):
+        """Generate one apps repo and return it."""
+
+        def fn(d):
+            d["repos"] = [{"name": "slotwise", "kind": "apps", "stack": "apps", "path": "slotwise"}]
+            d["answers"]["N2"]["value"] = list(N2_JOBS) + [E2E_OPTION]
+            for qid, value in answers.items():
+                d["answers"][qid]["value"] = value
+
+        self.edit(fn)
+        self.run_gen()
+        return self.ws / "slotwise"
+
+    def test_apps_repo_with_packs_points_to_each_app(self):
+        repo = self.apps_repo()
+        parts = "apps/backend (FastAPI), apps/web (Next.js (React))"
+        for rel in (
+            "README.md",
+            ".claude/skills/project-conventions/SKILL.md",
+            ".claude/hooks/commands.sh",
+            ".github/workflows/ci.yml",
+            ".github/workflows/e2e.yml",
+        ):
+            text = (repo / rel).read_text()
+            with self.subTest(file=rel):
+                self.assertIn(parts, text)
+                self.assertIn("repo-level commands are not set for a repo with several apps", text)
+                self.assertIn("docs/stack-conventions.md", text)
+                for false_claim in ("no stack pack", "a stack pack adds"):
+                    self.assertNotIn(false_claim, text)
+        self.assertIn('TEST_CMD=""', (repo / ".claude/hooks/commands.sh").read_text())
+        self.assertNotIn("make test", (repo / "Makefile").read_text())
+        yaml.safe_load((repo / ".github/workflows/ci.yml").read_text())
+        settings = json.loads((repo / SETTINGS).read_text())["permissions"]
+        self.assertEqual((settings["allow"], len(settings["ask"])), ([], 3))
+        for app, command in (("backend", "uv run pytest"), ("web", "pnpm exec vitest run")):
+            doc = (repo / "apps" / app / "docs/stack-conventions.md").read_text()
+            self.assertIn(f"`{command}`", doc)
+            self.assertNotIn("make ", doc, "an apps repo has no Makefile targets")
+
+    def test_apps_repo_without_packs_keeps_the_old_text(self):
+        repo = self.apps_repo(D2="Django", C2="Angular")
+        self.assertIn("no stack pack sets them yet", (repo / ".claude/skills/project-conventions/SKILL.md").read_text())
+        self.assertIn("set this up: no stack pack for", (repo / ".github/workflows/ci.yml").read_text())
+        self.assertNotIn("several apps", (repo / "README.md").read_text())
+
+    def test_ci_yaml_parses_for_each_pack(self):
+        for name, pack in self.packs().items():
+            with self.subTest(pack=name):
+                ci = yaml.safe_load(self.plan(pack)[".github/workflows/ci.yml"])
+                self.assertEqual(ci["permissions"], {"contents": "read"})
+                self.assertEqual(set(ci["jobs"]), set(N2_JOBS.values()))
+                runs = {job: [s.get("run", "").strip() for s in body["steps"]] for job, body in ci["jobs"].items()}
+                for job, command in (("lint", "lint"), ("unit-tests", "test")):
+                    locked = " --locked" if pack["toolchain"]["name"] == "python-uv" else ""
+                    self.assertIn(packs.command(pack, "install") + locked, runs[job])
+                    self.assertIn(packs.command(pack, command), runs[job])
+                # no type check command means the build checks the types (Next.js)
+                self.assertIn(packs.command(pack, "typecheck") or packs.command(pack, "build"), runs["typecheck"])
+                self.assertIn("docker build .", runs["docker-build"])
+                format_runs = [r for r in runs["lint"] if "git diff --exit-code" in r]
+                self.assertEqual(bool(format_runs), bool(packs.command(pack, "format")))
+                for job, body in ci["jobs"].items():
+                    for step in body["steps"]:
+                        self.assertNotIn("no stack pack", step.get("env", {}).get("MESSAGE", ""), job)
+                        if "with" in step:
+                            self.assertTrue(step["with"], job)
+                            self.assertNotIn(None, step["with"].values(), job)
+
+    def test_ci_package_manager_and_smoke_workflow_share_the_pack_versions(self):
+        smoke = yaml.safe_load((ROOT / ".github/workflows/stack-packs.yml").read_text())["jobs"]["smoke"]["steps"]
+
+        def given(steps, action, key):
+            return [s["with"][key] for s in steps if s.get("uses", "").startswith(action)]
+
+        for name in ("nestjs", "nextjs"):
+            pack = self.packs()[name]
+            pnpm, node = pack["toolchain"]["pnpm"], pack["toolchain"]["floor"][0]
+            files = self.plan(pack)
+            steps = [s for job in yaml.safe_load(files[".github/workflows/ci.yml"])["jobs"].values() for s in job["steps"]]
+            with self.subTest(name):
+                self.assertEqual(set(given(steps, "pnpm/action-setup@", "version")), {pnpm})
+                self.assertEqual(set(given(steps, "actions/setup-node@", "node-version")), {node})
+                self.assertEqual(given(smoke, "pnpm/action-setup@", "version"), [pnpm])
+                self.assertEqual(given(smoke, "actions/setup-node@", "node-version"), [node])
+                self.assertIn(["npm", "pkg", "set", f"packageManager=pnpm@{pnpm}"], pack["create"]["after"])
+                self.assertIn("corepack enable", files["Dockerfile"])
+                self.assertNotIn("npm install -g", files["Dockerfile"])
+        self.assertIn("mkdir -p public", self.plan(self.packs()["nextjs"])["Dockerfile"])
+
+    def test_health_path_matches_pack(self):
+        for name, pack in self.packs().items():
+            files, path = self.plan(pack), pack["health"]["path"]
+            for rel in HEALTH_FILES[name]:
+                with self.subTest(pack=name, file=rel):
+                    quoted = {"fastapi": f'"{path}"', "nestjs": f"'{path}'", "nextjs": f'"../app{path}/route"'}
+                    self.assertIn(quoted[name], files[rel])
+            with self.subTest(pack=name, file="Dockerfile"):
+                self.assertIn(f"{pack['health']['port']}{path}", files["Dockerfile"])
+                self.assertIn(f"EXPOSE {pack['health']['port']}\n", files["Dockerfile"])
+        self.assertIn("app" + self.packs()["nextjs"]["health"]["path"] + "/route.ts", self.plan(self.packs()["nextjs"]))
+
+    def test_shell_values_quoted(self):
+        for name, pack in self.packs().items():
+            files = self.plan(pack)
+            targets = dict(re.findall(r"(?m)^([a-z]+):\n\t(.+)$", files["Makefile"]))
+            targets.pop("setup", None)
+            want = {n: packs.command(pack, n) for n in ("dev", "test", "lint", "format", "typecheck", "build")}
+            jobs = {j["name"]: j for j in yaml.safe_load(files["lefthook.yml"])["pre-commit"]["jobs"]}
+            with self.subTest(pack=name):
+                self.assertEqual(targets, {n: c for n, c in want.items() if c})
+                self.assertIn(f"\t{packs.command(pack, 'install')}\n", files["Makefile"])
+                phony = next(line for line in files["Makefile"].splitlines() if line.startswith(".PHONY:"))
+                self.assertEqual(set(phony.split()[1:]), {"setup", *targets})
+                for n in ("format", "lint"):
+                    self.assertEqual(jobs.get(n, {}).get("run"), want[n] or None, n)
+                for var, n in (("FORMAT_CMD", "format"), ("LINT_CMD", "lint"), ("TEST_CMD", "test")):
+                    self.assertIn(f'{var}="{want[n]}"\n', files[".claude/hooks/commands.sh"])
+
+    def test_dockerfile_only_when_f11_asks_for_one_per_app(self):
+        options = questions()["F11"]["options"]
+        for name, pack in self.packs().items():
+            for option in options:
+                with self.subTest(pack=name, option=option):
+                    files = self.plan(pack, F11=option)
+                    want = option == options[0]
+                    self.assertEqual("Dockerfile" in files, want)
+                    self.assertEqual(".dockerignore" in files, want)
+                    if want:
+                        self.assertRegex(files["Dockerfile"], r"(?m)^USER (?!root)\S+$")
+                        ignored = files[".dockerignore"].splitlines()
+                        for entry in ("**/.env", "**/.env.*", "!**/.env.example", ".git"):
+                            self.assertIn(entry, ignored)
+                        self.assertFalse({".env", ".env.*"} & set(ignored), "root-only patterns miss nested files")
+                        self.assertLess(ignored.index("**/.env.*"), ignored.index("!**/.env.example"))
+
+    def test_every_pack_ships_a_gitignore_that_ignores_secrets(self):
+        extra = {
+            "fastapi": {".venv/", "__pycache__/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/"},
+            "nestjs": {"node_modules/", "dist/", "coverage/"},
+            "nextjs": {"node_modules/", ".next/", "out/", "next-env.d.ts"},
+        }
+        for name, pack in self.packs().items():
+            with self.subTest(pack=name):
+                lines = self.plan(pack)[".gitignore"].splitlines()
+                self.assertLessEqual({".env", ".env.*", "!.env.example"} | extra[name], set(lines))
+
+    def test_conventions_skill_points_to_the_stack_doc(self):
+        for name, pack in self.packs().items():
+            with self.subTest(pack=name):
+                files = self.plan(pack)
+                self.assertIn("docs/stack-conventions.md", files)
+                skill = files[".claude/skills/project-conventions/SKILL.md"]
+                self.assertIn("`docs/stack-conventions.md`", skill)
+                self.assertNotIn("no stack pack sets them", skill)
+                for doc in ("CLAUDE.md", "README.md"):
+                    self.assertIn("make test", files[doc])
+                self.assertIn(f"{pack['health']['port']}{pack['health']['path']}", files["README.md"])
 
 
 K1_NO_PRACTICE = ["API reference (OpenAPI + Scalar / Redoc)", "Glossary (GLOSSARY.md)", "Release notes", "CHANGELOG"]

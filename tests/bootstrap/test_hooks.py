@@ -125,12 +125,16 @@ class HooksTest(unittest.TestCase):
 
     @unittest.skipUnless(HAVE_BASH, "bash is not installed")
     def test_format_and_lint_are_noops_with_a_note_until_commands_are_set(self):
+        repo = Path(self._tmp.name) / "unset"  # the api repo's pack sets real commands; this is about empty ones
+        shutil.copytree(self.repo / ".claude", repo / ".claude")
+        hooks = repo / ".claude" / "hooks"
+        (hooks / "commands.sh").write_text('FORMAT_CMD=""\nLINT_CMD=""\nTEST_CMD=""\n')
         for script in ("format.sh", "lint.sh", "test.sh"):
             with self.subTest(script):
-                p = subprocess.run(["bash", str(self.hooks / script)], input="{}", capture_output=True, text=True, cwd=self.repo)
+                p = subprocess.run(["bash", str(hooks / script)], input="{}", capture_output=True, text=True, cwd=repo)
                 self.assertEqual(p.returncode, 0, p.stderr)
                 self.assertIn("in .claude/hooks/commands.sh", p.stdout)
-        p = subprocess.run(["bash", str(self.hooks / "format.sh")], input="{}", capture_output=True, text=True, cwd=self.repo)
+        p = subprocess.run(["bash", str(hooks / "format.sh")], input="{}", capture_output=True, text=True, cwd=repo)
         self.assertEqual(p.stdout.strip(), "set the format command in .claude/hooks/commands.sh")
 
     @unittest.skipUnless(HAVE_BASH, "bash is not installed")

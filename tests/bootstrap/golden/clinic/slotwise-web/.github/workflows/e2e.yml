@@ -18,12 +18,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set this up
         env:
-          MESSAGE: "set this up: no stack pack for Next.js (React) yet"
+          MESSAGE: "not set for this stack: the nextjs pack has no E2E test, add one here"
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1

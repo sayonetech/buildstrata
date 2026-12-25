@@ -2,8 +2,29 @@
 # shellcheck shell=bash disable=SC2034
 # The commands the hooks in this folder run. Each is a shell command line, run from the repo root.
 # Empty means "not set yet": the hook prints a note and does nothing.
+{{#if pack.id set}}
+# From the {{pack.id}} stack pack. The Makefile has the same commands.
+{{else}}
+{{#if pack.parts set}}
+# This repo holds {{pack.parts}}: repo-level commands are not set for a repo with several apps.
+# Each app's commands and conventions are under apps/<kind>/ (see its docs/stack-conventions.md).
+{{else}}
 # TODO: set these when the stack is chosen (the stack pack names the formatter, linter and test runner).
+{{/if}}
+{{/if}}
+{{#if pack.format set}}
+FORMAT_CMD="{{pack.format}}"
+{{else}}
 FORMAT_CMD=""
+{{/if}}
+{{#if pack.lint set}}
+LINT_CMD="{{pack.lint}}"
+{{else}}
 LINT_CMD=""
+{{/if}}
+{{#if pack.test set}}
+TEST_CMD="{{pack.test}}"
+{{else}}
 TEST_CMD=""
+{{/if}}
 {{/if}}

@@ -16,18 +16,18 @@ Scope was decided earlier: in v1, every backend in the pool (Django, FastAPI, Ne
   - template files rendered by `render.py`.
 - **`pack.yaml` fields.**
   - `id`, and `matches`: the D2 or C2 option text the pack serves.
-  - `toolchain`: name, version floor, and the command that checks it.
+  - `toolchain`: name, version floor, and the command that checks it; for Node packs also the one pnpm version CI and `packageManager` use.
   - `create`, one of:
     - `generator`: argv lists with the pinned version and every flag needed for no prompts, no install, no git, and no files that overlap our layer;
     - `template`: our own starter files;
     - `none`.
   - `commands`: install, dev, build, test, lint, format, typecheck and migrate, each as argv.
   - `health`: path and port.
-- **Template files**, in `stack-packs/<stack>/files/`: a Dockerfile, plus the health route and first test where the generator has none, plus `conventions.md` for the project's conventions skill.
+- **Template files**, in `stack-packs/<stack>/files/`: a Dockerfile, plus the health route and first test where the generator has none, plus `docs/stack-conventions.md` for the project's conventions skill.
 - **CI.** A pack has no CI file of its own. The shared `.github/workflows/ci.yml` template is filled from the pack's `commands` (lint, typecheck, test, build); a stack with no pack keeps the "set this up" steps.
 - **Go.** The Go pack serves D2 "Gin / Echo / chi" and starts with the standard library's `net/http` router (Go 1.22+). The repo README says so; adding one of those routers is the team's first choice to make, recorded as an ADR.
 - **Our layer wins.** A pack always passes the generator's flags that turn off files our layer already writes. Examples: Rails `--skip-ci --skip-docker --skip-kamal`; Nest `--skip-skills --no-observe`; Next `--no-agent-feedback`. A repo never ends up with two CI workflows or two sets of agent rules.
-- **Ask first.** Running a generator runs third-party code from the network. Before running any, bootstrap shows the exact commands and asks once. If the person says no, or the toolchain is missing, the repo still gets the pack's commands in hooks, CI and the Makefile, plus a "start the app by hand" note. Generating never installs packages; installing is a separate, visible step.
+- **Ask first.** Running a generator runs third-party code from the network. Before running any, bootstrap shows the exact commands and asks once. If the person says no, or the toolchain is missing, the repo still gets the pack's commands in hooks, CI and the Makefile, plus a "start the app by hand" note. Generating never installs packages. Nothing installed (`node_modules/`, `.venv/`, caches) is ever copied into a repo. Installing is `make setup`.
 - **How each stack starts.**
   - Official generator: Django (`django-admin startproject`), FastAPI (`fastapi-new`), Rails (`rails new --api`), Spring Boot (start.spring.io), NestJS (`@nestjs/cli new`), React with Vite (`create-vite`), Next.js (`create-next-app`).
   - Our own small starter: Go (`net/http`, no framework) and Rust (Axum).

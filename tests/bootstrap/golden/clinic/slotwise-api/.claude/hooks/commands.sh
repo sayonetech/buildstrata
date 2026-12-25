@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2034
 # The commands the hooks in this folder run. Each is a shell command line, run from the repo root.
 # Empty means "not set yet": the hook prints a note and does nothing.
-# TODO: set these when the stack is chosen (the stack pack names the formatter, linter and test runner).
-FORMAT_CMD=""
-LINT_CMD=""
-TEST_CMD=""
+# From the fastapi stack pack. The Makefile has the same commands.
+FORMAT_CMD="uv run ruff format --extend-exclude .claude"
+LINT_CMD="uv run ruff check --extend-exclude .claude"
+TEST_CMD="uv run pytest"

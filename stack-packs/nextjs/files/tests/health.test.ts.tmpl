@@ -1,0 +1,9 @@
+import { expect, test } from "vitest";
+// The folder is the URL: this route answers on {{pack.health_path}}.
+import { GET } from "../app{{pack.health_path}}/route";
+
+test("health returns ok", async () => {
+  const response = GET();
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ status: "ok" });
+});

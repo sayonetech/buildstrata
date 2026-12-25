@@ -18,62 +18,69 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Claude and generator JSON files parse
         run: |
           git ls-files -z '.claude/*.json' '.buildstrata/*.json' | xargs -0 -r -n1 python3 -m json.tool > /dev/null
-      - name: Format and lint
-        env:
-          MESSAGE: "set this up: no stack pack for FastAPI yet"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install
         run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1
+          uv sync --locked
+      - name: Lint
+        run: |
+          uv run ruff check --extend-exclude .claude
+      - name: Format check
+        run: |
+          uv run ruff format --extend-exclude .claude
+          git diff --exit-code
   typecheck:
     name: Type check
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set this up
-        env:
-          MESSAGE: "set this up: no stack pack for FastAPI yet"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install
         run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1
+          uv sync --locked
+      - name: Type check
+        run: |
+          uv run mypy .
   unit-tests:
     name: Unit tests and coverage gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set this up
-        env:
-          MESSAGE: "set this up: no stack pack for FastAPI yet"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install
         run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1
+          uv sync --locked
+      - name: Unit tests
+        run: |
+          uv run pytest
   security:
     name: Security scan
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - name: Secret scan (the script Lefthook runs)
         run: git ls-files -z | xargs -0 -r python3 -I .claude/hooks/block-secrets.py --
       - name: Dependency scan and SAST
         env:
-          MESSAGE: "set this up: no stack pack for FastAPI yet"
+          MESSAGE: "not set for this stack: the fastapi pack has no command for this job, add one here"
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1

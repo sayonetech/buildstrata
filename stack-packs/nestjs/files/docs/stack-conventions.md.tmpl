@@ -1,0 +1,30 @@
+# Stack conventions
+
+Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: install dependencies.
+- `{{pack.dev}}`: run the app.
+- `{{pack.test}}`: tests.
+- `{{pack.lint}}`: lint.
+- `{{pack.format}}`: format.
+- `{{pack.typecheck}}`: type check.
+- `{{pack.build}}`: production build.
+
+## Layout
+
+- `src/`: modules, controllers and services. `src/main.ts` starts the app; `PORT` sets the port.
+- `src/**/*.spec.ts`: unit tests, beside the code (`{{pack.test}}`). `test/*.e2e-spec.ts`: end-to-end tests (`pnpm run test:e2e`), which `{{pack.test}}` and CI do not run.
+- The project is an ES module: relative imports end in `.js`.
+
+## Health check
+
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}`. Docker calls it; change both together.
+
+## Rules
+
+- A new feature is its own module under `src/`, with its controller and service.
+- Add a dependency with `pnpm add` and commit `pnpm-lock.yaml`.

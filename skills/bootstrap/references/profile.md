@@ -63,7 +63,7 @@ Write once `next` returns `{"done": true}`, because the fitting rules need answe
 
 For every key in the `b11` block of `../../defaults/house-defaults.yaml` whose question's `ask_if` is true on the confirmed answers:
 
-- skip I5, H8 and every `no_default` id (today I4): they are asked, never defaulted;
+- skip I5, H8 and every `no_default` id (the only one the questionnaire marks as a B11 question is I4; none has a value in the `b11` block): they are asked, never defaulted;
 - skip ids already answered by the person, the PRD or the architect, and ids holding an unconfirmed pre-fill (step 4 of Pre-fills settles those);
 - write `{value: <default>, source: default}` under `answers` (never a top-level `b11:` key), fitted by the `b11_fitting` rules.
 

@@ -1,0 +1,29 @@
+# Stack conventions
+
+Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: install dependencies.
+- `{{pack.dev}}`: run the app.
+- `{{pack.test}}`: tests.
+- `{{pack.lint}}`: lint.
+- `{{pack.format}}`: format.
+- `{{pack.typecheck}}`: type check.
+
+## Layout
+
+- `main.py`: the FastAPI app. `{{pack.dev}}` and the Docker image find it there.
+- `tests/test_*.py`: pytest tests. The empty `conftest.py` at the root lets them import `main`; keep it.
+- `pyproject.toml` and `uv.lock`: dependencies. Add one with `uv add <name>` (`--dev` for tools) and commit both.
+
+## Health check
+
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}`. Docker calls it; change both together.
+
+## Rules
+
+- Type hints on every function: `{{pack.typecheck}}` runs mypy.
+- A new endpoint gets a test with `fastapi.testclient.TestClient`, as in `tests/test_health.py`.

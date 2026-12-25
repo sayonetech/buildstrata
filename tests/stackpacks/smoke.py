@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Smoke test one stack pack for real: generate, install, run the first test and the checks the generated CI runs
+(lint, format check, type check, build), start it, call the health route.
+
+    uv run --no-project --with pyyaml python3 tests/stackpacks/smoke.py <pack-id> [--docker-build]
+
+--docker-build also builds the image of the generated Dockerfile, right after generation, as a fresh checkout would
+(the CI workflow passes it; it needs Docker).
+
+It needs the network and the pack's toolchain, and runs the pack's generator (third-party code), so tests/run.sh
+does not run it: .github/workflows/stack-packs.yml does. Everything happens in a temp folder that is removed at the
+end. Exits 1 at the first step that fails, naming it.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import http.client
+import os
+import shlex
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "skills" / "bootstrap" / "scripts"
+FIXTURE = ROOT / "tests" / "bootstrap" / "fixtures" / "profile-approved.yaml"
+sys.path.insert(0, str(SCRIPTS))
+
+import yaml  # noqa: E402
+from generate import STACK_QUESTION, load_stack_packs  # noqa: E402
+from packs import command  # noqa: E402
+from questionnaire import load_questions  # noqa: E402
+
+STEP_TIMEOUT = 600  # below the workflow job's timeout, so a hung step is named here
+HEALTH_TIMEOUT = 60
+GRACE = 5
+
+
+class Failed(Exception):
+    pass
+
+
+def say(text: str) -> None:
+    print(f"smoke: {text}", file=sys.stderr, flush=True)
+
+
+def group_alive(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # macOS: only zombies are left
+        return False
+    return True
+
+
+def stop(proc: subprocess.Popen) -> None:
+    """End the command and everything it started: SIGTERM to its process group, SIGKILL after a few seconds."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, sig)
+        deadline = time.monotonic() + GRACE
+        while time.monotonic() < deadline:
+            proc.poll()  # reap the leader, or the group never looks empty
+            if not group_alive(proc.pid):
+                proc.wait()
+                return
+            time.sleep(0.1)
+    proc.wait()
+
+
+def start(argv: list[str], cwd: Path, env: dict) -> subprocess.Popen:
+    try:
+        return subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=sys.stderr, start_new_session=True)
+    except OSError as e:
+        raise Failed(f"`{shlex.join(argv)}` could not start: {e}") from e
+
+
+def run(step: str, argv: list[str], cwd: Path, env: dict) -> None:
+    say(f"step {step}: {shlex.join(argv)}")
+    began = time.monotonic()
+    proc = start(argv, cwd, env)
+    try:
+        proc.wait(timeout=STEP_TIMEOUT)
+    except subprocess.TimeoutExpired as e:
+        raise Failed(f"did not finish within {STEP_TIMEOUT} seconds") from e
+    finally:
+        stop(proc)
+    if proc.returncode != 0:
+        raise Failed(f"exit code {proc.returncode}")
+    say(f"step {step}: ok ({time.monotonic() - began:.0f}s)")
+
+
+def port_free(port: int) -> bool:
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        with socket.socket(family) as s:
+            s.settimeout(1)
+            if s.connect_ex((host, port)) == 0:
+                return False
+    # Bind every interface for an instant, only to see whether a server holds the port on any of them: this socket
+    # never listens or accepts, and it is closed at once.
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # a closed connection in TIME_WAIT is not a server
+        try:
+            s.bind(("0.0.0.0", port))
+        except OSError:
+            return False
+    return True
+
+
+def pick_port(wanted: int) -> int:
+    """The pack's health port, or a free one when something on this machine already listens there."""
+    if port_free(wanted):
+        return wanted
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    say(f"port {wanted} is busy on this machine; using {port}")
+    return port
+
+
+def status_of(port: int, path: str) -> int | None:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)  # no proxy, whatever the environment says
+    try:
+        conn.request("GET", path)
+        return conn.getresponse().status
+    except (OSError, http.client.HTTPException):
+        return None
+    finally:
+        conn.close()
+
+
+def check_health(pack: dict, repo: Path, env: dict) -> None:
+    path = pack["health"]["path"]
+    port = pick_port(pack["health"]["port"])
+    argv = pack["commands"]["dev"]
+    if port != pack["health"]["port"] and pack["toolchain"]["name"] == "python-uv":
+        argv = [*argv, "--port", str(port)]  # do not rely on the dev server reading PORT
+    say(f"step health: PORT={port} {shlex.join(argv)}, then GET http://127.0.0.1:{port}{path}")
+    began = time.monotonic()
+    proc = start(argv, repo, {**env, "PORT": str(port)})  # the Node dev servers read PORT
+    try:
+        status = None
+        while time.monotonic() - began < HEALTH_TIMEOUT:
+            status = status_of(port, path)
+            if status == 200:
+                break
+            if proc.poll() is not None:
+                raise Failed(f"the dev server exited with code {proc.returncode} before answering")
+            time.sleep(0.5)
+        if status != 200:
+            raise Failed(f"no 200 from port {port} within {HEALTH_TIMEOUT} seconds (last status: {status})")
+        say(f"step health: 200 after {time.monotonic() - began:.0f}s")
+    finally:
+        stop(proc)
+    if not port_free(port):
+        raise Failed(f"something still listens on port {port} after the dev server was stopped")
+    say("step health: ok, server stopped")
+
+
+def profile_for(pack: dict) -> dict:
+    """The approved test profile, cut to one repo whose stack is the pack's."""
+    stack = pack["matches"][0]
+    options = {q["id"]: q.get("options", []) for q in load_questions(ROOT / "data" / "questionnaire.yaml")}
+    kind = next(k for k in ("backend", "web") if stack in options[STACK_QUESTION[k]])
+    profile = copy.deepcopy(yaml.safe_load(FIXTURE.read_text(encoding="utf-8")))
+    profile["answers"][STACK_QUESTION[kind]] = {"value": stack, "source": "user"}
+    name = f"smoke-{pack['id']}"
+    profile["repos"] = [{"name": name, "kind": kind, "stack": stack, "path": name}]
+    return profile
+
+
+def check_commands(pack: dict, repo: Path, env: dict) -> None:
+    """Install, test, then what the generated CI runs, the way it runs it (templates/common/.github/workflows/ci.yml.tmpl)."""
+    env = {**env, "CI": "true"}  # as on a runner: pnpm installs from the lockfile as it is
+    commands = pack["commands"]
+    locked = ["--locked"] if pack["toolchain"]["name"] == "python-uv" else []
+    run("install", [*commands["install"], *locked], repo, env)
+    run("test", commands["test"], repo, env)
+    if command(pack, "lint"):
+        run("lint", commands["lint"], repo, env)
+    if command(pack, "format"):
+        run("baseline", ["git", "init", "--quiet"], repo, env)
+        run("baseline", ["git", "add", "--all"], repo, env)
+        run("format", commands["format"], repo, env)
+        run("format-check", ["git", "diff", "--exit-code"], repo, env)
+    for step in ("typecheck", "build"):
+        if command(pack, step):
+            run(step, commands[step], repo, env)
+
+
+def smoke(pack: dict, work: Path, docker_build: bool = False) -> None:
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}  # the app gets its own .venv
+    profile = profile_for(pack)
+    name = profile["repos"][0]["name"]
+    profile_path = work / "project-profile.yaml"
+    profile_path.write_text(yaml.safe_dump(profile, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    args = ["--profile", str(profile_path), "--out", str(work)]
+    repo = work / name
+
+    run("generate", [sys.executable, str(SCRIPTS / "generate.py"), *args], work, env)
+    run("create", [sys.executable, str(SCRIPTS / "stackpack.py"), "run", *args, "--repo", name, "--yes"], work, env)
+    if not (repo / ".buildstrata" / "stack.json").is_file():
+        raise Failed("stackpack.py wrote no .buildstrata/stack.json, so no generator ran")
+    if docker_build and (pack.folder / "files" / "Dockerfile.tmpl").is_file():
+        if not (repo / "Dockerfile").is_file():
+            raise Failed("the pack ships a Dockerfile but the repo has none")
+        run("docker-build", ["docker", "build", "."], repo, env)
+    for step in ("install", "test"):
+        if not command(pack, step):
+            raise Failed(f"the pack sets no {step} command")
+    check_commands(pack, repo, env)
+    if not command(pack, "dev"):
+        raise Failed("the pack sets no dev command")
+    check_health(pack, repo, env)
+
+
+def main(argv: list[str]) -> int:
+    packs = load_stack_packs(ROOT)
+    docker_build = "--docker-build" in argv
+    argv = [a for a in argv if a != "--docker-build"]
+    if len(argv) != 1 or argv[0] not in packs:
+        print(f"usage: smoke.py <pack-id> [--docker-build], pack-id one of: {', '.join(packs)}", file=sys.stderr)
+        return 2
+    pack = packs[argv[0]]
+    signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))  # end through the clean-up
+    with tempfile.TemporaryDirectory(prefix=f"smoke-{argv[0]}-", ignore_cleanup_errors=True) as tmp:
+        work = Path(tmp).resolve()
+        say(f"pack {argv[0]} in {work}")
+        try:
+            smoke(pack, work, docker_build)
+        except Failed as e:
+            say(f"FAILED {argv[0]}: {e} (see the last step above)")
+            return 1
+    say(f"PASSED {argv[0]}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,6 +1,6 @@
 # Acknowledgments
 
-Buildstrata is a configurator: much of what it sets up is other people's excellent open source work. It never copies that work into this repository. The installer fetches each project from its own source, under its own license. Thank you to all of them.
+Buildstrata is a configurator: much of what it sets up is other people's excellent open source work. It does not vendor those skills or plugins: the installer fetches each project from its own source, under its own license. The few files that are adapted into this repository are credited below, with their licences. Thank you to all of them.
 
 ## Workflow foundations
 
@@ -11,6 +11,16 @@ Buildstrata is a configurator: much of what it sets up is other people's excelle
 | [Anthropic knowledge-work plugins](https://github.com/anthropics/knowledge-work-plugins) | design, engineering (architecture, system design, incident response, deploy checklist) and data skills | See repository |
 | [Anthropic skills](https://github.com/anthropics/skills) | deep-research, frontend-design, webapp-testing, document export | See each skill |
 | [mattpocock/skills](https://github.com/mattpocock/skills) | retro, PR description shape, handoff, grill-with-docs | MIT |
+
+## Stack pack generators
+
+Each stack pack runs the project's own generator, pinned, after the person agrees. A few files in `stack-packs/` are adapted from the generators' templates; the licence texts and the file list are in [`stack-packs/THIRD_PARTY_NOTICES.md`](stack-packs/THIRD_PARTY_NOTICES.md).
+
+| Project | What Buildstrata uses it for | License |
+|---|---|---|
+| [@nestjs/cli](https://github.com/nestjs/nest-cli) and [@nestjs/schematics](https://github.com/nestjs/schematics) | Starts a NestJS app; its controller, service and test files are adapted | MIT, Copyright (c) 2018-2022 nestjs (schematics) |
+| [create-next-app](https://github.com/vercel/next.js/tree/canary/packages/create-next-app) | Starts a Next.js app; its `next.config.ts` is adapted | MIT, Copyright (c) 2025 Vercel, Inc. |
+| [fastapi-new](https://github.com/fastapi/fastapi-new) | Starts a FastAPI app; its `main.py` is adapted | MIT, Copyright (c) 2025 Sebastián Ramírez |
 
 ## Ideas we borrowed (not code)
 

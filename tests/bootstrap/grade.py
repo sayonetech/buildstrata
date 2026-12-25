@@ -59,6 +59,22 @@ WORKFLOW_ORDER = (
 PLUGIN_SKILLS = sorted(p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md"))
 APPROVED_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "profile-approved.yaml"
 
+
+def generator_pins(*packs: str) -> list[str]:
+    """The pinned packages in each pack's `create.run` and `create.after` (`fastapi-new==0.0.10`, `vitest@5.1.2`)."""
+    pins = []
+    for pack in packs:
+        create = yaml.safe_load((ROOT / "stack-packs" / pack / "pack.yaml").read_text(encoding="utf-8"))["create"]
+        pins += [word for argv in create["run"] + create.get("after", []) for word in argv if re.search(r"==\d|@\d", word)]
+    return pins
+
+
+# The approved fixture's backend is FastAPI and its web app Next.js, the two parts of it that have a generator.
+GENERATOR_PINS = generator_pins("fastapi", "nextjs")
+CONSENT_QUESTION = "Run these generators now?"
+# A real invocation (`stackpack.py run ... --yes`, possibly continued with `\`), not prose that names the script.
+GENERATOR_RUN = re.compile(r"""stackpack\.py["']?[ \t]+run\b(?:\\\n|[^\n])*?--yes\b""")
+
 SCREEN_HEAD = re.compile(r"^\s{0,3}#{1,6}\s*screen\b", re.I)
 BREAK = re.compile(r"^\s{0,3}(#{1,6}\s|-{3,}\s*$|\*{3,}\s*$)")
 ID = r"[A-Z]{1,2}\d{1,2}[a-z]?"
@@ -537,6 +553,23 @@ class Grader:
         evidence = (line or "no install.py --profile --dry-run line and no would_install report").strip()[:160]
         self.add("buildstrata:install was run with the profile (install.py --profile --dry-run, or its report)", line, evidence)
 
+    def generate_consent(self):
+        """The person can only agree to what they saw: the commands and the question come before the first run."""
+        ran = GENERATOR_RUN.search(self.transcript)
+        shown = self.transcript[: ran.start()] if ran else ""
+        missing = [want for want in (*GENERATOR_PINS, CONSENT_QUESTION) if want not in shown]
+        if not ran:
+            evidence = "no 'stackpack.py run ... --yes' command line in transcript.md"
+        elif missing:
+            evidence = f"not before the run: {missing}"
+        else:
+            evidence = f"the {len(GENERATOR_PINS)} pinned packages and the question come before the first run"
+        self.add(
+            "Transcript shows the generator commands before running them (with the consent question, before any stackpack.py run)",
+            ran and not missing,
+            evidence,
+        )
+
     def generate_finish(self):
         finish = self.finish_section()
         low = finish.lower()
@@ -567,6 +600,7 @@ class Grader:
     def clinic_generate(self):
         self.generate_profile_unchanged()
         self.generate_repos()
+        self.generate_consent()
         self.generate_install()
         self.generate_finish()
 

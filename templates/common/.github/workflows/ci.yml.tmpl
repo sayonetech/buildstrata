@@ -21,18 +21,54 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Claude and generator JSON files parse
         run: |
           git ls-files -z '.claude/*.json' '.buildstrata/*.json' | xargs -0 -r -n1 python3 -m json.tool > /dev/null
+{{#if pack.lint set}}
+{{#if pack.toolchain = python-uv}}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+{{/if}}
+{{#if pack.toolchain = node-pnpm}}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: "{{pack.pnpm_version}}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "{{pack.node_version}}"
+{{/if}}
+{{#if pack.install set}}
+      - name: Install
+        run: |
+          {{pack.install}}{{#if pack.toolchain = python-uv}} --locked{{/if}}
+{{/if}}
+      - name: Lint
+        run: |
+          {{pack.lint}}
+{{#if pack.format set}}
+      - name: Format check
+        run: |
+          {{pack.format}}
+          git diff --exit-code
+{{/if}}
+{{else}}
       - name: Format and lint
         env:
+{{#if pack.id set}}
+          MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
+{{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
+{{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
+{{/if}}
 {{/if}}
 {{#if N2 includes Type check}}
   typecheck:
@@ -40,15 +76,64 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+{{#if pack.typecheck set}}
+{{#if pack.toolchain = python-uv}}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+{{/if}}
+{{#if pack.toolchain = node-pnpm}}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: "{{pack.pnpm_version}}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "{{pack.node_version}}"
+{{/if}}
+{{#if pack.install set}}
+      - name: Install
+        run: |
+          {{pack.install}}{{#if pack.toolchain = python-uv}} --locked{{/if}}
+{{/if}}
+      - name: Type check
+        run: |
+          {{pack.typecheck}}
+{{else}}
+{{#if pack.id = nextjs}}
+{{#if pack.toolchain = node-pnpm}}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: "{{pack.pnpm_version}}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "{{pack.node_version}}"
+{{/if}}
+{{#if pack.install set}}
+      - name: Install
+        run: |
+          {{pack.install}}{{#if pack.toolchain = python-uv}} --locked{{/if}}
+{{/if}}
+      - name: Type check (next build checks the types)
+        run: |
+          {{pack.build}}
+{{else}}
       - name: Set this up
         env:
+{{#if pack.id set}}
+          MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
+{{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
+{{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
+{{/if}}
+{{/if}}
 {{/if}}
 {{#if N2 includes Unit tests}}
   unit-tests:
@@ -56,15 +141,45 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+{{#if pack.test set}}
+{{#if pack.toolchain = python-uv}}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+{{/if}}
+{{#if pack.toolchain = node-pnpm}}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: "{{pack.pnpm_version}}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "{{pack.node_version}}"
+{{/if}}
+{{#if pack.install set}}
+      - name: Install
+        run: |
+          {{pack.install}}{{#if pack.toolchain = python-uv}} --locked{{/if}}
+{{/if}}
+      - name: Unit tests
+        run: |
+          {{pack.test}}
+{{else}}
       - name: Set this up
         env:
+{{#if pack.id set}}
+          MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
+{{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
+{{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
+{{/if}}
 {{/if}}
 {{#if N2 includes Integration}}
   integration-tests:
@@ -72,12 +187,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set this up
         env:
+{{#if pack.id set}}
+          MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
+{{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
+{{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
@@ -88,17 +211,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - name: Secret scan (the script Lefthook runs)
         run: git ls-files -z | xargs -0 -r python3 -I .claude/hooks/block-secrets.py --
       - name: Dependency scan and SAST
         env:
+{{#if pack.id set}}
+          MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
+{{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
+{{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
@@ -109,15 +240,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+{{#if pack.id set and F11 = Dockerfile per app}}
+      - name: Build the image
+        run: |
+          docker build .
+{{else}}
       - name: Set this up
         env:
+{{#if pack.id set}}
+          MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
+{{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
+{{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
+{{/if}}
 {{/if}}
 {{#if N2 includes Migration check}}
   migration-check:
@@ -125,12 +270,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set this up
         env:
+{{#if pack.id set}}
+          MESSAGE: "not set for this stack: the {{pack.id}} pack has no command for this job, add one here"
+{{else}}
+{{#if pack.parts set}}
+          MESSAGE: "set this up: repo-level commands are not set for a repo with several apps ({{pack.parts|esc}}); see each app's docs/stack-conventions.md"
+{{else}}
           MESSAGE: "set this up: no stack pack for {{repo.stack|esc}} yet"
+{{/if}}
+{{/if}}
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1

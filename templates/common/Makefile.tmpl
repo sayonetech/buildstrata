@@ -1,10 +1,14 @@
 # {{project.slug}}: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup
+.PHONY: setup{{#if pack.dev set}} dev{{/if}}{{#if pack.test set}} test{{/if}}{{#if pack.lint set}} lint{{/if}}{{#if pack.format set}} format{{/if}}{{#if pack.typecheck set}} typecheck{{/if}}{{#if pack.build set}} build{{/if}}
 
 setup:
 	@echo "Setting up {{project.slug}}"
+{{#if pack.install set}}
+	{{pack.install}}
+{{else}}
 	@# TODO: stack setup. Add the install command for this repo's dependencies and tools here.
+{{/if}}
 {{#if I9 = Lefthook}}
 	lefthook install
 {{/if}}
@@ -18,3 +22,33 @@ setup:
 		echo "  /plugin marketplace add sayonetech/buildstrata"; \
 		echo "  /plugin install buildstrata@buildstrata"; \
 	fi
+{{#if pack.dev set}}
+
+dev:
+	{{pack.dev}}
+{{/if}}
+{{#if pack.test set}}
+
+test:
+	{{pack.test}}
+{{/if}}
+{{#if pack.lint set}}
+
+lint:
+	{{pack.lint}}
+{{/if}}
+{{#if pack.format set}}
+
+format:
+	{{pack.format}}
+{{/if}}
+{{#if pack.typecheck set}}
+
+typecheck:
+	{{pack.typecheck}}
+{{/if}}
+{{#if pack.build set}}
+
+build:
+	{{pack.build}}
+{{/if}}

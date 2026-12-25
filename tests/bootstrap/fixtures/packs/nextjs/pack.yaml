@@ -1,0 +1,15 @@
+# Test-only pack: the real files/ templates come with the shipped packs.
+id: nextjs
+matches: ["Next.js (React)"]
+toolchain:
+  name: node-pnpm
+  floor: ["22.22.3"]
+  pnpm: "10.0.0"
+  check: [node, --version]
+create:
+  kind: none
+commands:
+  test: [pnpm, exec, vitest, run]
+health:
+  path: /api/health
+  port: 3000

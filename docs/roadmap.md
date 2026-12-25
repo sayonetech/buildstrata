@@ -8,8 +8,8 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 |---|---|---|---|
 | 0 | `architect` | Proposes the architecture from the requirements | Built; evals in `tests/architect/` |
 | 1. Setup | `install` | Installs everything for the user, no questions | Built; tests in `tests/install/`; not yet run on clean Linux / Windows |
-| 1. Setup | `bootstrap` | Runs the questionnaire, then creates the repos and their Claude setup | Built (questionnaire and generation); stack packs next |
-| 1. Setup | stack packs (`stack-packs/`) | A running base for each backend and web framework; format and order in ADR 0009 | Decided; to build in 3 batches |
+| 1. Setup | `bootstrap` | Runs the questionnaire, then creates the repos and their Claude setup | Built (questionnaire and generation); stack packs batch 1 built |
+| 1. Setup | stack packs (`stack-packs/`) | A running base for each backend and web framework; format and order in ADR 0009 | Batch 1 built (FastAPI, NestJS, Next.js); batches 2 and 3 to do |
 | 1. Setup | `estimate` | Reads the estimate sheet and warns on overruns | To do |
 | 1. Setup | trial | Group 1 end to end on one sample project (invented data) | To do |
 | 2. Feature | `using-buildstrata` | Tells Claude which of our skills to run at each workflow step | To do |
@@ -38,7 +38,7 @@ Release, distribution and CI for Buildstrata itself are not covered by the requi
 
 1. ~~Distribution~~ — decided: Git marketplace only, like Superpowers; machine setup is the `buildstrata:install` skill, no npm (ADR 0006).
 2. ~~Versioning and release~~ — decided: release-please (ADR 0005, docs/maintainers/releasing.md).
-3. **Buildstrata's own CI** — basics done (docs/maintainers/ci.md). Still open: how skills are tested (scenario runs with `claude -p` on sample PRDs, `claude plugin eval`); generator smoke tests per stack pack; installer test on clean macOS / Linux / Windows runners.
+3. **Buildstrata's own CI** — basics done (docs/maintainers/ci.md). Still open: how skills are tested (scenario runs with `claude -p` on sample PRDs, `claude plugin eval`); installer test on clean macOS / Linux / Windows runners.
 4. **Pinning third parties** — marketplace entries by `url` + `sha`, and the generator versions pinned in each `stack-packs/<stack>/pack.yaml` (ADR 0009); who bumps them (Renovate?) and how an upstream break is caught before users see it.
 5. **Supported platforms** — minimum Claude Code version; Windows (`install.ps1` is mentioned in the plan, WSL only?); Node 22+ as a hard requirement.
 6. **Upgrades** — how an existing generated project picks up newer templates and skills ("re-run or update a project" is promised in the README requirement but not specified).

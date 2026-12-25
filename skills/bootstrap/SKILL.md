@@ -16,7 +16,7 @@ Run the technical questionnaire for a new project, get the profile approved, the
 | `scripts/questionnaire.py` | The engine: `next`, `check` (`--ready` adds the approval rules), `summary`. Decides what is due; never writes the profile |
 | `references/asking.md` | How to show a screen: marks, more than 4 options, text questions, follow-ups, the skill's own screens, the transcript form |
 | `references/profile.md` | The profile format: sources, the pre-fill lifecycle, follow-ups, the B11 block and J3, approval fields, set-aside proposal files |
-| `scripts/generate.py`, `references/generation.md` | Steps 9-11: generating the repos, prose slots, the first commit, re-runs, install, the finish message |
+| `scripts/generate.py`, `scripts/stackpack.py`, `references/generation.md` | Steps 9-11: generating the repos, starting the apps, prose slots, the first commit, re-runs, install, the finish message |
 
 Run the engine by its full path from the workspace (the folder bootstrap started in):
 
@@ -91,7 +91,7 @@ Ask the approval question exactly as `references/asking.md` (The skill's own scr
 
 ## Step 9: Generate
 
-Follow `references/generation.md` (Step 9): run `generate.py`, fill only the prose slots it reports, make the first commit `chore: bootstrap from buildstrata` where there is none, and on a re-run say what to do with kept, new and stale files.
+Follow `references/generation.md` (Step 9): run `generate.py`, fill only the prose slots it reports, start the apps from their stack packs (its "Start the apps": show the commands and ask before running any), make the first commit `chore: bootstrap from buildstrata` where there is none, and on a re-run say what to do with kept, new and stale files.
 
 ## Step 10: Install
 
@@ -113,7 +113,7 @@ One message: the repos, what was left by hand, keep the workspace, the first fea
 - **At most 4 questions per screen**, also when a hand-over batches more.
 - **Write the profile after every screen**, so a stopped run resumes where it was.
 - **Questions only in the main conversation**; without buttons, follow the fallback in `references/asking.md`.
-- **Nothing before approval**: no repo, no install. After it, nothing remote without the person's yes.
+- **Nothing before approval**: no repo, no install. After it, nothing remote without the person's yes, and no generator without a yes to `Run these generators now?`, asked after the commands are shown.
 
 ## Common mistakes
 
@@ -127,3 +127,4 @@ One message: the repos, what was left by hand, keep the workspace, the first fea
 | Editing generated text outside a prose slot, or inventing a name for a slot | Only the reported slots; `TODO:` where the sources say nothing |
 | Deleting a stale or `.buildstrata-new` file, or committing on a re-run | Report them with what to do; the person commits |
 | Creating the GitHub repos because the person said "set it all up" | Only after "Yes, create private repos and push" |
+| Running the generators because the profile was approved or the person is in a hurry | Only after "Yes, run them" to `Run these generators now?` |

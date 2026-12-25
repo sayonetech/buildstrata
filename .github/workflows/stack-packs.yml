@@ -1,0 +1,45 @@
+name: Stack packs
+
+# Smoke test per stack pack: generate, install, run the first test, call the health route,
+# and build the Docker image (tests/stackpacks/smoke.py). It runs the pinned generators from the network, so it is not part of
+# every pull request: see docs/maintainers/ci.md.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - stack-packs/**
+      - skills/bootstrap/scripts/stackpack.py
+      - skills/bootstrap/scripts/packs.py
+      - skills/bootstrap/scripts/generate.py
+      - tests/stackpacks/**
+      - .github/workflows/stack-packs.yml
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Smoke test ${{ matrix.pack }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        pack: [fastapi, nestjs, nextjs]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: "12.30.1"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.22.3"
+      - name: Smoke test
+        env:
+          PACK: ${{ matrix.pack }}
+        run: uv run --no-project --with pyyaml==6.0.5 python3 tests/stackpacks/smoke.py "$PACK" --docker-build

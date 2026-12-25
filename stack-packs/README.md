@@ -17,14 +17,77 @@ stack-packs/<stack>/
   pack.yaml          # matches (D2 / C2 option), toolchain floor, create (pinned generator argv,
                      # our template, or none), commands (install, dev, build, test, lint, format,
                      # typecheck, migrate), health (path, port)
-  files/             # rendered by render.py: Dockerfile, health route and first test where the
-                     # generator has none, conventions.md for the project-conventions skill
+  files/             # rendered by render.py: Dockerfile and .dockerignore (only when F11 asks for one per
+                     # app), .gitignore, health route and first test where the generator has none,
+                     # docs/stack-conventions.md for the project-conventions skill
 ```
 
-A pack has no CI file: the shared `ci.yml` template is filled from the pack's `commands`.
+## `pack.yaml` fields
+
+`skills/bootstrap/scripts/packs.py` reads and checks every pack, and `scripts/check.py` (run by `scripts/check.sh`) calls it.
+All six top keys are required. An unknown key is a problem.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `id` | string | Same as the folder name |
+| `matches` | list of strings | D2 or C2 option texts, copied exactly. One pack per option |
+| `toolchain.name` | `python-uv` or `node-pnpm` | |
+| `toolchain.floor` | list of version strings | Lowest versions that work (see below). Quote two-part versions: `"3.11"` |
+| `toolchain.pnpm` | version string | `node-pnpm` only, required. The pnpm generated CI installs; `create.after` must write it with `npm pkg set packageManager=pnpm@<it>` |
+| `toolchain.check` | argv | Prints the installed version; the first version number in its output is compared with the floor |
+| `create.kind` | `generator`, `template` or `none` | |
+| `create.run` | list of argv | Generator only, required. Each argv pins a version: `==1.0`, `@1.0` or `_1.0` |
+| `create.after` | list of argv | Generator only, optional |
+| `create.drop` | list of globs | Generated files that are not copied |
+| `commands` | name to argv | `install`, `dev`, `build`, `test`, `lint`, `format`, `typecheck`, `migrate`. Leave out what the stack lacks |
+| `health.path` | string | Starts with `/` |
+| `health.port` | integer | |
+
+Templates read a pack as `{{pack.<name>}}` and `{{#if pack.<name> set}}`: `id`, `toolchain` (the toolchain
+name), `health_path`, `health_port`, for `node-pnpm` `node_version` (the first floor entry) and `pnpm_version`, and one per command the pack sets (`{{pack.test}}`). A pack's own `files/` always see its
+values. The shared templates of a `kind: apps` repo see none of these, however many of its parts have a pack;
+they see only `pack.parts`, which lists those apps (`apps/backend (FastAPI), ...`).
+
+- **argv** is a list of strings, never a shell line. Each element matches `^[A-Za-z0-9_./:=@+,%-]+$`.
+- **`{name}`** is the repo folder name (for an app of a `kind: apps` repo, the part kind such as `backend`),
+  lower-cased, with every character outside `a-z0-9-` replaced by `-` and leading `-` stripped (nothing left: `app`). It is allowed only in `create.run`, and only as
+  a whole element. The generator must write its project into a folder of that name.
+- **Floor.** A found version passes if an entry has the same major and the found version is that entry or
+  higher. It also passes if its major is higher than every entry's major.
+- **Python floor.** A `python-uv` pack checks Python through uv, not the system `python3`, because uv picks the
+  interpreter. Its `check` is `uv python list`, which prints every Python uv has or can download, highest first. So
+  the check fails only when uv is missing or knows no Python at the floor. A Python that uv can only download passes
+  on purpose: `uv sync` fetches it.
+- **Drop.** A generator pack must list `AGENTS.md`, `.github/**`, `.claude/**`, `node_modules/**` and
+  `.venv/**`, spelled like that.
+
+A pack has no CI file: the shared `ci.yml` template is filled from the pack's `commands` and toolchain versions. It
+names one pack: `nextjs` type-checks by building.
+
+**Versions.** `pack.yaml` is the one place for a Node pack's Node and pnpm versions. CI reads them; `packageManager`
+(which the Dockerfile's corepack and `pnpm/action-setup` read) is written from the same pnpm number, and
+`packs.py` refuses a pack where the two differ. Change them together with `.github/workflows/stack-packs.yml`
+(a test compares them). An app made by hand has no `packageManager` until you add it; a different one there makes
+`pnpm/action-setup` fail. The Dockerfiles use `node:22-slim`.
+Every pack ships a `.gitignore`: generation writes it before the generator runs, and it is not overwritten.
 The Go pack serves "Gin / Echo / chi" and starts with the standard library's `net/http`.
 
-Bootstrap shows the exact generator commands and asks once before running any of them. When the person
+Whatever a pack's `drop` says, `.claude/`, `.github/`, `.buildstrata/`, `.husky/`, `.git`, `AGENTS.md`, `CLAUDE.md`,
+`.mcp.json`, `.pnpmfile.cjs` and `.pnpmfile.mjs` are never copied from a generator, at any depth, and no file the repo
+already has is overwritten. Editor and container setup such as `.vscode/` and `.devcontainer/` is kept when a generator
+writes it: review it like the rest of the app.
+
+**What running a generator means.** It runs as you, with your environment variables (tokens included) and your network,
+in a temp folder; the temp folder is not a sandbox. **Limits of the clean-up:** `stackpack.py` kills the generator's
+process group, also after it exits normally. A process that starts its own session escapes that. The group is
+signalled by number after the command has ended, so in a very small window a reused number could reach another
+process. On Windows only the direct child is killed.
+
+Some pack files are adapted from the generators' own templates: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+A new adapted file needs a header comment and a line there.
+
+Bootstrap shows the exact generator commands and asks once before running any of them. A part that already has a
+`pyproject.toml` or `package.json` is left alone (`app-exists`). When the person
 says no, or the toolchain is missing, the repo still gets the pack's commands (hooks, CI, Makefile)
 and a "start the app by hand" note. Packs are built in three batches: FastAPI, NestJS, Next.js; then
 Django, Rails, Spring Boot, React with Vite; then the Go and Rust starters.

@@ -1,0 +1,476 @@
+"""Tests for stackpack.py: the plan, and running a pack's generator only after consent. All offline."""
+
+import contextlib
+import datetime
+import io
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "skills" / "bootstrap" / "scripts"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+SCRIPT = SCRIPTS / "stackpack.py"
+sys.path.insert(0, str(SCRIPTS))
+
+import generate  # noqa: E402
+import stackpack  # noqa: E402
+
+MARKER = ".buildstrata/stack.json"
+
+
+def entries(base: Path) -> set:
+    """Every file and folder, so a leftover empty folder shows."""
+    return {p.relative_to(base).as_posix() for p in base.rglob("*") if ".git" not in p.relative_to(base).parts}
+
+
+def gone(pid: int) -> bool:
+    for _ in range(100):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    os.kill(pid, signal.SIGKILL)  # do not leave it behind
+    return False
+
+
+def tree(base: Path) -> dict:
+    return {
+        p.relative_to(base).as_posix(): p.read_bytes()
+        for p in sorted(base.rglob("*"))
+        if p.is_file() and ".git" not in p.relative_to(base).parts
+    }
+
+
+@unittest.skipUnless(shutil.which("git") and shutil.which("python3"), "git or python3 is not installed")
+class StackPackTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name).resolve()
+        self.ws, self.root, self.tmpdir = base / "ws", base / "plugin", base / "tmp"
+        self.ws.mkdir()
+        self.tmpdir.mkdir()
+        # a plugin root with the real questions and defaults, and only the fake pack
+        for name in ("data", "defaults"):
+            shutil.copytree(ROOT / name, self.root / name)
+        self.pack_dir = self.root / "stack-packs" / "fake"
+        shutil.copytree(FIXTURES / "packs" / "fake", self.pack_dir)
+        self.edit_pack(lambda p: p["create"]["run"][0].__setitem__(2, str(self.pack_dir / "fake_gen.py")))
+        self.profile = self.ws / "project-profile.yaml"
+        data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
+        data["answers"]["D2"]["value"] = "Django"
+        data["repos"][0]["stack"] = "Django"
+        self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+
+    # helpers
+    def edit_pack(self, fn):
+        path = self.pack_dir / "pack.yaml"
+        data = yaml.safe_load(path.read_text())
+        fn(data)
+        path.write_text(yaml.safe_dump(data, sort_keys=False))
+
+    def mode(self, value):
+        (self.pack_dir / "mode").write_text(value)
+
+    def generate(self, repos=None):
+        if repos:
+            data = yaml.safe_load(self.profile.read_text())
+            data["repos"] = repos
+            self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+        generate.generate(self.profile, self.ws, self.root, FIXTURES / "templates-mini")
+        return self.ws / "slotwise-api"
+
+    def cli(self, *args):
+        argv = [sys.executable, "-I", str(SCRIPT), args[0], "--profile", str(self.profile), "--out", str(self.ws)]
+        argv += ["--root", str(self.root), *args[1:]]
+        env = {**os.environ, "TMPDIR": str(self.tmpdir)}
+        return subprocess.run(argv, capture_output=True, text=True, env=env, check=False)
+
+    def run_repo(self, name="slotwise-api", *extra):
+        return self.cli("run", "--repo", name, "--yes", *extra)
+
+    def plan(self):
+        done = self.cli("plan")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return {(e["name"], e["prefix"]): e for e in json.loads(done.stdout)["repos"]}
+
+    # tests
+    def test_plan_lists_pack_and_commands(self):
+        repo = self.generate()
+        before = tree(repo)
+        plan = self.plan()
+        entry = plan["slotwise-api", ""]
+        self.assertEqual((entry["pack"], entry["status"], entry["path"]), ("fake", "ready", "slotwise-api"))
+        self.assertTrue(entry["toolchain_ok"])
+        self.assertEqual(entry["missing"], [])
+        gen = self.pack_dir / "fake_gen.py"
+        self.assertEqual(entry["commands"], [f"python3 -I {gen} fake-gen==1.0 slotwise-api", "python3 -I -c pass"])
+        web = plan["slotwise-web", ""]
+        self.assertEqual((web["pack"], web["status"], web["commands"]), (None, "no-pack", []))
+        self.assertEqual(tree(repo), before)
+
+    def test_name_is_made_safe(self):
+        self.generate([{"name": "api", "kind": "backend", "stack": "Django", "path": "My_Api.v2"}])
+        self.assertTrue(self.plan()["api", ""]["commands"][0].endswith(" my-api-v2"))
+
+    def test_template_and_none_packs_are_not_run(self):
+        self.generate()
+        for kind in ("template", "none"):
+            with self.subTest(kind):
+                self.edit_pack(lambda p, kind=kind: p.update(create={"kind": kind}))
+                self.assertEqual(self.plan()["slotwise-api", ""]["status"], kind)
+                done = self.run_repo()
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(json.loads(done.stdout)["parts"], [])
+
+    def test_run_needs_yes(self):
+        repo = self.generate()
+        before = tree(repo)
+        done = self.cli("run", "--repo", "slotwise-api")
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("--yes", done.stderr)
+        self.assertEqual(tree(repo), before)
+
+    def test_missing_toolchain(self):
+        repo = self.generate()
+        self.edit_pack(lambda p: p["toolchain"].update(check=["no-such-binary-bs", "--version"]))
+        before = tree(repo)
+        entry = self.plan()["slotwise-api", ""]
+        self.assertEqual((entry["status"], entry["toolchain_ok"]), ("toolchain-missing", False))
+        self.assertIn("no-such-binary-bs", entry["missing"][0])
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("no-such-binary-bs", done.stderr)
+        self.assertEqual(tree(repo), before)
+
+    def test_python_floor_is_what_uv_can_use_not_the_system_python(self):
+        toolchain = yaml.safe_load((ROOT / "stack-packs" / "fastapi" / "pack.yaml").read_text())["toolchain"]
+        self.assertEqual(toolchain["check"], ["uv", "python", "list"])
+        fake = self.tmpdir / "uv"
+        path = f"{self.tmpdir}{os.pathsep}{os.environ['PATH']}"
+        listing = "cpython-{}-linux-x86_64-gnu    <download available>\ncpython-3.9.6-linux-x86_64-gnu    /usr/bin/python3\n"
+        for highest, problems in (("3.13.1", 0), ("3.10.4", 1)):
+            with self.subTest(highest):
+                fake.write_text("#!/bin/sh\nprintf '" + listing.format(highest).replace("\n", "\\n") + "'\n")
+                fake.chmod(0o755)
+                with mock.patch.dict(os.environ, {"PATH": path}):
+                    found = stackpack._floor_problems(toolchain)
+                self.assertEqual(len(found), problems, found)
+        self.assertIn("needs Python 3.11", found[0])
+        with mock.patch.dict(os.environ, {"PATH": str(self.ws)}):
+            self.assertIn("uv is not installed", stackpack._floor_problems(toolchain)[0])
+
+    def test_missing_generator_tool_and_old_version(self):
+        self.generate()
+        self.edit_pack(lambda p: p["create"].update(after=[["env", "A=1", "no-such-tool-bs", "x"]]))
+        self.edit_pack(lambda p: p["toolchain"].update(floor=["99.0"]))
+        missing = " / ".join(self.plan()["slotwise-api", ""]["missing"])
+        self.assertIn("no-such-tool-bs", missing)
+        self.assertIn("99.0", missing)
+
+    def test_generator_failure_copies_nothing(self):
+        repo = self.generate()
+        before = tree(repo)
+        for mode, text in (("fail", "exit code 1"), ("nothing", "slotwise-api")):
+            with self.subTest(mode):
+                self.mode(mode)
+                done = self.run_repo()
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn("fake_gen.py", done.stderr)
+                self.assertIn(text, done.stderr)
+                self.assertEqual(tree(repo), before)
+                self.assertFalse((repo / MARKER).exists())
+                self.assertEqual(list(self.tmpdir.iterdir()), [])
+
+    def test_failing_after_command_copies_nothing(self):
+        repo = self.generate()
+        (self.pack_dir / "seven.py").write_text("raise SystemExit(7)\n")
+        self.edit_pack(lambda p: p["create"].update(after=[["python3", "-I", str(self.pack_dir / "seven.py")]]))
+        before = tree(repo)
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("exit code 7", done.stderr)
+        self.assertEqual(tree(repo), before)
+
+    def test_ours_wins_and_drop(self):
+        repo = self.generate()
+        readme = (repo / "README.md").read_bytes()
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((repo / "README.md").read_bytes(), readme)
+        self.assertEqual((repo / "src/app.py").read_text(), "generated src/app.py\n")
+        absent = ("AGENTS.md", "node_modules", "app", "link", "linked_dir", ".git/hooks/pre-commit", "CLAUDE.md")
+        for rel in (*absent, ".mcp.json", ".github", ".claude", "docs/.claude"):
+            self.assertFalse(os.path.lexists(repo / rel), rel)
+        marker = json.loads((repo / MARKER).read_text())
+        self.assertEqual(set(marker), {"format", "pack", "run", "after", "copied", "dropped", "date"})
+        self.assertEqual(marker["format"], 1)
+        self.assertEqual(marker["pack"], "fake")
+        self.assertEqual(marker["date"], datetime.date.today().isoformat())
+        self.assertEqual(marker["run"][0][-1], "slotwise-api")
+        self.assertEqual(marker["copied"], ["gradlew", "src/app.py"])
+        folders = [".buildstrata/", ".claude/", ".git/", ".github/", "app/__pycache__/", "docs/.claude/", "node_modules/"]
+        files = [".mcp.json", "AGENTS.md", "CLAUDE.md", "README.md", "docs/CLAUDE.md", "link", "linked_dir"]
+        self.assertEqual(marker["dropped"], sorted(folders + files))
+        self.assertTrue(os.access(repo / "gradlew", os.X_OK))
+        self.assertEqual(json.loads(done.stdout), {"repo": "slotwise-api", "parts": [{"prefix": "", **marker}]})
+
+    def test_never_writes_through_a_symlink(self):
+        repo = self.generate()
+        outside = self.ws / "outside"
+        outside.mkdir()
+        (repo / "src").symlink_to(outside)
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertIn("src/app.py", json.loads((repo / MARKER).read_text())["dropped"])
+
+    def test_symlinked_marker_folder_is_refused(self):
+        repo = self.generate()
+        outside = self.ws / "outside"
+        outside.mkdir()
+        shutil.rmtree(repo / ".buildstrata")
+        (repo / ".buildstrata").symlink_to(outside)
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertFalse((repo / "src").exists())
+
+    def test_plan_and_run_agree_on_a_symlinked_marker(self):
+        repo = self.generate()
+        real = self.ws / "elsewhere.json"
+        real.write_text("{}")
+        (repo / MARKER).symlink_to(real)
+        for done in (self.cli("plan"), self.run_repo()):
+            self.assertEqual(done.returncode, 2, done.stdout)
+            self.assertIn("symlink", done.stderr)
+        self.assertEqual(real.read_text(), "{}")
+
+    # robustness
+    def two_parts(self):
+        """An apps repo whose backend and web parts both have a pack."""
+        web = self.root / "stack-packs" / "fake2"
+        shutil.copytree(self.pack_dir, web)
+        data = yaml.safe_load((web / "pack.yaml").read_text())
+        data.update(id="fake2", matches=["Next.js (React)"])
+        data["create"]["run"][0][2] = str(web / "fake_gen.py")
+        (web / "pack.yaml").write_text(yaml.safe_dump(data, sort_keys=False))
+        stack = "Django + Next.js (React) + Flutter"
+        self.generate([{"name": "slotwise", "kind": "apps", "stack": stack, "path": "slotwise"}])
+        # only the mini templates write a web package.json; with it the part would count as `app-exists`
+        (self.ws / "slotwise/apps/web/package.json").unlink()
+        return self.ws / "slotwise", web
+
+    def test_a_failing_second_part_keeps_the_first_then_only_it_is_pending(self):
+        repo, web = self.two_parts()
+        web_before = entries(repo / "apps/web")
+        (web / "mode").write_text("fail")
+        done = self.run_repo("slotwise")
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertEqual([p["prefix"] for p in json.loads(done.stdout)["parts"]], ["apps/backend/"])
+        self.assertTrue((repo / "apps/backend" / MARKER).is_file())
+        self.assertEqual(entries(repo / "apps/web"), web_before)
+        plan = self.plan()
+        self.assertEqual(plan["slotwise", "apps/backend/"]["status"], "done")
+        self.assertEqual(plan["slotwise", "apps/web/"]["status"], "ready")
+        (web / "mode").write_text("")
+        self.mode("fail")  # the done part must not run again
+        done = self.run_repo("slotwise")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([p["prefix"] for p in json.loads(done.stdout)["parts"]], ["apps/web/"])
+        self.assertTrue((repo / "apps/web/src/app.py").is_file())
+
+    def in_process(self, *patches):
+        """main(run) in this process, so that patches apply. Returns (exit code, stderr)."""
+        argv = ["run", "--profile", str(self.profile), "--out", str(self.ws), "--root", str(self.root)]
+        argv += ["--repo", "slotwise-api", "--yes"]
+        with (self.tmpdir.parent / "stderr").open("w+") as err, contextlib.ExitStack() as stack:
+            for patch in (mock.patch.object(tempfile, "tempdir", str(self.tmpdir)), *patches):
+                stack.enter_context(patch)
+            stack.enter_context(contextlib.redirect_stderr(err))  # a real file: the generator writes to it too
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            code = stackpack.main(argv)
+            err.seek(0)
+            return code, err.read()
+
+    def test_timeout_kills_the_grandchild_too(self):
+        repo = self.generate()
+        before = entries(repo)
+        self.mode("hang")
+        code, err = self.in_process(mock.patch.object(stackpack, "TIMEOUT", 3))
+        self.assertEqual(code, 1, err)
+        self.assertIn("did not finish", err)
+        self.assertTrue(gone(int((self.pack_dir / "pid").read_text())), "the grandchild is still running")
+        self.assertEqual(list(self.tmpdir.iterdir()), [])
+        self.assertEqual(entries(repo), before)
+
+    def test_a_child_left_behind_is_killed(self):
+        repo = self.generate()
+        self.mode("linger")
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(gone(int((self.pack_dir / "pid").read_text())), "the child is still running")
+        self.assertTrue((repo / "src/app.py").is_file())
+
+    def test_sigterm_kills_the_generator(self):
+        self.signalled(signal.SIGTERM)
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "no SIGHUP on this platform")
+    def test_sighup_kills_the_generator(self):
+        self.signalled(signal.SIGHUP)
+
+    def signalled(self, sig):
+        self.generate()
+        self.mode("hang")
+        argv = [sys.executable, "-I", str(SCRIPT), "run", "--profile", str(self.profile), "--out", str(self.ws)]
+        argv += ["--root", str(self.root), "--repo", "slotwise-api", "--yes"]
+        env = {**os.environ, "TMPDIR": str(self.tmpdir)}
+        proc = subprocess.Popen(argv, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(proc.kill)
+        pid_file = self.pack_dir / "pid"
+        for _ in range(200):
+            if pid_file.is_file():
+                break
+            time.sleep(0.05)
+        proc.send_signal(sig)
+        self.assertEqual(proc.wait(timeout=20), 128 + sig)  # through the clean-up, not killed by the signal
+        self.assertTrue(gone(int(pid_file.read_text())), "the grandchild is still running")
+        self.assertEqual(list(self.tmpdir.iterdir()), [])
+
+    def test_a_failed_copy_is_rolled_back(self):
+        repo = self.generate()
+        before, contents = entries(repo), tree(repo)
+        real = stackpack._write
+        for failing in ("app.py", "stack.json"):  # mid-copy, and the marker after every file is in
+            for error in (OSError, ValueError):
+                with self.subTest(failing=failing, error=error):
+
+                    def write(path, data, mode, failing=failing, error=error):
+                        if path.name == failing:
+                            raise error("disk trouble")
+                        real(path, data, mode)
+
+                    code, err = self.in_process(mock.patch.object(stackpack, "_write", write))
+                    self.assertEqual(code, 1, err)
+                    self.assertIn("disk trouble", err)
+                    self.assertEqual(entries(repo), before)
+                    self.assertEqual(tree(repo), contents)
+
+    def test_project_swapped_for_a_symlink_by_an_after_command(self):
+        repo = self.generate()
+        before = entries(repo)
+        swap = self.pack_dir / "swap.py"
+        swap.write_text(
+            "import os\nhere = os.getcwd()\nos.chdir('..')\nos.rename(here, here + '.moved')\nos.symlink(here + '.moved', here)\n"
+        )
+        self.edit_pack(lambda p: p["create"].update(after=[["python3", "-I", str(swap)]]))
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertEqual(entries(repo), before)
+
+    def test_built_in_drop_list_needs_no_pack_entry(self):
+        for rel in (
+            "AGENTS.md",
+            "CLAUDE.md",
+            ".husky/pre-commit",
+            "apps/x/.husky/_/husky.sh",
+            ".pnpmfile.cjs",
+            "sub/.pnpmfile.mjs",
+            "claude.md",
+            ".mcp.json",
+            ".github/a",
+            "a/.claude/b",
+            ".buildstrata/stack.json",
+            "docs/CLAUDE.md",
+            "a/b/agents.md",
+            "a/.mcp.json",
+        ):
+            self.assertTrue(stackpack.dropped_by(rel, []), rel)
+        for rel in ("docs/CLAUDE.md.bak", "src/app.py", "github/a"):
+            self.assertFalse(stackpack.dropped_by(rel, []), rel)
+
+    def test_an_app_that_is_already_there_is_never_run(self):
+        repo = self.generate()
+        for name in ("pyproject.toml", "package.json"):
+            with self.subTest(name):
+                (repo / name).write_text("made by hand\n")
+                before = tree(repo)
+                self.assertEqual(self.plan()["slotwise-api", ""]["status"], "app-exists")
+                self.mode("fail")  # it must not even start
+                done = self.run_repo()
+                self.assertEqual(done.returncode, 3, done.stderr)
+                self.assertIn(name, done.stderr)
+                self.assertEqual(tree(repo), before)
+                (repo / name).unlink()
+
+    def test_an_existing_app_in_one_part_leaves_the_other_pending(self):
+        repo, _ = self.two_parts()
+        (repo / "apps/backend/pyproject.toml").write_text("made by hand\n")
+        plan = self.plan()
+        self.assertEqual(plan["slotwise", "apps/backend/"]["status"], "app-exists")
+        self.assertEqual(plan["slotwise", "apps/web/"]["status"], "ready")
+        self.mode("fail")
+        done = self.run_repo("slotwise")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([p["prefix"] for p in json.loads(done.stdout)["parts"]], ["apps/web/"])
+        self.assertFalse((repo / "apps/backend" / MARKER).exists())
+
+    def test_second_run_is_noop(self):
+        repo = self.generate()
+        self.assertEqual(self.run_repo().returncode, 0)
+        after_first = tree(repo)
+        self.mode("fail")  # it must not even start
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 3, done.stderr)
+        self.assertEqual(tree(repo), after_first)
+        self.assertEqual(self.plan()["slotwise-api", ""]["status"], "done")
+
+    def test_monorepo_prefix(self):
+        self.generate([{"name": "slotwise", "kind": "apps", "stack": "Django + Next.js (React) + Flutter", "path": "slotwise"}])
+        plan = self.plan()
+        self.assertEqual(plan["slotwise", "apps/backend/"]["status"], "ready")
+        self.assertEqual(plan["slotwise", "apps/web/"]["status"], "no-pack")
+        self.assertTrue(plan["slotwise", "apps/backend/"]["commands"][0].endswith(" backend"))
+        done = self.run_repo("slotwise")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        repo = self.ws / "slotwise"
+        self.assertTrue((repo / "apps/backend/src/app.py").is_file())
+        self.assertTrue((repo / "apps/backend" / MARKER).is_file())
+        self.assertFalse((repo / "src").exists())
+        self.assertFalse((repo / MARKER).exists())
+
+    def test_temp_dir_removed(self):
+        self.generate()
+        self.assertEqual(self.run_repo().returncode, 0)
+        self.assertEqual(list(self.tmpdir.iterdir()), [])
+
+    def test_refusals_run_nothing(self):
+        done = self.run_repo()  # not generated yet
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.generate()
+        done = self.run_repo("nope")
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("nope", done.stderr)
+        data = yaml.safe_load(self.profile.read_text())
+        data["status"] = "draft"
+        self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("status", done.stderr)
+        self.assertEqual(list(self.tmpdir.iterdir()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

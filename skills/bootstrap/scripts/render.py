@@ -6,6 +6,7 @@
     {{repo.stack|esc}}           the stack of the repo being rendered (`repo=` argument); free text, so only with `|esc`
     {{ID|esc}}                   any value with `|esc` is JSON-escaped (ASCII only), for a double-quoted YAML or JSON string:
                                  `"... {{repo.stack|esc}} ..."`; free text never goes into a YAML file without it
+    {{pack.<name>}}              a value of the repo's stack pack (`pack_values=` argument, see packs.pack_values)
     {{#if EXPR}}..{{else}}..{{/if}}   EXPR is a conditions.py expression; blocks nest, `{{else}}` is optional
                                  and belongs to the nearest open `{{#if}}`
 
@@ -21,7 +22,7 @@ import re
 from conditions import evaluate, referenced_ids
 from questionnaire import confirmed_answers
 
-PLACEHOLDER = re.compile(r"(?:[A-Z]+\d+[a-z]?|project\.(?:name|slug)|approved\.date|repo\.stack)(?:\|esc)?")
+PLACEHOLDER = re.compile(r"(?:[A-Z]+\d+[a-z]?|project\.(?:name|slug)|approved\.date|repo\.stack|pack\.[a-z_]+)(?:\|esc)?")
 ESCAPED_ONLY = {"repo.stack"}  # free text: only printable with |esc
 TOKEN = re.compile(
     r"^[ \t]*(\{\{(?:#if [^{}]*|else|/if)\}\})[ \t]*(?:\n|\Z)"  # a block tag alone on its line
@@ -79,9 +80,14 @@ def _parse(text: str, name: str) -> list:
     return root
 
 
-def _value(qid: str, profile: dict, answers: dict, name: str, repo: dict | None = None) -> str:
+def _value(qid: str, profile: dict, answers: dict, name: str, repo: dict | None, pack_values: dict) -> str:
     qid, _, flt = qid.partition("|")
-    value = _plain(qid, profile, answers, name, repo, bool(flt))
+    if qid.startswith("pack."):
+        value = pack_values.get(qid)
+        if not value:
+            raise RenderError(f"{name}: no value for {qid}")
+    else:
+        value = _plain(qid, profile, answers, name, repo, bool(flt))
     return json.dumps(value, ensure_ascii=True)[1:-1] if flt else value
 
 
@@ -120,28 +126,30 @@ def _plain(qid: str, profile: dict, answers: dict, name: str, repo: dict | None,
     return ", ".join(out)
 
 
-def _emit(nodes: list, profile: dict, answers: dict, name: str, repo: dict | None = None) -> str:
+def _emit(nodes: list, profile: dict, answers: dict, name: str, repo: dict | None, pack_values: dict) -> str:
     out = []
     for n in nodes:
         if n[0] == "text":
             out.append(n[1])
         elif n[0] == "var":
-            out.append(_value(n[1], profile, answers, name, repo))
+            out.append(_value(n[1], profile, answers, name, repo, pack_values))
         else:
             try:
-                taken = evaluate(n[1], answers)
+                taken = evaluate(n[1], {**answers, **pack_values})
             except ValueError as e:
                 raise RenderError(f"{name}: {e}") from e
-            out.append(_emit(n[2] if taken else n[3], profile, answers, name, repo))
+            out.append(_emit(n[2] if taken else n[3], profile, answers, name, repo, pack_values))
     return "".join(out)
 
 
-def render(text: str, profile: dict, name: str = "<template>", repo: dict | None = None) -> str:
-    return _emit(_parse(text, name), profile, confirmed_answers(profile), name, repo)
+def render(text: str, profile: dict, name: str = "<template>", repo: dict | None = None, pack_values: dict[str, str] | None = None) -> str:
+    # `pack.*` comes from the stack pack only, never from an answer of that name in the profile
+    answers = {k: v for k, v in confirmed_answers(profile).items() if not str(k).startswith("pack.")}
+    return _emit(_parse(text, name), profile, answers, name, repo, pack_values or {})
 
 
 def placeholders(text: str) -> set[str]:
-    """Ids (and project.name / project.slug / approved.date) used in `{{...}}` and in `{{#if}}` expressions."""
+    """Ids (and project.name / project.slug / approved.date / pack.<name>) used in `{{...}}` and in `{{#if}}` expressions."""
 
     def walk(nodes: list) -> set[str]:
         found: set[str] = set()

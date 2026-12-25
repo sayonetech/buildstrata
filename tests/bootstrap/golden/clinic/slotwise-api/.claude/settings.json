@@ -1,11 +1,27 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
-    "allow": [],
+    "allow": ["Bash(make test)", "Bash(make lint)"],
     "ask": [
       "Bash(git push *)",
       "Edit(./.claude/hooks/**)",
-      "Edit(./.claude/settings*.json)"
+      "Edit(./.claude/settings*.json)",
+      "Edit(./GNUmakefile)",
+      "Edit(./makefile)",
+      "Edit(./Makefile)",
+      "Edit(./pyproject.toml)",
+      "Edit(./**/conftest.py)",
+      "Edit(./setup.cfg)",
+      "Edit(./tox.ini)",
+      "Edit(./pytest.ini)",
+      "Edit(./pytest.toml)",
+      "Edit(./.pytest.ini)",
+      "Edit(./ruff.toml)",
+      "Edit(./.ruff.toml)",
+      "Edit(./uv.toml)",
+      "Edit(./mypy.ini)",
+      "Edit(./.mypy.ini)",
+      "Edit(./lefthook.yml)"
     ],
     "deny": [
       "Read(.env)",

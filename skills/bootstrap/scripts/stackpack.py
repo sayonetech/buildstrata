@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""Run a stack pack's project generator, after consent (ADR 0009). The only code here that runs third-party code.
+
+    stackpack.py plan --profile project-profile.yaml --out DIR
+    stackpack.py run  --profile project-profile.yaml --out DIR --repo NAME --yes
+
+`plan` changes nothing. It prints `{"repos": [...]}` with one entry per part of each generated repo: `name`, `path`,
+`prefix`, `pack`, `status` (ready, no-pack, toolchain-missing, app-exists, done, template, none), `toolchain_ok`, `missing`
+and `commands`, the exact commands `run` would start.
+
+A part with no marker whose folder already has a `pyproject.toml` or `package.json` is `app-exists`: it is never run.
+
+`run` runs the generator of every `ready` part of one repo in a fresh temp folder, then copies the result into the
+repo. A file the repo already has is never overwritten. Never copied: symlinks, `.git`, what `create.drop` matches,
+and, whatever the pack says, `.claude/`, `.github/`, `.buildstrata/`, `.husky/`, AGENTS.md, CLAUDE.md, .mcp.json and
+.pnpmfile.cjs / .mjs, all at any depth. A part that fails leaves the repo as it was. It writes
+`<prefix>.buildstrata/stack.json`, so a part is only generated once, and prints
+`{"repo": NAME, "parts": [{"prefix": ..., <the marker>}]}`.
+
+Exit codes: 0 done; 1 a generator failed (that part copies nothing); 2 refused before running anything (no `--yes`,
+toolchain missing, profile or repo not usable); 3 already done, or the app is already there.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import yaml  # noqa: E402
+from generate import (  # noqa: E402
+    DEFAULT_ROOT,
+    MANIFEST,
+    UNSAFE_PARTS,
+    GenerateError,
+    _write,
+    load_stack_packs,
+    packs_of,
+    parts_of,
+    preflight,
+    validate,
+)
+from packs import NAME  # noqa: E402
+from questionnaire import load_yaml_file  # noqa: E402
+
+MARKER = ".buildstrata/stack.json"
+MARKER_FORMAT = 1  # the marker stays in the person's repo: bump this when its keys change meaning
+APP_FILES = ("pyproject.toml", "package.json")  # one of these means the app was made already, by hand or otherwise
+TIMEOUT = 900
+# never taken from a generator, whatever the pack's `drop` says: the agent setup and CI are our layer, and git hooks
+# and pnpm's install hook are code that runs without being asked for
+NAME_DROP = ("agents.md", "claude.md", ".mcp.json", ".pnpmfile.cjs", ".pnpmfile.mjs")  # at any depth: Claude Code loads nested ones too
+FOLDER_DROP = (".github/**", ".claude/**", ".buildstrata/**", ".husky/**")  # at any depth
+DOTTED = re.compile(r"\d+(?:\.\d+)+")
+ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+
+
+class GeneratorFailed(Exception):
+    pass
+
+
+# ---- toolchain --------------------------------------------------------------------------------------------
+
+
+def _version(text: str) -> tuple[int, ...]:
+    parts = tuple(int(p) for p in text.split("."))
+    return parts + (0,) * (4 - len(parts))
+
+
+def _floor_problems(toolchain: dict) -> list[str]:
+    check, floor = toolchain["check"], toolchain["floor"]
+    # a python-uv check lists the interpreters uv can use (installed or downloadable), highest first
+    what = "Python" if toolchain["name"] == "python-uv" else "version"
+    shown, needs = shlex.join(check), f"{what} " + " or ".join(floor)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:  # where the generator runs: no project's version file applies
+            done = subprocess.run(check, cwd=tmp, check=False, timeout=60, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    except FileNotFoundError:
+        return [f"{check[0]} is not installed (needs {needs})"]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [f"`{shown}` could not run: {e}"]
+    match = DOTTED.search(done.stdout)
+    if done.returncode != 0 or not match:
+        return [f"`{shown}` printed no version (needs {needs})"]
+    found, floors = _version(match.group()), [_version(f) for f in floor]
+    if any(found[0] == f[0] and found >= f for f in floors) or found[0] > max(f[0] for f in floors):
+        return []
+    return [f"`{shown}` found {match.group()}; needs {needs}"]
+
+
+def _program(argv: list[str]) -> str:
+    """The program an argv starts, looking past `env VAR=value`."""
+    rest = argv
+    if rest[0] == "env":
+        rest = rest[1:]
+        while rest and ASSIGNMENT.match(rest[0]):
+            rest = rest[1:]
+    return rest[0] if rest else argv[0]
+
+
+def toolchain_problems(pack: dict) -> list[str]:
+    """Why this machine cannot run the pack's generator; [] when it can."""
+    problems = _floor_problems(pack["toolchain"])
+    create = pack["create"]
+    programs = [_program(a) for a in create.get("run", []) + create.get("after", [])]
+    problems += [f"{p} is not installed" for p in dict.fromkeys(programs) if p != NAME and not shutil.which(p)]
+    return list(dict.fromkeys(problems))
+
+
+# ---- plan -------------------------------------------------------------------------------------------------
+
+
+def project_name(repo: dict, prefix: str) -> str:
+    """`{name}`: the repo folder, or the part kind of an apps repo; only [a-z0-9-] and never read as an option."""
+    raw = prefix.rstrip("/").rsplit("/", 1)[-1] if prefix else Path(repo["path"]).name
+    return re.sub(r"[^a-z0-9-]", "-", raw.lower()).lstrip("-") or "app"
+
+
+def commands_of(pack: dict, name: str) -> tuple[list[list[str]], list[list[str]]]:
+    """(create.run, create.after) with `{name}` filled in."""
+    create = pack["create"]
+    return [[name if e == NAME else e for e in argv] for argv in create.get("run", [])], create.get("after", [])
+
+
+def app_file(folder: Path) -> str | None:
+    """The file in `folder` that says an app is already there, if any."""
+    return next((name for name in APP_FILES if os.path.lexists(folder / name)), None)
+
+
+def entry(repo: dict, out: Path, prefix: str, pack: dict | None) -> dict:
+    item = {"name": repo["name"], "path": repo["path"], "prefix": prefix, "pack": None, "status": "no-pack"}
+    item.update(toolchain_ok=True, missing=[], commands=[])
+    if pack is None:
+        return item
+    item["pack"] = pack["id"]
+    kind = pack["create"]["kind"]
+    if (out / repo["path"] / prefix / MARKER).is_file():
+        item["status"] = "done"
+    elif kind != "generator":
+        item["status"] = kind
+    elif app_file(out / repo["path"] / prefix):
+        item["status"] = "app-exists"
+    else:
+        item["missing"] = toolchain_problems(pack)
+        item["toolchain_ok"] = not item["missing"]
+        item["status"] = "toolchain-missing" if item["missing"] else "ready"
+    if kind == "generator":
+        run, after = commands_of(pack, project_name(repo, prefix))
+        item["commands"] = [shlex.join(a) for a in run + after]
+    return item
+
+
+def load(profile_path: Path, root: Path) -> tuple[dict, dict]:
+    """(profile, packs), checked the way generation checks them."""
+    profile = load_yaml_file(profile_path)
+    if problems := validate(profile, root):
+        raise GenerateError(problems)
+    return profile, load_stack_packs(root)
+
+
+def plan(profile: dict, packs: dict, out: Path) -> list[dict]:
+    entries = []
+    for repo in profile["repos"]:
+        served = {prefix: pack for pack, prefix in _served(repo, profile, packs, out)}
+        entries += [entry(repo, out, prefix, served.get(prefix)) for _, prefix in parts_of(repo, profile)]
+    return entries
+
+
+# ---- run --------------------------------------------------------------------------------------------------
+
+
+def _kill(proc: subprocess.Popen) -> None:
+    """Kill the command and what it started: npx, uvx and pnpm leave the work to child processes."""
+    if hasattr(os, "killpg"):  # POSIX: the command leads its own process group
+        with contextlib.suppress(ProcessLookupError, PermissionError):  # nothing left in it
+            os.killpg(proc.pid, signal.SIGKILL)
+    proc.kill()
+    proc.wait()
+
+
+def execute(argv: list[str], cwd: Path) -> None:
+    shown = shlex.join(argv)
+    try:
+        # the generator's own output goes to stderr: stdout is our JSON
+        proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=sys.stderr, start_new_session=True)
+    except OSError as e:
+        raise GeneratorFailed(f"`{shown}` could not start: {e}") from e
+    try:
+        proc.communicate(timeout=TIMEOUT)
+    except subprocess.TimeoutExpired as e:
+        raise GeneratorFailed(f"`{shown}` did not finish within {TIMEOUT} seconds") from e
+    finally:
+        # however it ended (timeout, Ctrl-C, SIGTERM, SIGHUP, any exit code): nothing it started may write after this
+        _kill(proc)
+    if proc.returncode != 0:
+        raise GeneratorFailed(f"`{shown}` failed with exit code {proc.returncode}")
+
+
+def _folder_dropped(parts: list[str], pattern: str) -> bool:
+    """True when the folder `parts`, or one above it, is what the `x/**` pattern names."""
+    folder = pattern[: -len("/**")]
+    n = folder.count("/") + 1
+    return any(fnmatchcase("/".join(parts[i : i + n]), folder) for i in range(len(parts) - n + 1))
+
+
+def dropped_by(rel: str, patterns: list[str]) -> bool:
+    """True when the file `rel` is not to be copied: the built-in list, then the pack's `patterns`."""
+    parts = rel.split("/")
+    folded = [p.casefold() for p in parts]  # claude.md is CLAUDE.md on a case-insensitive disk
+    if folded[-1] in NAME_DROP or any(_folder_dropped(folded[:-1], p) for p in FOLDER_DROP):
+        return True
+    for pattern in patterns:
+        if pattern.endswith("/**"):  # that folder, at any depth
+            if _folder_dropped(parts[:-1], pattern):
+                return True
+        elif fnmatchcase(rel, pattern) or ("/" not in pattern and fnmatchcase(parts[-1], pattern)):
+            return True
+    return False
+
+
+def _blocked(base: Path, rel: str) -> bool:
+    """True when `rel` must not be written under `base`: it exists, or a parent is a symlink or a file."""
+    cur = base
+    *parents, last = rel.split("/")
+    for part in parents:
+        cur = cur / part
+        if cur.is_symlink() or (cur.exists() and not cur.is_dir()):
+            return True
+    return os.path.lexists(cur / last)
+
+
+def _create(path: Path, data, mode: int, made: list[Path]) -> None:
+    """`_write`, noting in `made` the folders and the file it adds, so that `_undo` can take them back."""
+    missing = []
+    for parent in path.parents:
+        if parent.exists():
+            break
+        missing.append(parent)
+    made += reversed(missing)
+    _write(path, data, mode)
+    made.append(path)
+
+
+def _undo(made: list[Path]) -> None:
+    for path in reversed(made):
+        with contextlib.suppress(OSError):  # a folder that someone else put a file in stays
+            path.rmdir() if path.is_dir() else path.unlink()
+
+
+def copy_project(project: Path, dest: Path, drop: list[str], made: list[Path]) -> tuple[list[str], list[str]]:
+    """Copy what the generator made into `dest` without overwriting anything. Returns (copied, dropped) relpaths;
+    a folder dropped whole is listed once, ending in `/`."""
+    copied, dropped = [], []
+    folder_drops = [p for p in drop if p.endswith("/**")]
+    for folder, dirs, files in os.walk(project):  # never follows a symlinked folder
+        here = Path(folder)
+        for d in list(dirs):
+            rel = (here / d).relative_to(project).as_posix()
+            parts = rel.split("/")
+            if (
+                d.rstrip(" .").casefold() in UNSAFE_PARTS  # a generator must never reach the repo's git hooks
+                or any(_folder_dropped([p.casefold() for p in parts], p) for p in FOLDER_DROP)
+                or any(_folder_dropped(parts, p) for p in folder_drops)
+            ):
+                dirs.remove(d)
+                dropped.append(rel + "/")
+            elif (here / d).is_symlink():
+                dirs.remove(d)
+                dropped.append(rel)
+        for name in files:
+            src = here / name
+            rel = src.relative_to(project).as_posix()
+            if src.is_symlink() or not src.is_file() or name.casefold() in UNSAFE_PARTS or dropped_by(rel, drop) or _blocked(dest, rel):
+                dropped.append(rel)
+                continue
+            data = src.read_bytes()
+            executable = data.startswith(b"#!") or src.stat().st_mode & 0o111
+            _create(dest / rel, data, 0o755 if executable else 0o644, made)
+            copied.append(rel)
+    return sorted(copied), sorted(dropped)
+
+
+def run_part(repo: dict, dest: Path, prefix: str, pack: dict) -> dict:
+    """Generate one part and write its marker. On any failure the repo is left as it was."""
+    name = project_name(repo, prefix)
+    run, after = commands_of(pack, name)
+    tmp = Path(tempfile.mkdtemp())
+    project = tmp / name
+
+    def check_project():
+        if project.is_symlink() or not project.is_dir():
+            raise GeneratorFailed(f"`{shlex.join(run[-1])}` left no real folder named {name}")
+
+    try:
+        for argv in run:
+            execute(argv, tmp)
+        check_project()
+        for argv in after:
+            execute(argv, project)
+        check_project()  # an `after` command could have swapped it for a link
+        made: list[Path] = []
+        try:
+            copied, dropped = copy_project(project, dest, pack["create"].get("drop", []), made)
+            marker = {"format": MARKER_FORMAT, "pack": pack["id"], "run": run, "after": after, "copied": copied, "dropped": dropped}
+            marker["date"] = datetime.date.today().isoformat()
+            _create(dest / MARKER, json.dumps(marker, indent=2) + "\n", 0o644, made)
+        except BaseException as e:
+            _undo(made)
+            if isinstance(e, Exception):
+                raise GeneratorFailed(f"copying into the repo failed, nothing was kept: {e}") from e
+            raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return marker
+
+
+def _served(repo: dict, profile: dict, packs: dict, out: Path) -> list[tuple[dict, str]]:
+    """The repo's parts that have a pack. Refuses a marker that cannot be trusted (a symlink, a folder in the way),
+    so that `plan` and `run` agree on what is done."""
+    served = packs_of(repo, profile, packs)
+    if problems := preflight(out, out / repo["path"], [prefix + MARKER for _, prefix in served]):
+        raise GenerateError(problems)
+    return served
+
+
+def run_repo(profile: dict, packs: dict, out: Path, name: str) -> int:
+    repo = next((r for r in profile["repos"] if r["name"] == name), None)
+    if repo is None:
+        raise GenerateError(f"--repo {name}: not in the profile; it lists " + ", ".join(r["name"] for r in profile["repos"]))
+    repo_dir = out / repo["path"]
+    if not (repo_dir / MANIFEST).is_file():
+        raise GenerateError(f"{repo_dir}: not generated yet; run generate.py first")
+    served = [(pack, prefix) for pack, prefix in _served(repo, profile, packs, out) if pack["create"]["kind"] == "generator"]
+    unmarked = [(pack, prefix) for pack, prefix in served if not (repo_dir / prefix / MARKER).is_file()]
+    pending = [(pack, prefix) for pack, prefix in unmarked if not app_file(repo_dir / prefix)]
+    if served and not pending:
+        there = [prefix + app_file(repo_dir / prefix) for _, prefix in unmarked]
+        why = f"the app is already there ({', '.join(there)})" if there else f"already generated ({MARKER} is there)"
+        print(f"{name}: {why}", file=sys.stderr)
+        return 3
+    # every part is checked before the first one runs
+    if missing := [f"{pack['id']}: {p}" for pack, _ in pending for p in toolchain_problems(pack)]:
+        raise GenerateError(missing)
+    parts, status = [], 0
+    for pack, prefix in pending:
+        try:
+            parts.append({"prefix": prefix, **run_part(repo, repo_dir / prefix, prefix, pack)})
+        except (GeneratorFailed, GenerateError, OSError, ValueError) as e:
+            print(f"{name}: {pack['id']}: {e}", file=sys.stderr)
+            status = 1
+            break
+    print(json.dumps({"repo": name, "parts": parts}, indent=2))  # ASCII: no locale can fail it
+    return status
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Run a stack pack's project generator, after consent")
+    sub = ap.add_subparsers(dest="action", required=True)
+    for action in ("plan", "run"):
+        cmd = sub.add_parser(action)
+        cmd.add_argument("--profile", required=True, help="the workspace's project-profile.yaml")
+        cmd.add_argument("--out", required=True, help="the folder generate.py wrote the repos into")
+        cmd.add_argument("--root", default=str(DEFAULT_ROOT), help="plugin root (data/, defaults/, stack-packs/)")
+        if action == "run":
+            cmd.add_argument("--repo", required=True, help="the repo's name in the profile")
+            cmd.add_argument("--yes", action="store_true", help="the person has seen the commands and agreed")
+    args = ap.parse_args(argv)
+    if argv is None:  # as a script: end on SIGTERM or SIGHUP through the clean-up, not past it
+        for sig in (getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)):
+            if signal.getsignal(sig) != signal.SIG_IGN:  # under nohup a hangup stays ignored
+                signal.signal(sig, lambda signum, _frame: sys.exit(128 + signum))
+    if args.action == "run" and not args.yes:
+        print("run needs --yes: show the commands from `plan` and ask the person first", file=sys.stderr)
+        return 2
+    try:
+        profile, packs = load(Path(args.profile), Path(args.root))
+        out = Path(args.out)
+        if args.action == "run":
+            return run_repo(profile, packs, out, args.repo)
+        print(json.dumps({"repos": plan(profile, packs, out)}, ensure_ascii=False, indent=2))
+        return 0
+    except GenerateError as e:
+        for p in e.problems:
+            print(p, file=sys.stderr)
+        return 2
+    except (yaml.YAMLError, OSError, ValueError) as e:
+        print(str(e), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

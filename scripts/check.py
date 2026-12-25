@@ -7,7 +7,8 @@ Checks
   links       relative file references in skills/agents exist
   ids         question ids cited in skills/defaults exist in data/questionnaire.yaml
   defaults    defaults/house-defaults.yaml values are real options
-  templates   files under templates/ parse and use only known placeholder ids
+  templates   files under templates/ and stack-packs/*/files/ parse and use only known placeholder ids
+  packs       every stack-packs/<id>/pack.yaml is valid (skills/bootstrap/scripts/packs.py)
   privacy     no private terms, internal links, personal emails or secrets in tracked files
 
 Private terms (team names, client names) live in internal/private-terms.txt, which is
@@ -23,7 +24,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "skills/bootstrap/scripts"))  # conditions.py, render.py
+sys.path.insert(0, str(ROOT / "skills/bootstrap/scripts"))  # conditions.py, packs.py, render.py
 errors: list[str] = []
 
 
@@ -310,19 +311,23 @@ def check_install_set() -> None:
         err("skills/install/install-set.json", "out of date; run scripts/build_install_set.py")
 
 
-def check_templates(templates: Path | None = None) -> None:
-    """Every template under templates/ parses, uses only known ids, and has valid `{{#if}}` expressions."""
+def check_templates(templates: Path | None = None, packs_root: Path | None = None) -> None:
+    """Every template under templates/ and stack-packs/*/files/ parses, uses only known ids, and has valid
+    `{{#if}}` expressions."""
     templates = templates or ROOT / "templates"
-    if not templates.is_dir():
-        return
+    packs_root = packs_root or ROOT / "stack-packs"
     qs = questionnaire()
     if qs is None:
         return
+    import packs
     import render
 
     known = set(qs) | {"project.name", "project.slug", "approved.date", "repo.stack"}
-    for f in sorted(p for p in templates.rglob("*") if p.is_file()):
-        label = f"{templates.name}/{f.relative_to(templates)}"
+    known |= {f"pack.{n}" for n in packs.VALUE_NAMES} | {"pack.parts"}  # parts: apps repos (generate.py)
+    found = [(templates, p) for p in templates.rglob("*")]
+    found += [(packs_root, p) for files in packs_root.glob("*/files") for p in files.rglob("*")]
+    for top, f in sorted((t, p) for t, p in found if p.is_file() and p.name != ".DS_Store"):  # generation skips it too
+        label = f"{top.name}/{f.relative_to(top)}"
         try:
             used = render.placeholders(f.read_text())
         except (render.RenderError, UnicodeDecodeError) as e:
@@ -332,6 +337,20 @@ def check_templates(templates: Path | None = None) -> None:
             err(label, "template: {{repo.stack}} is free text; write {{repo.stack|esc}}")
         for qid in sorted(used - known):
             err(label, f"template: unknown placeholder {qid}")
+
+
+def check_packs(root: Path | None = None) -> None:
+    """Every stack-packs/<id>/pack.yaml is valid and serves real D2 / C2 options."""
+    qs = questionnaire()
+    if qs is None:
+        return
+    import packs
+
+    try:
+        packs.load_packs(root or ROOT / "stack-packs", {o for qid in ("D2", "C2") for o in qs[qid]["options"]})
+    except packs.PackError as e:
+        for p in e.problems:
+            err("stack-packs", p)
 
 
 def main(argv: list[str]) -> int:
@@ -345,6 +364,7 @@ def main(argv: list[str]) -> int:
         check_agents()
         check_install_set()
         check_templates()
+        check_packs()
     if errors:
         print("\n".join(f"✗ {e}" for e in errors), file=sys.stderr)
         print(f"\n{len(errors)} problem(s).", file=sys.stderr)

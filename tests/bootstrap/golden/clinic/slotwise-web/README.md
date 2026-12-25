@@ -8,6 +8,14 @@ Appointment booking for a chain of 12 small clinics: patients book on a web port
 
 Run `make setup` once after cloning. It installs this repo's tools and git hooks, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the two commands that install them and carries on.
 
+## Start the app
+
+`make setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:3000/api/health. `make test` runs the first test.
+
+`.claude/settings.json` makes Claude ask before it edits the known files that configure what `make test` and `make lint` run. This narrows the gap and does not close it: ordinary test files and application code are not on that list, and `make test` runs them without asking.
+
+No `package.json` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
+
 ## How we build a feature
 
 Every feature follows the same steps. Each step is a Superpowers skill; start it by describing the work to Claude, or type `/` and its name. The Buildstrata skills named under a step join it when they are installed.
@@ -35,7 +43,3 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 ## Licence
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
-
-## Not generated yet
-
-- The Standard allowlist in `.claude/settings.json` is empty for now: a stack pack adds `make test` and `make lint` targets and allows them; until then Claude asks before it runs the tests or the linter, as with Conservative.
