@@ -1547,7 +1547,9 @@ class ShippedPacksTest(unittest.TestCase):
             "spring-boot": ["pom.xml", "mvnw", "mvnw.cmd", ".mvn/**"],
         }
         own["django"] = own["fastapi"]
-        own["go"] = own["rust"] = []  # their config files are not on the guard lists yet
+        own["go"] = ["go.mod", ".golangci.yml", ".golangci.yaml"]
+        rust = ["Cargo.toml", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml"]
+        own["rust"] = rust + [".cargo/config.toml", "rust-toolchain.toml"]
         for name, pack in self.packs().items():
             for option in J1_OPTIONS:
                 with self.subTest(pack=name, J1=option):
@@ -1651,7 +1653,7 @@ class ShippedPacksTest(unittest.TestCase):
                 self.assertIn("repo-level commands are not set for a repo with several apps", text)
                 self.assertIn("docs/stack-conventions.md", text)
                 if rel == "README.md":
-                    self.assertIn("(`pyproject.toml`, `package.json`, `Gemfile` or `pom.xml`)", text)
+                    self.assertIn("(`pyproject.toml`, `package.json`, `Gemfile`, `pom.xml`, `go.mod` or `Cargo.toml`)", text)
                 for false_claim in ("no stack pack", "a stack pack adds"):
                     self.assertNotIn(false_claim, text)
         self.assertIn('TEST_CMD=""', (repo / ".claude/hooks/commands.sh").read_text())
@@ -1818,6 +1820,41 @@ class ShippedPacksTest(unittest.TestCase):
                 stubbed = {j for j, body in jobs.items() for s in body["steps"] if "MESSAGE" in s.get("env", {})}
                 self.assertEqual(stubbed, {"security"})
 
+    def test_go_and_rust_ci_set_up_the_toolchain_and_need_no_hand_edits(self):
+        n2 = yaml.safe_load((ROOT / "defaults" / "house-defaults.yaml").read_text())["b11"]["N2"]
+        setup_go = "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5"
+        golangci = "golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6"
+        for name in ("go", "rust"):
+            pack = self.packs()[name]
+            files = self.plan(pack, N2=n2, J1=J1_OPTIONS[2])
+            jobs = yaml.safe_load(files[".github/workflows/ci.yml"])["jobs"]
+            with self.subTest(pack=name):
+                for job in ("lint", "typecheck", "unit-tests"):
+                    steps = jobs[job]["steps"]
+                    if name == "go":
+                        setup = [i for i, s in enumerate(steps) if s.get("uses", "").startswith(setup_go)]
+                        self.assertEqual(len(setup), 1, job)
+                        want = {"go-version": pack["toolchain"]["floor"][0], "cache": True}
+                        self.assertEqual(steps[setup[0]]["with"], want)
+                    else:
+                        setup = [i for i, s in enumerate(steps) if s.get("run", "").strip() == "rustup toolchain install"]
+                        self.assertEqual(len(setup), 1, job)
+                    first = next(i for i, s in enumerate(steps) if s.get("run", "").strip().startswith(name if name == "go" else "cargo"))
+                    self.assertLess(setup[0], first, job)
+                lint = jobs["lint"]["steps"]
+                linters = [(job, s["with"]) for job, b in jobs.items() for s in b["steps"] if s.get("uses", "").startswith(golangci)]
+                self.assertEqual(linters, [("lint", {"version": "v2.16.0", "install-only": True})] if name == "go" else [])
+                if name == "go":
+                    order = [s.get("uses", s.get("run", "")).strip() for s in lint]
+                    self.assertLess(next(i for i, u in enumerate(order) if u.startswith(golangci)), order.index("golangci-lint run"))
+                uses = [s.get("uses", "") for b in jobs.values() for s in b["steps"]]
+                self.assertFalse([u for u in uses if u.startswith(("actions/setup-node@", "astral-sh/setup-uv@"))])
+                # the dependency scan and SAST step is a stub in every repo; nothing else may ask for a hand edit
+                stubbed = {j for j, body in jobs.items() for s in body["steps"] if "MESSAGE" in s.get("env", {})}
+                self.assertEqual(stubbed, {"security"})
+        deny = json.loads(self.plan(self.packs()["rust"], J1=J1_OPTIONS[2])[SETTINGS])["sandbox"]["filesystem"]["denyWrite"]
+        self.assertIn("./.cargo/config.toml", deny)
+
     def test_ruby_and_java_setup_use_the_pack_floor(self):
         cases = (
             ("rails", "ruby/setup-ruby@", {"ruby-version": "3.3", "bundler-cache": True}),
@@ -1880,14 +1917,17 @@ class ShippedPacksTest(unittest.TestCase):
             "node-pnpm": ("package.json", "pnpm add"),
             "ruby-bundler": ("Gemfile", "bundle add"),
             "java-maven": ("pom.xml", None),
+            "go": ("go.mod", "go get"),
+            "rust-cargo": ("Cargo.toml", "cargo add"),
         }
         for name, pack in self.packs().items():
-            if name in ("go", "rust"):  # the README has no text for these toolchains yet
-                continue
             manifest, add = cases[pack["toolchain"]["name"]]
             readme = self.plan(pack, J1=J1_OPTIONS[2])["README.md"]
             with self.subTest(pack=name):
-                self.assertIn(f"No `{manifest}` here yet", readme)
+                if pack["create"].get("kind") == "template":  # the starter is written here: there is no generator to run
+                    self.assertNotIn("here yet", readme)
+                else:
+                    self.assertIn(f"No `{manifest}` here yet", readme)
                 self.assertNotIn("``", readme)
                 if add:
                     self.assertIn(f"one of them, such as `{add}`, fails", readme)

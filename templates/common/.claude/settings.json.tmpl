@@ -105,6 +105,20 @@
       "Edit(./**/.oxlintrc.*)",
       "Edit(./**/oxlint.config.*)",
 {{/if}}
+{{#if pack.id = go}}
+      "Edit(./go.mod)",
+      "Edit(./.golangci.yml)",
+      "Edit(./.golangci.yaml)",
+{{/if}}
+{{#if pack.id = rust}}
+      "Edit(./Cargo.toml)",
+      "Edit(./rustfmt.toml)",
+      "Edit(./.rustfmt.toml)",
+      "Edit(./clippy.toml)",
+      "Edit(./.clippy.toml)",
+      "Edit(./.cargo/config.toml)",
+      "Edit(./rust-toolchain.toml)",
+{{/if}}
       "Edit(./lefthook.yml)"
 {{/if}}
     ],
@@ -345,6 +359,20 @@
         "./**/.oxlintrc.jsonc",
         "./**/oxlint.config.ts",
         "./**/oxlint.config.mts",
+{{/if}}
+{{#if pack.id = go}}
+        "./go.mod",
+        "./.golangci.yml",
+        "./.golangci.yaml",
+{{/if}}
+{{#if pack.id = rust}}
+        "./Cargo.toml",
+        "./rustfmt.toml",
+        "./.rustfmt.toml",
+        "./clippy.toml",
+        "./.clippy.toml",
+        "./.cargo/config.toml",
+        "./rust-toolchain.toml",
 {{/if}}
         "./lefthook.yml"
 {{/if}}
