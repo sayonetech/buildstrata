@@ -21,7 +21,7 @@ Scope was decided earlier: in v1, every backend in the pool (Django, FastAPI, Ne
     - `generator`: argv lists with the pinned version and every flag needed for no prompts, no install, no git, and no files that overlap our layer;
     - `template`: our own starter files; `starter` globs name the app code, left out where the folder already has an app;
     - `none`.
-  - `commands`: install, dev, build, test, lint, format, typecheck and migrate, each as argv.
+  - `commands`: install, dev, build, test, lint, format, typecheck and migrate, each as argv (ADR 0010 adds `e2e`).
   - `health`: path and port.
   - Added for batch 2: two optional fields, `create.cwd` (`parent` or `project`, where the generator runs) and `health.port_arg` (the arguments that pass another port to `dev`), and two more toolchains, `ruby-bundler` and `java-maven`.
   - Added for batch 3: two more toolchains, `go` and `rust-cargo`; a `template` pack renders its whole starter from `files/` via `generate.py`.
