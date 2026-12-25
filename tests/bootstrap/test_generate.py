@@ -1672,6 +1672,15 @@ class ShippedPacksTest(unittest.TestCase):
         renovate = json.loads(self.plan(self.packs()["fastapi"])["renovate.json"])
         rule = next(r for r in renovate["packageRules"] if r.get("matchUpdateTypes") == ["digest"])
         self.assertEqual((rule["matchDatasources"], rule["automerge"], rule["minimumReleaseAge"]), (["docker"], True, None))
+        self.assertEqual(rule["matchManagers"], ["dockerfile"])
+        # the automerge covers only the images the packs ship
+        shipped = set()
+        for name in self.packs():
+            text = (ROOT / "stack-packs" / name / "files/Dockerfile.tmpl").read_text()
+            shipped |= set(re.findall(r"^FROM\s+([^\s:@]+):", text, re.M))
+        names = rule["matchPackageNames"]
+        covered = {i for i in shipped if i in names or (i.startswith("gcr.io/distroless/") and "gcr.io/distroless/**" in names)}
+        self.assertEqual(covered, shipped)
         for name in ("fastapi", "nextjs"):
             with self.subTest(pack=name):
                 dependabot = yaml.safe_load(self.plan(self.packs()[name], I12="Dependabot")[".github/dependabot.yml"])

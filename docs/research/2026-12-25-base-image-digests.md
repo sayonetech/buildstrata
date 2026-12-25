@@ -123,6 +123,7 @@ The [README](https://github.com/GoogleContainerTools/distroless/blob/main/README
 6. Official-images guidance to consumers on digest pinning: only a summarised fetch of the README was checked, not the docker-library FAQ.
 7. Hosted versions of Renovate (Mend app) and Dependabot may lag or differ from `main`.
 8. Whether every listed tag publishes both amd64 and arm64 was not checked tag by tag (distroless README lists both for static and cc).
+9. The generated rule's `matchPackageNames` (`python`, `node`, ..., `gcr.io/distroless/**`): that Renovate's package name for a Docker Hub official image in a `FROM` line is the bare name, not `docker.io/library/python`. Not run against a real repo.
 
 ## Recommendation
 
