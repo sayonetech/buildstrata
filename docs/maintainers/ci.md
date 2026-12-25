@@ -23,11 +23,11 @@ The contributor hooks in `.claude/settings.json` run `scripts/check.sh` while yo
 
 ## Stack pack smoke tests
 
-`tests/stackpacks/smoke.py <pack-id>` generates a project from a pack in a temp folder, installs it, runs its first test, then the pack's lint, format check (`git diff --exit-code` after the formatter), type check and build where the pack sets them, starts it and calls the health route. These are the commands the generated CI runs. The workflow runs it for every pack, with `--docker-build`: it also runs `docker build` on the generated Dockerfile.
+`tests/stackpacks/smoke.py <pack-id>` generates a project from a pack in a temp folder, installs it, runs its first test, then the pack's lint, format check (`git diff --exit-code` after the formatter), type check and build where the pack sets them, starts it and calls the health route. These are the commands the generated CI runs. The workflow runs it for every pack, with `--docker-build`: it also runs `docker build` on the generated Dockerfile. A template pack (Go, Rust) has no generator to run; its image is also run until its `HEALTHCHECK` reports healthy, and `docker stop` must end it within 10 seconds.
 
-- **Needs:** the network, and the pack's toolchain at its floor: uv for every pack (it runs the script, and is also the FastAPI and Django toolchain); Node and pnpm for NestJS, Next.js and React + Vite; Ruby for Rails; a JDK for Spring Boot. Docker is needed for `--docker-build`, and for Rails in any case: its app runs against a Postgres container that the test starts and stops. No secrets.
-- **Trust:** on a pull request that touches the paths above, it runs networked third-party generators and the pull request's own code. Its token is read-only (`contents: read`) and it gets no secrets.
-- **Why not on every PR:** it downloads and runs the pinned third-party generators and their dependencies. That is slow, and it can fail because of a change upstream that the PR did not make.
+- **Needs:** the network, and the pack's toolchain at its floor: uv for every pack (it runs the script, and is also the FastAPI and Django toolchain); Node and pnpm for NestJS, Next.js and React + Vite; Ruby for Rails; a JDK for Spring Boot; Go and golangci-lint for Go; rustup with clippy and rustfmt for Rust. Docker is needed for `--docker-build`, and for Rails in any case: its app runs against a Postgres container that the test starts and stops. No secrets.
+- **Trust:** on a pull request that touches the paths above, it runs networked third-party generators and dependencies, and the pull request's own code. Its token is read-only (`contents: read`) and it gets no secrets.
+- **Why not on every PR:** it downloads and runs the pinned third-party generators and dependencies. That is slow, and it can fail because of a change upstream that the PR did not make.
 - **Weekly run:** finds those upstream breaks.
 - **Locally:** `uv run --no-project --with pyyaml python3 tests/stackpacks/smoke.py fastapi` (the script needs PyYAML). It is not part of `tests/run.sh`.
 

@@ -8,8 +8,8 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 |---|---|---|---|
 | 0 | `architect` | Proposes the architecture from the requirements | Built; evals in `tests/architect/` |
 | 1. Setup | `install` | Installs everything for the user, no questions | Built; tests in `tests/install/`; not yet run on clean Linux / Windows |
-| 1. Setup | `bootstrap` | Runs the questionnaire, then creates the repos and their Claude setup | Built (questionnaire and generation); stack packs batches 1 and 2 built |
-| 1. Setup | stack packs (`stack-packs/`) | A running base for each backend and web framework; format and order in ADR 0009 | Batches 1 and 2 built (FastAPI, NestJS, Next.js, Django, Rails, Spring Boot, React + Vite); batch 3 to do |
+| 1. Setup | `bootstrap` | Runs the questionnaire, then creates the repos and their Claude setup | Built (questionnaire and generation); all nine stack packs built |
+| 1. Setup | stack packs (`stack-packs/`) | A running base for each backend and web framework; format and order in ADR 0009 | All nine built (FastAPI, NestJS, Next.js, Django, Rails, Spring Boot, React + Vite, Go, Rust) |
 | 1. Setup | `estimate` | Reads the estimate sheet and warns on overruns | To do |
 | 1. Setup | trial | Group 1 end to end on one sample project (invented data) | To do |
 | 2. Feature | `using-buildstrata` | Tells Claude which of our skills to run at each workflow step | To do |
@@ -23,7 +23,7 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 | 2. Feature | `archive` | Updates docs and tickets when a feature is done | To do |
 | 3. Tracking | `next` | Suggests the next step | To do |
 | 3. Tracking | `issues` | Works with GitHub Issues, Linear or Jira | To do |
-| 3. Tracking | `report` | On demand: where every phase and feature stands against the estimate, in the chat; sends nothing ([#7](https://github.com/sayonetech/buildstrata/issues/7)). Replaces the planned `status` skill; the final name (`report` or `status`) is settled when built | To do |
+| 3. Tracking | `report` | On demand: where every phase and feature stands against the estimate, in the chat; progress % weighted by estimated hours ([#28](https://github.com/sayonetech/buildstrata/issues/28)); sends nothing ([#7](https://github.com/sayonetech/buildstrata/issues/7)). Replaces the planned `status` skill; the final name (`report` or `status`) is settled when built | To do |
 | 4. House rules | `platform-conventions` | Shopify, Slack, Teams and similar | To do |
 | 4. House rules | `playwright-conventions` | How browser tests are written | To do |
 | 4. House rules | `integration-conventions` | Third-party services | To do |

@@ -1,6 +1,7 @@
 """Which steps smoke.py runs for each pack. Offline: nothing is executed."""
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -32,6 +33,30 @@ class SmokeStepsTest(unittest.TestCase):
             for flags, want in (([], False), (["--docker-build"], True)):
                 self.assertEqual(smoke.main(["fastapi", *flags]), 0)
                 self.assertEqual(fake.call_args.args[2], want)
+
+    def test_a_template_pack_has_no_create_step_and_its_image_is_run(self):
+        packs = smoke.load_stack_packs(ROOT)
+
+        def steps(name):
+            def fake_run(step, argv, cwd, env):
+                if step == "generate":  # what smoke() looks for on disk
+                    repo = cwd / f"smoke-{name}"
+                    (repo / ".buildstrata").mkdir(parents=True)
+                    (repo / ".buildstrata" / "stack.json").touch()
+                    (repo / "Dockerfile").touch()
+                if step == "docker-build":
+                    Path(argv[argv.index("--iidfile") + 1]).write_text("sha256:1")
+
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(smoke, "run", side_effect=fake_run) as run:
+                with mock.patch.object(smoke, "check_health"), mock.patch.object(smoke, "check_image") as image:
+                    smoke.smoke(packs[name], Path(tmp), docker_build=True)
+            return [c.args[0] for c in run.call_args_list], image.call_count
+
+        for name, create, images in (("go", False, 1), ("rust", False, 1), ("fastapi", True, 0)):
+            with self.subTest(name):
+                ran, image_runs = steps(name)
+                self.assertEqual("create" in ran, create)
+                self.assertEqual(image_runs, images)
 
     def test_a_step_times_out_before_the_job_does(self):
         self.assertLess(smoke.STEP_TIMEOUT, 30 * 60)

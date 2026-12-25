@@ -1717,6 +1717,14 @@ class ShippedPacksTest(unittest.TestCase):
                 self.assertNotIn("npm install -g", files["Dockerfile"])
         self.assertIn("mkdir -p public", self.plan(self.packs()["nextjs"])["Dockerfile"])
 
+    def test_smoke_workflow_sets_up_go_and_rust_as_the_packs_say(self):
+        smoke = yaml.safe_load((ROOT / ".github/workflows/stack-packs.yml").read_text())["jobs"]["smoke"]
+        self.assertLessEqual(set(self.packs()), set(smoke["strategy"]["matrix"]["pack"]))
+        steps = {s.get("uses", s.get("name", "")).split("@")[0]: s for s in smoke["steps"]}
+        go, rust = (self.packs()[name]["toolchain"]["floor"][0] for name in ("go", "rust"))
+        self.assertEqual(steps["actions/setup-go"]["with"]["go-version"], go)
+        self.assertIn(f"rustup toolchain install {rust} ", steps["Install the Rust toolchain"]["run"])
+
     def test_health_path_matches_pack(self):
         for name, pack in self.packs().items():
             files, path = self.plan(pack), pack["health"]["path"]
