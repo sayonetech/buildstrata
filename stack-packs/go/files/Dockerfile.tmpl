@@ -1,0 +1,15 @@
+{{#if F11 = Dockerfile per app}}
+# The image tag is the Go version of this build. Raise it together with the `go` line in go.mod.
+FROM golang:{{pack.go_version}}-alpine AS build
+WORKDIR /src
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/app .
+
+FROM gcr.io/distroless/static-debian13:nonroot
+COPY --from=build /out/app /app
+EXPOSE {{pack.health_port}}
+# The image has no shell or curl: the binary itself calls http://127.0.0.1:{{pack.health_port}}{{pack.health_path}} (PORT changes the port).
+USER 65532:65532
+HEALTHCHECK CMD ["/app", "healthcheck"]
+ENTRYPOINT ["/app"]
+{{/if}}

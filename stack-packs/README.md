@@ -94,7 +94,7 @@ Bootstrap shows the exact generator commands and asks once before running any of
 `pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml` is left alone (`app-exists`). When the person
 says no, or the toolchain is missing, the repo still gets the pack's commands (hooks, CI, Makefile)
 and a "start the app by hand" note. Packs are built in three batches: FastAPI, NestJS, Next.js; then
-Django, Rails, Spring Boot, React with Vite; then the Go and Rust starters. The first two are here:
-`fastapi`, `nestjs`, `nextjs`, `django`, `rails`, `spring-boot` and `react-vite`.
+Django, Rails, Spring Boot, React with Vite; then the Go and Rust starters. All three are here:
+`fastapi`, `nestjs`, `nextjs`, `django`, `rails`, `spring-boot`, `react-vite`, `go` and `rust`.
 
 A stack is never marked down in the architecture comparison for lacking a pack.

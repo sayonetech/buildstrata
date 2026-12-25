@@ -256,7 +256,7 @@ class RealPacksTest(unittest.TestCase):
         cls.packs = packs.load_packs(PACKS, stack_options())
 
     def test_real_packs_load(self):
-        self.assertEqual(sorted(self.packs), ["django", "fastapi", "nestjs", "nextjs", "rails", "react-vite", "spring-boot"])
+        self.assertEqual(sorted(self.packs), ["django", "fastapi", "go", "nestjs", "nextjs", "rails", "react-vite", "rust", "spring-boot"])
         for pack in self.packs.values():
             self.assertTrue(set(pack["matches"]) <= stack_options(), pack["matches"])
 
@@ -302,6 +302,12 @@ class RealPacksTest(unittest.TestCase):
             ("React + Vite SPA", "react-vite"),
         ):
             with self.subTest(stack):
+                self.assertEqual(packs.pack_for(stack, self.packs)["id"], name)
+
+    def test_batch_3_packs_load(self):
+        for stack, name in (("Gin / Echo / chi", "go"), ("Axum", "rust")):
+            with self.subTest(stack):
+                self.assertIn(name, self.packs)
                 self.assertEqual(packs.pack_for(stack, self.packs)["id"], name)
 
     def test_command_joins_argv(self):

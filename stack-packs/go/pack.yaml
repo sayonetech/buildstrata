@@ -1,0 +1,24 @@
+# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md.
+id: go
+# Every one of them starts on net/http: adding a router is the team's first choice, recorded as an ADR (ADR 0009).
+matches: ["Gin / Echo / chi"]
+toolchain:
+  name: go
+  # go.mod, CI and the Docker image use this version too.
+  floor: ["1.27.5"]
+  check: [go, version]
+# Our own starter, in files/: nothing runs at generation.
+create:
+  kind: template
+commands:
+  install: [go, mod, download]
+  dev: [go, run, .]
+  build: [go, build, ./...]
+  test: [go, test, ./...]
+  lint: [golangci-lint, run]
+  format: [go, fmt, ./...]
+  typecheck: [go, vet, ./...]
+# The dev server takes another port from PORT.
+health:
+  path: /health
+  port: 8080

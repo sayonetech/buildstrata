@@ -1,0 +1,40 @@
+# Stack conventions
+
+Paths are relative to this project's folder. Rust is needed, installed with rustup.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: download dependencies.
+- `{{pack.dev}}`: start the app on port {{pack.health_port}} (`PORT` changes it).
+- `{{pack.test}}`: tests.
+- `{{pack.lint}}`: clippy, with warnings as errors.
+- `{{pack.format}}`: format.
+- `{{pack.typecheck}}`: check without building.
+- `{{pack.build}}`: release build.
+
+These commands need `Cargo.toml` and a committed `Cargo.lock` (they pass `--locked`), plus the `clippy` and `rustfmt` components. An app that was already here got none of these files, so check yours.
+
+## Toolchain
+
+`rust-toolchain.toml` pins Rust {{pack.rust_version}} with `clippy` and `rustfmt`, so a new lint does not break the build by itself; rustup installs it on the first `cargo` command. The Dockerfile does not copy that file: its image tag pins the toolchain there. When you raise the version, change `rust-toolchain.toml`, the image tag, `rust-version` in `Cargo.toml` and the CI workflow together.
+
+## Layout
+
+- `src/main.rs`: the server, its routes and the shutdown.
+- The tests are at the end of `src/main.rs`. The first one calls `GET {{pack.health_path}}` on the router in-process (`oneshot`) and checks status 200 and the body.
+- `Cargo.toml`: the package is named `app`. Dependency versions are exact; `Cargo.lock` is committed.
+
+## Health check
+
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status":"ok"}`. `app healthcheck` calls it and exits 0 on a 200; Docker uses it, because the image has no shell or curl.
+
+## Shutdown
+
+On Ctrl-C or SIGTERM the server finishes open requests. After 8 seconds it exits with code 1, before `docker stop` would kill it.
+
+## Rules
+
+- A new endpoint gets a test.
+- Keep secrets in environment variables.

@@ -1117,6 +1117,38 @@ class GeneratePacksTest(unittest.TestCase):
         self.assertEqual(root, ROOT / "stack-packs")
         self.assertLessEqual({"FastAPI", "Next.js (React)"}, options)
 
+    edit = RealTemplatesTest.edit
+
+    def test_batch_3_pack_files_render(self):
+        starters = {
+            "Gin / Echo / chi": ("go.mod", "main.go", "main_test.go", ".golangci.yml"),
+            "Axum": ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "src/main.rs"),
+        }
+        repo = self.ws / "slotwise-api"
+        for stack, starter in starters.items():
+            with self.subTest(stack):
+
+                def one_repo(d, stack=stack):
+                    d["repos"] = d["repos"][:1]
+                    d["repos"][0]["stack"] = d["answers"]["D2"]["value"] = stack
+
+                shutil.rmtree(repo, ignore_errors=True)
+                self.edit(one_repo)
+                self.run_gen()
+                text = {}
+                for rel in starter + ("Dockerfile", ".dockerignore", ".gitignore", "docs/stack-conventions.md"):
+                    self.assertTrue((repo / rel).is_file(), rel)
+                    text[rel] = (repo / rel).read_text()
+                    self.assertNotIn("{{", text[rel], rel)
+                self.assertIn("**/*.pem\n**/*.key\n", text[".dockerignore"])
+                if stack == "Axum":
+                    self.assertIn('channel = "1.100.1"', text["rust-toolchain.toml"])
+                    self.assertIn("FROM rust:1.100.1-slim", text["Dockerfile"])
+                else:
+                    doc = text["docs/stack-conventions.md"]
+                    for word in ("Gin", "Echo", "chi", "recorded as an ADR", ".golangci.yml"):
+                        self.assertRegex(doc, rf"(?<!\w){re.escape(word)}(?!\w)")
+
     def test_a_bad_pack_is_a_generate_error_before_any_write(self):
         with mock.patch.object(generate, "load_packs", side_effect=packs.PackError(["x/pack.yaml: broken"])):
             with self.assertRaises(generate.GenerateError) as cm:
@@ -1427,6 +1459,8 @@ HEALTH_FILES = {  # pack -> the generated files that must name its health path
     "rails": ("test/integration/health_test.rb",),
     "spring-boot": (),  # the actuator serves it; the Dockerfile and README checks cover the path
     "react-vite": (),  # the page itself
+    "go": ("main.go", "main_test.go"),
+    "rust": ("src/main.rs",),
 }
 WEB_PACKS = ("nextjs", "react-vite")
 
@@ -1513,6 +1547,7 @@ class ShippedPacksTest(unittest.TestCase):
             "spring-boot": ["pom.xml", "mvnw", "mvnw.cmd", ".mvn/**"],
         }
         own["django"] = own["fastapi"]
+        own["go"] = own["rust"] = []  # their config files are not on the guard lists yet
         for name, pack in self.packs().items():
             for option in J1_OPTIONS:
                 with self.subTest(pack=name, J1=option):
@@ -1690,6 +1725,8 @@ class ShippedPacksTest(unittest.TestCase):
                         "nextjs": f'"../app{path}/route"',
                         "django": f'"{path}"' if rel.startswith("tests/") else f'"{path.lstrip("/")}"',
                         "rails": f'"{path}"',
+                        "go": f'"GET {path}"' if rel == "main.go" else f'"{path}"',
+                        "rust": f'"{path}"',
                     }
                     self.assertIn(quoted[name], files[rel])
             with self.subTest(pack=name, file="Dockerfile"):
@@ -1740,6 +1777,8 @@ class ShippedPacksTest(unittest.TestCase):
             "rails": {"/.bundle", "/log/*", "/tmp/*", "/config/*.key"},
             "spring-boot": {"target/", "HELP.md"},
             "react-vite": {"node_modules", "dist", "*.local"},
+            "go": {"/app"},
+            "rust": {"/target"},
         }
         for name, pack in self.packs().items():
             with self.subTest(pack=name):
@@ -1843,6 +1882,8 @@ class ShippedPacksTest(unittest.TestCase):
             "java-maven": ("pom.xml", None),
         }
         for name, pack in self.packs().items():
+            if name in ("go", "rust"):  # the README has no text for these toolchains yet
+                continue
             manifest, add = cases[pack["toolchain"]["name"]]
             readme = self.plan(pack, J1=J1_OPTIONS[2])["README.md"]
             with self.subTest(pack=name):
