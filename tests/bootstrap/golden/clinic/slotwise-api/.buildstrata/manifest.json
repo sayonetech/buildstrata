@@ -39,7 +39,7 @@
     "CLAUDE.md": "f77c10e3b44d4717bb34230478cb61422ec64f2ff48a32aaf40cdbbbc33ac6c2",
     "CODEOWNERS": "554a55e2282f922db6cfcdc95441361b5cecf6e1a040298a18ec6c3497c1c31c",
     "CONTRIBUTING.md": "bfa8474f75eff1c4a0a910c99d209b4c4ca383992f342861d013cc311c9ab399",
-    "Dockerfile": "0cc080453e6916a8979bb52120ced0d2d205e84a7a859a6d33a726b0ac011b13",
+    "Dockerfile": "d510fec34f6d2e879a644a774815c1dbbe5cb13cc0365f63950192cffcb0c37c",
     "GLOSSARY.md": "9beb94f69a7fd1cd905d784013076caa18dbc8412aee0125274ebde8cc9e1c8e",
     "Makefile": "6d37991926e1b85cedc33201ba04da4000b6f80c582f1fc098fc011f18a0263e",
     "README.md": "4458ff39410962c4e6ad2e4c2b96725e563d1c3773d1a5919383188f1b0e2f3f",
@@ -69,7 +69,7 @@
     "lefthook.yml": "b46edbfe9b8fa2654469c98698713f641c5eedc77e25060d1023f4969229b426",
     "main.py": "5d7e0ff3a61ecfac70f205a3243227f7f7a618b420b3117ca77f0cb93561d51f",
     "project-profile.yaml": "c757947f6f51ea1e8f016ded885032f7adee46b3fc1c950ad71f59bb44246176",
-    "renovate.json": "c01e33dbec35deef78896ddd0c1560b439abaf2b4242e167de09c85c67c8a4dd",
+    "renovate.json": "012d1e6c5cb03669545d99b8cf0c9ca1e80259a6e2182bca339735e003d7d3ca",
     "tests/test_health.py": "6e7ed67d753ce731ef964c0b1728283847d99a9a044f91dba8ed849c4d8fb7c5"
   }
 }

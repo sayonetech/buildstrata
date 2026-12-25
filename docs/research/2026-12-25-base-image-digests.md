@@ -111,7 +111,7 @@ The [README](https://github.com/GoogleContainerTools/distroless/blob/main/README
   ```
   For literal lines this would duplicate the built-in manager, so use it only for places the built-in one cannot read.
 - A placeholder tag plus a literal digest is unworkable: the digest depends on the tag value. Keep tag and digest together in the data that fills the placeholder (design inference).
-- Repo observation: `stack-packs/*/files/Dockerfile.tmpl` use placeholders for java, go, ruby and rust versions; there is also a `python:3.12-slim` line. This repo's `.github/dependabot.yml` covers GitHub Actions and the CI npm tools only (checked by hand, above).
+- Repo observation, before this change: `stack-packs/*/files/Dockerfile.tmpl` used placeholders for java, go, ruby and rust versions; there is also a `python:3.12-slim` line. This repo's `.github/dependabot.yml` covers GitHub Actions and the CI npm tools only (checked by hand, above).
 
 ## Not verified
 

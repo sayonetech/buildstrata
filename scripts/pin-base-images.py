@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Refresh the base-image digests in the stack packs' Dockerfiles (ADR 0011).
 
-Every `FROM image:tag@sha256:<digest>` line in stack-packs/*/files/Dockerfile.tmpl is pinned to the image index
+Every `FROM image:tag@sha256:<digest>` line (and `COPY --from=image:tag@sha256:<digest>`) in
+stack-packs/*/files/Dockerfile.tmpl is pinned to the image index
 digest of its tag, which covers every platform. This script reads each tag's current index digest with
 `docker buildx imagetools inspect` and rewrites the lines whose digest moved. Run it before a release
 (docs/maintainers/releasing.md); the stack-packs smoke then builds every image with the new pins.
@@ -14,17 +15,24 @@ from __future__ import annotations
 
 import argparse
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FROM = re.compile(r"^(FROM\s+)(?P<image>[^\s@]+:[^\s@]+)@(?P<digest>sha256:[0-9a-f]{64})", re.M)
+# FROM [--platform=...] image:tag@digest, and COPY --from=image:tag@digest; keywords in any case, as Docker reads them
+FROM = re.compile(
+    r"^((?:FROM(?:\s+--platform=\S+)?|COPY\s+--from=)\s*)(?P<image>[^\s@=]+:[^\s@]+)@(?P<digest>sha256:[0-9a-f]{64})",
+    re.M | re.I,
+)
 DIGEST = re.compile(r"^Digest:\s+(sha256:[0-9a-f]{64})\s*$", re.M)
 
 
 def index_digest(image: str) -> str:
     """The digest of `image`'s image index: the first `Digest:` line, before the per-platform manifests."""
+    if not shutil.which("docker"):
+        raise SystemExit("pin-base-images: docker is not installed (the script runs `docker buildx imagetools inspect`)")
     done = subprocess.run(["docker", "buildx", "imagetools", "inspect", image], capture_output=True, text=True, check=False)
     if done.returncode != 0:
         raise SystemExit(f"pin-base-images: cannot inspect {image}: {done.stderr.strip()}")

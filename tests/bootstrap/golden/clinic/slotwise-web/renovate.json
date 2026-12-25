@@ -20,7 +20,7 @@
       "matchManagers": ["dockerfile"],
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["digest"],
-      "matchPackageNames": ["python", "node", "nginx", "ruby", "eclipse-temurin", "golang", "rust", "gcr.io/distroless/**"],
+      "matchPackageNames": ["python", "node", "nginx", "ruby", "eclipse-temurin", "golang", "rust", "gcr.io/distroless/**", "ghcr.io/astral-sh/uv"],
       "groupName": "docker base image digests",
       "automerge": true,
       "minimumReleaseAge": null
