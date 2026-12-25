@@ -110,12 +110,12 @@ def port_free(port: int) -> bool:
             s.settimeout(1)
             if s.connect_ex((host, port)) == 0:
                 return False
-    # Bind every interface for an instant, only to see whether a server holds the port on any of them: this socket
-    # never listens or accepts, and it is closed at once.
+    # Bind loopback for an instant: a server that holds the port but did not answer connect_ex. Loopback only (#31):
+    # the servers this test starts listen there, and a connect to loopback also reaches one on every interface.
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # a closed connection in TIME_WAIT is not a server
         try:
-            s.bind(("0.0.0.0", port))
+            s.bind(("127.0.0.1", port))
         except OSError:
             return False
     return True

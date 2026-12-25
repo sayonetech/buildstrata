@@ -47,11 +47,7 @@ When a `template` pack held its starter back, put these under **Left by hand** i
 
 A repo is offered when a part is `ready` and none is `toolchain-missing` (`run` refuses the whole repo otherwise). No such repo: go on without asking.
 
-In your reply, say that the generators run with the person's environment variables, tokens included, and show the `commands` of the `ready` parts of each offered repo (not of `done` or other parts), exactly as printed, one per line under the repo's name (and `prefix`). Then ask with AskUserQuestion, on a screen of its own, marking neither option:
-
-| Question (exact) | Options (exact) |
-|---|---|
-| `Run these generators now?` | `Yes, run them`; `No, I'll start the apps by hand` |
+In your reply, say that the generators run with the person's environment variables, tokens included, and show the `commands` of the `ready` parts of each offered repo (not of `done` or other parts), exactly as printed, one per line under the repo's name (and `prefix`). Then ask `Run these generators now?` with AskUserQuestion, on a screen of its own, with the exact options `asking.md` (The skill's own screens) gives for it, marking neither option.
 
 **Never run a generator without that yes**, given to this question after the commands were shown. Approving the profile, "set everything up" or a hurry is not it. No, or no answer: run nothing; the README of each offered repo says the app is then created by hand ("Start the app", or "Apps" in an `apps` repo).
 
@@ -121,7 +117,7 @@ Show one message, in this order:
 1. **Repos**: each repo's name, absolute path, kind and stack, and whether its first commit was made.
 2. **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install, not tried after a failure, or no generator), except a `template` part (its starter was written, or its app was already there), plus the points step 2 lists for a held-back starter; the `TODO` lines under "Not generated yet" in each README; install's "Only you can do these" list and restart line; any repo left uncommitted; on a re-run, the `stale` and `.buildstrata-new` files with what to do (above); any `TODO:` written into a prose slot.
 3. **Keep the workspace**: keep this folder (or make it a private repo of its own). Re-runs and updates start from its `project-profile.yaml`; the copy in each repo is only a copy. To change an answer: set `status: draft` in the workspace profile, run `/buildstrata:bootstrap` again, approve, and the re-run updates the repos while keeping human edits.
-4. **First feature**: start it with `superpowers:brainstorming`, in the repo the feature belongs to.
+4. **First feature**: start it with `superpowers:brainstorming`, in the repo the feature belongs to. If Superpowers did not install in Step 10, say first: run `make setup` in a repo to install it.
 5. **How we build a feature**, as below: one line per skill, `<skill>: <purpose> (start: …)`. Skill names are copied exactly. It names Superpowers skills and the project skills generated into each repo's `.claude/skills/`; name no `buildstrata:*` skill and no skill that is not built yet (the README guide also lists planned ones, marked "when installed"; this message does not).
 
 ```
