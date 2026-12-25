@@ -31,6 +31,7 @@ A URL that names an existing database is used by both development and tests (tes
 - `config/routes.rb`: routes.
 - `test/`: Minitest. `test/integration/health_test.rb` is the first one.
 - `Gemfile` and `Gemfile.lock`: dependencies. Add one with `bundle add <name>` and commit both.
+- CI and the Docker image run Ruby {{pack.ruby_version}}, so the lock must resolve on it. Bundler resolves for the Ruby that runs it: on a newer Ruby it can lock a gem that {{pack.ruby_version}} cannot install. `test/gems_ruby_test.rb` fails when that happens; run `bundle update <gem>` on Ruby {{pack.ruby_version}}, or raise the Ruby in CI and the `Dockerfile`.
 
 ## Health check
 

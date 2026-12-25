@@ -1464,6 +1464,35 @@ class ShippedPacksTest(unittest.TestCase):
         self.assertIn("config/**/*.key", files[".dockerignore"].splitlines())
         self.assertLessEqual({"/config/*.key", "/config/credentials/*.key"}, set(files[".gitignore"].splitlines()))
 
+    def test_django_debug_is_off_unless_dev_and_test_ask_for_it(self):
+        pack = self.packs()["django"]
+        files = self.plan(pack)
+        self.assertIn('os.environ.get("DJANGO_DEBUG", "false")', files["config/settings.py"])
+        self.assertIn('os.environ.setdefault("DJANGO_DEBUG", "true")', files["config/settings_dev.py"])
+        self.assertIn("DJANGO_SETTINGS_MODULE = config.settings_dev\n", files["pytest.ini"])
+        self.assertIn("django_settings_module = config.settings_dev\n", files["mypy.ini"])
+        for name in ("dev", "migrate"):  # manage.py alone uses config.settings, which is off debug
+            self.assertIn("--settings=config.settings_dev", pack["commands"][name], name)
+        for rel in ("config/wsgi.py", "config/asgi.py"):
+            self.assertIn('os.environ.setdefault("DJANGO_DEBUG", "false")', files[rel])
+
+    def test_rails_tests_that_the_locked_gems_run_on_the_ci_ruby(self):
+        pack = self.packs()["rails"]
+        files = self.plan(pack)
+        floor = pack["toolchain"]["floor"][0]
+        self.assertIn(f'Gem::Version.new("{floor}.99")', files["test/gems_ruby_test.rb"])
+        self.assertIn(f"CI and the Docker image run Ruby {floor}", files["docs/stack-conventions.md"])
+
+    def test_nginx_listens_on_ipv4_only(self):
+        listens = re.findall(r"(?m)^\s*listen .*$", self.plan(self.packs()["react-vite"])["nginx.conf"])
+        self.assertEqual([line.strip() for line in listens], ["listen 5173;"])
+
+    def test_spring_initializr_download_is_https_only(self):
+        curl = self.packs()["spring-boot"]["create"]["run"][0]
+        self.assertEqual(curl[curl.index("--proto") + 1], "=https")
+        self.assertIn("--tlsv1.2", curl)
+        self.assertIn("-fsSL", curl)
+
     def test_readme_does_not_claim_the_ask_rules_close_the_gap(self):
         for option in J1_OPTIONS[1:]:
             with self.subTest(option):
@@ -1609,7 +1638,7 @@ class ShippedPacksTest(unittest.TestCase):
                     if want:
                         self.assertRegex(files["Dockerfile"], r"(?m)^USER (?!root)\S+$")
                         ignored = files[".dockerignore"].splitlines()
-                        for entry in ("**/.env", "**/.env.*", "!**/.env.example", ".git"):
+                        for entry in ("**/.env", "**/.env.*", "!**/.env.example", ".git", "**/*.pem", "**/*.key"):
                             self.assertIn(entry, ignored)
                         self.assertFalse({".env", ".env.*"} & set(ignored), "root-only patterns miss nested files")
                         self.assertLess(ignored.index("**/.env.*"), ignored.index("!**/.env.example"))

@@ -7,12 +7,14 @@ Paths are relative to this project's folder.
 Run them in this folder.
 
 - `{{pack.install}}`: install dependencies.
-- `{{pack.dev}}`: run the app (development, DJANGO_DEBUG on).
+- `{{pack.dev}}`: run the app (development, DEBUG on).
 - `{{pack.test}}`: tests.
 - `{{pack.lint}}`: lint.
 - `{{pack.format}}`: format.
 - `{{pack.typecheck}}`: type check.
-- `{{pack.migrate}}`: apply database migrations. Make new ones with `uv run python manage.py makemigrations`.
+- `{{pack.migrate}}`: apply database migrations (development). Make new ones with `uv run python manage.py makemigrations --settings=config.settings_dev`.
+
+`config/settings.py` is off debug unless `DJANGO_DEBUG` is `true`, and then it requires `DJANGO_SECRET_KEY`. Development uses `config/settings_dev.py`, which turns debug on: the commands above, `pytest.ini` and `mypy.ini` name it. Add `--settings=config.settings_dev` to any other `manage.py` command you run while developing.
 
 ## Starting by hand
 
@@ -21,7 +23,7 @@ If there is no `manage.py`, the generator was not run, and `startproject config 
 ## Layout
 
 - `config/`: settings, URLs and the WSGI / ASGI entry points. Add your own apps beside it with `uv run python manage.py startapp <name>` and list them in `INSTALLED_APPS`.
-- `tests/test_*.py`: pytest tests with pytest-django; `pytest.ini` names the settings.
+- `tests/test_*.py`: pytest tests with pytest-django; `pytest.ini` names the settings (`config.settings_dev`).
 - `pyproject.toml` and `uv.lock`: dependencies. Add one with `uv add <name>` (`--dev` for tools) and commit both.
 - The database is SQLite (`db.sqlite3`) until you change `DATABASES` in `config/settings.py`.
 
@@ -35,9 +37,9 @@ Set these in the server's environment, never in the code or the image:
 
 - `DJANGO_SECRET_KEY`: a long random value, such as the output of `uv run python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"`. The app does not start without it.
 - `DJANGO_ALLOWED_HOSTS`: the host names you serve, comma-separated (also the one your load balancer's health check sends).
-- `DJANGO_DEBUG`: leave it unset or `false`. `config/wsgi.py` and `config/asgi.py` default it to `false`; `manage.py` commands default it to `true`, so set `false` for those on a server too.
+- `DJANGO_DEBUG`: leave it unset. It is off unless it is `true`.
 
-Then run `uv run python manage.py check --deploy` and read what it says about HTTPS and cookies. Use a database server: the image of the `Dockerfile` runs as a user that cannot write to `/app`, so SQLite is read-only there and `migrate` fails. gunicorn does not serve static files (the admin has no styles) until you add `STATIC_ROOT`, `collectstatic` and something to serve them.
+Then, on the server, run `uv run python manage.py migrate` and `uv run python manage.py check --deploy` (never with `config.settings_dev` there) and read what the check says about HTTPS and cookies. Use a database server: the image of the `Dockerfile` runs as a user that cannot write to `/app`, so SQLite is read-only there and `migrate` fails. gunicorn does not serve static files (the admin has no styles) until you add `STATIC_ROOT`, `collectstatic` and something to serve them.
 
 ## Rules
 

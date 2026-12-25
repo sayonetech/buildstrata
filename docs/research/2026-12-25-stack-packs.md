@@ -230,6 +230,7 @@ Sources: PyPI JSON, the npm registry and the RubyGems API, seen 2026-12-25.
   [mypy-config.settings]
   disable_error_code = var-annotated
   ```
+  Corrected on 2026-12-25 (PR review): the shipped `config/settings.py` gives `ALLOWED_HOSTS` its values, so mypy 2.5.0 passes on a generated project without the `[mypy-config.settings]` override, and the shipped `mypy.ini` omits it. The override was for the generator's own settings.
 - **pytest needs `pytest.ini`** with `DJANGO_SETTINGS_MODULE = config.settings` (also used: `pythonpath = .`, `testpaths = tests`). Without it the test fails with `ImproperlyConfigured`.
 - With a `health` view returning `{"status": "ok"}` and `tests/test_health.py` using `django.test.Client`: pytest, `ruff check`, `ruff format --check`, mypy and `uv lock --locked` passed. `gunicorn config.wsgi:application` answered `/health/` with 200; `/health` without the slash gave 301.
 - The settings have `DEBUG = True`, `ALLOWED_HOSTS = []`, a literal `django-insecure-` `SECRET_KEY` and SQLite. They are development settings, not production ones.
@@ -307,9 +308,25 @@ Sources: PyPI JSON, the npm registry and the RubyGems API, seen 2026-12-25.
 ### Differences from the plan
 
 - **Rails run**: two `create.run` steps (`gem install --install-dir`, then the installed binstub) instead of `gem exec`; add `--no-rc`; floor `3.3`; drop `config/master.key` and `config/credentials.yml.enc`; ship a `.gitignore`.
-- **Django**: `uv init --bare --python 3.12`; format the generated code in `create.after` (`uvx ruff@0.17.8 format --no-cache`); `mypy.ini` needs the override above.
+- **Django**: `uv init --bare --python 3.12`; format the generated code in `create.after` (`uvx ruff@0.17.8 format --no-cache`); `mypy.ini` needs no override with the shipped settings (see the correction above).
 - **Spring Boot**: lint is `clean compile`; an unknown `bootVersion` returns 200; the pack ships its own `.gitignore` (written before the generator runs, so it replaces the generator's). The generator's does not ignore `.env`: the pack's must hold `.env`, `.env.*` and `!.env.example`, and carry over `target/`, the other generated entries (`HELP.md`, `.mvn/wrapper/maven-wrapper.jar`) and the IDE lines.
 - **React + Vite**: add `@testing-library/dom@10.4.2`; bind `127.0.0.1` for the smoke test. The pack also ships its own `.gitignore`, which the plan's file list lacks: the generator's does not ignore `.env`. It replaces the generator's, so it must hold `.env`, `.env.*` and `!.env.example`, and carry over `node_modules`, `dist`, `dist-ssr`, `*.local`, the log lines and the editor and IDE lines.
+
+### PR review changes (2026-12-25)
+
+**Rails: the lock can need a newer Ruby than CI and Docker.** Bundler resolves for the Ruby that runs it: `metadata_dependencies` uses `Bundler::RubyVersion.system` ([definition.rb at 4.0.11](https://github.com/ruby/rubygems/blob/v4.0.11/bundler/lib/bundler/definition.rb), seen 2026-12-25), and `bundle lock --help` of 4.0.11 (seen 2026-12-25) has no option for a target Ruby. A `ruby` line in the `Gemfile` does not steer it either: on Ruby 4.0.5, a `Gemfile` with `ruby "3.1.0"` and `gem "net-imap", "0.7.0"` (needs ≥3.3) locked with exit 0 and recorded `ruby 4.0.5`.
+
+Decision: detect it. The pack ships `test/gems_ruby_test.rb`, which fails when an installed gem's [`required_ruby_version`](https://guides.rubygems.org/specification-reference/#required_ruby_version) (seen 2026-12-25) does not allow the Ruby of CI and Docker. It works offline after `bundle install`, runs with `bin/rails test`, and also catches a later `bundle add` or `bundle update`. It passed on a generated project on Ruby 4.0.5, and failed once a path gem needing ≥3.4 was added.
+- Not chosen: resolving in a `ruby:3.3` container needs Docker on every generating machine; CI and Docker following the generator's Ruby would give each person a different CI, written before the generator runs; overriding Bundler's private methods would break on an upgrade.
+- Cost: the lock is not fixed for the person; on a newer Ruby they may have to run `bundle update <gem>` on 3.3. The check reads the gems of the platform it runs on.
+
+**Django: debug is off unless asked.** `config/settings.py` defaults `DJANGO_DEBUG` to `false`. `config/settings_dev.py` turns it on and is named by `pytest.ini`, `mypy.ini` and the `dev` and `migrate` commands. A `conftest.py` that set the variable did not work: pytest-django 4.14.0 imported the settings first.
+
+**react-vite:** nginx listens on IPv4 only, because a `listen [::]` line stops it on a host without IPv6.
+
+**Spring Boot download:** `curl` now has `--proto =https --tlsv1.2` ([curl man page](https://curl.se/docs/manpage.html#--proto), seen 2026-12-25; protocols denied by `--proto` stay denied on redirects). The zip cannot be checked for integrity: start.spring.io builds it per request and publishes no checksum for it, so TLS to the server is the only protection.
+
+**All packs:** `.dockerignore` now also lists `**/*.pem` and `**/*.key`. Nothing the images need matched in generated projects. A public certificate that an app must ship (a database CA bundle, say) needs a `!` line.
 
 ### What batch 2 has not run
 
