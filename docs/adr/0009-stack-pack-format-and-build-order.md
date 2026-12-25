@@ -23,6 +23,7 @@ Scope was decided earlier: in v1, every backend in the pool (Django, FastAPI, Ne
     - `none`.
   - `commands`: install, dev, build, test, lint, format, typecheck and migrate, each as argv.
   - `health`: path and port.
+  - Added for batch 2: two optional fields, `create.cwd` (`parent` or `project`, where the generator runs) and `health.port_arg` (the arguments that pass another port to `dev`), and two more toolchains, `ruby-bundler` and `java-maven`.
 - **Template files**, in `stack-packs/<stack>/files/`: a Dockerfile, plus the health route and first test where the generator has none, plus `docs/stack-conventions.md` for the project's conventions skill.
 - **CI.** A pack has no CI file of its own. The shared `.github/workflows/ci.yml` template is filled from the pack's `commands` (lint, typecheck, test, build); a stack with no pack keeps the "set this up" steps.
 - **Go.** The Go pack serves D2 "Gin / Echo / chi" and starts with the standard library's `net/http` router (Go 1.22+). The repo README says so; adding one of those routers is the team's first choice to make, recorded as an ADR.

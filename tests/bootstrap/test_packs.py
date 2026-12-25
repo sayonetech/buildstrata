@@ -110,6 +110,45 @@ class PackProblemsTest(unittest.TestCase):
         self.assertProblem(node(None, "10.0.0"), "toolchain.pnpm")
         self.assertProblem(lambda p: p["toolchain"].update(pnpm="10.0.0"), "toolchain.pnpm")
 
+    def test_ruby_and_java_toolchains_are_accepted(self):
+        for name, floor in (("ruby-bundler", "3.4"), ("java-maven", "21")):
+            toolchain = {"name": name, "floor": [floor], "check": ["demo", "--version"]}
+            self.assertEqual(self.problems(lambda p, t=toolchain: p.update(toolchain=t)), [])
+
+    def test_create_cwd_must_be_parent_or_project(self):
+        for good in ("parent", "project"):
+            self.assertEqual(self.problems(lambda p, good=good: p["create"].update(cwd=good)), [])
+        found = self.problems(lambda p: p["create"].update(cwd="tmp"))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("create.cwd", found[0])
+        for kind in ("template", "none"):
+            found = self.problems(lambda p, kind=kind: p.update(create={"kind": kind, "cwd": "project"}))
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("create.cwd", found[0])
+
+    def test_port_arg_must_be_argv_with_port_placeholder(self):
+        def port_arg(value):
+            return lambda p: p["health"].update(port_arg=value)
+
+        for good in (["--port", "{port}"], ["127.0.0.1:{port}"]):
+            self.assertEqual(self.problems(port_arg(good)), [])
+        for bad in ("--port", ["--port", "8000"], [], ["{port};id"], ["{ports}", "{port}"], ["{port}", 1]):
+            found = self.problems(port_arg(bad))
+            self.assertEqual(len(found), 1, (bad, found))
+            self.assertIn("health.port_arg", found[0])
+
+    def test_run_pinned_by_version_key(self):
+        curl = ["curl", "-fsSL", "-G", "https://start.spring.io/starter.zip", "-d", "type=maven-project"]
+        curl += ["-d", "dependencies=web,actuator"]
+
+        def run(argv):
+            return lambda p: p["create"].update(run=[argv])
+
+        self.assertEqual(self.problems(run(curl + ["-d", "bootVersion=4.2.1"])), [])
+        self.assertProblem(run(curl), "create.run", "pin")
+        gem = ["gem", "install", "--install-dir", ".gemhome", "--no-document", "--version=8.1.4.1", "rails"]
+        self.assertEqual(self.problems(run(gem)), [])
+
     def test_floor_shape(self):
         def floor(value):
             return lambda p: p["toolchain"].update(floor=value)
@@ -259,6 +298,15 @@ class RealPacksTest(unittest.TestCase):
                 "pack.lint": "pnpm run lint",
             },
         )
+
+    def test_pack_values_java_and_ruby_versions(self):
+        for name, floor, key in (("java-maven", "21", "pack.java_version"), ("ruby-bundler", "3.4", "pack.ruby_version")):
+            pack = fixture()
+            pack["toolchain"] = {"name": name, "floor": [floor], "check": ["demo", "--version"]}
+            values = packs.pack_values(pack)
+            self.assertEqual(values.get(key), floor)
+            self.assertNotIn("pack.node_version", values)
+            self.assertIn(key.removeprefix("pack."), packs.VALUE_NAMES)
 
 
 if __name__ == "__main__":

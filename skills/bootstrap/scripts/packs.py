@@ -14,15 +14,19 @@ from pathlib import Path
 import yaml
 
 TOP_KEYS = ("id", "matches", "toolchain", "create", "commands", "health")
-TOOLCHAINS = ("python-uv", "node-pnpm")
+TOOLCHAINS = ("python-uv", "node-pnpm", "ruby-bundler", "java-maven")
+# toolchains whose first floor entry templates may read, and the value name it gets
+FLOOR_VALUES = {"node-pnpm": "node_version", "ruby-bundler": "ruby_version", "java-maven": "java_version"}
 KINDS = ("generator", "template", "none")
 COMMANDS = ("install", "dev", "build", "test", "lint", "format", "typecheck", "migrate")
 # The `pack.<name>` values templates may use (see pack_values).
-VALUE_NAMES = ("id", "toolchain", "node_version", "pnpm_version", "health_path", "health_port") + COMMANDS
+VALUE_NAMES = ("id", "toolchain", "node_version", "pnpm_version", "ruby_version", "java_version", "health_path", "health_port") + COMMANDS
 DROP_ALWAYS = ("AGENTS.md", ".github/**", ".claude/**", "node_modules/**", ".venv/**")
 NAME = "{name}"  # the project name; only as a whole element of create.run
+PORT = "{port}"  # the port number; only in health.port_arg, as a whole element or part of one
+CWDS = ("parent", "project")
 SAFE = re.compile(r"[A-Za-z0-9_./:=@+,%-]+")
-PINNED = re.compile(r"==|@\d|_\d")
+PINNED = re.compile(r"==|@\d|_\d|[Vv]ersion=\d")
 VERSION = re.compile(r"\d+(\.\d+)*")
 
 
@@ -83,7 +87,7 @@ def _toolchain(value, where: str, out: list[str]) -> None:
 
 
 def _create(value, where: str, out: list[str]) -> None:
-    if not _keys(value, where, ("kind",), ("run", "after", "drop"), out):
+    if not _keys(value, where, ("kind",), ("run", "after", "drop", "cwd"), out):
         return
     kind = value.get("kind")
     if kind not in KINDS:
@@ -98,6 +102,11 @@ def _create(value, where: str, out: list[str]) -> None:
         out += [f"{where}.drop: a generator pack must drop {g}" for g in DROP_ALWAYS if g not in drop]
         if "run" not in value:
             out.append(f"{where}.run: a generator pack needs it")
+    if "cwd" in value:
+        if not generator:
+            out.append(f"{where}.cwd: only a generator pack runs commands")
+        elif value["cwd"] not in CWDS:
+            out.append(f"{where}.cwd: must be one of {', '.join(CWDS)}")
     for key in ("run", "after"):
         if key not in value:
             continue
@@ -110,7 +119,17 @@ def _create(value, where: str, out: list[str]) -> None:
             for i, argv in enumerate(argvs):
                 _argv(argv, f"{where}.{key}[{i}]", out, placeholder=key == "run")
                 if key == "run" and not any(isinstance(e, str) and PINNED.search(e) for e in argv):
-                    out.append(f"{where}.run[{i}]: must pin a version (==1.0, @1.0 or _1.0)")
+                    out.append(f"{where}.run[{i}]: must pin a version (==1.0, @1.0, _1.0 or version=1.0)")
+
+
+def _port_arg(value, where: str, out: list[str]) -> None:
+    """An argv list that says how to pass the port; checked with a number in place of `{port}`."""
+    if not isinstance(value, list) or not value:
+        _argv(value, where, out)
+        return
+    _argv([e.replace(PORT, "1") if isinstance(e, str) else e for e in value], where, out)
+    if not any(isinstance(e, str) and PORT in e for e in value):
+        out.append(f"{where}: one element must contain {PORT}")
 
 
 def _package_manager(pack: dict, who: str, out: list[str]) -> None:
@@ -152,13 +171,15 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
     if "commands" in pack and _keys(pack["commands"], f"{who}: commands", (), COMMANDS, out):
         for name, argv in pack["commands"].items():
             _argv(argv, f"{who}: commands.{name}", out)
-    if "health" in pack and _keys(pack["health"], f"{who}: health", ("path", "port"), (), out):
+    if "health" in pack and _keys(pack["health"], f"{who}: health", ("path", "port"), ("port_arg",), out):
         health = pack["health"]
         path, port = health.get("path"), health.get("port")
         if "path" in health and not (isinstance(path, str) and path.startswith("/") and SAFE.fullmatch(path)):
             out.append(f"{who}: health.path: must be a URL path starting with /")
         if "port" in health and not (type(port) is int and 0 < port < 65536):
             out.append(f"{who}: health.port: must be a port number")
+        if "port_arg" in health:
+            _port_arg(health["port_arg"], f"{who}: health.port_arg", out)
     return out
 
 
@@ -224,8 +245,10 @@ def pack_values(pack: dict) -> dict[str, str]:
         "pack.health_path": pack["health"]["path"],
         "pack.health_port": str(pack["health"]["port"]),
     }
-    if pack["toolchain"]["name"] == "node-pnpm":
-        values["pack.node_version"] = pack["toolchain"]["floor"][0]
+    toolchain = pack["toolchain"]["name"]
+    if toolchain in FLOOR_VALUES:
+        values[f"pack.{FLOOR_VALUES[toolchain]}"] = pack["toolchain"]["floor"][0]
+    if toolchain == "node-pnpm":
         values["pack.pnpm_version"] = pack["toolchain"]["pnpm"]
     values.update({f"pack.{n}": command(pack, n) for n in COMMANDS if pack["commands"].get(n)})
     return values
