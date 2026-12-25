@@ -370,20 +370,20 @@ Hand-written Go and Rust starters, built in a scratch folder outside the repo. m
 
 ### Rust
 
-**The pin is 1.100.1, not 1.101.0.** Rust 1.101.0 was released on 2026-12-24 ([release](https://github.com/rust-lang/rust/releases/tag/1.101.0)), and Docker Hub had no official `rust:1.101.0` image the next day: the newest tag in [official-images](https://github.com/docker-library/official-images/blob/master/library/rust) was 1.100.1 (seen 2026-12-25). `rust-toolchain.toml`, CI, `rust-version` and the Dockerfile must name one version, so it is 1.100.1. It is also the Rust on the current runner images.
+**The pin is 1.100.1, not 1.101.0.** Rust 1.101.0 was released on 2026-12-24 ([release](https://github.com/rust-lang/rust/releases/tag/1.101.0)), and Docker Hub had no official `rust:1.101.0` image the next day: the newest tag in [official-images](https://github.com/docker-library/official-images/blob/master/library/rust) was 1.100.1 (seen 2026-12-25). `rust-toolchain.toml`, CI, `rust-version` and the Dockerfile must name one version, so it is 1.100.1. It is also the Rust on the `ubuntu-latest` image ([Ubuntu 26.04 readme](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md), seen 2026-12-25).
 
 | Point | Result |
 |---|---|
 | Files | `Cargo.toml` (package `app`, edition 2024, `rust-version = "1.100.1"`), `Cargo.lock`, `rust-toolchain.toml` (`channel = "1.100.1"`, `clippy` and `rustfmt`), `src/main.rs` |
 | Direct dependencies | axum `=0.8.9` (default features); tokio `=1.55.0` with `io-util`, `macros`, `net`, `rt-multi-thread`, `signal`, `time` |
-| Dev dependencies | tower `=0.5.3` (`util`), http-body-util `=0.1.5`, both the latest on crates.io |
+| Dev dependencies | tower `=0.5.3` (`util`), http-body-util `=0.1.5`, both the latest on crates.io ([tower](https://crates.io/api/v1/crates/tower), [http-body-util](https://crates.io/api/v1/crates/http-body-util), seen 2026-12-25) |
 | `cargo generate-lockfile` | 53 packages besides `app`. One held back: `matchit` 0.8.4 (axum asks for exactly that) |
 | Highest MSRV | **1.85** (tokio 1.55.0, hyper-util 0.1.22, windows-link 0.101.0). axum declares 1.80 |
 | `cargo test --locked` | 3 tests pass |
 | `cargo clippy --all-targets --locked -- -D warnings`, `cargo fmt --check`, `cargo check --all-targets --locked` | pass |
 | `PORT=3001 cargo run` | `/health` 200, `{"status":"ok"}`; `app healthcheck` exit 0 up, 1 down |
 
-**rustup and `rust-toolchain.toml`.** Auto-installation is on by default (`RUSTUP_AUTO_INSTALL`, [environment variables](https://rust-lang.github.io/rustup/environment-variables.html), seen 2026-12-25; restored in rustup 1.28.1, 2025-03-05, [changelog](https://github.com/rust-lang/rustup/blob/main/CHANGELOG.md)). `ubuntu-latest` is Ubuntu 26.04 with rustup 1.29.3 ([runner image](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md), seen 2026-12-25), so a first `cargo` command installs the pinned channel by itself.
+**rustup and `rust-toolchain.toml`.** Auto-installation is on by default (`RUSTUP_AUTO_INSTALL`, [environment variables](https://rust-lang.github.io/rustup/environment-variables.html), seen 2026-12-25; restored in rustup 1.28.1, 2025-03-05, [changelog](https://github.com/rust-lang/rustup/blob/main/CHANGELOG.md), seen 2026-12-25). `ubuntu-latest` is Ubuntu 26.04 with rustup 1.29.3 ([runner image](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md), seen 2026-12-25), so a first `cargo` command installs the pinned channel by itself.
 - Tried in `rust:1.100.1-slim` (rustup 1.29.4) with `channel = "1.101.0"`: `cargo clippy` installed the toolchain with `clippy` and `rustfmt`, then passed.
 - rustup 1.30 stops auto-installing for most `rustup` subcommands, not for the `cargo` proxy ([issue 4836](https://github.com/rust-lang/rustup/issues/4836#issuecomment-4467247352), seen 2026-12-25).
 - CI should still run `rustup toolchain install` (no argument) first: it installed the channel and both components from the file, is a visible step, and does not depend on the setting. Not run on GitHub.
