@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import shutil
 import sys
@@ -14,6 +15,12 @@ from pathlib import Path
 from unittest import mock
 
 import yaml
+
+# Run from a git hook, git exports GIT_DIR, GIT_INDEX_FILE and more, pointing at this repo; a test's own `git init`,
+# `git config` or `lefthook install` would then act on this repo (#42). tests/run.sh clears them too; this covers a
+# test file run on its own. GIT_EXEC_PATH is kept: git needs it to find its own programs.
+for _name in [n for n in os.environ if n.startswith("GIT_") and n != "GIT_EXEC_PATH"]:
+    del os.environ[_name]
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "skills" / "bootstrap" / "scripts"

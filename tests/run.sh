@@ -6,7 +6,11 @@ cd "$(dirname "$0")/.." || exit 1
 # Run from a git hook (pre-commit), git exports GIT_DIR and GIT_INDEX_FILE pointing at this repo. A test that runs
 # `git init`, `git config` or `git add` in a temp folder would then act on this repo instead: from a worktree it set
 # core.bare=true and a test user in the shared .git/config, and staged deletions. The tests make their own repos.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
+# Every GIT_* variable goes (GIT_CONFIG_*, GIT_AUTHOR_*, GIT_CEILING_DIRECTORIES too), except GIT_EXEC_PATH, which git
+# needs to find its own programs (#42). Test files also clear them themselves, for a file run on its own.
+while IFS= read -r name; do
+  [[ "$name" == GIT_EXEC_PATH ]] || unset "$name"
+done < <(compgen -e | grep '^GIT_' || true)
 status=0
 for t in tests/skills/test-*.sh tests/hooks/test-*.sh; do
   echo "== $t"
