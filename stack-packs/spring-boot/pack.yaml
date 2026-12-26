@@ -26,3 +26,11 @@ commands:
 health:
   path: /actuator/health
   port: 8080
+coverage:
+  run: [./mvnw, -B, "org.jacoco:jacoco-maven-plugin:0.8.16:prepare-agent", test, "org.jacoco:jacoco-maven-plugin:0.8.16:report"]
+  report: target/site/jacoco/jacoco.xml
+  format: jacoco
+  prefix: src/main/java/
+  all: ["src/main/java/**/*.java"]
+  logic: ["src/main/java/**/*Service.java", "src/main/java/**/service/**/*.java", "src/main/java/**/domain/**/*.java"]
+  exclude: ["src/main/java/**/*Application.java"]

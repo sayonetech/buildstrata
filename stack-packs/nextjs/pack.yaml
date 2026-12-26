@@ -15,7 +15,7 @@ create:
     - [npx, --yes, create-next-app@16.5.3, "{name}", --ts, --eslint, --app, --tailwind, --no-src-dir, --no-react-compiler, --cache-components, --use-pnpm, --no-agents-md, --disable-git, --skip-install, --yes, --no-agent-feedback]
   after:
     - [npm, pkg, set, packageManager=pnpm@12.30.1]
-    - [pnpm, add, -D, vitest@5.1.2, "@playwright/test@1.66.1", --lockfile-only]
+    - [pnpm, add, -D, vitest@5.1.2, "@vitest/coverage-v8@5.1.2", "@playwright/test@1.66.1", --lockfile-only]
   drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", ".next/**"]
 # No formatter. No typecheck: `next build` checks types.
 commands:
@@ -29,3 +29,11 @@ commands:
 health:
   path: /api/health
   port: 3000
+coverage:
+  run: [pnpm, exec, vitest, run, --coverage.enabled, --coverage.reporter=text, --coverage.reporter=lcov, "--coverage.include={app,components,hooks,lib,utils,store}/**/*.{ts,tsx}"]
+  report: coverage/lcov.info
+  format: lcov
+  all: ["{app,components,hooks,lib,utils,store}/**/*.{ts,tsx}"]
+  logic: ["{hooks,lib,utils,store}/**/*.{ts,tsx}"]
+  # layouts and pages are covered by the end-to-end tests (H1b)
+  exclude: ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}", "app/**/layout.tsx", "app/**/page.tsx"]

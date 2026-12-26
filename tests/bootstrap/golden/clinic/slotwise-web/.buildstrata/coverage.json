@@ -1,0 +1,21 @@
+{
+  "question": "H1b",
+  "answer": "70% on hooks, utils and state logic (UI covered by component + Playwright tests)",
+  "min": 70,
+  "scope": "logic",
+  "report": "coverage/lcov.info",
+  "format": "lcov",
+  "prefix": "",
+  "all": [
+    "{app,components,hooks,lib,utils,store}/**/*.{ts,tsx}"
+  ],
+  "logic": [
+    "{hooks,lib,utils,store}/**/*.{ts,tsx}"
+  ],
+  "exclude": [
+    "**/*.test.{ts,tsx}",
+    "**/*.spec.{ts,tsx}",
+    "app/**/layout.tsx",
+    "app/**/page.tsx"
+  ]
+}

@@ -210,7 +210,7 @@ jobs:
 {{/if}}
 {{#if N2 includes Unit tests}}
   unit-tests:
-    name: Unit tests
+    name: Unit tests{{#if pack.coverage set}} and coverage gate{{/if}}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 {{#if pack.id = rails}}
@@ -266,15 +266,30 @@ jobs:
       - name: Install the Rust toolchain
         run: |
           rustup toolchain install
+{{#if pack.coverage set}}
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: cargo-llvm-cov@0.9.4
+{{/if}}
 {{/if}}
 {{#if pack.install set}}
       - name: Install
         run: |
           {{pack.install}}{{#if pack.toolchain = python-uv}} --locked{{/if}}
 {{/if}}
+{{#if pack.coverage set}}
+      # The tests run once, writing a coverage report; the check fails below {{pack.coverage_min}}% (.buildstrata/coverage.json).
+      - name: Unit tests with coverage
+        run: |
+          {{pack.coverage}}
+      - name: Coverage gate
+        run: |
+          python3 -I scripts/check-coverage.py
+{{else}}
       - name: Unit tests
         run: |
           {{pack.test}}
+{{/if}}
 {{else}}
       - name: Set this up
         env:

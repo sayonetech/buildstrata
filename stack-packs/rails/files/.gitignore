@@ -27,3 +27,5 @@
 !/tmp/storage/.keep
 
 .DS_Store
+# Coverage report (make coverage)
+coverage/

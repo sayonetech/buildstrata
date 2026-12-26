@@ -26,3 +26,11 @@ commands:
 health:
   path: /health
   port: 8080
+coverage:
+  run: [go, test, -coverpkg=./..., -coverprofile=coverage.out, ./...]
+  report: coverage.out
+  format: go
+  all: ["**/*.go"]
+  logic: ["internal/**/*.go"]
+  # main.go only wires the app; logic goes in packages, where tests reach it
+  exclude: ["**/*_test.go", "main.go"]

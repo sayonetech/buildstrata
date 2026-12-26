@@ -112,7 +112,7 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
 {{#if pack.id set or pack.parts set}}
-{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST or N2 includes Unit tests or I11 = mise or I11 = asdf or F10 = Docker Compose or F11 includes docker-compose or D17 = Typed config or F16 = Seed command or G6 != None or H10 != None}}
+{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST or N2 includes Unit tests and pack.coverage_todo set or I11 = mise or I11 = asdf or F10 = Docker Compose or F11 includes docker-compose or D17 = Typed config or F16 = Seed command or G6 != None or H10 != None}}
 
 ## Not generated yet
 
@@ -134,8 +134,8 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 - TODO: git hooks for {{I9}} are not generated. Add format, lint and secret-scan hooks by hand.
 {{/if}}
 {{#if pack.id set or pack.parts set}}
-{{#if N2 includes Unit tests}}
-- TODO: the coverage gate is not generated. CI runs the unit tests but does not measure coverage, so the coverage targets in `CLAUDE.md` are not enforced yet.
+{{#if N2 includes Unit tests and pack.coverage_todo set}}
+- TODO: the coverage gate is not generated{{#if pack.parts set}} for a repo with several apps{{/if}}. CI runs the unit tests but does not measure coverage, so the coverage target in `CLAUDE.md` is not enforced yet.
 {{/if}}
 {{#if I11 = mise or I11 = asdf}}
 - TODO: `.tool-versions` (I11) is not generated. The versions this repo needs are in `.buildstrata/tools.json`.

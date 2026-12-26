@@ -14,7 +14,7 @@ create:
     - [npx, --yes, create-vite@9.4.2, "{name}", --template, react-ts, --no-interactive, --no-immediate]
   after:
     - [npm, pkg, set, packageManager=pnpm@12.30.1]
-    - [pnpm, add, -D, vitest@5.1.2, jsdom@31.3.0, "@testing-library/react@16.3.3", "@testing-library/dom@10.4.2", "@playwright/test@1.66.1", --lockfile-only]
+    - [pnpm, add, -D, vitest@5.1.2, "@vitest/coverage-v8@5.1.2", jsdom@31.3.0, "@testing-library/react@16.3.3", "@testing-library/dom@10.4.2", "@playwright/test@1.66.1", --lockfile-only]
   drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "dist/**"]
 # No formatter. No typecheck: `pnpm run build` runs tsc.
 commands:
@@ -31,3 +31,10 @@ health:
   path: /
   port: 5173
   port_arg: [--port, "{port}"]
+coverage:
+  run: [pnpm, exec, vitest, run, --coverage.enabled, --coverage.reporter=text, --coverage.reporter=lcov, "--coverage.include=src/**/*.{ts,tsx}"]
+  report: coverage/lcov.info
+  format: lcov
+  all: ["src/**/*.{ts,tsx}"]
+  logic: ["src/{hooks,lib,utils,store}/**/*.{ts,tsx}"]
+  exclude: ["src/main.tsx", "**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}", "**/*.d.ts"]

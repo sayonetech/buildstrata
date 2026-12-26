@@ -52,7 +52,6 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 
 ## Not generated yet
 
-- TODO: the coverage gate is not generated. CI runs the unit tests but does not measure coverage, so the coverage targets in `CLAUDE.md` are not enforced yet.
 - TODO: `.tool-versions` (I11) is not generated. The versions this repo needs are in `.buildstrata/tools.json`.
 - TODO: `docker-compose.yml` is not generated, nor the local stand-ins (Mailpit (email)).
 - TODO: `.env.example` is not generated (D17).

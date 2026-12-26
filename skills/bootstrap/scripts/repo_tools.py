@@ -42,9 +42,10 @@ def _entry(data: dict, tool_id: str, needed_for: str, floor: list[str] | None = 
     }
 
 
-def tools_for(packs: list[tuple[dict, str]], answers: dict, data: dict | None = None) -> list[dict]:
+def tools_for(packs: list[tuple[dict, str]], answers: dict, data: dict | None = None, coverage: bool = False) -> list[dict]:
     """The tools a repo needs: its packs' toolchains (for setup), their extra tools, and those its answers call for.
-    `packs` is generate.packs_of's list of (pack, prefix). The same tool twice (two node-pnpm parts) is listed once."""
+    `packs` is generate.packs_of's list of (pack, prefix). The same tool twice (two node-pnpm parts) is listed once.
+    A pack's extra tool marked `if: coverage` is listed only when the repo has a coverage gate (`coverage`)."""
     data = data or load()
     out: list[dict] = []
     for pack, prefix in packs:
@@ -54,6 +55,8 @@ def tools_for(packs: list[tuple[dict, str]], answers: dict, data: dict | None = 
             floor = [toolchain["pnpm"]] if tool_id == "pnpm" else (toolchain["floor"] if i == 0 else [])
             out.append(_entry(data, tool_id, SETUP, floor, part))
         for extra in (data.get("packs") or {}).get(pack["id"], []):
+            if extra.get("if") == "coverage" and not coverage:
+                continue
             out.append(_entry(data, extra["tool"], extra["for"], part=part))
     for extra in data.get("answers") or []:
         if evaluate(extra["when"], answers):
