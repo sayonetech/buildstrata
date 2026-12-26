@@ -430,14 +430,102 @@ class CoverageTargetsTest(unittest.TestCase):
     def test_plan_follows_the_answer_for_the_repo_kind(self):
         pack = packs.load_packs(PACKS)["fastapi"]
         targets = packs.load_coverage_targets()
-        answers = {"H1": {"value": "90%+"}, "H1b": {"value": "Not mandated"}}
+        answers = {"H1": {"value": "90%+"}, "H1b": {"value": "Not mandated"}, "N2": {"value": ["Lint", "Unit tests"]}}
         plan = packs.coverage_plan(pack, "backend", answers, targets)
         self.assertEqual((plan["question"], plan["min"], plan["scope"]), ("H1", 90, "all"))
         self.assertIsNone(packs.coverage_plan(pack, "web", answers, targets))
         self.assertIsNone(packs.coverage_plan(pack, "infra", answers, targets))
         self.assertIsNone(packs.coverage_plan({k: v for k, v in pack.items() if k != "coverage"}, "backend", answers, targets))
+        # no unit-test job in CI, no gate (the review of #64)
+        self.assertIsNone(packs.coverage_plan(pack, "backend", {**answers, "N2": {"value": ["Lint"]}}, targets))
+        self.assertIsNone(packs.coverage_plan(pack, "backend", {k: v for k, v in answers.items() if k != "N2"}, targets))
         self.assertTrue(packs.coverage_wanted("backend", answers, targets))
         self.assertFalse(packs.coverage_wanted("web", answers, targets))
+
+
+# Paths as each tool writes them in its report (relative, or after the checker strips the repo root), and where the
+# pack's own globs must put them: "logic" (in both scopes), "all" (whole-app scope only) or "out" (never measured).
+TOOL_PATHS = {
+    "fastapi": [
+        ("main.py", "all"),
+        ("services/booking.py", "logic"),
+        ("domain/slot.py", "logic"),
+        ("conftest.py", "out"),
+        ("tests/test_main.py", "out"),
+        (".venv/lib/python3.11/site-packages/fastapi/app.py", "out"),
+    ],
+    "django": [
+        ("manage.py", "out"),
+        ("config/wsgi.py", "out"),
+        ("config/asgi.py", "out"),
+        ("config/settings.py", "all"),
+        ("bookings/services.py", "logic"),
+        ("bookings/services/slots.py", "logic"),
+        ("bookings/views.py", "all"),
+        ("bookings/migrations/0001_initial.py", "out"),
+        ("bookings/tests/test_views.py", "out"),
+        (".venv/lib/x.py", "out"),
+    ],
+    "nestjs": [
+        ("src/main.ts", "out"),
+        ("src/app.module.ts", "out"),
+        ("src/app.controller.ts", "all"),
+        ("src/bookings/bookings.service.ts", "logic"),
+        ("src/app.controller.spec.ts", "out"),
+    ],
+    "nextjs": [
+        ("app/layout.tsx", "out"),
+        ("app/page.tsx", "out"),
+        ("app/bookings/page.tsx", "out"),
+        ("components/SlotCard.tsx", "all"),
+        ("lib/slots.ts", "logic"),
+        ("hooks/useSlots.ts", "logic"),
+        ("lib/slots.test.ts", "out"),
+        ("next.config.ts", "out"),
+    ],
+    "react-vite": [
+        ("src/main.tsx", "out"),
+        ("src/App.tsx", "all"),
+        ("src/lib/slots.ts", "logic"),
+        ("src/App.test.tsx", "out"),
+        ("src/vite-env.d.ts", "out"),
+        ("vite.config.ts", "out"),
+    ],
+    "rails": [
+        ("app/controllers/health_controller.rb", "all"),
+        ("app/models/slot.rb", "logic"),
+        ("app/services/booking.rb", "logic"),
+        ("lib/tasks/x.rb", "all"),
+        ("config/application.rb", "out"),
+        ("test/models/slot_test.rb", "out"),
+    ],
+    "spring-boot": [
+        ("com/example/slotwise/SlotwiseApplication.java", "out"),
+        ("com/example/slotwise/HealthController.java", "all"),
+        ("com/example/slotwise/BookingService.java", "logic"),
+        ("com/example/slotwise/domain/Slot.java", "logic"),
+    ],
+    "go": [("main.go", "out"), ("internal/booking/slots.go", "logic"), ("handlers.go", "all"), ("main_test.go", "out")],
+    "rust": [("src/main.rs", "out"), ("src/routes.rs", "all"), ("src/services/booking.rs", "logic"), ("src/domain/slot.rs", "logic")],
+}
+
+
+class PackCoverageGlobsTest(unittest.TestCase):
+    """Each shipped pack's own `coverage` globs, on the paths its tool really reports (the review of #64)."""
+
+    def test_tool_paths_land_in_the_right_scope(self):
+        import check_coverage as cc
+
+        shipped = packs.load_packs(PACKS)
+        self.assertEqual(set(TOOL_PATHS), set(shipped))
+        for name, cases in TOOL_PATHS.items():
+            cov = shipped[name]["coverage"]
+            in_all, in_logic, out = cc.matcher(cov["all"]), cc.matcher(cov["logic"]), cc.matcher(cov.get("exclude", []))
+            for reported, want in cases:
+                path = cc._rel(reported, ROOT, cov.get("prefix", ""))
+                with self.subTest(pack=name, path=path):
+                    got = "out" if out(path) or not in_all(path) else ("logic" if in_logic(path) else "all")
+                    self.assertEqual(got, want)
 
 
 if __name__ == "__main__":

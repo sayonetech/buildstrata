@@ -72,7 +72,7 @@
     "main.py": "5d7e0ff3a61ecfac70f205a3243227f7f7a618b420b3117ca77f0cb93561d51f",
     "project-profile.yaml": "c757947f6f51ea1e8f016ded885032f7adee46b3fc1c950ad71f59bb44246176",
     "renovate.json": "012d1e6c5cb03669545d99b8cf0c9ca1e80259a6e2182bca339735e003d7d3ca",
-    "scripts/check-coverage.py": "49061d8d97aba16f328f1b075dc8ac2a1e50600e27f2bb69569c9442aeb8be56",
+    "scripts/check-coverage.py": "e229b79d9950a1589db0a672d79586f34a6059aaeda1981b1b930bd4315c2218",
     "scripts/check-tools.sh": "7796b0b4b136b951b8086ff337d0c0e548c9c9696448d7dbab0a714818aff920",
     "tests/test_health.py": "6e7ed67d753ce731ef964c0b1728283847d99a9a044f91dba8ed849c4d8fb7c5"
   },

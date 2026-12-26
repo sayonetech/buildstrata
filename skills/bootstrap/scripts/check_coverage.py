@@ -156,13 +156,13 @@ def read_go(text: str, root: Path, prefix: str) -> dict:
     module = _go_module(root)
     blocks: dict = {}
     for raw in text.splitlines()[1:]:
-        m = re.match(r"(.+):(\d+)\.\d+,(\d+)\.\d+ (\d+) (\d+)$", raw.strip())
+        m = re.match(r"(.+):(\d+\.\d+,\d+\.\d+) (\d+) (\d+)$", raw.strip())
         if not m:
             continue
         name = m.group(1)
         name = name[len(module) :] if module and name.startswith(module) else name
-        key = (int(m.group(2)), int(m.group(3)))
-        stmts, hit = int(m.group(4)), int(m.group(5)) > 0
+        key = m.group(2)  # start line.column, end line.column: two blocks on one line stay two, as in go tool cover
+        stmts, hit = int(m.group(3)), int(m.group(4)) > 0
         path = _rel(name, root, prefix)
         if path:
             old = blocks.setdefault(path, {}).get(key, (stmts, False))

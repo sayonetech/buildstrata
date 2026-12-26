@@ -325,8 +325,12 @@ def load_coverage_targets(path: Path = COVERAGE_TARGETS) -> dict:
 def coverage_plan(pack: dict, kind: str, answers: dict, targets: dict) -> dict | None:
     """The repo's coverage gate, as `.buildstrata/coverage.json` holds it; None when there is none.
 
-    There is one when the answer that sets the target for a repo of this `kind` (data/coverage-targets.yaml) names a
-    percentage and the pack can measure coverage. `answers` maps question ids to answer entries."""
+    There is one when CI runs the unit tests (N2 includes "Unit tests"), the answer that sets the target for a repo of
+    this `kind` (data/coverage-targets.yaml) names a percentage, and the pack can measure coverage. `answers` maps
+    question ids to answer entries."""
+    jobs = (answers.get("N2") or {}).get("value") or []
+    if not any("unit tests" in str(job).lower() for job in (jobs if isinstance(jobs, list) else [jobs])):
+        return None
     question = targets["kinds"].get(kind)
     answer = (answers.get(question) or {}).get("value") if question else None
     target = targets["targets"].get(question, {}).get(answer) if answer else None

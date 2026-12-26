@@ -35,8 +35,9 @@ health:
   port: 3000
   port_arg: [-p, "{port}"]
 coverage:
-  # .simplecov starts SimpleCov when COVERAGE is set; one test process, so no worker's coverage is lost
-  run: [env, COVERAGE=1, PARALLEL_WORKERS=1, bundle, exec, ruby, -rsimplecov, bin/rails, test]
+  # .simplecov starts SimpleCov when COVERAGE is set; one test process, so no worker's coverage is lost. CI=1 makes
+  # Rails eager-load locally too (config/environments/test.rb), so `make coverage` counts the files CI counts.
+  run: [env, COVERAGE=1, CI=1, PARALLEL_WORKERS=1, bundle, exec, ruby, -rsimplecov, bin/rails, test]
   report: coverage/.resultset.json
   format: simplecov
   all: ["app/**/*.rb", "lib/**/*.rb"]

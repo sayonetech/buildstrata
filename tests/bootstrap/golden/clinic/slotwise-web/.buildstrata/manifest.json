@@ -74,7 +74,7 @@
     "playwright.config.ts": "09116f621095289cb7a52d7d4febda0d7889eb09c13fef518acf7a8e31dd8a4c",
     "project-profile.yaml": "c757947f6f51ea1e8f016ded885032f7adee46b3fc1c950ad71f59bb44246176",
     "renovate.json": "012d1e6c5cb03669545d99b8cf0c9ca1e80259a6e2182bca339735e003d7d3ca",
-    "scripts/check-coverage.py": "49061d8d97aba16f328f1b075dc8ac2a1e50600e27f2bb69569c9442aeb8be56",
+    "scripts/check-coverage.py": "e229b79d9950a1589db0a672d79586f34a6059aaeda1981b1b930bd4315c2218",
     "scripts/check-tools.sh": "f910347342ed2f6cc2c5373307dddddd6935c6e4bb2312f86f469d438fc779c7",
     "tests/health.test.ts": "f296c8ee4df6c9f69cc39de63fb56be239fd84523e6fe53afc3164822f86c788",
     "vitest.config.ts": "8189254788b27fe08a3b3c2343270b811a359c19120b9f33ce78314ede0bcb66"

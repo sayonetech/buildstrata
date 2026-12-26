@@ -115,6 +115,12 @@ class CoverageCheckTest(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("50.0% of 4 statements in 1 files", text)
 
+    def test_go_keeps_two_blocks_on_one_line_apart(self):
+        """Blocks are keyed by line and column, as go tool cover keys them (the review of #64)."""
+        profile = "mode: set\nexample.com/app/main.go:3.10,3.20 1 1\nexample.com/app/main.go:3.22,3.30 2 0\n"
+        files = cc.read_go(profile, Path("/nowhere"), "")
+        self.assertEqual(sorted(files["example.com/app/main.go"].values()), [False, False, True])
+
     def test_simplecov_merges_its_runs_line_by_line(self):
         cfg = self.cfg("simplecov", "coverage/.resultset.json", json.dumps(SIMPLECOV), all=["app/**/*.rb"], min=100)
         code, text = self.run_check(cfg)  # lines 2, 3 and 5: each ran in one of the two runs
