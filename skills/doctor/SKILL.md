@@ -18,7 +18,7 @@ python3 -I <this skill's folder>/scripts/doctor.py --profile project-profile.yam
 ```
 
 - No `project-profile.yaml` in the folder: leave out `--profile`; the core set is checked.
-- If it says `--profile` needs PyYAML, it still checks the core set. To check the project's extras too, write the profile's `answers` as JSON to a file in the scratchpad and pass `--answers-file <that file>` (a file, so no answer text passes through the shell).
+- Without PyYAML, `--profile` gives a "Could not check" line for the project's extras, and the core set is still checked. To check the project's extras too, write the profile's `answers` as JSON to a file in the scratchpad and pass `--answers-file <that file>` (a file, so no answer text passes through the shell).
 - `--no-mcp` skips `claude mcp list`, which starts each MCP server for a moment to see whether it connects. Use it only when the person asks to skip the MCP check; a request for a short answer is not that.
 - It can take a minute or two (it checks sign-ins with their services). Give the Bash call a 5-minute timeout.
 - Exit 0: nothing needs fixing. Exit 1: something does. Exit 2: it could not start (no `claude` on PATH, or bad arguments): say which, and how to fix it.

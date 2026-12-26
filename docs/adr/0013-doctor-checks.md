@@ -1,6 +1,6 @@
 # 0013. What `buildstrata:doctor` checks, and how items declare sign-in checks
 
-Status: Proposed
+Status: Accepted (decided by the maintainer on 2026-12-26)
 
 Date: 2026-12-26
 

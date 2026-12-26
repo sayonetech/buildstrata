@@ -42,7 +42,7 @@ Release, distribution and CI for Buildstrata itself are not covered by the requi
 2. ~~Versioning and release~~ — decided: release-please (ADR 0005, docs/maintainers/releasing.md).
 3. **Buildstrata's own CI** — basics done (docs/maintainers/ci.md). Still open: how skills are tested (scenario runs with `claude -p` on sample PRDs, `claude plugin eval`); installer test on clean macOS / Linux / Windows runners.
 4. **Pinning third parties** — marketplace entries by `url` + `sha`, and the generator versions pinned in each `stack-packs/<stack>/pack.yaml` (ADR 0009); who bumps them (Renovate?) and how an upstream break is caught before users see it.
-5. **Supported platforms** — minimum versions proposed in ADR 0013 (Claude Code 2.1.8, Python 3.11, git 2.31, gh 2.57.0, Node 22, in `defaults/plugins.yaml` `requirements`). Still open: Windows (`install.ps1` is mentioned in the plan, WSL only?).
+5. **Supported platforms** — minimum versions set in ADR 0013 (accepted) (Claude Code 2.1.8, Python 3.11, git 2.31, gh 2.57.0, Node 22, in `defaults/plugins.yaml` `requirements`). Still open: Windows (`install.ps1` is mentioned in the plan, WSL only?).
 6. **Upgrades** — how an existing generated project picks up newer templates and skills ("re-run or update a project" is promised in the README requirement but not specified).
 7. **Governance** — done: GOVERNANCE.md, MAINTAINERS.md, issue forms, PR template, DCO (ADR 0004). Repository: `sayonetech/buildstrata`.
 8. **Telemetry** — none planned; say so explicitly in the README.

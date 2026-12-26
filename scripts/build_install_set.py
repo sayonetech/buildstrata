@@ -119,6 +119,8 @@ def entry(item: dict, qids: set[str]) -> tuple[dict | None, list[str]]:
                 for name in ("macos", "linux", "windows", "check"):  # check runs in a shell too
                     if PIPE_TO_SHELL.search(str(value.get(name, ""))):
                         errors.append(f"id {item['id']}: cli.{name} runs a download in a shell; make it a manual step")
+                if SHELL_CHARS.search(str(value.get("check", ""))):  # doctor runs it without a shell
+                    errors.append(f"id {item['id']}: cli.check must be plain words and flags, with no shell characters")
             elif field == "skills" and not re.fullmatch(r"[0-9a-f]{40}", str(value.get("ref", ""))):
                 errors.append(f"id {item['id']}: skills.ref must pin a full commit SHA")
             out[field] = value
@@ -159,6 +161,11 @@ def build() -> tuple[dict, list[str]]:
         if not (isinstance(r, dict) and VERSION.fullmatch(str(r.get("min", "")))):
             errors.append(f"requirements.{tool}: min must be a version such as 3.11")
             continue
+        unknown = sorted(set(r) - set(REQUIREMENT_KEYS))
+        if unknown:
+            errors.append(f"requirements.{tool}: unknown keys {', '.join(unknown)}")
+        if "when_needed" in r and not isinstance(r["when_needed"], bool):
+            errors.append(f"requirements.{tool}: when_needed must be true or false")
         requirements[tool] = {k: r[k] for k in REQUIREMENT_KEYS if k in r}
     for item in data["items"]:
         e, errs = entry(item, qids)
