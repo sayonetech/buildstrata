@@ -68,6 +68,7 @@ class DoctorTest(unittest.TestCase):
             "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
             "FAKE_STATE": str(self.state),
             "HOME": str(self.home),
+            "PYTHONDONTWRITEBYTECODE": "1",  # macOS's system Python (which runs the fake claude) caches under ~/Library
         }
 
     def write(self, plan, state):
@@ -147,13 +148,16 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(checks["MCP servers"]["status"], "Could not check")
         self.assertNotIn("claude mcp list", self.calls())
 
-    def test_a_newer_version_in_the_local_marketplace_copy_needs_fixing(self):
+    def marketplace_copy(self, version):
         copy = self.home / "mp"
-        (copy / ".claude-plugin").mkdir(parents=True)
-        (copy / ".claude-plugin/marketplace.json").write_text(json.dumps({"plugins": [{"name": "superpowers", "version": "7.1.0"}]}))
+        (copy / ".claude-plugin").mkdir(parents=True, exist_ok=True)
+        (copy / ".claude-plugin/marketplace.json").write_text(json.dumps({"plugins": [{"name": "superpowers", "version": version}]}))
         known = self.home / ".claude/plugins/known_marketplaces.json"
-        known.parent.mkdir(parents=True)
+        known.parent.mkdir(parents=True, exist_ok=True)
         known.write_text(json.dumps({"claude-plugins-official": {"installLocation": str(copy), "lastUpdated": "2026-12-20T00:00:00Z"}}))
+
+    def test_a_newer_version_in_the_local_marketplace_copy_needs_fixing(self):
+        self.marketplace_copy("7.1.0")
         _, checks = self.doctor()
         line = checks["superpowers@claude-plugins-official"]
         self.assertEqual(line["status"], "Needs fixing")
@@ -206,6 +210,35 @@ class DoctorTest(unittest.TestCase):
         self.write({**PLAN, "items": [item]}, GOOD)
         _, checks = self.doctor("--no-mcp")
         self.assertEqual(checks["skills:retro"]["status"], "Could not check")
+
+    def test_an_older_or_odd_version_in_the_marketplace_copy_is_not_a_problem(self):
+        for listed in ("7.0.1", "b74220d41142"):
+            with self.subTest(listed=listed):
+                self.marketplace_copy(listed)
+                _, checks = self.doctor()
+                self.assertEqual(checks["superpowers@claude-plugins-official"]["status"], "OK")
+                self.assertEqual(checks["superpowers@claude-plugins-official is current"]["status"], "Could not check")
+
+    def test_mcp_list_that_exits_1_still_reports_its_servers(self):
+        self.write(PLAN, {**GOOD, "mcp": {"ctx": "✘ Failed to connect — boom"}, "mcp_exit": 1})
+        _, checks = self.doctor()
+        self.assertEqual(checks["mcp:ctx"]["status"], "Needs fixing")
+        self.write(PLAN, {**GOOD, "mcp": {}, "mcp_exit": 1})
+        _, checks = self.doctor()
+        self.assertEqual(checks["MCP servers"]["status"], "Could not check")
+
+    def test_mcp_list_runs_from_the_home_folder_not_the_project(self):
+        project = self.tmp / "project"
+        project.mkdir()
+        subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(self.plan), "--json"],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            cwd=project,
+            timeout=120,
+        )
+        self.assertIn(f"mcp list cwd={self.home.resolve()}", (self.state / "cwd.log").read_text())
 
     def test_it_changes_nothing(self):
         skill = self.skill_checkout()
@@ -335,7 +368,11 @@ class DoctorTest(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 1, "", "ModuleNotFoundError: No module named 'yaml'")
             return real(cmd, timeout)
 
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(doctor, "run", no_yaml):
+        with (
+            mock.patch.dict(os.environ, self.env),
+            mock.patch.object(doctor.install, "CHILD_ENV", self.env),  # captured when install.py was imported
+            mock.patch.object(doctor, "run", no_yaml),
+        ):
             lines = doctor.Doctor(PLAN, set(), {}, check_mcp=False).run()
         line = next(x for x in lines if x["check"] == "PyYAML")
         self.assertEqual(line["status"], "Needs fixing")

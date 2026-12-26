@@ -21,9 +21,12 @@ elif args[:3] == ["plugin", "list", "--json"]:
 elif args[:4] == ["plugin", "marketplace", "list", "--json"]:
     print(json.dumps(state.get("marketplaces", [])))
 elif args[:2] == ["mcp", "list"]:
+    with (state_dir / "cwd.log").open("a") as f:
+        f.write(f"mcp list cwd={os.getcwd()}\n")
     print("Checking MCP server health…\n")
     for name, status in state.get("mcp", {}).items():
         print(f"{name}: https://example.invalid/mcp (HTTP) - {status}")
+    sys.exit(state.get("mcp_exit", 0))
 else:
     print(f"fake-claude: not a read command: {' '.join(args)}", file=sys.stderr)
     sys.exit(64)

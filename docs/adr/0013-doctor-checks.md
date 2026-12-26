@@ -37,6 +37,8 @@ Issue #13 asks for `/buildstrata:doctor`: one read-only command that says what i
 - `defaults/plugins.yaml` gains `requirements` and per-item `signin`; `scripts/build_install_set.py` validates and copies them, and rejects a `signin.check` that pipes a download into a shell, like `cli.check`.
 - Doctor installs, configures and signs in to nothing, but two reads can touch caches: `claude mcp list` starts each stdio server to health-check it (an `npx` or `uvx` server may download its package; `--no-mcp` skips it), and `aws sts get-caller-identity` may refresh cached SSO or role credentials under `~/.aws`. Git reads use `--no-optional-locks`.
 - A read command that fails or times out gives "Could not check", never "not installed".
+- `claude mcp list` runs from the home folder, so a project's own `.mcp.json` server cannot pass for a user-level one; its status lines are trusted whatever its exit code (which is not documented). Where the home folder is not trusted, stdio servers show "Not checked" and are reported as "Could not check".
+- A plugin is "Needs fixing" only when the local marketplace copy lists a strictly newer version; an older or differently written version is "Could not check".
 - `gh auth status` and `aws sts get-caller-identity` need the network: offline, they report "Needs fixing", and the fix says "or you are offline".
 - The marketplace copy's layout is not documented as stable; anything unexpected becomes "Could not check".
 - Raising a floor is a one-line change in `defaults/plugins.yaml`, through `decide`.

@@ -38,14 +38,20 @@ TIMEOUT = 90  # a sign-in check may call its service; never cut one short (gh wa
 STATUS_MARK = re.compile(r" - (?=[✔✓!✘✗⏸⊘])")  # `name: target - <status>`; the status starts with its symbol
 
 
-def run(cmd: list[str], timeout: int = TIMEOUT) -> subprocess.CompletedProcess | None:
+def run(cmd: list[str], timeout: int = TIMEOUT, cwd: Path | None = None) -> subprocess.CompletedProcess | None:
     """Run a read-only command without a shell; None when it could not run or did not finish."""
     exe = shutil.which(cmd[0])  # also finds Windows .cmd shims
     if not exe:
         return None
     try:
         return subprocess.run(
-            [exe, *cmd[1:]], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=install.CHILD_ENV
+            [exe, *cmd[1:]],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            env=install.CHILD_ENV,
+            cwd=cwd,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -223,7 +229,8 @@ class Doctor:
                     copies[mp["name"]] = self.marketplace_copy(mp["name"])
                 listed, when = copies[mp["name"]]
                 have, latest = str(d.get("version", "")), listed.get(name)
-                if latest and have and latest != have:
+                newer = version_of(str(latest or "")) and version_of(have) and version_of(str(latest)) > version_of(have)
+                if newer:  # only a strictly newer listed version: the copy may be stale, or use another scheme
                     self.add(
                         key,
                         FIX,
@@ -242,15 +249,18 @@ class Doctor:
 
     def mcp_status(self) -> dict[str, str] | None:
         """Server name -> its status text; None when `claude mcp list` did not answer."""
-        p = run(["claude", "mcp", "list"], timeout=180)
-        if p is None or p.returncode != 0:
+        # From the home folder: in a project folder the list also holds that project's own .mcp.json servers,
+        # and one with the same name as a plan server would pass for the user-level one.
+        p = run(["claude", "mcp", "list"], timeout=180, cwd=Path.home())
+        if p is None:
             return None
         out = {}
         for line in p.stdout.splitlines():
             parts = STATUS_MARK.split(line, maxsplit=1)
             if len(parts) == 2 and ": " in parts[0]:
                 out[parts[0].split(": ", 1)[0].strip()] = parts[1].strip()
-        return out
+        # its exit code is not documented: trust the status lines it printed, and fail only when there are none
+        return out if out or p.returncode == 0 else None
 
     def judge_mcp(self, name: str, status: str | None, where: str) -> None:
         key = f"mcp:{name}"
@@ -270,6 +280,8 @@ class Doctor:
                 redact(status.lstrip("✘✗ ").strip())[:300],
                 f"run /mcp in Claude Code and look at {name}; then /buildstrata:install",
             )
+        elif "not checked" in s:
+            self.add(key, UNKNOWN, "not health-checked here (Claude Code starts stdio servers only in a folder you trust)")
         elif "pending approval" in s or "disabled" in s:
             self.add(key, FIX, status.lstrip("⏸⊘ ").strip()[:200], f"run /mcp in Claude Code and turn {name} on")
         else:
