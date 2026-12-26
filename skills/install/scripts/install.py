@@ -55,6 +55,24 @@ def run(cmd: list[str] | str, shell: bool = False, cwd: Path | None = None) -> s
     )
 
 
+def version_tuple(text: str) -> tuple[int, ...] | None:
+    """The first dotted version in `text` (up to four parts, so 2.4.0.1 reads whole); None when there is none."""
+    found = re.search(r"\d+(?:\.\d+){1,3}", text or "")
+    return tuple(int(x) for x in found.group().split(".")) if found else None
+
+
+def pin_status(cli: dict, output: str) -> bool | None:
+    """For a CLI part with a pinned `version` (ADR 0017): True when `output` (its check's) shows that version or a newer
+    one, False when an older one, None when it shows no version. True when nothing is pinned."""
+    if not cli.get("version"):
+        return True
+    have, want = version_tuple(output), version_tuple(str(cli["version"]))
+    if have is None or want is None:
+        return None
+    n = max(len(have), len(want))
+    return have + (0,) * (n - len(have)) >= want + (0,) * (n - len(want))
+
+
 def progress(state: str, key: str, detail: str = "") -> None:
     """One line per step on stderr, so a long run shows it is moving; the report stays on stdout."""
     print(f"{state}: {key}" + (f" ({detail})" if detail else ""), file=sys.stderr, flush=True)
@@ -540,7 +558,9 @@ class Installer:
             return
         if check:
             self.seen.add(f"check:{check}")
-        already = bool(check) and run(check, shell=True).returncode == 0
+        found = run(check, shell=True) if check else None
+        # an older version than the pin is installed again; one that prints no version is left alone
+        already = found is not None and found.returncode == 0 and pin_status(c, found.stdout + found.stderr) is not False
         command = c.get(os_key())
         if not already and not command:
             self.manual(f"{item['name']}: no automatic install on this system; see {item.get('upstream', 'its docs')}")

@@ -146,6 +146,39 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(checks["project-only items"]["status"], "Could not check")
         self.assertIn("make setup", checks["project-only items"]["fix"])
 
+    def test_a_pinned_cli_older_than_its_pin_needs_fixing(self):
+        """#65, ADR 0017: doctor compares the version a pinned tool prints with its pin."""
+        tool = self.bin / "pinned-tool-xyz"
+
+        def check(prints, version="1.2.3"):
+            tool.write_text(f"#!/bin/sh\necho '{prints}'\n")
+            tool.chmod(0o755)
+            item = {
+                "id": 95,
+                "name": "pinned-tool",
+                "when": "always",
+                "kind": "cli",
+                "cli": {
+                    "version": version,
+                    "macos": "npm install -g x@1.2.3",
+                    "linux": "npm install -g x@1.2.3",
+                    "check": "pinned-tool-xyz --version",
+                },
+            }
+            self.write({**PLAN, "items": PLAN["items"] + [item]}, GOOD)
+            return self.doctor("--no-mcp")[1]["cli:pinned-tool"]
+
+        line = check("pinned-tool 1.1.9")
+        self.assertEqual((line["status"], line["fix"]), ("Needs fixing", "/buildstrata:install"))
+        self.assertIn("older than the pinned 1.2.3", line["detail"])
+        for prints in ("pinned-tool 1.2.3", "v1.10.0"):  # the pin, or a newer one someone chose
+            with self.subTest(prints=prints):
+                line = check(prints)
+                self.assertEqual(line["status"], "OK")
+                self.assertIn("version", line["detail"])
+        self.assertEqual(check("no version here")["status"], "Could not check")
+        self.assertEqual(check("2.4.0.0", version="2.4.0.1")["status"], "Needs fixing")  # four parts compare whole
+
     def test_project_only_plugins_are_checked_in_each_generated_repo(self):
         # #45: with a profile and generated repos, doctor checks each repo's plugins instead of "Could not check".
         gopls = {

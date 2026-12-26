@@ -865,9 +865,10 @@ items:
         - code-review-graph
         - serve
       cli:
-        macos: uv tool install code-review-graph
-        linux: uv tool install code-review-graph
-        windows: uv tool install code-review-graph
+        version: "2.4.0.1"
+        macos: uv tool install code-review-graph=={version}
+        linux: uv tool install code-review-graph=={version}
+        windows: uv tool install code-review-graph=={version}
         check: code-review-graph --version
       after_install:
       - 'In each repo: code-review-graph build'
@@ -1085,9 +1086,10 @@ items:
       plugins:
       - shopify-ai-toolkit
       cli:
-        macos: npm install -g @shopify/cli
-        linux: npm install -g @shopify/cli
-        windows: npm install -g @shopify/cli
+        version: "5.2.9"
+        macos: npm install -g @shopify/cli@{version}
+        linux: npm install -g @shopify/cli@{version}
+        windows: npm install -g @shopify/cli@{version}
         check: shopify version
       signin:
       - unverifiable: Shopify CLI has no account status command
@@ -1128,9 +1130,10 @@ items:
       upstream: https://github.com/OfficeDev/microsoft-365-agents-toolkit
       license: MIT (LICENSE text; GitHub API reports NOASSERTION)
       cli:
-        macos: npm install -g @microsoft/m365agentstoolkit-cli
-        linux: npm install -g @microsoft/m365agentstoolkit-cli
-        windows: npm install -g @microsoft/m365agentstoolkit-cli
+        version: "1.1.19"
+        macos: npm install -g @microsoft/m365agentstoolkit-cli@{version}
+        linux: npm install -g @microsoft/m365agentstoolkit-cli@{version}
+        windows: npm install -g @microsoft/m365agentstoolkit-cli@{version}
         check: atk --version
       signin:
       - unverifiable: '`atk auth list` exits 0 even when signed out'
@@ -1170,9 +1173,10 @@ items:
       plugins:
       - forge-skills
       cli:
-        macos: npm install -g @forge/cli
-        linux: npm install -g @forge/cli
-        windows: npm install -g @forge/cli
+        version: "16.2.0"
+        macos: npm install -g @forge/cli@{version}
+        linux: npm install -g @forge/cli@{version}
+        windows: npm install -g @forge/cli@{version}
         check: forge --version
       signin:
       - unverifiable: '`forge whoami` needs a separate consent setting and the network'
@@ -1630,9 +1634,10 @@ items:
       plugins:
       - svelte
       cli:
-        macos: npm install -g svelte-language-server
-        linux: npm install -g svelte-language-server
-        windows: npm install -g svelte-language-server
+        version: "0.19.3"
+        macos: npm install -g svelte-language-server@{version}
+        linux: npm install -g svelte-language-server@{version}
+        windows: npm install -g svelte-language-server@{version}
         check: npm ls -g svelte-language-server
   - id: 90
     category: "Frontend"
@@ -1723,9 +1728,10 @@ items:
       plugins:
       - gopls-lsp
       cli:
-        macos: go install golang.org/x/tools/gopls@latest
-        linux: go install golang.org/x/tools/gopls@latest
-        windows: go install golang.org/x/tools/gopls@latest
+        version: "0.25.0"
+        macos: go install golang.org/x/tools/gopls@v{version}
+        linux: go install golang.org/x/tools/gopls@v{version}
+        windows: go install golang.org/x/tools/gopls@v{version}
         check: gopls version
   - id: 94
     category: "Backend"
@@ -1772,9 +1778,10 @@ items:
       plugins:
       - pyright-lsp
       cli:
-        macos: npm install -g pyright
-        linux: npm install -g pyright
-        windows: npm install -g pyright
+        version: "1.1.414"
+        macos: npm install -g pyright@{version}
+        linux: npm install -g pyright@{version}
+        windows: npm install -g pyright@{version}
         check: pyright --version
   - id: 96
     category: "Backend"
@@ -1798,9 +1805,11 @@ items:
       plugins:
       - typescript-lsp
       cli:
-        macos: npm install -g typescript-language-server typescript
-        linux: npm install -g typescript-language-server typescript
-        windows: npm install -g typescript-language-server typescript
+        # typescript stays on 6.x by hand: TypeScript 7 has no tsserver, which typescript-language-server needs (ADR 0017)
+        version: "6.1.0"
+        macos: npm install -g typescript-language-server@{version} typescript@6.0.3
+        linux: npm install -g typescript-language-server@{version} typescript@6.0.3
+        windows: npm install -g typescript-language-server@{version} typescript@6.0.3
         check: typescript-language-server --version
   - id: 97
     category: "Backend"
@@ -1822,10 +1831,11 @@ items:
       plugins:
       - ruby-lsp
       cli:
-        macos: gem install ruby-lsp
-        linux: gem install ruby-lsp
-        windows: gem install ruby-lsp
-        check: gem list -i ruby-lsp
+        version: "0.26.11"
+        macos: gem install ruby-lsp -v {version}
+        linux: gem install ruby-lsp -v {version}
+        windows: gem install ruby-lsp -v {version}
+        check: ruby-lsp --version
   - id: 98
     category: "Backend"
     name: "jdtls-lsp (Java language server for Claude)"
@@ -1869,8 +1879,8 @@ items:
       plugins:
       - kotlin-lsp
       cli:
+        # the JetBrains tap's formula is macOS only; on Linux, install it by hand from its GitHub release
         macos: brew install JetBrains/utils/kotlin-lsp
-        linux: brew install JetBrains/utils/kotlin-lsp
         check: which kotlin-lsp
   - id: 100
     category: "Mobile"

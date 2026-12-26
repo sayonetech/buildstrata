@@ -570,3 +570,19 @@ class InstallerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PinStatusTest(unittest.TestCase):
+    """install.pin_status, which install and doctor share (#65, ADR 0017)."""
+
+    def test_compares_the_printed_version_with_the_pin(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import install
+
+        cli = {"version": "2.4.0.1"}
+        self.assertIs(install.pin_status(cli, "code-review-graph 2.4.0.1"), True)
+        self.assertIs(install.pin_status(cli, "2.5.0"), True)  # newer: someone updated it on purpose
+        self.assertIs(install.pin_status(cli, "2.4.0"), False)
+        self.assertIsNone(install.pin_status(cli, "no version"))
+        self.assertIs(install.pin_status({}, "anything"), True)  # not pinned (Homebrew, winget, rustup)
+        self.assertIs(install.pin_status({"version": "0.25.0"}, "golang.org/x/tools/gopls v0.24.1"), False)

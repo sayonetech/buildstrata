@@ -538,7 +538,14 @@ class Doctor:
             if p is None:
                 self.add(key, UNKNOWN, f"`{check}` did not finish")
             elif p.returncode == 0:
-                self.add(key, OK, f"`{check}` works")
+                status = install.pin_status(c, (p.stdout or "") + (p.stderr or ""))
+                if status is False:
+                    self.add(key, FIX, f"older than the pinned {c['version']}", fix)
+                elif status is None:
+                    self.add(key, UNKNOWN, f"`{check}` works but shows no version to compare with the pinned {c['version']}")
+                else:
+                    shown = install.version_tuple((p.stdout or "") + (p.stderr or ""))
+                    self.add(key, OK, f"`{check}` works" + (f", version {'.'.join(map(str, shown))}" if shown else ""))
             else:
                 self.add(key, FIX, f"`{check}` failed", fix)
 
