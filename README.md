@@ -52,6 +52,16 @@ When something does not work, this says what is missing, signed out or too old, 
 
 Or turn on auto-update for the `buildstrata` marketplace in `/plugin`.
 
+## Try it on a sample project (coming in 0.2)
+
+In any folder, in Claude Code:
+
+```text
+/buildstrata:bootstrap demo
+```
+
+It copies an invented sample project (SlotWise, a clinic booking app, with its PRD and estimate) into a new `buildstrata-demo` folder, asks you a few real questions (the project type, the repo layout, the web framework and a few that follow from it), takes the rest from prepared answers, shows you what it would create and asks you to approve, then generates the repos there. It installs nothing on your machine and creates nothing on GitHub. The sample is in [`examples/clinic/`](examples/clinic/).
+
 ## Use
 
 ### Start a new project

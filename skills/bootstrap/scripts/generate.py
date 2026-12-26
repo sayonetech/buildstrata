@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
 """Generate the repos of an approved project profile.
 
-    generate.py --profile project-profile.yaml --out DIR [--root PLUGIN_ROOT]
+    generate.py --profile project-profile.yaml --out DIR [--root PLUGIN_ROOT] [--dry-run]
 
 For each entry of `repos` in the profile: create the folder (`git init` when it is not a repo yet),
 render the templates, copy the profile, the workspace requirements and estimate (`docs/estimation/`, not its `actuals/`),
 write `.buildstrata/manifest.json`.
 Prints a JSON report; exits 1 with the problems on stderr when the profile is not ready.
+
+`--dry-run` prints the same report and writes nothing: no folder, no `git init`, no `.gitignore`, no manifest, no
+`.buildstrata-new` copy. It also accepts a draft profile that passes `questionnaire.py check --ready`, so bootstrap can
+show it before approval; a real run still needs `status: approved`. Its report adds `"dry_run": true` and
+`"gitignore"`, the lines it would add to the output folder's `.gitignore`; each repo adds `unchanged` (files it would
+render to the same bytes) and `held` (the parts, `<prefix><pack id>`, whose template starter is held back because an
+app is already there).
 
 Template layout under `templates/`:
     common/**              into every repo
@@ -48,6 +55,7 @@ Agents: when `agents/catalog.yaml` sits beside the templates folder, each agent 
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -208,10 +216,45 @@ def expression_problems(profile: dict) -> list[str]:
     return found
 
 
-def validate(profile, root: Path) -> list[str]:
+ASCII_LETTERS = str.maketrans(
+    {"ø": "o", "Ø": "o", "ß": "ss", "æ": "ae", "Æ": "ae", "œ": "oe", "Œ": "oe", "đ": "d", "Đ": "d", "ł": "l", "Ł": "l", "þ": "th", "ð": "d"}
+)
+
+
+def slug_of(name: str) -> str:
+    """The slug approval derives from A1 (references/profile.md): ASCII, lower case, other runs turned into one `-`."""
+    plain = unicodedata.normalize("NFKD", name.translate(ASCII_LETTERS))
+    ascii_name = plain.encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", ascii_name).strip("-")
+
+
+def draft_project(profile: dict) -> None:
+    """A draft gets `project` and `approved_at` only at approval; fill them in memory the way approval will, for a preview.
+
+    When A1 gives no slug (no Latin letters or digits), the person is asked for one at approval: a `project` already
+    in the draft is kept, and otherwise the preview uses the slug `project` as a stand-in. A malformed A1 is left
+    for the ready check to report."""
+    answers = profile.get("answers")
+    a1 = answers.get("A1") if isinstance(answers, dict) else None
+    name = a1.get("value") if isinstance(a1, dict) else None
+    if not isinstance(name, str) or not name.strip():
+        return
+    if slug_of(name):
+        profile["project"] = {"name": name, "slug": slug_of(name)}
+    elif not isinstance(profile.get("project"), dict):
+        profile["project"] = {"name": name, "slug": "project"}
+    # templates print the approval day ({{approved.date}}); a draft has none yet, so the preview shows today's
+    profile.setdefault("approved_at", datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+
+def validate(profile, root: Path, draft_ok: bool = False) -> list[str]:
+    """Problems that stop generation. `draft_ok`: a draft that passes the ready check is enough (a dry run); its
+    `project` is derived from A1 as approval will write it (changes only the dict in memory)."""
     if not isinstance(profile, dict) or not profile:
         return ["profile: empty or not a mapping"]
-    if profile.get("status") != "approved":
+    if draft_ok and profile.get("status") in (None, "draft"):
+        draft_project(profile)
+    if profile.get("status") != "approved" and not (draft_ok and profile.get("status") in (None, "draft")):
         return [f"status: {profile.get('status')!r}; generation needs an approved profile (status: approved)"]
     if found := expression_problems(profile):
         return found
@@ -544,6 +587,8 @@ def preflight(out: Path, repo_dir: Path, rels: list[str]) -> list[str]:
             return [f"{cur}: is a symlink; repos must be real folders inside the output folder"]
     if out.resolve() not in repo_dir.resolve().parents:
         return [f"{repo_dir}: resolves outside the output folder"]
+    if repo_dir.exists() and not repo_dir.is_dir():
+        return [f"{repo_dir}: is a file where the repo's folder is needed; move it, then re-run"]
     for rel in [*rels, MANIFEST]:
         for suffix in ("", ".buildstrata-new"):
             cur = repo_dir
@@ -592,12 +637,26 @@ def git_init(repo_dir: Path) -> None:
 
 
 def write_repo(
-    repo: dict, repo_dir: Path, files: dict, skipped: list[str], req_files: list, req_skipped: list, starters: dict
+    repo: dict,
+    repo_dir: Path,
+    files: dict,
+    skipped: list[str],
+    req_files: list,
+    req_skipped: list,
+    starters: dict,
+    dry_run: bool = False,
 ) -> tuple[dict, list]:
+    """Write one repo and report what changed; with dry_run, report the same and write nothing."""
     existed = (repo_dir / ".git").exists()
-    repo_dir.mkdir(parents=True, exist_ok=True)
-    if not existed:
-        git_init(repo_dir)
+
+    def write(path: Path, data, mode: int) -> None:
+        if not dry_run:
+            _write(path, data, mode)
+
+    if not dry_run:
+        repo_dir.mkdir(parents=True, exist_ok=True)
+        if not existed:
+            git_init(repo_dir)
 
     manifest_path = repo_dir / MANIFEST
     first_run = not manifest_path.exists()
@@ -615,7 +674,11 @@ def write_repo(
         "new": [],
         "skipped": list(skipped),
         "stale": [],
-    }
+    } | (
+        {"unchanged": [], "held": sorted(f"{prefix}{pack}" for prefix, part in records.items() for pack, v in part.items() if v == HELD)}
+        if dry_run
+        else {}
+    )
     prose, manifest = [], {}
 
     for rel in sorted(files):
@@ -626,16 +689,18 @@ def write_repo(
             current = _read(dest)
             if rel not in old or digest(current) != old[rel]:
                 # a person owns this file now: leave it, offer the new version beside it
-                _write(stale, content, mode)
+                write(stale, content, mode)
                 report["kept"].append(rel)
                 report["new"].append(rel + ".buildstrata-new")
                 if rel in old:
                     manifest[rel] = old[rel]
                 continue
             content = carry_prose(content, current)
-        if stale.exists():
+            if dry_run and (content.encode("utf-8") if isinstance(content, str) else content) == dest.read_bytes():
+                report["unchanged"].append(rel)  # rendered again to the same bytes: nothing to show as updated
+        if stale.exists() and not dry_run:
             stale.unlink()
-        _write(dest, content, mode)
+        write(dest, content, mode)
         manifest[rel] = digest(content)
         report["written"].append(rel)
         prose += [{"repo": repo["name"], "file": rel, "slot": s, "brief": b} for s, b in empty_slots(content)]
@@ -650,15 +715,16 @@ def write_repo(
         report["skipped"] = skipped + req_skipped
         for rel, src in req_files:
             if not (repo_dir / rel).exists():
-                _write(repo_dir / rel, src.read_bytes(), 0o644)
+                write(repo_dir / rel, src.read_bytes(), 0o644)
                 report["written"].append(rel)
 
     data = {"files": manifest} | ({"starters": records} if records else {})
-    _write(manifest_path, json.dumps(data, indent=2, sort_keys=True) + "\n", 0o644)
+    write(manifest_path, json.dumps(data, indent=2, sort_keys=True) + "\n", 0o644)
     return report, prose
 
 
-def update_gitignore(out: Path, repos: list[dict]) -> None:
+def update_gitignore(out: Path, repos: list[dict], dry_run: bool = False) -> list[str]:
+    """Add each repo folder to the output folder's .gitignore; return the lines added (or that would be)."""
     path = out / ".gitignore"
     existing = _read(path) if path.exists() else ""
     have = {line.strip() for line in existing.splitlines()}
@@ -667,16 +733,17 @@ def update_gitignore(out: Path, repos: list[dict]) -> None:
         line = "/" + repo["path"] + "/"
         if line not in have and line not in missing:
             missing.append(line)
-    if missing:
+    if missing and not dry_run:
         sep = "" if not existing or existing.endswith("\n") else "\n"
         _write(path, existing + sep + "\n".join(missing) + "\n", 0o644)
+    return missing
 
 
-def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
+def generate(profile_path, out, root=DEFAULT_ROOT, templates=None, dry_run: bool = False) -> dict:
     profile_path, out, root = Path(profile_path), Path(out), Path(root)
     templates = Path(templates) if templates else root / "templates"
     profile = load_yaml_file(profile_path)
-    problems = validate(profile, root)
+    problems = validate(profile, root, draft_ok=dry_run)
     if problems:
         raise GenerateError(problems)
 
@@ -736,11 +803,12 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
     if problems:
         raise GenerateError(problems)
 
-    out.mkdir(parents=True, exist_ok=True)
-    update_gitignore(out, profile["repos"])
-    report = {"repos": [], "prose": []}
+    if not dry_run:
+        out.mkdir(parents=True, exist_ok=True)
+    added = update_gitignore(out, profile["repos"], dry_run)
+    report = {"repos": [], "prose": []} | ({"dry_run": True, "gitignore": added} if dry_run else {})
     for repo, files, skipped, starters in plans:
-        repo_report, prose = write_repo(repo, out / repo["path"], files, skipped, req_files, req_skipped, starters)
+        repo_report, prose = write_repo(repo, out / repo["path"], files, skipped, req_files, req_skipped, starters, dry_run)
         report["repos"].append(repo_report)
         report["prose"] += prose
     return report
@@ -751,9 +819,10 @@ def main(argv=None) -> int:
     ap.add_argument("--profile", required=True, help="the workspace's project-profile.yaml")
     ap.add_argument("--out", required=True, help="folder the repos are created in (normally the workspace)")
     ap.add_argument("--root", default=str(DEFAULT_ROOT), help="plugin root (data/, defaults/, templates/, stack-packs/)")
+    ap.add_argument("--dry-run", action="store_true", help="report what would be written and write nothing; a ready draft is enough")
     args = ap.parse_args(argv)
     try:
-        report = generate(args.profile, args.out, args.root)
+        report = generate(args.profile, args.out, args.root, dry_run=args.dry_run)
     except GenerateError as e:
         for p in e.problems:
             print(p, file=sys.stderr)

@@ -4,7 +4,8 @@
     stackpack.py plan --profile project-profile.yaml --out DIR
     stackpack.py run  --profile project-profile.yaml --out DIR --repo NAME --yes
 
-`plan` changes nothing. It prints `{"repos": [...]}` with one entry per part of each generated repo: `name`, `path`,
+`plan` changes nothing; with `--draft` it also accepts a draft profile that passes the ready check (the preview
+bootstrap shows before approval). It prints `{"repos": [...]}` with one entry per part of each generated repo: `name`, `path`,
 `prefix`, `pack`, `status` (ready, no-pack, toolchain-missing, app-exists, done, template, none), `toolchain_ok`, `missing`
 and `commands`, the exact commands `run` would start.
 
@@ -177,10 +178,10 @@ def entry(repo: dict, out: Path, prefix: str, pack: dict | None) -> dict:
     return item
 
 
-def load(profile_path: Path, root: Path) -> tuple[dict, dict]:
-    """(profile, packs), checked the way generation checks them."""
+def load(profile_path: Path, root: Path, draft_ok: bool = False) -> tuple[dict, dict]:
+    """(profile, packs), checked the way generation checks them (a dry run's way with draft_ok)."""
     profile = load_yaml_file(profile_path)
-    if problems := validate(profile, root):
+    if problems := validate(profile, root, draft_ok=draft_ok):
         raise GenerateError(problems)
     return profile, load_stack_packs(root)
 
@@ -392,6 +393,8 @@ def main(argv=None) -> int:
         cmd.add_argument("--profile", required=True, help="the workspace's project-profile.yaml")
         cmd.add_argument("--out", required=True, help="the folder generate.py wrote the repos into")
         cmd.add_argument("--root", default=str(DEFAULT_ROOT), help="plugin root (data/, defaults/, stack-packs/)")
+        if action == "plan":
+            cmd.add_argument("--draft", action="store_true", help="accept a ready draft: a preview before approval")
         if action == "run":
             cmd.add_argument("--repo", required=True, help="the repo's name in the profile")
             cmd.add_argument("--yes", action="store_true", help="the person has seen the commands and agreed")
@@ -404,7 +407,7 @@ def main(argv=None) -> int:
         print("run needs --yes: show the commands from `plan` and ask the person first", file=sys.stderr)
         return 2
     try:
-        profile, packs = load(Path(args.profile), Path(args.root))
+        profile, packs = load(Path(args.profile), Path(args.root), draft_ok=getattr(args, "draft", False))
         out = Path(args.out)
         if args.action == "run":
             return run_repo(profile, packs, out, args.repo)

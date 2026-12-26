@@ -20,6 +20,8 @@ python3 -I <this skill's folder>/scripts/generate.py --profile project-profile.y
 
 It runs `git init` in each new repo; it never commits.
 
+`--dry-run` prints the same report, plus `"dry_run": true`, `gitignore` (the lines it would add) and, per repo, `unchanged` (files it would render to the same bytes), and writes nothing. It accepts a draft that passes `check --ready`, deriving `project` from A1 in memory as approval will. `scripts/preview.py` (SKILL.md Step 7.4) runs it with `stackpack.py plan --draft` and the installer's `--dry-run`, and prints the short summary shown before approval.
+
 ### 2. Start the apps
 
 A stack pack creates the app in one of two ways. A `generator` pack runs the framework's official generator: third-party code, downloaded from the network, running as the person with their environment variables (tokens included). So the person sees the commands and agrees before anything runs. A `template` pack runs nothing: generate.py already wrote its starter, unless it held it back (`app-exists`).

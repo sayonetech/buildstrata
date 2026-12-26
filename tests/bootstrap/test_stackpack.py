@@ -595,6 +595,18 @@ print('openjdk version "17.0.9"', file=sys.stderr)
         self.assertIn("status", done.stderr)
         self.assertEqual(list(self.tmpdir.iterdir()), [])
 
+    def test_plan_takes_a_ready_draft_only_with_draft(self):
+        data = yaml.safe_load(self.profile.read_text())
+        data["status"] = "draft"
+        self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+        refused = self.cli("plan")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("status", refused.stderr)
+        done = self.cli("plan", "--draft")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(json.loads(done.stdout)["repos"])
+        self.assertEqual(list(self.tmpdir.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

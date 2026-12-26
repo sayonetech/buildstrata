@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Show what approval would do, before anyone approves it (issue #15). Writes no file and installs nothing.
+
+    preview.py --profile project-profile.yaml --out DIR [--root PLUGIN_ROOT] [--full] [--json]
+
+Three parts, each on its own so one that cannot run never hides the others:
+  repos    `generate.py --dry-run`: per repo, the files grouped (Claude setup, CI, docs, decision records, app and
+           config), the files left out and the `.gitignore` lines. On a re-run (the repo has a manifest): the files it
+           would add, the ones whose content would change, the ones it keeps because a person edited them or they were
+           there before Buildstrata (a `.buildstrata-new` copy goes beside each), and the stale ones, or that nothing
+           would change.
+  commands `stackpack.py plan --draft`: the project generators that would be offered after approval (a repo is
+           offered when a part is `ready` and none is `toolchain-missing`), and the parts that would not be, with why.
+  machine  `install.py --dry-run --profile`: what the installer would add, what is already there (a real run checks
+           those for updates), and what it could not resolve. `claude mcp list` health-checks the MCP servers
+           configured on this machine, which starts them.
+
+A draft that passes `questionnaire.py check --ready` is enough; its `project` is derived from A1 as approval will.
+Human output prints each part as soon as it is ready, so a slow machine part never hides the files. `--full` lists
+every file; `--json` prints the structured preview. Exit 0 when the repos part ran, 1 when it did not (its problems
+are printed), 2 on bad arguments.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import yaml  # noqa: E402
+from generate import DEFAULT_ROOT, MANIFEST, GenerateError, generate  # noqa: E402
+from render import RenderError  # noqa: E402
+from stackpack import load as load_packs_for_plan  # noqa: E402
+from stackpack import plan as stack_plan  # noqa: E402
+
+INSTALL = HERE.parents[1] / "install" / "scripts" / "install.py"
+INSTALL_TIMEOUT = 240
+GROUPS = (  # first match wins
+    ("Claude setup", ("CLAUDE.md", "AGENTS.md", ".mcp.json", ".claude/", ".buildstrata/")),
+    ("CI", (".github/", ".husky/")),
+    ("Decision records", ("docs/adr/",)),
+    ("Docs", ("docs/", "README.md", "CONTRIBUTING.md")),
+)
+
+
+def group_of(rel: str) -> str:
+    for name, starts in GROUPS:
+        if any(rel == s or rel.startswith(s) for s in starts):
+            return name
+    return "App and config"
+
+
+def repos_part(profile_path: Path, out: Path, root: Path, templates=None) -> dict:
+    try:
+        report = generate(profile_path, out, root, templates, dry_run=True)
+    except GenerateError as e:
+        return {"error": list(e.problems)}
+    except (RenderError, yaml.YAMLError, OSError, ValueError) as e:
+        return {"error": [str(e)]}
+    if not report.get("dry_run"):  # `unchanged` and the added/changed split exist only in a dry-run report
+        return {"error": ["generate.py did not run as a dry run"]}
+    repos = []
+    for r in report["repos"]:
+        base = out / r["path"]
+        groups: dict[str, int] = {}
+        for rel in r["written"]:
+            groups[group_of(rel)] = groups.get(group_of(rel), 0) + 1
+        unchanged = set(r.get("unchanged", []))
+        repos.append(
+            {
+                "name": r["name"],
+                "path": r["path"],
+                "new_repo": not r["existed"],
+                "rerun": (base / MANIFEST).is_file(),
+                "files": len(r["written"]),
+                "groups": groups,
+                "added": [f for f in r["written"] if not (base / f).exists()],
+                "changed": [f for f in r["written"] if (base / f).exists() and f not in unchanged],
+                "unchanged": len(unchanged),
+                "kept": r["kept"],
+                "stale": r["stale"],
+                "skipped": r["skipped"],
+                "held": r.get("held", []),
+                "all_files": sorted(r["written"]),
+            }
+        )
+    return {"repos": repos, "gitignore": report.get("gitignore", [])}
+
+
+def commands_part(profile_path: Path, root: Path, out: Path) -> dict:
+    try:
+        profile, packs = load_packs_for_plan(profile_path, root, draft_ok=True)
+        entries = stack_plan(profile, packs, out)
+    except (GenerateError, OSError, ValueError, yaml.YAMLError) as e:
+        return {"error": "; ".join(getattr(e, "problems", None) or [str(e)])}
+    by_repo: dict[str, list[dict]] = {}
+    for e in entries:
+        by_repo.setdefault(e["name"], []).append(e)
+    offered, other = [], []
+    for parts in by_repo.values():
+        offer = any(e["status"] == "ready" for e in parts) and not any(e["status"] == "toolchain-missing" for e in parts)
+        for e in parts:
+            if offer and e["status"] == "ready":
+                offered.append(e)
+            elif e["status"] not in ("no-pack", "none", "template"):
+                other.append(e)
+    return {"offered": offered, "not_offered": other}
+
+
+def machine_part(profile_path: Path) -> dict:
+    cmd = [sys.executable, "-I", str(INSTALL), "--dry-run", "--profile", str(profile_path), "--json"]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=INSTALL_TIMEOUT, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return {"error": f"the install preview took longer than {INSTALL_TIMEOUT} s"}
+    except (OSError, subprocess.SubprocessError) as e:
+        return {"error": f"the install preview could not run: {e}"}
+    if p.returncode == 2 or not p.stdout.strip():
+        return {"error": (p.stderr.strip() or "the install preview gave no answer").splitlines()[-1]}
+    try:
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+    except ValueError:
+        return {"error": "the install preview printed something unexpected"}
+    return {k: r.get(k, []) for k in ("would_install", "skipped", "manual", "failed")}
+
+
+def _names(items: list[str], limit: int | None = 5) -> str:
+    if limit is None or len(items) <= limit:
+        return ", ".join(items)
+    return ", ".join(items[:limit]) + f" and {len(items) - limit} more"
+
+
+def repos_text(part: dict, full: bool = False) -> list[str]:
+    lines = ["Repos and files"]
+    if "error" in part:
+        return lines + ["  Could not preview the files:"] + [f"  - {x}" for x in part["error"]]
+    for r in part["repos"]:
+        groups = ", ".join(f"{n} {name.lower()}" for name, n in sorted(r["groups"].items(), key=lambda kv: -kv[1]))
+        kind = "new repo" if r["new_repo"] else ("re-run" if r["rerun"] else "existing folder")
+        lines.append(f"  {r['name']} ({r['path']}, {kind}): {r['files']} files: {groups}")
+        if r["rerun"]:
+            if not (r["added"] or r["changed"] or r["kept"] or r["stale"]):
+                lines.append("    nothing would change")
+            if r["added"]:
+                lines.append(f"    added: {_names(r['added'], None if full else 5)}")
+            if r["changed"]:
+                lines.append(f"    changed: {_names(r['changed'], None if full else 5)}")
+            if r["unchanged"]:
+                lines.append(f"    unchanged: {r['unchanged']}")
+        if r["kept"]:  # every one, always: these are the person's files
+            lines.append(
+                "    kept, edited by a person or there before Buildstrata (a .buildstrata-new copy goes beside each): "
+                + _names(r["kept"], None)
+            )
+        if r["stale"]:
+            lines.append(f"    stale, no longer produced (left on disk): {_names(r['stale'], None)}")
+        for h in r["held"]:
+            lines.append(f"    starter held back, an app is already there: {h}")
+        if r["skipped"]:
+            lines.append(f"    left out: {_names(r['skipped'], None) if full else len(r['skipped'])}")
+        if full:
+            lines += [f"      {f}" for f in r["all_files"]]
+    if part.get("gitignore"):
+        lines.append(f"  .gitignore of this folder gets: {' '.join(part['gitignore'])}")
+    return lines
+
+
+def commands_text(c: dict) -> list[str]:
+    lines = ["Generators offered after approval (Step 9 shows them again and asks before running any)"]
+    if "error" in c:
+        return lines + [f"  Could not preview them: {c['error']}"]
+    if not c["offered"]:
+        lines.append("  None")
+    for e in c["offered"]:
+        where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e.get("prefix") else "")
+        lines.append(f"  {where} ({e.get('pack')}): " + " && ".join(e["commands"]))
+    for e in c["not_offered"]:
+        where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e.get("prefix") else "")
+        if e["status"] == "toolchain-missing":
+            why = "; ".join(e.get("missing") or [])
+        elif e["status"] == "ready":
+            why = "waits for the missing toolchain of another part in this repo"
+        else:
+            why = ""
+        lines.append(f"  Not offered: {where} ({e.get('pack')}, {e['status']}){': ' + why if why else ''}")
+    return lines
+
+
+def machine_text(m: dict) -> list[str]:
+    lines = ["On this machine"]
+    if "error" in m:
+        return lines + [f"  Could not preview it: {m['error']}"]
+    lines.append(f"  Would install ({len(m['would_install'])}): {_names(m['would_install'], 8) or 'nothing'}")
+    if m["skipped"]:
+        lines.append(f"  Already there, checked for updates on a real run: {len(m['skipped'])}")
+    for f in m["failed"]:
+        lines.append(f"  Cannot install {f.get('item')}: {f.get('error')}")
+    if m["manual"]:
+        lines.append(f"  Steps only you can do: {len(m['manual'])}")
+    return lines
+
+
+def preview(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
+    profile_path, out, root = Path(profile_path), Path(out), Path(root)
+    return {
+        "repos": repos_part(profile_path, out, root, templates),
+        "commands": commands_part(profile_path, root, out),
+        "machine": machine_part(profile_path),
+    }
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Preview what approval would create, install and change")
+    ap.add_argument("--profile", required=True, help="the workspace's project-profile.yaml (a ready draft is enough)")
+    ap.add_argument("--out", required=True, help="the folder the repos would be created in (normally the workspace)")
+    ap.add_argument("--root", default=str(DEFAULT_ROOT), help="plugin root")
+    ap.add_argument("--full", action="store_true", help="list every file of every repo")
+    ap.add_argument("--json", action="store_true", help="print the structured preview as JSON")
+    args = ap.parse_args(argv)
+    profile, out, root = Path(args.profile), Path(args.out), Path(args.root)
+    if args.json:
+        p = preview(profile, out, root)
+        print(json.dumps(p, ensure_ascii=False, indent=2))
+        return 1 if "error" in p["repos"] else 0
+    repos = repos_part(profile, out, root)
+    print("\n".join(repos_text(repos, args.full)), flush=True)
+    print("\n".join(commands_text(commands_part(profile, root, out))), flush=True)
+    print("\n".join(machine_text(machine_part(profile))), flush=True)
+    return 1 if "error" in repos else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
