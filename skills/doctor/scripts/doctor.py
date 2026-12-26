@@ -25,6 +25,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # importing the installer must not write __pycache__ into the plugin folder
@@ -34,6 +35,7 @@ sys.path.append(str(PLUGIN / "skills" / "install" / "scripts"))
 import install  # noqa: E402  (the installer's plan selection and detection)
 
 OK, FIX, UNKNOWN = "OK", "Needs fixing", "Could not check"
+NEEDED_FOR = ("setup", "make lint", "containers")  # the `for` values data/repo-tools.yaml uses
 PLAIN_VERSION = re.compile(r"[0-9]+(\.[0-9]+){0,3}")  # a floor read from a repo is used only when it is this
 # A plugin's extra connector that waits for a sign-in on first use: not a problem, but worth a line (#50).
 OPTIONAL = "Optional"
@@ -376,26 +378,34 @@ class Doctor:
                     )
                     continue
                 key = (tool_id, tuple(floor))
-                wanted.setdefault(key, (spec, [], [str(t.get("for") or "setup")[:40]]))[1].append(label)
-        for (_, floor), (spec, labels, needed_for) in wanted.items():
-            check = f"tool: {spec['name']}"
-            where = f"{', '.join(labels)} ({needed_for[0]})"
-            version = " or ".join(floor)
-            fix = spec["install"].replace("{version}", version) if version else spec["install"].replace(" {version}", "")
-            p = run([str(a) for a in spec["check"]], timeout=60)
-            if p is None:
-                self.add(check, FIX, f"not installed; {where} needs it", fix)
-                continue
-            have = version_of((p.stdout or "") + "\n" + (p.stderr or ""))
-            floor_is = spec.get("floor_is")
-            if not floor or floor_is:
-                self.add(check, OK, "installed" + (f"; it installs {floor_is} {version} or later" if floor_is and floor else ""))
-            elif have is None:
-                self.add(check, UNKNOWN, f"installed, but `{' '.join(spec['check'])}` printed no version; {where} needs {version}")
-            elif fits(have, [parse_min(f) for f in floor]):
-                self.add(check, OK, "version " + ".".join(map(str, have)))
-            else:
-                self.add(check, FIX, f"version {'.'.join(map(str, have))}; {where} needs {version} or later", fix)
+                needed_for = t.get("for") if t.get("for") in NEEDED_FOR else "setup"  # never the repo's free text
+                wanted.setdefault(key, (spec, [], [needed_for]))[1].append(label)
+        # From an empty folder: in a repo, a go.mod `toolchain` line or a package.json `packageManager` could make
+        # the version check download and run another toolchain.
+        with tempfile.TemporaryDirectory() as neutral:
+            for (_, floor), (spec, labels, needed_for) in wanted.items():
+                self.tool_line(spec, floor, labels, needed_for[0], Path(neutral))
+
+    def tool_line(self, spec: dict, floor: tuple, labels: list[str], needed_for: str, cwd: Path) -> None:
+        """One `tool:` line: installed, and at the version the repos need."""
+        check = f"tool: {spec['name']}"
+        where = f"{', '.join(labels)} ({needed_for})"
+        version = " or ".join(floor)
+        fix = spec["install"].replace("{version}", version) if version else spec["install"].replace(" {version}", "")
+        p = run([str(a) for a in spec["check"]], timeout=60, cwd=cwd)
+        if p is None:
+            self.add(check, FIX, f"not installed; {where} needs it", fix)
+            return
+        have = version_of((p.stdout or "") + "\n" + (p.stderr or ""))
+        floor_is = spec.get("floor_is")
+        if not floor or floor_is:
+            self.add(check, OK, "installed" + (f"; it installs {floor_is} {version} or later" if floor_is and floor else ""))
+        elif have is None:
+            self.add(check, UNKNOWN, f"installed, but `{' '.join(spec['check'])}` printed no version; {where} needs {version}")
+        elif fits(have, [parse_min(f) for f in floor]):
+            self.add(check, OK, "version " + ".".join(map(str, have)))
+        else:
+            self.add(check, FIX, f"version {'.'.join(map(str, have))}; {where} needs {version} or later", fix)
 
     # ---- MCP servers ---------------------------------------------------------------------------------------
 

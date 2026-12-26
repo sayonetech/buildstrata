@@ -18,7 +18,7 @@ python3 -I <this skill's folder>/scripts/doctor.py --profile project-profile.yam
 ```
 
 - No `project-profile.yaml` in the folder: leave out `--profile`; the core set is checked.
-- With `--profile`, each generated repo found also gets a `tool:` line for each program it needs (from its `.buildstrata/tools.json`), with the version against the pack's floor and the install command as the fix.
+- With `--profile`, the programs the generated repos need (from each `.buildstrata/tools.json`) get one `tool:` line each, one per version floor where repos differ; a line that needs fixing names the repos. Where the pack sets a floor on the program itself its version is compared, otherwise only that it is there. `buildstrata:install` does not install these: give the line's `fix` (where to get it) for the person to run. With `--answers-file`, or without PyYAML, they are not checked: say so, and that `make setup` in each repo checks the ones setup needs.
 - With `--profile` (needs PyYAML), each generated repo found (one holding `.buildstrata/manifest.json`) gets a line for each project-only plugin that serves a part it holds, checked inside that repo (ADR 0014). One "Could not check" line, `project-only items`, names what was not checked there: their skills and MCP servers, items no repo serves, or all of them when no repo was found or the repos could not be read.
 - Without PyYAML, `--profile` gives a "Could not check" line for the project's extras, and the core set is still checked. To check the project's extras too, write the profile's `answers` as JSON to a file in the scratchpad and pass `--answers-file <that file>` (a file, so no answer text passes through the shell).
 - `--no-mcp` skips `claude mcp list`, which starts each MCP server for a moment to see whether it connects. Use it only when the person asks to skip the MCP check; a request for a short answer is not that.
@@ -33,7 +33,7 @@ From the JSON (`checks`, each with `check`, `status`, `detail` and, when there i
 
 1. **Needs fixing**: one line each, with its `fix` as given. When several fixes are `/buildstrata:install`, say it once: one run of the installer handles all of those.
 2. **Could not check**: one line each, with why, and its `fix` when it has one (the `project-only items` line keeps its `make setup` fix). Never present one of these as fine. Group the "is current" plugin lines into one.
-3. **Optional**: connectors a plugin brings that wait for a sign-in on first use, or need their own setup. One short line naming them, with how to sign in; never present them as problems.
+3. **Optional**: connectors a plugin brings that wait for a sign-in on first use, or need their own setup. One short line naming them, each with its `fix` as given; never present them as problems.
 4. **OK**: a count, and the names only if the person asks.
 
 Asked for a yes or no: "yes" only when nothing needs fixing **and** nothing is "Could not check" apart from whether plugins are current (never known without a refresh) and the `project-only items` line (installed per repo, ADR 0014): then say "no problems found", and name what was not checked: whether the plugins are current, and what the `project-only items` line lists when it is there. A `repos` line (a repo not generated yet, or one that could not be read) stands in the way: say so. Otherwise say what stands in the way.
