@@ -55,6 +55,7 @@ Agents: when `agents/catalog.yaml` sits beside the templates folder, each agent 
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -228,7 +229,7 @@ def slug_of(name: str) -> str:
 
 
 def draft_project(profile: dict) -> None:
-    """A draft gets `project` only at approval; derive it from A1 the way approval will, for a preview.
+    """A draft gets `project` and `approved_at` only at approval; fill them in memory the way approval will, for a preview.
 
     When A1 gives no slug (no Latin letters or digits), the person is asked for one at approval: a `project` already
     in the draft is kept, and otherwise the preview uses the slug `project` as a stand-in. A malformed A1 is left
@@ -242,6 +243,8 @@ def draft_project(profile: dict) -> None:
         profile["project"] = {"name": name, "slug": slug_of(name)}
     elif not isinstance(profile.get("project"), dict):
         profile["project"] = {"name": name, "slug": "project"}
+    # templates print the approval day ({{approved.date}}); a draft has none yet, so the preview shows today's
+    profile.setdefault("approved_at", datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
 
 
 def validate(profile, root: Path, draft_ok: bool = False) -> list[str]:

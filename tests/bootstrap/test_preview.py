@@ -99,6 +99,12 @@ class DryRunTest(unittest.TestCase):
         self.assertEqual(self.files(draft), self.files(approved))
         self.assertNotIn("project:", self.profile.read_text())  # the draft on disk is not touched
 
+    def test_a_real_draft_previews_with_the_real_templates(self):
+        self.make_real_draft()  # the ADR templates print the approval date, which a draft does not have yet
+        report = generate.generate(self.profile, self.ws, ROOT, dry_run=True)
+        self.assertEqual(len(report["repos"]), 4)
+        self.assertNotIn("approved_at", self.profile.read_text())
+
     def test_a_project_name_with_no_latin_letters_can_be_previewed(self):
         self.make_real_draft()
         data = yaml.safe_load(self.profile.read_text())
