@@ -112,7 +112,7 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
 {{#if pack.id set or pack.parts set}}
-{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST or N2 includes Unit tests or I11 = mise or I11 = asdf or F10 = Docker Compose or F11 includes docker-compose or D17 = Typed config or F16 = Seed command or G6 != None or H10 != None}}
+{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST or N2 includes Unit tests or pack.parts set and I11 = mise or pack.parts set and I11 = asdf or I11 = asdf and pack.toolchain = python-uv or I11 = asdf and pack.toolchain = ruby-bundler or I11 = asdf and pack.toolchain = java-maven or F10 = Docker Compose or F11 includes docker-compose or D17 = Typed config or F16 = Seed command or G6 != None or H10 != None}}
 
 ## Not generated yet
 
@@ -137,8 +137,13 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 {{#if N2 includes Unit tests}}
 - TODO: the coverage gate is not generated. CI runs the unit tests but does not measure coverage, so the coverage targets in `CLAUDE.md` are not enforced yet.
 {{/if}}
-{{#if I11 = mise or I11 = asdf}}
-- TODO: `.tool-versions` (I11) is not generated. The versions this repo needs are in `.buildstrata/tools.json`.
+{{#if pack.parts set and I11 = mise or pack.parts set and I11 = asdf}}
+- TODO: `.tool-versions` (I11) is not generated for a repo with several apps. The versions this repo needs are in `.buildstrata/tools.json`.
+{{/if}}
+{{#if pack.id set and I11 = asdf}}
+{{#if pack.toolchain = python-uv or pack.toolchain = ruby-bundler or pack.toolchain = java-maven}}
+- TODO: `.tool-versions` (I11) is not generated: asdf reads only exact versions, and this stack's minimum is {{#if pack.toolchain = python-uv}}Python {{pack.python_version}}{{/if}}{{#if pack.toolchain = ruby-bundler}}Ruby {{pack.ruby_version}}{{/if}}{{#if pack.toolchain = java-maven}}Java {{pack.java_version}}{{/if}}. Add the exact version you use, for example from `asdf list all {{#if pack.toolchain = python-uv}}python{{/if}}{{#if pack.toolchain = ruby-bundler}}ruby{{/if}}{{#if pack.toolchain = java-maven}}java{{/if}}`.
+{{/if}}
 {{/if}}
 {{#if F10 = Docker Compose or F11 includes docker-compose}}
 - TODO: `docker-compose.yml` is not generated{{#if F12 set and F12 != None}}, nor the local stand-ins ({{F12}}){{/if}}.
