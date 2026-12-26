@@ -1,6 +1,6 @@
 # 0016. `.env.example`: the starter's variables, then the ones the answers imply
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-12-26
 
