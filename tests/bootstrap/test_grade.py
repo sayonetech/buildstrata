@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,12 @@ import unittest
 from pathlib import Path
 
 import yaml
+
+# Run from a git hook, git exports GIT_DIR, GIT_INDEX_FILE and more, pointing at this repo; a test's own `git init`,
+# `git config` or `lefthook install` would then act on this repo (#42). tests/run.sh clears them too; this covers a
+# test file run on its own. GIT_EXEC_PATH is kept: git needs it to find its own programs.
+for _name in [n for n in os.environ if n.startswith("GIT_") and n != "GIT_EXEC_PATH"]:
+    del os.environ[_name]
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]

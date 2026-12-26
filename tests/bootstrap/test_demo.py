@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,12 @@ import unittest
 from pathlib import Path
 
 import yaml
+
+# Run from a git hook, git exports GIT_DIR, GIT_INDEX_FILE and more, pointing at this repo; a test's own `git init`,
+# `git config` or `lefthook install` would then act on this repo (#42). tests/run.sh clears them too; this covers a
+# test file run on its own. GIT_EXEC_PATH is kept: git needs it to find its own programs.
+for _name in [n for n in os.environ if n.startswith("GIT_") and n != "GIT_EXEC_PATH"]:
+    del os.environ[_name]
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "skills" / "bootstrap" / "scripts"
@@ -55,9 +62,7 @@ class DemoTest(unittest.TestCase):
 
     def test_the_sample_is_the_one_the_tests_use(self):
         self.assertEqual((EXAMPLE / "docs/requirements/prd.md").read_bytes(), (FIXTURES / "clinic-prd.md").read_bytes())
-        self.assertEqual(
-            (EXAMPLE / "docs/estimation/estimate.md").read_bytes(), (FIXTURES / "clinic-estimate.md").read_bytes()
-        )
+        self.assertEqual((EXAMPLE / "docs/estimation/estimate.md").read_bytes(), (FIXTURES / "clinic-estimate.md").read_bytes())
 
     def test_a_second_demo_never_touches_the_first(self):
         first = self.create()
