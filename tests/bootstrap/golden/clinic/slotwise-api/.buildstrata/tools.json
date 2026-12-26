@@ -10,6 +10,7 @@
       "floor": [
         "3.11"
       ],
+      "floor_is": "Python",
       "for": "setup",
       "part": "",
       "install": "https://docs.astral.sh/uv/getting-started/installation/ (uv then installs Python 3.11 or later)"
@@ -22,6 +23,7 @@
         "version"
       ],
       "floor": [],
+      "floor_is": "",
       "for": "setup",
       "part": "",
       "install": "npm install -g lefthook (or https://lefthook.dev/installation/)"
@@ -34,6 +36,7 @@
         "--version"
       ],
       "floor": [],
+      "floor_is": "",
       "for": "containers",
       "part": "",
       "install": "https://docs.docker.com/get-started/get-docker/"

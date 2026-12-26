@@ -378,6 +378,30 @@ class ExcludeRaceTest(unittest.TestCase):
         self.assertTrue(any("could not write" in m for m in inst.report["manual"]), inst.report["manual"])
 
 
+class ExcludeFileTest(unittest.TestCase):
+    """#60: no empty exclude file when nothing is new, and a non-UTF-8 one does not stop the installer."""
+
+    def setUp(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        self.repo = tmp / "repo"
+        (self.repo / ".git").mkdir(parents=True)
+        self.exclude = self.repo / ".git" / "info" / "exclude"
+        with mock.patch.object(install, "known_marketplaces", return_value={}):
+            self.inst = install.Installer({"version": 1, "items": []}, set(), dry_run=False, answers={}, plugins=set())
+
+    def test_nothing_new_writes_nothing(self):
+        self.inst.exclude_from_git(self.repo, [], {"name": "x"})
+        self.assertFalse(self.exclude.exists())
+
+    def test_non_utf8_file_is_kept_and_appended_to(self):
+        self.exclude.parent.mkdir()
+        self.exclude.write_bytes(b"caf\xe9\n")
+        self.inst.exclude_from_git(self.repo, ["/.claude/settings.local.json"], {"name": "x"})
+        self.assertEqual(self.exclude.read_bytes(), b"caf\xe9\n/.claude/settings.local.json\n")
+        self.assertEqual(self.inst.report["manual"], [])
+
+
 class LeftoverTest(ScopeBase):
     """Install never removes anything; it puts the uninstall command for each leftover on the manual list."""
 

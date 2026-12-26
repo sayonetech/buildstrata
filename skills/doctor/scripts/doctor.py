@@ -34,6 +34,7 @@ sys.path.append(str(PLUGIN / "skills" / "install" / "scripts"))
 import install  # noqa: E402  (the installer's plan selection and detection)
 
 OK, FIX, UNKNOWN = "OK", "Needs fixing", "Could not check"
+PLAIN_VERSION = re.compile(r"[0-9]+(\.[0-9]+){0,3}")  # a floor read from a repo is used only when it is this
 # A plugin's extra connector that waits for a sign-in on first use: not a problem, but worth a line (#50).
 OPTIONAL = "Optional"
 TIMEOUT = 90  # a sign-in check may call its service; never cut one short (gh warns against it)
@@ -66,6 +67,11 @@ def version_of(text: str) -> tuple[int, ...] | None:
 
 def parse_min(text: str) -> tuple[int, ...]:
     return tuple(int(x) for x in str(text).split("."))
+
+
+def fits(have: tuple[int, ...], floors: list[tuple[int, ...]]) -> bool:
+    """The packs' rule (stackpack.py): at least a floor of the same major version, or a newer major than all."""
+    return any(have[0] == f[0] and not older(have, f) for f in floors) or have[0] > max(f[0] for f in floors)
 
 
 def older(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
@@ -308,8 +314,10 @@ class Doctor:
                         ),
                         None,
                     )
-                    where = shlex.quote(label)  # the label is a path from the profile; the fix is pasted into a shell
-                    fix = f"cd {where} && make setup"
+                    # the label is a path from the profile, and the fix is pasted into a shell; no `cd` when run
+                    # inside the repo itself (#60)
+                    cd = "" if install.same_dir(folder, Path.cwd()) else f"cd {shlex.quote(label)} && "
+                    fix = f"{cd}make setup"
                     if row is None:
                         self.add(check, FIX, f"not installed in {label} (project-only)", fix)
                     elif row.get("errors"):
@@ -319,7 +327,7 @@ class Doctor:
                             check,
                             FIX,
                             f"installed in {label} but turned off",
-                            f"cd {where} && claude plugin enable {shlex.quote(pid)} --scope local",
+                            f"{cd}claude plugin enable {shlex.quote(pid)} --scope local",
                         )
                     else:
                         self.add(check, OK, f"installed in {label}, version {row.get('version') or 'unknown'}")
@@ -330,6 +338,64 @@ class Doctor:
                 "not checked in the repos: " + "; ".join(unchecked),
                 "run `make setup` in each repo to install or update them there",
             )
+
+    def project_tools(self) -> None:
+        """The programs each generated repo needs (its .buildstrata/tools.json, the same list `make setup` checks
+        first, #48), with their versions against the pack's floor (#56). Each tool once, naming the repos.
+
+        A repo is not trusted: from its tools.json only tool ids and floors (plain version numbers) are read. What runs,
+        and the install text, come from this plugin's own data/repo-tools.yaml."""
+        try:
+            import yaml
+
+            known = yaml.safe_load((PLUGIN / "data" / "repo-tools.yaml").read_text(encoding="utf-8"))["tools"]
+        except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            self.add("tools", UNKNOWN, f"could not read Buildstrata's list of tools ({type(e).__name__}); not checked")
+            return
+        wanted: dict[tuple, tuple[dict, list[str], list[str]]] = {}
+        for folder, _, label in self.targets:
+            try:
+                tools = json.loads((folder / ".buildstrata" / "tools.json").read_text())["tools"]
+            except (OSError, ValueError, KeyError, TypeError):
+                self.add(
+                    f"tools [{label}]",
+                    UNKNOWN,
+                    "no readable .buildstrata/tools.json (generated before Buildstrata wrote it)",
+                    "run bootstrap's generate again to write it",
+                )
+                continue
+            for t in tools if isinstance(tools, list) else []:
+                tool_id = t.get("id") if isinstance(t, dict) else None
+                spec = known.get(tool_id) if isinstance(tool_id, str) else None
+                floor = t.get("floor") if isinstance(t, dict) else None
+                if spec is None or not (isinstance(floor, list) and all(isinstance(f, str) and PLAIN_VERSION.fullmatch(f) for f in floor)):
+                    self.add(
+                        f"tools [{label}]",
+                        UNKNOWN,
+                        f"an entry Buildstrata does not know in its tools.json ({str(tool_id)[:40]!r}); not run",
+                    )
+                    continue
+                key = (tool_id, tuple(floor))
+                wanted.setdefault(key, (spec, [], [str(t.get("for") or "setup")[:40]]))[1].append(label)
+        for (_, floor), (spec, labels, needed_for) in wanted.items():
+            check = f"tool: {spec['name']}"
+            where = f"{', '.join(labels)} ({needed_for[0]})"
+            version = " or ".join(floor)
+            fix = spec["install"].replace("{version}", version) if version else spec["install"].replace(" {version}", "")
+            p = run([str(a) for a in spec["check"]], timeout=60)
+            if p is None:
+                self.add(check, FIX, f"not installed; {where} needs it", fix)
+                continue
+            have = version_of((p.stdout or "") + "\n" + (p.stderr or ""))
+            floor_is = spec.get("floor_is")
+            if not floor or floor_is:
+                self.add(check, OK, "installed" + (f"; it installs {floor_is} {version} or later" if floor_is and floor else ""))
+            elif have is None:
+                self.add(check, UNKNOWN, f"installed, but `{' '.join(spec['check'])}` printed no version; {where} needs {version}")
+            elif fits(have, [parse_min(f) for f in floor]):
+                self.add(check, OK, "version " + ".".join(map(str, have)))
+            else:
+                self.add(check, FIX, f"version {'.'.join(map(str, have))}; {where} needs {version} or later", fix)
 
     # ---- MCP servers ---------------------------------------------------------------------------------------
 
@@ -572,6 +638,8 @@ class Doctor:
         if install.os_key() == "windows":
             self.add("Windows", UNKNOWN, "doctor is not tested on Windows yet (ADR 0013); some lines may be wrong")
         self.prerequisites()
+        if self.targets:
+            self.project_tools()
         if self.project_items and self.targets:
             self.project_plugins()
         elif self.project_items:

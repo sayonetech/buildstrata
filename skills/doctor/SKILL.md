@@ -18,6 +18,7 @@ python3 -I <this skill's folder>/scripts/doctor.py --profile project-profile.yam
 ```
 
 - No `project-profile.yaml` in the folder: leave out `--profile`; the core set is checked.
+- With `--profile`, each generated repo found also gets a `tool:` line for each program it needs (from its `.buildstrata/tools.json`), with the version against the pack's floor and the install command as the fix.
 - With `--profile` (needs PyYAML), each generated repo found (one holding `.buildstrata/manifest.json`) gets a line for each project-only plugin that serves a part it holds, checked inside that repo (ADR 0014). One "Could not check" line, `project-only items`, names what was not checked there: their skills and MCP servers, items no repo serves, or all of them when no repo was found or the repos could not be read.
 - Without PyYAML, `--profile` gives a "Could not check" line for the project's extras, and the core set is still checked. To check the project's extras too, write the profile's `answers` as JSON to a file in the scratchpad and pass `--answers-file <that file>` (a file, so no answer text passes through the shell).
 - `--no-mcp` skips `claude mcp list`, which starts each MCP server for a moment to see whether it connects. Use it only when the person asks to skip the MCP check; a request for a short answer is not that.

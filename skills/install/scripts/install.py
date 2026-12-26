@@ -668,18 +668,22 @@ class Installer:
         else:
             self.manual(f"{item['name']}: {repo} is not a git repository yet; {keep}")
             return
+        if exclude.parent.is_symlink():
+            self.manual(f"{item['name']}: {exclude.parent} is a symlink, left unchanged; {keep}")
+            return
         try:
-            exclude.parent.mkdir(parents=True, exist_ok=True)
-            if exclude.parent.is_symlink():
-                self.manual(f"{item['name']}: {exclude.parent} is a symlink, left unchanged; {keep}")
+            # Opened with O_NOFOLLOW: a link swapped in after the checks above makes the open fail, not read or write
+            # through it. Read first, and open for writing only when a pattern is new, so no empty file is made (#60).
+            text = ""
+            if exclude.exists() or exclude.is_symlink():
+                with os.fdopen(os.open(exclude, os.O_RDONLY | NOFOLLOW), encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+            new = [p for p in patterns if p not in text.splitlines()]
+            if not new:
                 return
-            # Opened with O_NOFOLLOW: a link swapped in after the checks above makes the open fail, not write through it.
-            fd = os.open(exclude, os.O_RDWR | os.O_APPEND | os.O_CREAT | NOFOLLOW, 0o644)
-            with os.fdopen(fd, "r+", encoding="utf-8") as f:
-                have = f.read().splitlines()
-                new = [p for p in patterns if p not in have]
-                if new:
-                    f.write(("\n" if have and have[-1] != "" else "") + "\n".join(new) + "\n")
+            exclude.parent.mkdir(parents=True, exist_ok=True)
+            with os.fdopen(os.open(exclude, os.O_WRONLY | os.O_APPEND | os.O_CREAT | NOFOLLOW, 0o644), "w", encoding="utf-8") as f:
+                f.write(("\n" if text and not text.endswith("\n") else "") + "\n".join(new) + "\n")
         except OSError as e:
             self.manual(f"{item['name']}: could not write {exclude} ({e}); {keep}")
 

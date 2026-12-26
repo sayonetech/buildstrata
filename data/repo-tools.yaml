@@ -6,6 +6,7 @@
 #   name:    shown to people
 #   check:   argv that prints the version; only its presence is checked by make setup, doctor compares the version
 #   install: where to get it; {version} is the version the repo needs, when it has one
+#   floor_is: set when the pack's floor is another program's version (uv installs Python), so it is not compared
 # toolchains.<toolchain name>: the tools a pack with that toolchain needs for `make setup`. The first one gets the
 #   pack's toolchain.floor; pnpm gets the pack's exact toolchain.pnpm.
 # packs.<pack id>: more tools a pack needs, with what for (they do not stop make setup).
@@ -28,6 +29,8 @@ tools:
   uv:
     name: uv
     check: [uv, --version]
+    # the pack's floor is the Python version uv installs, not uv's own: doctor checks only that uv is there
+    floor_is: Python
     install: "https://docs.astral.sh/uv/getting-started/installation/ (uv then installs Python {version} or later)"
   ruby:
     name: Ruby

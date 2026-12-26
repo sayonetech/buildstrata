@@ -35,6 +35,7 @@ def _entry(data: dict, tool_id: str, needed_for: str, floor: list[str] | None = 
         "name": tool["name"],
         "check": list(tool["check"]),
         "floor": list(floor or []),
+        "floor_is": tool.get("floor_is", ""),
         "for": needed_for,
         "part": part,
         "install": tool["install"].replace("{version}", version) if version else tool["install"].replace(" {version}", ""),

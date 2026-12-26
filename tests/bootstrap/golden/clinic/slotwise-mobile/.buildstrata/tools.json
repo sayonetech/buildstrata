@@ -8,6 +8,7 @@
         "version"
       ],
       "floor": [],
+      "floor_is": "",
       "for": "setup",
       "part": "",
       "install": "npm install -g lefthook (or https://lefthook.dev/installation/)"
@@ -20,6 +21,7 @@
         "--version"
       ],
       "floor": [],
+      "floor_is": "",
       "for": "containers",
       "part": "",
       "install": "https://docs.docker.com/get-started/get-docker/"

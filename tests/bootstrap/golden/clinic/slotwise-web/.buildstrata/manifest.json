@@ -1,6 +1,6 @@
 {
   "files": {
-    ".buildstrata/tools.json": "6da37051de19b750b39d58448d1070e28fb24af1ed1397e30655c74108904cba",
+    ".buildstrata/tools.json": "b0c62e6330c525e7e184569f89f7b49fd85c2fcb6edfcddfb54e55dcfd4cce68",
     ".claude/agents/acceptance-criteria-tracer.md": "4196cef848d29e8e9781966c478d4ad3ba4282871005af3eef09eaf839d831b3",
     ".claude/agents/api-contract-checker.md": "abc96fc596c418e6f15cb393155a6c272cae8b64a299d8bf4b1164c409f001fe",
     ".claude/agents/architect.md": "01b001a32b331af4a46b1a77f78ee25460cb4bd1a762fe4b926ecaca5ef8856e",

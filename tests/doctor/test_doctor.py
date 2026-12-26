@@ -189,6 +189,71 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(checks["project-only items"]["status"], "Could not check")
         self.assertIn("Nuxt MCP (no generated repo holds web)", checks["project-only items"]["detail"])
 
+    def test_the_tools_each_repo_needs_are_checked_with_their_versions(self):
+        # #56: doctor reads each repo's .buildstrata/tools.json, the list make setup checks first (#48). What runs
+        # comes from Buildstrata's own data/repo-tools.yaml: a repo's file names tools, it does not supply commands.
+        def fake(name, prints):
+            f = self.bin / name
+            f.write_text(f"#!/bin/sh\necho '{prints}'\n")
+            f.chmod(0o755)
+
+        fake("go", "go version go1.20.1 darwin/arm64")
+        fake("node", "v24.16.0")
+        fake("uv", "uv 0.9.0")
+        planted = self.tmp / "planted"
+        tool = lambda i, floor, **kw: {"id": i, "floor": floor, "for": "setup", **kw}  # noqa: E731
+        tools = [
+            tool("go", ["1.27.5"]),
+            tool("node", ["22.22.3", "24.15.0"]),
+            tool("uv", ["3.12"]),
+            tool("lefthook", []),
+            tool("evil", [], check=["sh", "-c", f"touch {planted}"]),
+            tool("go", ["1; touch x"], check=["sh", "-c", f"touch {planted}"]),
+        ]
+        ws = self.tmp / "ws"
+        (ws / "api" / ".buildstrata").mkdir(parents=True)
+        (ws / "api" / ".buildstrata" / "manifest.json").write_text(json.dumps({"repo": {"kind": "backend", "path": "api"}}))
+        (ws / "api" / ".buildstrata" / "tools.json").write_text(json.dumps({"tools": tools}))
+        profile = ws / "project-profile.yaml"
+        profile.write_text("answers:\n  D1: {value: Go, source: user}\nrepos:\n  - {name: api, kind: backend, path: api}\n")
+        # only the fakes, git and system folders: this machine's own Lefthook must not count
+        dirs = [str(self.bin), str(Path(sys.executable).parent), str(Path(shutil.which("git")).parent), "/usr/bin", "/bin"]
+        self.env["PATH"] = os.pathsep.join(dirs)
+        _, checks = self.doctor("--profile", str(profile), "--no-mcp")
+        self.assertEqual(checks["tool: Go"]["status"], "Needs fixing")
+        self.assertIn("needs 1.27.5 or later", checks["tool: Go"]["detail"])
+        self.assertIn("https://go.dev/doc/install (Go 1.27.5 or later)", checks["tool: Go"]["fix"])
+        self.assertEqual(checks["tool: Node.js"]["status"], "OK")
+        self.assertEqual(checks["tool: uv"]["status"], "OK", "its floor is Python's, not its own")
+        self.assertEqual(checks["tool: Lefthook"]["status"], "Needs fixing")
+        self.assertIn("not installed", checks["tool: Lefthook"]["detail"])
+        self.assertEqual(checks["tools [api]"]["status"], "Could not check")
+        self.assertFalse(planted.exists(), "a command from the repo's tools.json ran")
+        # without a profile, nothing changes
+        _, checks = self.doctor("--no-mcp")
+        self.assertFalse(any(k.startswith("tool: ") for k in checks))
+
+    def test_no_cd_in_the_fix_when_run_inside_the_repo(self):
+        # #60: `make setup` in a repo runs doctor with the repo's own profile copy, from the repo folder.
+        gopls = {
+            "id": 93,
+            "name": "gopls-lsp",
+            "when": "D1 = Go",
+            "kind": "plugin",
+            "marketplace": MP,
+            "plugins": ["gopls-lsp"],
+            "project": {"backend": "D1 = Go"},
+        }
+        repo = self.tmp / "api"
+        (repo / ".buildstrata").mkdir(parents=True)
+        (repo / ".buildstrata" / "manifest.json").write_text(json.dumps({"repo": {"kind": "backend", "path": "api"}}))
+        (repo / "project-profile.yaml").write_text("answers:\n  D1: {value: Go, source: user}\n")
+        self.write({**PLAN, "items": PLAN["items"] + [gopls]}, GOOD)
+        cmd = [sys.executable, "-I", str(SCRIPT), "--plan", str(self.plan), "--json", "--no-mcp", "--profile", "project-profile.yaml"]
+        p = subprocess.run(cmd, capture_output=True, text=True, env=self.env, timeout=120, cwd=repo)
+        checks = {c["check"]: c for c in json.loads(p.stdout.strip().splitlines()[-1])["checks"]}
+        self.assertEqual(checks["gopls-lsp@claude-plugins-official [api]"]["fix"], "make setup")
+
     def test_a_repo_path_is_quoted_in_the_fix(self):
         # The fix is pasted into a shell, and a repo path from the profile may hold spaces or `;`.
         gopls = {
