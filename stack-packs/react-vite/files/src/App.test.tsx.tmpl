@@ -1,6 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { expect, test } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, test } from 'vitest'
 import App from './App'
+
+// Vitest has no globals here, so Testing Library cannot clean up by itself: each test starts on an empty page.
+afterEach(cleanup)
 
 test('renders the page heading', () => {
   render(<App />)
