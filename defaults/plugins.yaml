@@ -10,6 +10,8 @@
 # signed in, `fix` is printed when it does not, `if_supported` is a flag added when the tool's help lists it,
 # `verifies: false` marks a check that cannot prove the sign-in still works, and `unverifiable` (instead of `check`)
 # says why a tool's sign-in cannot be checked read-only.
+# install.after_install: steps only the person can do, listed at the end. A step may be {when, step}: listed only when
+# `when` holds; `setup_runs: true` marks a step a generated repo's `make setup` does itself, left off its list (#49).
 
 # The lowest versions buildstrata:doctor accepts (ADR 0013, docs/research/2026-12-26-doctor-checks.md).
 # `when_needed`: checked only when a selected item needs the tool.
@@ -1262,8 +1264,11 @@ items:
       after_install:
       - 'Renovate: a repo/org admin installs https://github.com/apps/renovate, then merges the ''Configure Renovate'' onboarding PR (renovate.json
         in repo root)'
-      - 'mise: open a new terminal after shell activation'
-      - 'lefthook: `lefthook install` in each repo after clone'
+      - when: I11 = mise
+        step: 'mise: open a new terminal after shell activation'
+      - when: I9 = Lefthook
+        setup_runs: true
+        step: 'lefthook: `lefthook install` in each repo after clone'
   - id: 70
     category: "Core (every project)"
     name: "claude-mem (thedotmack/claude-mem)"

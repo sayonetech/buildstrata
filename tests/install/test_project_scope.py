@@ -173,6 +173,29 @@ class ProjectScopeTest(ScopeBase):
         p, r = self.run_installer(plan, "--profile", str(self.profile({"D1": "Go", "C2": "SvelteKit"}, where=repo)))
         self.assertEqual(r["installed"], ["gopls-lsp@claude-plugins-official [shop-api]"])
 
+    def test_make_setup_lists_only_this_repos_steps(self):
+        # #49: other repos' items, and steps make setup has just done, are not on this repo's manual list.
+        repo = self.ws / "shop-api"
+        self.manifest(repo, "backend")
+        hooks = {
+            "id": 69,
+            "name": "Lefthook",
+            "when": "always",
+            "kind": "manual",
+            "after_install": [{"when": "I9 = Lefthook", "setup_runs": True, "step": "lefthook: `lefthook install` in each repo"}],
+        }
+        plan = self.plan(plugin_item(93, "gopls-lsp", {"backend": "D1 = Go"}), plugin_item(89, "svelte", {"web": "C2 = SvelteKit"}), hooks)
+        answers = {"D1": "Go", "C2": "SvelteKit", "I9": "Lefthook (format, lint, secret scan)"}
+        p, r = self.run_installer(plan, "--profile", str(self.profile(answers, where=repo)))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertFalse(any("svelte" in m or "lefthook" in m for m in r["manual"]), r["manual"])
+        # From the workspace, both stay: the web repo does not exist yet, and nothing has run lefthook.
+        for name in ("shop-web", "shop-mobile"):
+            shutil.rmtree(self.ws / name)
+        p, r = self.run_installer(plan, "--profile", str(self.profile(answers)))
+        self.assertTrue(any("svelte" in m for m in r["manual"]), r["manual"])
+        self.assertTrue(any("lefthook install" in m for m in r["manual"]), r["manual"])
+
     def test_apps_repo_takes_each_part_the_gates_open(self):
         repos = [{"name": "shop", "kind": "apps", "stack": "apps", "path": "shop"}]
         (self.ws / "shop" / ".git").mkdir(parents=True)
@@ -353,6 +376,30 @@ class ExcludeRaceTest(unittest.TestCase):
             inst.exclude_from_git(repo, ["/.claude/settings.local.json"], {"name": "x"})
         self.assertEqual(outside.read_text(), "keep\n")
         self.assertTrue(any("could not write" in m for m in inst.report["manual"]), inst.report["manual"])
+
+
+class ExcludeFileTest(unittest.TestCase):
+    """#60: no empty exclude file when nothing is new, and a non-UTF-8 one does not stop the installer."""
+
+    def setUp(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        self.repo = tmp / "repo"
+        (self.repo / ".git").mkdir(parents=True)
+        self.exclude = self.repo / ".git" / "info" / "exclude"
+        with mock.patch.object(install, "known_marketplaces", return_value={}):
+            self.inst = install.Installer({"version": 1, "items": []}, set(), dry_run=False, answers={}, plugins=set())
+
+    def test_nothing_new_writes_nothing(self):
+        self.inst.exclude_from_git(self.repo, [], {"name": "x"})
+        self.assertFalse(self.exclude.exists())
+
+    def test_non_utf8_file_is_kept_and_appended_to(self):
+        self.exclude.parent.mkdir()
+        self.exclude.write_bytes(b"caf\xe9\n")
+        self.inst.exclude_from_git(self.repo, ["/.claude/settings.local.json"], {"name": "x"})
+        self.assertEqual(self.exclude.read_bytes(), b"caf\xe9\n/.claude/settings.local.json\n")
+        self.assertEqual(self.inst.report["manual"], [])
 
 
 class LeftoverTest(ScopeBase):

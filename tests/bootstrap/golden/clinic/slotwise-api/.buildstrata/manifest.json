@@ -1,5 +1,6 @@
 {
   "files": {
+    ".buildstrata/tools.json": "889ccf444cb2f4138fc4e530951926f10aea025a3056713ca05b94aed53806e0",
     ".claude/agents/acceptance-criteria-tracer.md": "4196cef848d29e8e9781966c478d4ad3ba4282871005af3eef09eaf839d831b3",
     ".claude/agents/api-contract-checker.md": "abc96fc596c418e6f15cb393155a6c272cae8b64a299d8bf4b1164c409f001fe",
     ".claude/agents/architect.md": "01b001a32b331af4a46b1a77f78ee25460cb4bd1a762fe4b926ecaca5ef8856e",
@@ -32,7 +33,7 @@
     ".github/ISSUE_TEMPLATE/feature.yml": "97595fdabe638e9287df50c8b50881935be0a81b8efac16294956618fd99a5e3",
     ".github/ISSUE_TEMPLATE/task.yml": "276ce9c1ee20282c23a355afdf59e49894ab86a5d2b469ebeaae5b81f52cae7f",
     ".github/pull_request_template.md": "59f2d1973ef3e29aa9c2d4dbf1279fdeee4eb991ebe7c80af7c04e978a98bad3",
-    ".github/workflows/ci.yml": "0264460cdea76d967798d67f4ebcf5e2ea0aed1d11df8a1b7b28c63c0415fc36",
+    ".github/workflows/ci.yml": "63099011a633b95857216bbe34e40327c47c648214291c028fc94798effbb671",
     ".gitignore": "6a148d03b41a1cb12b2e5961bfe0aa4196f79dbeab345989787e49a2b1cab65c",
     "AGENTS.md": "123a4fb3770b621ac9b61693e63fbc8a670c20456af9b10d210fb85c7651a251",
     "CHANGELOG.md": "872dbea0302c75473fcf19df34bae55923609aeaba009092c5ba08454d3998b5",
@@ -41,8 +42,8 @@
     "CONTRIBUTING.md": "bfa8474f75eff1c4a0a910c99d209b4c4ca383992f342861d013cc311c9ab399",
     "Dockerfile": "d510fec34f6d2e879a644a774815c1dbbe5cb13cc0365f63950192cffcb0c37c",
     "GLOSSARY.md": "9beb94f69a7fd1cd905d784013076caa18dbc8412aee0125274ebde8cc9e1c8e",
-    "Makefile": "db0a98868ef9e9a52281bf0393eb26f6279dce10bd3abd3c985ccdfeb33d9a2c",
-    "README.md": "4458ff39410962c4e6ad2e4c2b96725e563d1c3773d1a5919383188f1b0e2f3f",
+    "Makefile": "8cb6e29975642165cd3a0726e7808f0b0d7d0763f43b80e64ee7e96202f9e389",
+    "README.md": "80941db22c6be75730c262f13edfa02596bb07981728bf8421bee7430cbe4f80",
     "ROADMAP.md": "6f6232464cfee2fd84521d88d9e69ed7ab1f3236eb7d012c65e917cf97ceb1f6",
     "STATE.md": "92947d7716899cad8b48dae03941740c9bca30cdbe77c7f9d2cbdb513ab31e61",
     "conftest.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -70,6 +71,7 @@
     "main.py": "5d7e0ff3a61ecfac70f205a3243227f7f7a618b420b3117ca77f0cb93561d51f",
     "project-profile.yaml": "c757947f6f51ea1e8f016ded885032f7adee46b3fc1c950ad71f59bb44246176",
     "renovate.json": "012d1e6c5cb03669545d99b8cf0c9ca1e80259a6e2182bca339735e003d7d3ca",
+    "scripts/check-tools.sh": "7796b0b4b136b951b8086ff337d0c0e548c9c9696448d7dbab0a714818aff920",
     "tests/test_health.py": "6e7ed67d753ce731ef964c0b1728283847d99a9a044f91dba8ed849c4d8fb7c5"
   },
   "repo": {

@@ -1,0 +1,61 @@
+{
+  "tools": [
+    {
+      "id": "node",
+      "name": "Node.js",
+      "check": [
+        "node",
+        "--version"
+      ],
+      "floor": [
+        "22.22.3",
+        "24.15.0"
+      ],
+      "floor_is": "",
+      "for": "setup",
+      "part": "",
+      "install": "https://nodejs.org/en/download (Node.js 22.22.3 or 24.15.0 or later)"
+    },
+    {
+      "id": "pnpm",
+      "name": "pnpm",
+      "check": [
+        "pnpm",
+        "--version"
+      ],
+      "floor": [
+        "12.30.1"
+      ],
+      "floor_is": "",
+      "for": "setup",
+      "part": "",
+      "install": "npm install -g pnpm@12.30.1"
+    },
+    {
+      "id": "lefthook",
+      "name": "Lefthook",
+      "check": [
+        "lefthook",
+        "version"
+      ],
+      "floor": [],
+      "floor_is": "",
+      "for": "setup",
+      "part": "",
+      "install": "npm install -g lefthook (or https://lefthook.dev/install)"
+    },
+    {
+      "id": "docker",
+      "name": "Docker",
+      "check": [
+        "docker",
+        "--version"
+      ],
+      "floor": [],
+      "floor_is": "",
+      "for": "containers",
+      "part": "",
+      "install": "https://docs.docker.com/get-started/get-docker/"
+    }
+  ]
+}

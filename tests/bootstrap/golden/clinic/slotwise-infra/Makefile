@@ -3,6 +3,7 @@
 .PHONY: setup
 
 setup:
+	@sh scripts/check-tools.sh
 	@echo "Setting up slotwise"
 	@# TODO: stack setup. Add the install command for this repo's dependencies and tools here.
 	lefthook install

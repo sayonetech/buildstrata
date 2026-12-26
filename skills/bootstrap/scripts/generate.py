@@ -70,6 +70,7 @@ from pathlib import Path, PurePosixPath
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import repo_tools  # noqa: E402
 import yaml  # noqa: E402
 from conditions import evaluate  # noqa: E402
 from packs import PackError, load_packs, pack_for, pack_values  # noqa: E402
@@ -81,6 +82,7 @@ KINDS = ("backend", "web", "mobile", "infra")
 STACK_QUESTION = {"backend": "D2", "web": "C2"}  # the parts a stack pack can serve, and who names an apps repo's stack
 PROFILE_HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
 MANIFEST = ".buildstrata/manifest.json"
+TOOLS_JSON, CHECK_TOOLS = ".buildstrata/tools.json", "scripts/check-tools.sh"  # see repo_tools.py
 WRITTEN, HELD = "written", "held"  # what the manifest records about a template pack's starter in one part
 # one of these means the app was made already, by hand or otherwise
 APP_FILES = (
@@ -440,6 +442,12 @@ def plan_repo(
         if rel in files:
             raise GenerateError(f"{repo['name']}: a template and the agent catalog both produce {rel}")
     files.update(agent_files)
+    # One list of the programs this repo needs, for `make setup` and for doctor (#48, #56).
+    tools = repo_tools.tools_for(served, confirmed_answers(profile))
+    for rel, content, mode in ((TOOLS_JSON, repo_tools.tools_json(tools), 0o644), (CHECK_TOOLS, repo_tools.check_script(tools), 0o755)):
+        if rel in files:
+            raise GenerateError(f"{repo['name']}: a template produces {rel}, which generate.py writes")
+        files[rel] = (content, mode)
     files["project-profile.yaml"] = (PROFILE_HEADER + profile_text, 0o644)
     return files, skipped + held + agent_skipped
 

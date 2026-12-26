@@ -20,7 +20,10 @@ case "$1 $2" in
     p="$3"
     if [ -n "${FAKE_CLAUDE_FAIL:-}" ] && [[ "$p" == *"$FAKE_CLAUDE_FAIL"* ]]; then echo '{"ok":false,"error":"network down"}'; exit 1; fi
     if [ "$scope" = user ]; then echo "$p" >> "$state/plugins"; else echo "$p $scope $PWD" >> "$state/project-plugins"; fi
-    echo '{"ok":true}' ;;
+    # FAKE_CLAUDE_WARN="<plugin id part>|<message>": installed, with a warning in the message (#51)
+    if [ -n "${FAKE_CLAUDE_WARN:-}" ] && [[ "$p" == *"${FAKE_CLAUDE_WARN%%|*}"* ]]; then
+      python3 -c 'import json,sys; print(json.dumps({"success": True, "message": sys.argv[1]}))' "${FAKE_CLAUDE_WARN#*|}"
+    else echo '{"ok":true}'; fi ;;
   "plugin update")
     if [ -n "${FAKE_CLAUDE_FAIL:-}" ] && [[ "$3" == *"$FAKE_CLAUDE_FAIL"* ]]; then echo '{"ok":false,"error":"network down"}'; exit 1; fi
     echo '{"ok":true}' ;;

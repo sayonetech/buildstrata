@@ -1177,8 +1177,15 @@
       "license": "lefthook MIT; renovate AGPL-3.0; mise MIT",
       "after_install": [
         "Renovate: a repo/org admin installs https://github.com/apps/renovate, then merges the 'Configure Renovate' onboarding PR (renovate.json in repo root)",
-        "mise: open a new terminal after shell activation",
-        "lefthook: `lefthook install` in each repo after clone"
+        {
+          "when": "I11 = mise",
+          "step": "mise: open a new terminal after shell activation"
+        },
+        {
+          "when": "I9 = Lefthook",
+          "setup_runs": true,
+          "step": "lefthook: `lefthook install` in each repo after clone"
+        }
       ]
     },
     {

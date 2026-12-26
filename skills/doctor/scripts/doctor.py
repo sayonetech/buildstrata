@@ -25,6 +25,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # importing the installer must not write __pycache__ into the plugin folder
@@ -34,6 +35,10 @@ sys.path.append(str(PLUGIN / "skills" / "install" / "scripts"))
 import install  # noqa: E402  (the installer's plan selection and detection)
 
 OK, FIX, UNKNOWN = "OK", "Needs fixing", "Could not check"
+NEEDED_FOR = ("setup", "make lint", "containers")  # the `for` values data/repo-tools.yaml uses
+PLAIN_VERSION = re.compile(r"[0-9]+(\.[0-9]+){0,3}")  # a floor read from a repo is used only when it is this
+# A plugin's extra connector that waits for a sign-in on first use: not a problem, but worth a line (#50).
+OPTIONAL = "Optional"
 TIMEOUT = 90  # a sign-in check may call its service; never cut one short (gh warns against it)
 STATUS_MARK = re.compile(r" - (?=[✔✓!✘✗⏸⊘])")  # `name: target - <status>`; the status starts with its symbol
 
@@ -64,6 +69,11 @@ def version_of(text: str) -> tuple[int, ...] | None:
 
 def parse_min(text: str) -> tuple[int, ...]:
     return tuple(int(x) for x in str(text).split("."))
+
+
+def fits(have: tuple[int, ...], floors: list[tuple[int, ...]]) -> bool:
+    """The packs' rule (stackpack.py): at least a floor of the same major version, or a newer major than all."""
+    return any(have[0] == f[0] and not older(have, f) for f in floors) or have[0] > max(f[0] for f in floors)
 
 
 def older(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
@@ -306,8 +316,10 @@ class Doctor:
                         ),
                         None,
                     )
-                    where = shlex.quote(label)  # the label is a path from the profile; the fix is pasted into a shell
-                    fix = f"cd {where} && make setup"
+                    # the label is a path from the profile, and the fix is pasted into a shell; no `cd` when run
+                    # inside the repo itself (#60)
+                    cd = "" if install.same_dir(folder, Path.cwd()) else f"cd {shlex.quote(label)} && "
+                    fix = f"{cd}make setup"
                     if row is None:
                         self.add(check, FIX, f"not installed in {label} (project-only)", fix)
                     elif row.get("errors"):
@@ -317,7 +329,7 @@ class Doctor:
                             check,
                             FIX,
                             f"installed in {label} but turned off",
-                            f"cd {where} && claude plugin enable {shlex.quote(pid)} --scope local",
+                            f"{cd}claude plugin enable {shlex.quote(pid)} --scope local",
                         )
                     else:
                         self.add(check, OK, f"installed in {label}, version {row.get('version') or 'unknown'}")
@@ -328,6 +340,72 @@ class Doctor:
                 "not checked in the repos: " + "; ".join(unchecked),
                 "run `make setup` in each repo to install or update them there",
             )
+
+    def project_tools(self) -> None:
+        """The programs each generated repo needs (its .buildstrata/tools.json, the same list `make setup` checks
+        first, #48), with their versions against the pack's floor (#56). Each tool once, naming the repos.
+
+        A repo is not trusted: from its tools.json only tool ids and floors (plain version numbers) are read. What runs,
+        and the install text, come from this plugin's own data/repo-tools.yaml."""
+        try:
+            import yaml
+
+            known = yaml.safe_load((PLUGIN / "data" / "repo-tools.yaml").read_text(encoding="utf-8"))["tools"]
+        except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            self.add("tools", UNKNOWN, f"could not read Buildstrata's list of tools ({type(e).__name__}); not checked")
+            return
+        wanted: dict[tuple, tuple[dict, list[str], list[str]]] = {}
+        for folder, _, label in self.targets:
+            try:
+                tools = json.loads((folder / ".buildstrata" / "tools.json").read_text())["tools"]
+            except (OSError, ValueError, KeyError, TypeError):
+                self.add(
+                    f"tools [{label}]",
+                    UNKNOWN,
+                    "no readable .buildstrata/tools.json (generated before Buildstrata wrote it)",
+                    "run bootstrap's generate again to write it",
+                )
+                continue
+            for t in tools if isinstance(tools, list) else []:
+                tool_id = t.get("id") if isinstance(t, dict) else None
+                spec = known.get(tool_id) if isinstance(tool_id, str) else None
+                floor = t.get("floor") if isinstance(t, dict) else None
+                if spec is None or not (isinstance(floor, list) and all(isinstance(f, str) and PLAIN_VERSION.fullmatch(f) for f in floor)):
+                    self.add(
+                        f"tools [{label}] entry {len(self.lines)}",  # one line each, never the repo's own text
+                        UNKNOWN,
+                        "an entry Buildstrata does not know in its tools.json; not run",
+                    )
+                    continue
+                key = (tool_id, tuple(floor))
+                needed_for = t.get("for") if t.get("for") in NEEDED_FOR else "setup"  # never the repo's free text
+                wanted.setdefault(key, (spec, [], [needed_for]))[1].append(label)
+        # From an empty folder: in a repo, a go.mod `toolchain` line or a package.json `packageManager` could make
+        # the version check download and run another toolchain.
+        with tempfile.TemporaryDirectory() as neutral:
+            for (_, floor), (spec, labels, needed_for) in wanted.items():
+                self.tool_line(spec, floor, labels, needed_for[0], Path(neutral))
+
+    def tool_line(self, spec: dict, floor: tuple, labels: list[str], needed_for: str, cwd: Path) -> None:
+        """One `tool:` line: installed, and at the version the repos need."""
+        check = f"tool: {spec['name']}"
+        where = f"{', '.join(labels)} ({needed_for})"
+        version = " or ".join(floor)
+        fix = spec["install"].replace("{version}", version) if version else spec["install"].replace(" {version}", "")
+        p = run([str(a) for a in spec["check"]], timeout=60, cwd=cwd)
+        if p is None:
+            self.add(check, FIX, f"not installed; {where} needs it", fix)
+            return
+        have = version_of((p.stdout or "") + "\n" + (p.stderr or ""))
+        floor_is = spec.get("floor_is")
+        if not floor or floor_is:
+            self.add(check, OK, "installed" + (f"; it installs {floor_is} {version} or later" if floor_is and floor else ""))
+        elif have is None:
+            self.add(check, UNKNOWN, f"installed, but `{' '.join(spec['check'])}` printed no version; {where} needs {version}")
+        elif fits(have, [parse_min(f) for f in floor]):
+            self.add(check, OK, "version " + ".".join(map(str, have)))
+        else:
+            self.add(check, FIX, f"version {'.'.join(map(str, have))}; {where} needs {version} or later", fix)
 
     # ---- MCP servers ---------------------------------------------------------------------------------------
 
@@ -355,8 +433,24 @@ class Doctor:
         s = status.lower()
         if status.startswith(("✔", "✓")) and "connected" in s:
             self.add(key, OK, "connected")
+        elif "needs authentication" in s and where == "plugin":
+            self.add(
+                key,
+                OPTIONAL,
+                "a connector its plugin brings; sign in when you first use it",
+                f"run /mcp in Claude Code, select {name} and sign in",
+            )
         elif "needs authentication" in s:
             self.add(key, FIX, "needs you to sign in", f"run /mcp in Claude Code, select {name} and sign in")
+        elif "dynamic client registration" in s and where == "plugin":
+            # /buildstrata:install cannot change this, so pointing there sent people round in a loop (#50)
+            self.add(
+                key,
+                OPTIONAL,
+                "a connector its plugin brings; its sign-in server does not work with Claude Code's /mcp sign-in"
+                " (no dynamic client registration), so it needs its own setup",
+                "see the plugin's documentation for this connector, or leave it unused",
+            )
         elif status.startswith(("✘", "✗")):
             self.add(
                 key,
@@ -408,6 +502,9 @@ class Doctor:
         for name in wanted:
             self.judge_mcp(name, status.get(name), "plan")
         for name in from_plugins:
+            server = name.rsplit(":", 1)[-1]
+            if name not in status and any(k != name and k in status and k.rsplit(":", 1)[-1] == server for k in from_plugins):
+                continue  # Claude Code lists a server two plugins bring once, under the other plugin (#50)
             self.judge_mcp(name, status.get(name), "plugin")
 
     # ---- CLIs, skills, settings, sign-ins ------------------------------------------------------------------
@@ -551,6 +648,8 @@ class Doctor:
         if install.os_key() == "windows":
             self.add("Windows", UNKNOWN, "doctor is not tested on Windows yet (ADR 0013); some lines may be wrong")
         self.prerequisites()
+        if self.targets:
+            self.project_tools()
         if self.project_items and self.targets:
             self.project_plugins()
         elif self.project_items:
@@ -600,6 +699,11 @@ def print_human(lines: list[dict]) -> None:
                 print(f"  - {x['check']}: {x.get('detail', '')}")
                 if x.get("fix"):
                     print(f"    fix: {x['fix']}")
+    optional = [x for x in lines if x["status"] == OPTIONAL]
+    if optional:
+        print(f"\n{OPTIONAL}, not problems ({len(optional)}):")
+        for x in optional:
+            print(f"  - {x['check']}: {x.get('detail', '')}" + (f" ({x['fix']})" if x.get("fix") else ""))
     oks = [x for x in lines if x["status"] == OK]
     print(f"\n{OK} ({len(oks)}): " + ", ".join(x["check"] for x in oks))
 
