@@ -15,7 +15,9 @@ Two kinds of test, kept apart because one is free and the other costs model usag
 
 The pre-commit hook runs the fast tests, and git gives a hook `GIT_DIR`, `GIT_INDEX_FILE` and more, all pointing at this repo. A test that then runs `git init`, `git config`, `git add` or `lefthook install` in its own temp folder acts on this repo instead. That once set `core.bare`, added a test identity, staged deletions and replaced `.git/hooks/pre-commit` with lefthook's (#42).
 
-So `tests/run.sh` clears every `GIT_*` variable except `GIT_EXEC_PATH`, and every test file that runs git, directly or through a script, clears them itself at the top, before it imports anything from `skills/`. Some scripts copy the environment when they are imported. Copy that block into any new test file that runs git. `tests/hooks/test-git-env.sh` checks it.
+So `tests/run.sh` clears every `GIT_*` variable except `GIT_EXEC_PATH`, and every test file that runs git, directly or through a script, clears them itself at the top, before it imports anything from `skills/`. Some scripts copy the environment when they are imported. Copy that block into any new test file that runs git. `tests/hooks/test-git-env.sh` checks that every test file that runs git has it.
+
+Clearing them also clears `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM`, so tests read your own git config, as they do outside a hook. A test that needs an identity or a setting passes it itself (`git -c user.name=…`, or `GIT_*` variables it sets for one command).
 
 If a commit's hook ever misbehaves, check that this repo is still sound:
 
