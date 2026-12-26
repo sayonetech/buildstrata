@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "skills/install/scripts/install.py"
@@ -37,7 +38,7 @@ def plugin_item(i, name, project, **extra):
     }
 
 
-class ProjectScopeTest(unittest.TestCase):
+class ScopeBase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.bin = self.tmp / "bin"
@@ -53,6 +54,8 @@ class ProjectScopeTest(unittest.TestCase):
         self.ws = self.tmp / "ws"
         for name in ("shop-api", "shop-web", "shop-mobile"):
             (self.ws / name / ".git" / "info").mkdir(parents=True)
+            (self.ws / name / ".buildstrata").mkdir()
+            (self.ws / name / ".buildstrata" / "manifest.json").write_text("{}")
         self.repos = [
             {"name": "shop-api", "kind": "backend", "stack": "Gin / Echo / chi", "path": "shop-api"},
             {"name": "shop-web", "kind": "web", "stack": "SvelteKit", "path": "shop-web"},
@@ -92,6 +95,8 @@ class ProjectScopeTest(unittest.TestCase):
                 out.append((folder, f"{verb} {rest}"))
         return out
 
+
+class ProjectScopeTest(ScopeBase):
     def test_installs_into_the_matching_repo_with_local_scope(self):
         plan = self.plan(plugin_item(93, "gopls-lsp", {"backend": "D1 = Go"}))
         p, r = self.run_installer(plan, "--profile", str(self.profile({"D1": "Go"})))
@@ -147,9 +152,7 @@ class ProjectScopeTest(unittest.TestCase):
         self.assertTrue(any("gopls-lsp" in m and "make setup" in m for m in r["manual"]), r["manual"])
 
     def test_make_setup_inside_one_repo_installs_there_only(self):
-        repo = self.ws / "shop-api"
-        (repo / ".buildstrata").mkdir()
-        (repo / ".buildstrata" / "manifest.json").write_text("{}")
+        repo = self.ws / "shop-api"  # setUp gave it .buildstrata/manifest.json
         plan = self.plan(
             plugin_item(93, "gopls-lsp", {"backend": "D1 = Go"}),
             plugin_item(89, "svelte", {"web": "C2 = SvelteKit"}),
@@ -160,6 +163,8 @@ class ProjectScopeTest(unittest.TestCase):
     def test_apps_repo_takes_each_part_the_gates_open(self):
         repos = [{"name": "shop", "kind": "apps", "stack": "apps", "path": "shop"}]
         (self.ws / "shop" / ".git").mkdir(parents=True)
+        (self.ws / "shop" / ".buildstrata").mkdir()
+        (self.ws / "shop" / ".buildstrata" / "manifest.json").write_text("{}")
         plan = self.plan(
             plugin_item(93, "gopls-lsp", {"backend": "D1 = Go"}),
             plugin_item(89, "svelte", {"web": "C2 = SvelteKit"}),
@@ -222,6 +227,79 @@ class ProjectScopeTest(unittest.TestCase):
         self.assertTrue((link / "SKILL.md").exists())
         self.assertFalse((self.tmp / "home" / ".claude" / "skills" / "angular-developer").exists())
         self.assertIn("/.claude/skills/angular-developer", (self.ws / "shop-web" / ".git" / "info" / "exclude").read_text())
+
+
+class UnsafeRepoTest(ScopeBase):
+    """A profile is data: its repo paths and the repos' folders must never send a write outside the repo."""
+
+    gopls = staticmethod(lambda: plugin_item(93, "gopls-lsp", {"backend": "D1 = Go"}))
+
+    def outside_repo(self):
+        """A folder beside the workspace that looks like a generated backend repo."""
+        out = self.tmp / "elsewhere"
+        (out / ".git" / "info").mkdir(parents=True)
+        (out / ".buildstrata").mkdir()
+        (out / ".buildstrata" / "manifest.json").write_text("{}")
+        return out
+
+    def assert_refused(self, r, needle):
+        self.assertEqual(r["installed"], [])
+        self.assertEqual(self.cwd_calls(), [])
+        self.assertTrue(any(needle in f["error"] for f in r["failed"]), r["failed"])
+
+    def test_dotdot_path_is_refused(self):
+        self.outside_repo()
+        repos = [{"name": "shop-api", "kind": "backend", "stack": "Gin / Echo / chi", "path": "../elsewhere"}]
+        p, r = self.run_installer(self.plan(self.gopls()), "--profile", str(self.profile({"D1": "Go"}, repos=repos)))
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assert_refused(r, "outside the workspace")
+
+    def test_absolute_path_is_refused(self):
+        out = self.outside_repo()
+        repos = [{"name": "shop-api", "kind": "backend", "stack": "Gin / Echo / chi", "path": str(out)}]
+        p, r = self.run_installer(self.plan(self.gopls()), "--profile", str(self.profile({"D1": "Go"}, repos=repos)))
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assert_refused(r, "outside the workspace")
+
+    def test_linked_repo_folder_is_refused(self):
+        out = self.outside_repo()
+        (self.ws / "linked").symlink_to(out, target_is_directory=True)
+        repos = [{"name": "shop-api", "kind": "backend", "stack": "Gin / Echo / chi", "path": "linked"}]
+        p, r = self.run_installer(self.plan(self.gopls()), "--profile", str(self.profile({"D1": "Go"}, repos=repos)))
+        self.assert_refused(r, "resolves outside")
+
+    def test_repo_not_generated_goes_on_the_manual_list(self):
+        shutil.rmtree(self.ws / "shop-api" / ".buildstrata")
+        p, r = self.run_installer(self.plan(self.gopls()), "--profile", str(self.profile({"D1": "Go"})))
+        self.assertEqual(r["installed"], [])
+        self.assertTrue(any("shop-api" in m and "manifest.json" in m for m in r["manual"]), r["manual"])
+
+    def test_claude_folder_linked_outside_the_repo_is_refused(self):
+        out = self.tmp / "elsewhere-claude"
+        out.mkdir()
+        (self.ws / "shop-api" / ".claude").symlink_to(out, target_is_directory=True)
+        p, r = self.run_installer(self.plan(self.gopls()), "--profile", str(self.profile({"D1": "Go"})))
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assert_refused(r, "is a symlink")
+        self.assertEqual(list(out.iterdir()), [])
+
+    def test_linked_skills_folder_is_not_written_through(self):
+        out = self.tmp / "elsewhere-skills"
+        out.mkdir()
+        repo = self.ws / "shop-web"
+        (repo / ".claude").mkdir()
+        (repo / ".claude" / "skills").symlink_to(out, target_is_directory=True)
+        with mock.patch.object(install, "known_marketplaces", return_value={}):
+            inst = install.Installer({"version": 1, "items": []}, set(), dry_run=False, answers={}, plugins=set())
+        inst.scope, inst.cwd = "local", repo
+        item = {"id": 88, "name": "Angular skills", "skills": {"repo": "angular/skills", "ref": "0" * 40, "paths": ["x"]}}
+        inst.exclude_from_git(repo, ["/.claude/skills/x"], item)
+        self.assertEqual((repo / ".git" / "info" / "exclude").exists(), False)
+        (repo / ".git" / "info").rmdir()
+        (repo / ".git" / "info").symlink_to(out, target_is_directory=True)
+        inst.exclude_from_git(repo, ["/.claude/skills/x"], item)
+        self.assertEqual(list(out.iterdir()), [])
+        self.assertTrue(any("is a symlink" in m for m in inst.report["manual"]), inst.report["manual"])
 
 
 class RealPlanTest(unittest.TestCase):

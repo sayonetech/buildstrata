@@ -32,7 +32,7 @@ import re
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 DEFAULT_PLAN = Path(__file__).resolve().parent.parent / "install-set.json"
 # The questionnaire's condition grammar (ADR 0007), shared so the plan and the questions read conditions alike.
@@ -96,14 +96,50 @@ def same_dir(a, b) -> bool:
         return False
 
 
-def repo_targets(profile_path: Path | None, profile: dict, answers: dict) -> list[tuple[Path, set[str]]]:
-    """(repo folder, the parts it holds) for every generated repo on disk this run can reach.
+UNSAFE_PARTS = {".git", "git~1"}  # as in generate.py: `git~1` is the NTFS short name of `.git`
+# Inside a repo, the folders install.py writes through; any of them being a link could send a write elsewhere.
+REPO_WRITE_PATHS = (".claude", ".claude/skills", ".git", ".git/info", ".git/info/exclude")
+
+
+def repo_path_problem(path) -> str:
+    """Why a profile's repo path is unsafe to join onto the workspace ('' when it is fine). Same rules as
+    generate.repo_path_problems: no absolute path, drive letter, `..`, `.git` or part starting with `-`."""
+    if not isinstance(path, str) or not path.strip():
+        return "path is missing"
+    norm = PurePosixPath(os.path.normpath(path.replace("\\", "/")))
+    unsafe = any(part.rstrip(" .").casefold() in UNSAFE_PARTS for part in norm.parts)
+    if path.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", path) or ".." in norm.parts or unsafe:
+        return f"path {path!r} is outside the workspace (absolute, `..` or `.git`)"
+    if any(part.lstrip().startswith("-") for part in norm.parts):
+        return f"path {path!r} has a part that starts with `-`"
+    if str(norm) == ".":
+        return f"path {path!r} is the workspace itself"
+    return ""
+
+
+def linked_part(repo: Path) -> str:
+    """The first folder or file install.py writes through inside `repo` that is a symlink ('' when none is)."""
+    for rel in REPO_WRITE_PATHS:
+        if (repo / rel).is_symlink():
+            return rel
+    return ""
+
+
+def inside(path: Path, root: Path) -> bool:
+    return path.resolve().is_relative_to(root.resolve())
+
+
+def repo_targets(profile_path: Path | None, profile: dict, answers: dict) -> tuple[list[tuple[Path, set[str]]], list[tuple[str, str]]]:
+    """(targets, rejected). Targets are (repo folder, the parts it holds) for every generated repo this run can reach;
+    rejected are ("failed" or "manual", reason) for each repo the profile lists that is not used, so none is dropped
+    silently.
 
     A profile beside `.buildstrata/manifest.json` is a repo's own copy (`make setup`): that repo only. Otherwise the
-    profile is the workspace's, and its `repos` paths are relative to it. A repo whose kind is not known holds
+    profile is the workspace's, and its `repos` paths are relative to it: each must be a safe relative path, resolve
+    inside the workspace and hold `.buildstrata/manifest.json` (it was generated). A repo whose kind is not known holds
     every part; an `apps` repo holds the backend, and the web and mobile parts when C1 / E1 say so."""
     if profile_path is None:
-        return []
+        return [], []
     here = profile_path.resolve().parent
     repos = [r for r in (profile.get("repos") or []) if isinstance(r, dict)]
 
@@ -115,14 +151,28 @@ def repo_targets(profile_path: Path | None, profile: dict, answers: dict) -> lis
 
     if (here / MANIFEST).is_file():
         mine = next((r for r in repos if Path(str(r.get("path") or r.get("name") or "")).name == here.name), None)
-        return [(here, parts(mine))]
-    out = []
-    for r in repos:
-        rel = str(r.get("path") or r.get("name") or "")
-        folder = (here / rel) if rel else None
-        if folder is not None and folder.is_dir() and not any(same_dir(folder, f) for f, _ in out):
+        return [(here, parts(mine))], []
+    out, rejected = [], []
+    for i, r in enumerate(repos):
+        rel = r.get("path") or r.get("name") or ""
+        label = f"repo {r.get('name') or i}"
+        problem = repo_path_problem(rel)
+        if problem:
+            rejected.append(("failed", f"{label}: {problem}; project-only items were not installed into it"))
+            continue
+        folder = here / os.path.normpath(rel.replace("\\", "/"))
+        if not inside(folder, here):
+            rejected.append(
+                ("failed", f"{label}: {folder} resolves outside {here} (a link?); project-only items were not installed into it")
+            )
+            continue
+        manifest = folder / MANIFEST
+        if not manifest.is_file() or manifest.is_symlink():
+            rejected.append(("manual", f"{label}: {folder} has no {MANIFEST} (not generated yet?); run `make setup` in it once it exists"))
+            continue
+        if not any(same_dir(folder, f) for f, _ in out):
             out.append((folder, parts(r)))
-    return out
+    return out, rejected
 
 
 def norm_source(src: str | None) -> str:
@@ -176,6 +226,7 @@ class Installer:
         answers: dict | None = None,
         plugins: set[str] | None = None,
         targets: list[tuple[Path, set[str]]] | None = None,
+        rejected: list[tuple[str, str]] | None = None,
     ):
         self.plan, self.include, self.dry_run, self.answers = plan, include, dry_run, answers or {}
         self.report = {"installed": [], "updated": [], "skipped": [], "failed": [], "manual": [], "would_install": []}
@@ -184,6 +235,7 @@ class Installer:
         # project-only plugins already enabled for one folder: (plugin id, folder) from the local and project scopes
         self.project_plugins = [(x["id"], x.get("projectPath")) for x in rows if x.get("scope") in ("local", "project")]
         self.targets = targets or []
+        self.rejected = rejected or []  # repos the profile lists that this run will not write into, with the reason
         # Where the parts being installed go: the user's setup, or one repo (scope local, run inside the repo).
         self.scope, self.cwd, self.where = "user", None, ""
         self.mcp_by_dir: dict[str, set[str]] = {}
@@ -441,6 +493,12 @@ class Installer:
             missing = [rel for rel in s["paths"] if not (checkout / rel / "SKILL.md").exists()]
             if missing:  # check every folder before linking any, so a run never half-installs an item
                 return self.done(key, False, f"{', '.join(missing)}: SKILL.md not found upstream")
+            if repo is not None:  # never write through a link out of the repo
+                link = linked_part(repo)
+                if link:
+                    return self.done(key, False, f"{repo / link} is a symlink; not writing through it")
+                if not inside(dest_root, repo):
+                    return self.done(key, False, f"{dest_root} resolves outside {repo}; not writing there")
             dest_root.mkdir(parents=True, exist_ok=True)
             for rel in s["paths"]:
                 link = dest_root / Path(rel).name
@@ -473,8 +531,15 @@ class Installer:
     def exclude_from_git(self, repo: Path, patterns: list[str], item: dict) -> None:
         """Keep machine-specific links out of commits with the repo's own `.git/info/exclude` (never committed)."""
         exclude = repo / ".git" / "info" / "exclude"
+        link = linked_part(repo)
+        if link:
+            self.manual(f"{item['name']}: {repo / link} is a symlink, left unchanged; keep {', '.join(patterns)} out of commits")
+            return
         if not (repo / ".git").is_dir():
             self.manual(f"{item['name']}: {repo} is not a git repository yet; keep {', '.join(patterns)} out of commits")
+            return
+        if not inside(exclude, repo):
+            self.manual(f"{item['name']}: {exclude} resolves outside {repo}; keep {', '.join(patterns)} out of commits")
             return
         try:
             have = exclude.read_text().splitlines() if exclude.exists() else []
@@ -525,7 +590,14 @@ class Installer:
 
     def install_project_items(self) -> None:
         """Project-only items: into each repo that holds a part they serve, with scope local (run inside the repo)."""
-        for item, parts in self.selected_project():
+        chosen = self.selected_project()
+        if chosen:
+            for status, reason in self.rejected:
+                if status == "failed":
+                    self.done("repos: " + reason.split(":", 1)[0], False, reason)
+                else:
+                    self.manual(reason)
+        for item, parts in chosen:
             unmet = self.requirement_unmet(item)
             if unmet:
                 self.manual(f"{item['name']}: not installed on this machine: {unmet}")
@@ -538,6 +610,10 @@ class Installer:
                 )
                 continue
             for folder, _ in repos:
+                link = linked_part(folder)
+                if link:
+                    self.done(f"{item['name']} [{folder.name}]", False, f"{folder / link} is a symlink; not writing through it")
+                    continue
                 self.scope, self.cwd, self.where = "local", folder, f" [{folder.name}]"
                 try:
                     self.install_item(item, after=False)
@@ -638,8 +714,8 @@ def main() -> int:
             print(f"Cannot read {a.profile}: {e}", file=sys.stderr)
             return 2
 
-    targets = repo_targets(a.profile, profile, answers) if a.profile else []
-    report = Installer(plan, include, a.dry_run, answers, targets=targets).run()
+    targets, rejected = repo_targets(a.profile, profile, answers) if a.profile else ([], [])
+    report = Installer(plan, include, a.dry_run, answers, targets=targets, rejected=rejected).run()
     if a.json:
         print(json.dumps(report))
     else:
