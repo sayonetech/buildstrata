@@ -52,4 +52,4 @@ Choose with 2-3 candidates and the needs that differ, one line each.
 | React Native (Expo) | A TypeScript team, or logic shared with a React web app |
 
 - D2 = "Next.js (full-stack)": C2 follows it.
-- C5, C6 and E7 follow the chosen frontend. Use `Other` when the framework has its own (Pinia for Vue; "none, server-rendered", also for C3).
+- C5, C6 and E7 follow the chosen frontend. E7 applies only when E1 = Yes and E2 is not Native (Swift + Kotlin) or PWA only; changing E2 to one of those deletes E7. Use `Other` when the framework has its own (Pinia for Vue; "none, server-rendered", also for C3).

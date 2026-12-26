@@ -190,8 +190,6 @@ class NextStepTest(unittest.TestCase):
             if "action" in step:
                 profile["answers"]["B10"] = {"value": "Discard", "source": "user"}
                 continue
-            for f in step.get("fill", []):
-                profile["answers"][f["id"]] = {"value": f["value"], "source": "implied"}
             for q in step.get("screen", {}).get("questions", []):
                 seen.add(q["id"])
                 if q["id"] in banned:

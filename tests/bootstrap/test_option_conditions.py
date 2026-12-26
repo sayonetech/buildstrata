@@ -1,5 +1,6 @@
 """Per-option conditions (`option_if`, ADR 0014): a question offers only the options that fit earlier answers,
-fills in a lone option, asks again when an earlier answer changes, and `check` rejects an option that does not fit."""
+asks to confirm a lone option on its own screen, asks again when an earlier answer changes, and `check` rejects
+an option that does not fit."""
 
 import sys
 import unittest
@@ -78,11 +79,45 @@ class FillAndScreensTest(unittest.TestCase):
     def step(self, **values):
         return qn.next_step(REAL, {"answers": answers(**values)}, DEFAULTS)
 
-    def test_a_lone_option_is_filled_not_asked(self):
+    def test_a_lone_option_gets_a_confirmation_screen_of_its_own(self):
+        section_d = [q for q in REAL if q["section"] == "D"]  # D2 comes straight after D1
+        step = qn.next_step(section_d, {"answers": answers(D1="C#")}, DEFAULTS)
+        self.assertNotIn("fill", step)
+        screen = step["screen"]
+        self.assertEqual([q["id"] for q in screen["questions"]], ["D2"])
+        self.assertEqual(screen["only_option"], "ASP.NET Core")
+        self.assertEqual(screen["questions"][0]["options"], ["ASP.NET Core"])
+
+    def test_a_later_sections_lone_option_is_not_written_ahead(self):
+        """E2 = Native leaves E11 one option, but E11 is in section E: while an earlier section is being asked,
+        nothing is written for E11 and the screen is that section's."""
         base = {"R1": "No, write them now (grill-me / to-prd)", "B7": "No, ask me the questions", "B11": "No, ask me"}
-        step = qn.next_step(REAL, {"answers": answers(**base, D1="C#")}, DEFAULTS)
-        fills = {f["id"]: f["value"] for f in step.get("fill", [])}
-        self.assertEqual(fills.get("D2"), "ASP.NET Core")
+        profile = {"answers": answers(**base, D1="Python", E1="Yes", E2="Native (Swift + Kotlin)")}
+        step = qn.next_step(REAL, profile, DEFAULTS)
+        self.assertNotIn("fill", step)
+        self.assertNotEqual(step["screen"]["section"], "E")
+        self.assertNotIn("only_option", step["screen"])
+        self.assertNotIn("E11", profile["answers"])
+        self.assertNotIn("E11", [q["id"] for q in step["screen"]["questions"]])
+
+    def test_lone_option_screen_comes_after_the_questions_before_it(self):
+        qs = [
+            {"id": "D1", "section": "D", "question": "BE language", "type": "single", "options": ["Go", "Python"], "ask_if": "always"},
+            {"id": "D3", "section": "D", "question": "DB", "type": "single", "options": ["Postgres", "MySQL"], "ask_if": "always"},
+            {
+                "id": "D2",
+                "section": "D",
+                "question": "BE framework",
+                "type": "single",
+                "options": ["Gin", "Django"],
+                "ask_if": "always",
+                "option_if": {"Gin": "D1 = Go", "Django": "D1 = Python"},
+            },
+        ]
+        step = qn.next_step(qs, {"answers": answers(D1="Go")}, {})
+        self.assertEqual([q["id"] for q in step["screen"]["questions"]], ["D3"])  # D2 waits for its own turn
+        step = qn.next_step(qs, {"answers": answers(D1="Go", D3="MySQL")}, {})
+        self.assertEqual(step["screen"]["only_option"], "Gin")
 
     def test_filled_answer_passes_check_and_is_grouped_in_summary(self):
         profile = {"answers": {**answers(D1="Java"), "D2": {"value": "Spring Boot", "source": "implied"}}}

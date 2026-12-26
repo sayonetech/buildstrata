@@ -64,17 +64,17 @@ Option text is quoted from `data/questionnaire.yaml`. "Other" stays everywhere; 
 
 | D1 | Options that fit | Single option left? |
 |---|---|---|
-| `C#` | `ASP.NET Core` | Yes, fill and skip |
-| `Go` | `Gin / Echo / chi` | Yes |
+| `C#` | `ASP.NET Core` | Yes: a one-option confirmation screen, where Other stays open |
+| `Go` | `Gin / Echo / chi` (Fiber would be Other) | Yes |
 | `Java` | `Spring Boot` | Yes |
-| `Kotlin` | `Spring Boot` (Ktor would be Other) | Yes |
+| `Kotlin` | `Spring Boot` (Ktor would be Other, typed on the confirmation screen; never written ahead of it) | Yes |
 | `PHP` | `Laravel` | Yes |
 | `Python` | `Django`, `FastAPI` | No |
 | `Ruby` | `Ruby on Rails` | Yes |
-| `Rust` | `Axum` | Yes |
+| `Rust` | `Axum` (Actix would be Other) | Yes |
 | `TypeScript (Node)` | `Express / Fastify`, `NestJS`, `Next.js (full-stack)` | No |
 
-Seven of nine languages leave one option, so the single-option skip is the common case, not the edge case.
+Seven of nine languages leave one option, so the single-option case is common, not the edge case. It is still asked: a one-option confirmation screen, when D2 is reached, so a Ktor, Fiber or Actix team can type Other there (updated after review on PR #41; the first version filled it without a screen).
 
 **D4 ORM / data access, by D1, narrowed by D2:**
 
@@ -138,6 +138,7 @@ The question text also says "filtered by D3" (database). For `D3 = MongoDB`, `Dy
 - Option conditions: `conditions.py` already parses `and`/`or` with `=`, `!=`, `includes`, `set`; `questionnaire.py` applies it only to whole questions (`ask_if`), not to options (local repo). [S]
 
 ## Not verified
+- `claude plugin install --scope local` taking its project from the working directory: the docs say so, but it was not tried against a real `claude`. Checked in a clean container in [#44](https://github.com/sayonetech/buildstrata/issues/44) [U].
 - No item was installed or run. That the Spring CDN marketplace (a URL source, not GitHub) passes `install.py`'s `wrong_marketplace` source check is [U].
 - Whether Claude Code clones `vercel/next.js` shallowly or in full when adding the marketplace, and how long it takes [U].
 - `xcode@claude-plugins-official` (a `source: command` entry) installing unattended, and the minimum Xcode version: "Xcode 27" comes from secondary blogs only; no Apple page was read [U].

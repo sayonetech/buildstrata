@@ -3,8 +3,9 @@
 
     python3 -I questionnaire.py next --profile project-profile.yaml [--questionnaire Q.yaml] [--defaults D.yaml]
 
-`next` prints one JSON object: the next screen of questions, `{"fill": [...]}` (questions left with one option that fits
-the earlier answers: write each with `source: implied`), `{"action": "architect"}`, or `{"done": true}`.
+`next` prints one JSON object: the next screen of questions, `{"action": "architect"}`, or `{"done": true}`. A
+question the earlier answers leave one option is a screen of its own, when it is reached, with `only_option` set: the
+person confirms that option (saved with `source: implied`) or types Other.
 Options carry conditions (`option_if`, ADR 0014): a screen shows only the options that fit the earlier answers.
 `check` prints one problem per line (exit 1 if any); `check --ready` adds the approval rules, which also apply
 whenever the profile has `status: approved`. `summary` prints the profile grouped by who answered.
@@ -212,29 +213,27 @@ def next_step(qs: list[dict], profile: dict, defaults: dict) -> dict:
     by_id = {q["id"]: q for q in qs}
     if evaluate("B7 = Yes", answers) and not is_answered(answers, "B10") and (first["section"] == "B" or first["id"] in ARCHITECT_IDS):
         return {"action": "architect"}
-    fill = []
-    for q in due:
-        others = {k: v for k, v in answers.items() if k != q["id"]}
-        value = only_option(q, others, by_id)
-        if value is not None:
-            fill.append({"id": q["id"], "question": q["question"], "value": value})
-    if fill:  # one option left: written with `source: implied`, shown in the summary, changed there if needed
-        return {"fill": fill}
-    batch = []
+    batch, only = [], None
     for q in due:
         if q["section"] != first["section"] or _kind(q) != _kind(first) or len(batch) == MAX_PER_SCREEN:
             break
         named = {r for c in (q.get("option_if") or {}).values() for r in referenced_ids(c)}
         if batch and named & {b["id"] for b in batch}:
             break  # its options depend on an answer on this screen: it goes on the next one, filtered
+        lone = only_option(q, {k: v for k, v in answers.items() if k != q["id"]}, by_id)
+        if lone is not None:  # one option left (ADR 0014): a confirmation screen of its own, when it is reached
+            if not batch:
+                batch, only = [q], lone
+            break
         batch.append(q)
-    return {
-        "screen": {
-            "section": first["section"],
-            "kind": _kind(first),
-            "questions": [build_question(q, profile, defaults, by_id) for q in batch],
-        }
+    screen = {
+        "section": first["section"],
+        "kind": _kind(first),
+        "questions": [build_question(q, profile, defaults, by_id) for q in batch],
     }
+    if only is not None:
+        screen["only_option"] = only
+    return {"screen": screen}
 
 
 def non_text_values(profile: dict) -> list[str]:

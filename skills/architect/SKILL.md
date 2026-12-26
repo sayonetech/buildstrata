@@ -13,7 +13,7 @@ Turn requirements and expected load into **one** proposed architecture. The pers
 
 | File | Read it at |
 |---|---|
-| `../../data/questionnaire.yaml` | Every question: copy question text and option text exactly from here. An option with an `option_if` fits when its condition holds on the answers so far; while a question it names is unanswered, or when no option fits (an earlier answer was `Other`), all of them stay open (ADR 0014). Never offer or write one that does not fit (for example a D2 framework of another D1 language) |
+| `../../data/questionnaire.yaml` | Every question: copy question text and option text exactly from here. An option with an `option_if` fits when its condition holds on the answers so far (ADR 0014). Two cases keep options open: while a question its condition names is still unanswered, that option stays open; and when no option fits (an earlier answer was `Other`), every option of the question is open. Never offer or write one that does not fit (for example a D2 framework of another D1 language) |
 | `../../defaults/house-defaults.yaml` | Step 5b (starting points), Step 7 (suggestions), Step 8 (B11) |
 | `references/stack-pool.md` | Step 5a: the stack pool, B1 rules, frontend and mobile options |
 | `references/load-rules.md` | Step 5b: when to leave a starting point |
@@ -118,7 +118,7 @@ Ask B10 with exactly its four options.
 
 ## Step 7: Record (after Accept only)
 
-Write the outputs exactly as `references/output.md` describes them: `project-profile.yaml` (merge; never overwrite `user` or `prd` answers), `docs/architecture.md`, and the ADRs with their `docs/adr/README.md` index. Everything stays `draft` / `Proposed` until the tech lead approves the profile.
+Write the outputs exactly as `references/output.md` describes them: `project-profile.yaml` (merge; never overwrite `user` or `prd` answers), `docs/architecture.md`, and the ADRs with their `docs/adr/README.md` index. Everything stays `draft` / `Proposed` until the tech lead approves the profile. Then run `python3 -I ../bootstrap/scripts/questionnaire.py check --profile project-profile.yaml` (the path is from this skill's folder) and fix every line it prints, such as an option that does not fit the earlier answers, before saying the proposal is recorded.
 
 ## Step 8: Offer house defaults (B11)
 
