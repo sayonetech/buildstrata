@@ -1,6 +1,6 @@
 # 0015. Coverage gates: one checker over each stack's standard report
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-12-26
 
