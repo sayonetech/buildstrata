@@ -841,7 +841,10 @@ def upper_first(text: str) -> str:
 
 def short_name(key: str) -> str:
     """superpowers@claude-plugins-official -> superpowers; skills:grill-me -> grill-me; mcp:sentry -> sentry."""
-    return re.sub(r"\s*[(\[].*$", "", re.sub(r"^(skills|mcp|cli):", "", key)).split("@")[0]  # no "(owner/repo)" or "[repo]"
+    name = re.sub(r"^(skills|mcp|cli):", "", key)
+    repo = re.search(r" \[[^\]]*\]$", name)  # a project-only item keeps its repo, so two repos' copies differ
+    name = re.sub(r"\s*[(\[].*$", "", name).split("@")[0]  # no "(owner/repo)"
+    return name + (repo.group(0) if repo else "")
 
 
 def count(keys: list[str]) -> str:
@@ -862,16 +865,18 @@ def count(keys: list[str]) -> str:
 
 def by_kind(keys: list[str]) -> list[str]:
     """`Plugins: a, b` lines, one per kind of thing, in a fixed order."""
-    kinds = (
-        ("Plugins", lambda k: "@" in k),
+    kinds = (  # prefixes first, so a `cli:` or `mcp:` key holding an @ is never taken for a plugin
         ("Skills", lambda k: k.startswith("skills:")),
         ("MCP servers", lambda k: k.startswith("mcp:")),
+        ("Plugins", lambda k: "@" in k and not k.startswith(("cli:", "settings:"))),
     )
-    lines, left = [], list(keys)
+    groups, left = {}, list(keys)
     for title, belongs in kinds:
-        mine = [k for k in left if belongs(k)]
-        left = [k for k in left if k not in mine]
-        names = [n for k in mine for n in short_name(k).split(",")]
+        groups[title] = [k for k in left if belongs(k)]
+        left = [k for k in left if k not in groups[title]]
+    lines = []
+    for title in ("Plugins", "Skills", "MCP servers"):  # shown in this order
+        names = [n for k in groups[title] for n in short_name(k).split(",")]
         if names:
             lines.append(f"{title}: {', '.join(names)}")
     if left:

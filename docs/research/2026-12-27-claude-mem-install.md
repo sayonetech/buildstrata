@@ -19,6 +19,7 @@ In the group 1 walkthrough (issue #74), `/buildstrata:install` ran `claude plugi
 - "The installer puts a small launcher on PATH so hooks can run `claude-mem` directly." If hooks report `Executable not found in $PATH: "claude-mem"`, the README says to run `npx claude-mem doctor`. ([README](https://github.com/thedotmack/claude-mem/blob/main/README.md), seen 2026-12-27)
 - The README still offers `/plugin marketplace add thedotmack/claude-mem` and `/plugin install claude-mem` as a way to install, then "Restart Claude Code". That path does not place the launcher. This matches what we saw. (same source)
 - System requirements: Node.js 20.19+ or 22.12+, and "Bun: JavaScript runtime and process manager (auto-installed if missing)". (same source)
+- "Prefer to skip the sign-in? Pass an explicit `--provider` flag, set `CLAUDE_MEM_ONLINE_OPTIN=false`, or run in CI/non-interactive shells — the installer completes without any account interaction." This is why the optional step sets that variable. ([README](https://github.com/thedotmack/claude-mem/blob/main/README.md), Quick Start, seen 2026-12-27)
 - "Usage analytics are on by default"; "claude-mem also updates itself to the release its owner promotes, checking once a day"; `CLAUDE_MEM_AUTO_UPDATE=false` turns that off. (same source)
 - The plugin's runtime packages include tree-sitter grammars, sharp and onnxruntime overrides (`plugin/package.json` at v17.20.9), so the first setup is heavy. ([source](https://github.com/thedotmack/claude-mem/blob/main/plugin/package.json), seen 2026-12-27)
 - Upstream has had several hook-launcher and worker-startup bugs this year, all closed (for example #4933, #4853, #3398). ([issues](https://github.com/thedotmack/claude-mem/issues?q=launcher), seen 2026-12-27)
@@ -26,7 +27,7 @@ In the group 1 walkthrough (issue #74), `/buildstrata:install` ran `claude plugi
 
 ## Not verified
 
-- Whether `npx claude-mem install --setup defer` runs unattended in a container with no browser (the README says an unattended terminal skips the prompts).
+- Whether the installer finishes unattended in a container with no browser (the README says an unattended terminal skips the prompts, and `CLAUDE_MEM_ONLINE_OPTIN=false` skips the account step). The person runs it themselves, so this matters less.
 - Whether the `bun.lock` warning is a separate upstream bug, or another symptom of skipping the installer.
 - Whether `CLAUDE_MEM_AUTO_UPDATE=false` can be set before the installer runs.
 

@@ -13,7 +13,7 @@ In the group 1 walkthrough (issue #74), `/buildstrata:install` installed claude-
 1. **claude-mem leaves the core set.** Its plan item (70) becomes a `manual` item marked `optional`: install installs nothing for it.
 2. **Install lists it under Optional**, with upstream's own installer, pinned (`CLAUDE_MEM_ONLINE_OPTIN=false npx claude-mem@17.20.9 install`), and the opt-outs beside it: analytics off, self-update off, Cloud Sync off.
 3. **doctor shows an optional item as Optional**, never as a problem or as "not checked".
-4. **doctor checks every enabled plugin's hooks**: the program each command hook starts must be on the PATH, or the plugin needs fixing. This holds for any plugin, in the plan or not, so a plugin that breaks every tool call is never reported as fine.
+4. **doctor checks every enabled plugin's hooks**: the program each command hook starts must be on the PATH, or the plugin needs fixing. This holds for any user-scope plugin, in the plan or not, so a plugin that breaks every tool call is never reported as fine. Plugins installed per repo (`--scope local`, ADR 0014) are not checked here yet. A hook that starts with a shell builtin (`cd dir && ...`) is not looked up.
 
 ## Options considered
 

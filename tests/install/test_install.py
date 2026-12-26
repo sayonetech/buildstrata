@@ -91,7 +91,10 @@ class InstallerTest(unittest.TestCase):
         self.assertNotIn("• :", text)
         self.assertNotIn("In each repo", text)  # a user-level skill is not a repo install
         self.assertNotIn("owner/repo", text)
-        self.assertIn("In each repo", install.render({**report, "installed": ["p@m [api]"]}, None))
+        repos = install.render({**report, "installed": ["p@m [api]", "p@m [web]", "cli:tool@2"]}, None)
+        self.assertIn("In each repo", repos)
+        self.assertIn("p [api], p [web]", repos)  # each repo's copy stays apart
+        self.assertIn("Tools: tool", repos)  # a cli key with an @ is not a plugin
         dry = install.render({**report, "installed": [], "skipped": ["a@m"], "manual": []}, None, dry_run=True)
         self.assertIn("Dry run: nothing new to install. Nothing was changed.", dry)
         self.assertIn("would set up this machine", dry)

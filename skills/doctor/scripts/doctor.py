@@ -97,8 +97,12 @@ def redact(text: str) -> str:
 # How to fix a plugin whose hooks call a program that is missing, where the generic fix would mislead (#74).
 MISSING_HOOK_FIX = {
     "claude-mem": "run its own installer (the command is in /buildstrata:install's Optional steps), or turn it off:"
-    " claude plugin disable claude-mem@thedotmack",
+    " claude plugin disable {pid}",
 }
+
+
+SHELL_BUILTINS = {"cd", "source", "exec", "test", "export", "set", "unset", "eval", "true", "false", "command", "builtin"}
+SHELL_BUILTINS |= {"if", "for", "while", "until", "case", "then", "do", "type", "read", "trap", "umask", "ulimit", "alias"}
 
 
 def hook_programs(root: Path) -> set[str]:
@@ -119,7 +123,8 @@ def hook_programs(root: Path) -> set[str]:
                     first = command if hook.get("args") is not None else (shlex.split(command) or [""])[0]
                 except ValueError:
                     continue
-                if first and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", first):  # no path, no variable
+                # no path, no variable, and no shell builtin (`cd dir && ...` is not a program on PATH)
+                if first and first not in SHELL_BUILTINS and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", first):
                     found.add(first)
     return found
 
@@ -699,7 +704,9 @@ class Doctor:
                     f"hooks: {pid}",
                     FIX,
                     f"its hooks run {names}, which is not on PATH, so they fail on every tool call",
-                    MISSING_HOOK_FIX.get(pid.split("@")[0], f"install {names}, or turn the plugin off: claude plugin disable {pid}"),
+                    MISSING_HOOK_FIX.get(pid.split("@")[0], "install {names}, or turn the plugin off: claude plugin disable {pid}").format(
+                        names=names, pid=pid
+                    ),
                 )
 
     def manual(self) -> None:

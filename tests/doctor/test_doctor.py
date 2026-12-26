@@ -702,6 +702,7 @@ class TrialFixesTest(unittest.TestCase):
             {"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/run.sh"},
             {"type": "command", "command": "/bin/sh -c 'x'"},
             {"type": "command", "command": "node script.js"},
+            {"type": "command", "command": 'cd "$CLAUDE_PLUGIN_ROOT" && node x.js'},  # a builtin, not a program
             {"type": "prompt", "prompt": "not a program"},
         ]
         (root / "hooks" / "hooks.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": hooks}]}}))
