@@ -49,6 +49,17 @@ GOOD = {
 GITHUB = '{"F6": {"value": "GitHub"}}'
 
 
+def load_doctor(test: unittest.TestCase):
+    """Import doctor.py in this process, and undo the import and the sys.path change when the test ends."""
+    before = set(sys.modules)
+    sys.path.insert(0, str(SCRIPT.parent))
+    test.addCleanup(sys.path.remove, str(SCRIPT.parent))
+    test.addCleanup(lambda: [sys.modules.pop(m) for m in set(sys.modules) - before])
+    import doctor
+
+    return doctor
+
+
 class DoctorTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -304,6 +315,29 @@ class DoctorTest(unittest.TestCase):
         _, checks = self.doctor()
         self.assertNotEqual(checks.get("mcp:ctx", {}).get("status"), "OK")
 
+    def test_blocked_and_turned_off_servers(self):
+        self.write(PLAN, {**GOOD, "mcp": {"ctx": "⊘ Blocked by enterprise managed policy"}})
+        _, checks = self.doctor()
+        self.assertEqual(checks["mcp:ctx"]["status"], "Needs fixing")
+        self.assertIn("managed settings", checks["mcp:ctx"]["fix"])
+        self.write(PLAN, {**GOOD, "mcp": {"ctx": "⊘ Disabled"}})
+        _, checks = self.doctor()
+        self.assertEqual(checks["mcp:ctx"]["status"], "Needs fixing")  # the plan uses it
+        plugin = {**GOOD["plugins"][0], "mcpServers": {"srv": {"type": "http"}}, "mcpServerNamespace": "superpowers"}
+        self.write(PLAN, {**GOOD, "plugins": [plugin], "mcp": {"ctx": "✔ Connected", "plugin:superpowers:srv": "⊘ Disabled"}})
+        _, checks = self.doctor()
+        self.assertEqual(checks["mcp:plugin:superpowers:srv"]["status"], "Could not check")  # maybe off on purpose
+
+    def test_plugin_list_is_read_once(self):
+        self.doctor("--no-mcp")
+        self.assertEqual(sum("plugin list" in c for c in self.calls()), 1, self.calls())
+
+    def test_versions_of_different_lengths_compare_padded(self):
+        doctor = load_doctor(self)
+        self.assertFalse(doctor.older((2, 57), (2, 57, 0)))
+        self.assertTrue(doctor.older((2, 56), (2, 57, 0)))
+        self.assertFalse(doctor.older((22, 1), (22,)))
+
     def test_servers_that_plugins_bring_are_checked(self):
         plugin = {**GOOD["plugins"][0], "mcpServers": {"srv": {"type": "http"}}, "mcpServerNamespace": "superpowers"}
         self.write(PLAN, {**GOOD, "plugins": [plugin], "mcp": {"ctx": "✔ Connected", "plugin:superpowers:srv": "! Needs authentication"}})
@@ -358,8 +392,7 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(p.returncode, 2)
 
     def test_missing_pyyaml_is_reported_with_a_fix(self):
-        sys.path.insert(0, str(SCRIPT.parent))
-        import doctor
+        doctor = load_doctor(self)
 
         real = doctor.run
 

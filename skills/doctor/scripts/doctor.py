@@ -66,6 +66,12 @@ def parse_min(text: str) -> tuple[int, ...]:
     return tuple(int(x) for x in str(text).split("."))
 
 
+def older(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
+    """a < b, with the shorter padded with zeros, so 2.57 equals 2.57.0."""
+    n = max(len(a), len(b))
+    return a + (0,) * (n - len(a)) < b + (0,) * (n - len(b))
+
+
 def redact(text: str) -> str:
     """Drop user:password@ from URLs, so a token in a remote is never printed."""
     return re.sub(r"(//)[^/@\s]+@", r"\1", text or "")
@@ -96,9 +102,11 @@ class Doctor:
         self.plan, self.check_mcp = plan, check_mcp
         self.lines: list[dict] = []
         self.too_old: set[str] = set()
-        self.inst = install.Installer(plan, include, dry_run=True, answers=answers)  # reads; installs nothing
+        self.details = self.plugin_details()  # one `claude plugin list`, shared with the installer
+        self.inst = install.Installer(
+            plan, include, dry_run=True, answers=answers, plugins=set(self.details or {})
+        )  # reads; installs nothing
         self.items = self.inst.selected()
-        self.details: dict[str, dict] | None = None
 
     def add(self, check: str, status: str, detail: str = "", fix: str = "") -> None:
         line = {"check": check, "status": status}
@@ -121,7 +129,7 @@ class Doctor:
         if have is None:
             return self.add(tool, UNKNOWN, f"could not read its version from `{' '.join(cmd)}`")
         shown = ".".join(map(str, have))
-        if req.get("min") and have < parse_min(req["min"]):
+        if req.get("min") and older(have, parse_min(req["min"])):
             self.too_old.add(tool)
             why = f" ({req['why']})" if req.get("why") else ""
             return self.add(tool, FIX, f"version {shown}; Buildstrata needs {req['min']} or later{why}", install_hint(tool))
@@ -196,7 +204,6 @@ class Doctor:
                         yield name, g["marketplace"]
 
     def plugins(self) -> None:
-        self.details = self.plugin_details()
         seen = set()
         copies: dict[str, tuple[dict, str]] = {}
         for name, mp in self.selected_plugins():
@@ -229,7 +236,8 @@ class Doctor:
                     copies[mp["name"]] = self.marketplace_copy(mp["name"])
                 listed, when = copies[mp["name"]]
                 have, latest = str(d.get("version", "")), listed.get(name)
-                newer = version_of(str(latest or "")) and version_of(have) and version_of(str(latest)) > version_of(have)
+                lv, hv = version_of(str(latest or "")), version_of(have)
+                newer = bool(lv and hv and older(hv, lv))
                 if newer:  # only a strictly newer listed version: the copy may be stale, or use another scheme
                     self.add(
                         key,
@@ -280,10 +288,22 @@ class Doctor:
                 redact(status.lstrip("✘✗ ").strip())[:300],
                 f"run /mcp in Claude Code and look at {name}; then /buildstrata:install",
             )
+        elif "blocked" in s:
+            self.add(
+                key,
+                FIX,
+                status.lstrip("⏸⊘✘✗ ").strip()[:200],
+                "your organization's managed settings block it; ask whoever manages Claude Code for you",
+            )
         elif "not checked" in s:
             self.add(key, UNKNOWN, "not health-checked here (Claude Code starts stdio servers only in a folder you trust)")
-        elif "pending approval" in s or "disabled" in s:
-            self.add(key, FIX, status.lstrip("⏸⊘ ").strip()[:200], f"run /mcp in Claude Code and turn {name} on")
+        elif "pending approval" in s:
+            self.add(key, FIX, status.lstrip("⏸⊘ ").strip()[:200], f"run /mcp in Claude Code and approve {name}")
+        elif "disabled" in s:
+            if where == "plan":  # the plan relies on it
+                self.add(key, FIX, "turned off, and Buildstrata's plan uses it", f"run /mcp in Claude Code and turn {name} on")
+            else:  # a plugin's extra server that someone may have turned off on purpose
+                self.add(key, UNKNOWN, "turned off (maybe on purpose)", f"if you use it, run /mcp in Claude Code and turn {name} on")
         else:
             self.add(key, UNKNOWN, f"status not recognised: {redact(status)[:120]}")
 

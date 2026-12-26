@@ -127,10 +127,10 @@ def short(text: str) -> str:
 
 
 class Installer:
-    def __init__(self, plan: dict, include: set[int], dry_run: bool, answers: dict | None = None):
+    def __init__(self, plan: dict, include: set[int], dry_run: bool, answers: dict | None = None, plugins: set[str] | None = None):
         self.plan, self.include, self.dry_run, self.answers = plan, include, dry_run, answers or {}
         self.report = {"installed": [], "updated": [], "skipped": [], "failed": [], "manual": [], "would_install": []}
-        self.plugins = installed_plugins()
+        self.plugins = installed_plugins() if plugins is None else plugins
         self.marketplaces = known_marketplaces()
         self.seen: set[str] = set()
         self.refreshed: set[str] = set()  # marketplaces refreshed this run, each before its first plugin update

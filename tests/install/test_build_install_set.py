@@ -1,8 +1,11 @@
 """Rules scripts/build_install_set.py enforces on defaults/plugins.yaml install blocks."""
 
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import build_install_set as b  # noqa: E402
@@ -66,6 +69,19 @@ class GeneratorRulesTest(unittest.TestCase):
         self.assertEqual(plan["requirements"]["python"]["min"], "3.11")
         self.assertEqual(plan["requirements"]["claude"]["min"], "2.1.8")
         self.assertTrue(any(i.get("signin") for i in plan["items"]))
+
+    def test_cli_check_must_be_plain_words(self):
+        self.assertTrue(any("no shell characters" in e for e in self.errors(cli_item("tool --version && x", "check"))))
+        self.assertEqual(self.errors(cli_item("tool --version", "check")), [])
+
+    def test_bad_requirements_are_refused(self):
+        src = Path(tempfile.mkdtemp()) / "plugins.yaml"
+        self.addCleanup(shutil.rmtree, src.parent)
+        src.write_text("requirements:\n  gh: {min: '2.57.0', when_needed: 'yes', note: x}\nitems: []\n")
+        with mock.patch.object(b, "SOURCE", src):
+            _, errors = b.build()
+        self.assertTrue(any("unknown keys note" in e for e in errors), errors)
+        self.assertTrue(any("when_needed must be true or false" in e for e in errors), errors)
 
     def test_skills_must_pin_a_full_commit(self):
         item = {"id": 51, "name": "s", "install_when": "always", "install": {"kind": "skills", "skills": {"repo": "o/r", "paths": ["a"]}}}
