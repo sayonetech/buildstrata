@@ -407,6 +407,7 @@ sections:
         ask_when: "C1 = Yes"
         ask_if: "C1 = Yes"
         option_if:
+          "shadcn/ui + Tailwind": "C2 = Next.js or C2 = React"
           "MUI": "C2 = Next.js or C2 = React"
           "Ant Design": "C2 = Next.js or C2 = React"
           "Chakra UI": "C2 = Next.js or C2 = React"

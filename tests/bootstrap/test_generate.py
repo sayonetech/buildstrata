@@ -1967,7 +1967,7 @@ class ShippedPacksTest(unittest.TestCase):
             self.assertNotIn("make ", doc, "an apps repo has no Makefile targets")
 
     def test_apps_repo_without_packs_keeps_the_old_text(self):
-        repo = self.apps_repo(D2="Express / Fastify", C2="Angular")
+        repo = self.apps_repo(D2="Express / Fastify", C2="Angular", C4="Tailwind only")  # shadcn/ui fits React only (#45)
         self.assertIn("no stack pack sets them yet", (repo / ".claude/skills/project-conventions/SKILL.md").read_text())
         self.assertIn("set this up: no stack pack for", (repo / ".github/workflows/ci.yml").read_text())
         self.assertNotIn("several apps", (repo / "README.md").read_text())

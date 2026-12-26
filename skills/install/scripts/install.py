@@ -46,6 +46,7 @@ TIMEOUT = 600
 
 # Child commands must never wait for a person: no stdin, and git must fail instead of asking for a password.
 CHILD_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)  # POSIX; Windows has no symlink-following open to guard
 
 
 def run(cmd: list[str] | str, shell: bool = False, cwd: Path | None = None) -> subprocess.CompletedProcess:
@@ -640,11 +641,16 @@ class Installer:
             self.manual(f"{item['name']}: {repo} is not a git repository yet; {keep}")
             return
         try:
-            have = exclude.read_text().splitlines() if exclude.exists() else []
-            new = [p for p in patterns if p not in have]
-            if new:
-                exclude.parent.mkdir(parents=True, exist_ok=True)
-                with exclude.open("a") as f:
+            exclude.parent.mkdir(parents=True, exist_ok=True)
+            if exclude.parent.is_symlink():
+                self.manual(f"{item['name']}: {exclude.parent} is a symlink, left unchanged; {keep}")
+                return
+            # Opened with O_NOFOLLOW: a link swapped in after the checks above makes the open fail, not write through it.
+            fd = os.open(exclude, os.O_RDWR | os.O_APPEND | os.O_CREAT | NOFOLLOW, 0o644)
+            with os.fdopen(fd, "r+", encoding="utf-8") as f:
+                have = f.read().splitlines()
+                new = [p for p in patterns if p not in have]
+                if new:
                     f.write(("\n" if have and have[-1] != "" else "") + "\n".join(new) + "\n")
         except OSError as e:
             self.manual(f"{item['name']}: could not write {exclude} ({e}); {keep}")
