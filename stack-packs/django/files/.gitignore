@@ -23,3 +23,5 @@ db.sqlite3
 htmlcov/
 
 .DS_Store
+# Coverage report (make coverage)
+coverage.xml

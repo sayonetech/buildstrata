@@ -7,6 +7,17 @@
 {{#if J1 = Auto}}
       "Bash(dangerouslyDisableSandbox:true)",
 {{/if}}
+{{#if pack.coverage set}}
+      "Edit(./.buildstrata/coverage.json)",
+      "Edit(./scripts/check-coverage.py)",
+{{#if pack.toolchain = python-uv}}
+      "Edit(./.coveragerc)",
+      "Edit(./.coveragerc.toml)",
+{{/if}}
+{{#if pack.id = rails}}
+      "Edit(./.simplecov)",
+{{/if}}
+{{/if}}
       "Edit(./.claude/hooks/**)",
       "Edit(./.claude/settings*.json)"{{#if J1 = Standard and pack.test set or J1 = Standard and pack.lint set or J1 = Auto and pack.test set or J1 = Auto and pack.lint set}},{{/if}}
 {{#if J1 = Standard and pack.test set or J1 = Standard and pack.lint set or J1 = Auto and pack.test set or J1 = Auto and pack.lint set}}
@@ -148,6 +159,17 @@
     "enabled": true,
     "filesystem": {
       "denyWrite": [
+{{#if pack.coverage set}}
+        "./.buildstrata/coverage.json",
+        "./scripts/check-coverage.py",
+{{#if pack.toolchain = python-uv}}
+        "./.coveragerc",
+        "./.coveragerc.toml",
+{{/if}}
+{{#if pack.id = rails}}
+        "./.simplecov",
+{{/if}}
+{{/if}}
         "./.claude/hooks",
         "./.claude/settings.json",
         "./.claude/settings.local.json"{{#if pack.test set or pack.lint set}},{{/if}}

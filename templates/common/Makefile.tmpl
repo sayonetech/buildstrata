@@ -1,6 +1,6 @@
 # {{project.slug}}: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup{{#if pack.dev set}} dev{{/if}}{{#if pack.test set}} test{{/if}}{{#if pack.lint set}} lint{{/if}}{{#if pack.format set}} format{{/if}}{{#if pack.typecheck set}} typecheck{{/if}}{{#if pack.build set}} build{{/if}}{{#if pack.e2e set}} e2e{{/if}}
+.PHONY: setup{{#if pack.dev set}} dev{{/if}}{{#if pack.test set}} test{{/if}}{{#if pack.coverage set}} coverage{{/if}}{{#if pack.lint set}} lint{{/if}}{{#if pack.format set}} format{{/if}}{{#if pack.typecheck set}} typecheck{{/if}}{{#if pack.build set}} build{{/if}}{{#if pack.e2e set}} e2e{{/if}}
 
 setup:
 	@sh scripts/check-tools.sh
@@ -48,6 +48,13 @@ dev:
 
 test:
 	{{pack.test}}
+{{/if}}
+{{#if pack.coverage set}}
+
+# Runs the tests with coverage, then fails below the target, as CI does (.buildstrata/coverage.json).
+coverage:
+	{{pack.coverage}}
+	python3 -I scripts/check-coverage.py
 {{/if}}
 {{#if pack.lint set}}
 

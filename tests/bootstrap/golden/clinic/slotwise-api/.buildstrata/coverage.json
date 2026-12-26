@@ -1,0 +1,22 @@
+{
+  "question": "H1",
+  "answer": "85% on business logic",
+  "min": 85,
+  "scope": "logic",
+  "report": "coverage.xml",
+  "format": "cobertura",
+  "prefix": "",
+  "all": [
+    "**/*.py"
+  ],
+  "logic": [
+    "services/**/*.py",
+    "domain/**/*.py"
+  ],
+  "exclude": [
+    "tests/**",
+    "**/test_*.py",
+    "conftest.py",
+    ".venv/**"
+  ]
+}
