@@ -7,14 +7,14 @@
   },
   "metadata": {
     "description": "Buildstrata plugin. Third-party plugins it relies on are pinned by sha here once the install skill lands (see docs/roadmap.md).",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "plugins": [
     {
       "name": "buildstrata",
       "source": "./",
       "description": "Spec-driven project bootstrap and feature workflow for Claude Code.",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "category": "development",
       "strict": true
     }
