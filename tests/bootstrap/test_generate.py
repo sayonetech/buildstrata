@@ -1879,7 +1879,10 @@ class ShippedPacksTest(unittest.TestCase):
                     gate = [
                         "Edit(./.buildstrata/coverage.json)",
                         "Edit(./scripts/check-coverage.py)",
-                    ]  # the test profile asks for a coverage target
+                    ]  # the test profile asks for a coverage target; the tool's own config is guarded too
+                    gate += {"fastapi": ["Edit(./.coveragerc)"], "django": ["Edit(./.coveragerc)"], "rails": ["Edit(./.simplecov)"]}.get(
+                        name, []
+                    )
                     self.assertEqual(perms["ask"], base[:1] + escape + gate + base[1:] + guarded)
 
     def test_auto_mode_sandbox_denies_writes_to_every_guarded_file(self):

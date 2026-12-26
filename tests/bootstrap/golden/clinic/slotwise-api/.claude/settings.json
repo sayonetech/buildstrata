@@ -6,6 +6,7 @@
       "Bash(git push *)",
       "Edit(./.buildstrata/coverage.json)",
       "Edit(./scripts/check-coverage.py)",
+      "Edit(./.coveragerc)",
       "Edit(./.claude/hooks/**)",
       "Edit(./.claude/settings*.json)",
       "Edit(./GNUmakefile)",

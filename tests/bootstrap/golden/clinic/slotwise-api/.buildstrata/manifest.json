@@ -19,7 +19,7 @@
     ".claude/hooks/commands.sh": "413ab3bb8453b8d630115e07d74e69359f538ce4574e2630a63401ca260f0e6e",
     ".claude/hooks/format.sh": "e763f9a5a7b72f10be3c63d759d61157e7a10ce1a914535b94e144d720c3bbc6",
     ".claude/hooks/lint.sh": "aa0b64eb3b510c70fd5f4134d0ad9a9fc8d916581c46d41b21cf8f595c693bdf",
-    ".claude/settings.json": "a12490ac4a65648ce8fb2b3af1bc1d953c14984c801a18c3c90e2774229c97b7",
+    ".claude/settings.json": "3cefa9f2077d853be033a2926a97109e862c0c30dad727754af13c71ef52b46c",
     ".claude/skills/build-feature/SKILL.md": "e29a3932b4f6bc1615dc0c30a7a041811b7a59b6c177ed792e2b63407211292d",
     ".claude/skills/db-migration/SKILL.md": "d09e1fc76625b5c7c25875a5ce3e86e6dde616a66f4cca917c517827861b918d",
     ".claude/skills/impact-check/SKILL.md": "07f45cfcb933a04298cbeae129394949dc3c968c17cf6e177b3c51b129279b03",
