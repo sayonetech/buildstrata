@@ -34,6 +34,8 @@ sys.path.insert(0, str(PLUGIN / "skills" / "install" / "scripts"))
 import install  # noqa: E402  (the installer's plan selection and detection)
 
 OK, FIX, UNKNOWN = "OK", "Needs fixing", "Could not check"
+# A plugin's extra connector that waits for a sign-in on first use: not a problem, but worth a line (#50).
+OPTIONAL = "Optional"
 TIMEOUT = 90  # a sign-in check may call its service; never cut one short (gh warns against it)
 STATUS_MARK = re.compile(r" - (?=[✔✓!✘✗⏸⊘])")  # `name: target - <status>`; the status starts with its symbol
 
@@ -292,8 +294,24 @@ class Doctor:
         s = status.lower()
         if status.startswith(("✔", "✓")) and "connected" in s:
             self.add(key, OK, "connected")
+        elif "needs authentication" in s and where == "plugin":
+            self.add(
+                key,
+                OPTIONAL,
+                "a connector its plugin brings; sign in when you first use it",
+                f"run /mcp in Claude Code, select {name} and sign in",
+            )
         elif "needs authentication" in s:
             self.add(key, FIX, "needs you to sign in", f"run /mcp in Claude Code, select {name} and sign in")
+        elif "dynamic client registration" in s and where == "plugin":
+            # /buildstrata:install cannot change this, so pointing there sent people round in a loop (#50)
+            self.add(
+                key,
+                OPTIONAL,
+                "a connector its plugin brings; its sign-in server does not work with Claude Code's /mcp sign-in"
+                " (no dynamic client registration), so it needs its own setup",
+                "see the plugin's documentation for this connector, or leave it unused",
+            )
         elif status.startswith(("✘", "✗")):
             self.add(
                 key,
@@ -345,6 +363,9 @@ class Doctor:
         for name in wanted:
             self.judge_mcp(name, status.get(name), "plan")
         for name in from_plugins:
+            server = name.rsplit(":", 1)[-1]
+            if name not in status and any(k != name and k.rsplit(":", 1)[-1] == server for k in status):
+                continue  # Claude Code lists a server two plugins bring once, under the other plugin (#50)
             self.judge_mcp(name, status.get(name), "plugin")
 
     # ---- CLIs, skills, settings, sign-ins ------------------------------------------------------------------
@@ -533,6 +554,11 @@ def print_human(lines: list[dict]) -> None:
                 print(f"  - {x['check']}: {x.get('detail', '')}")
                 if x.get("fix"):
                     print(f"    fix: {x['fix']}")
+    optional = [x for x in lines if x["status"] == OPTIONAL]
+    if optional:
+        print(f"\n{OPTIONAL}, not problems ({len(optional)}):")
+        for x in optional:
+            print(f"  - {x['check']}: {x.get('detail', '')}" + (f" ({x['fix']})" if x.get("fix") else ""))
     oks = [x for x in lines if x["status"] == OK]
     print(f"\n{OK} ({len(oks)}): " + ", ".join(x["check"] for x in oks))
 

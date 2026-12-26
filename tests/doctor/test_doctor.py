@@ -386,10 +386,38 @@ class DoctorTest(unittest.TestCase):
         plugin = {**GOOD["plugins"][0], "mcpServers": {"srv": {"type": "http"}}, "mcpServerNamespace": "superpowers"}
         self.write(PLAN, {**GOOD, "plugins": [plugin], "mcp": {"ctx": "✔ Connected", "plugin:superpowers:srv": "! Needs authentication"}})
         _, checks = self.doctor()
-        self.assertEqual(checks["mcp:plugin:superpowers:srv"]["status"], "Needs fixing")
+        # #50: a plugin's connector waiting for its first sign-in is optional, not a problem
+        self.assertEqual(checks["mcp:plugin:superpowers:srv"]["status"], "Optional")
         self.write(PLAN, {**GOOD, "plugins": [plugin]})
         _, checks = self.doctor()
         self.assertEqual(checks["mcp:plugin:superpowers:srv"]["status"], "Could not check")
+
+    def test_plugin_connectors_without_a_loop_or_duplicates(self):
+        # #50: no /buildstrata:install fix for what install cannot change, and a server two plugins bring is
+        # listed once by Claude Code, so the second plugin's copy is not reported as unseen.
+        a = {
+            **GOOD["plugins"][0],
+            "mcpServers": {"slack": {"type": "http"}, "asana": {"type": "http"}},
+            "mcpServerNamespace": "superpowers",
+        }
+        b = {"id": "ops@claude-plugins-official", "version": "1.0.0", "scope": "user", "enabled": True}
+        b |= {"mcpServers": {"slack": {"type": "http"}}, "mcpServerNamespace": "ops"}
+        plan = {
+            **PLAN,
+            "items": PLAN["items"] + [{"id": 30, "name": "Ops", "when": "always", "kind": "plugin", "marketplace": MP, "plugins": ["ops"]}],
+        }
+        mcp = {
+            "ctx": "✔ Connected",
+            "plugin:superpowers:slack": "! Needs authentication",
+            "plugin:superpowers:asana": "✘ Failed to connect — Incompatible auth server: does not support dynamic client registration",
+        }
+        self.write(plan, {**GOOD, "plugins": [a, b], "mcp": mcp})
+        code, checks = self.doctor()
+        asana = checks["mcp:plugin:superpowers:asana"]
+        self.assertEqual(asana["status"], "Optional")
+        self.assertNotIn("/buildstrata:install", asana.get("fix", ""))
+        self.assertNotIn("mcp:plugin:ops:slack", checks)
+        self.assertEqual(code, 0, [c for c in checks.values() if c["status"] == "Needs fixing"])
 
     def test_sign_ins_that_cannot_be_verified_are_never_ok(self):
         plan = {

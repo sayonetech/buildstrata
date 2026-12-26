@@ -31,7 +31,8 @@ From the JSON (`checks`, each with `check`, `status`, `detail` and, when there i
 
 1. **Needs fixing**: one line each, with its `fix` as given. When several fixes are `/buildstrata:install`, say it once: one run of the installer handles all of those.
 2. **Could not check**: one line each, with why, and its `fix` when it has one (the project-only line keeps its `make setup` fix). Never present one of these as fine. Group the "is current" plugin lines into one.
-3. **OK**: a count, and the names only if the person asks.
+3. **Optional**: connectors a plugin brings that wait for a sign-in on first use, or need their own setup. One short line naming them, with how to sign in; never present them as problems.
+4. **OK**: a count, and the names only if the person asks.
 
 Asked for a yes or no: "yes" only when nothing needs fixing **and** nothing is "Could not check" apart from whether plugins are current (never known without a refresh) and the project-only items (installed per repo, ADR 0014): then say "no problems found; whether the plugins are current, and the project-only items, were not checked". Otherwise say what stands in the way.
 
