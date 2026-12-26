@@ -96,3 +96,52 @@ class GeneratorRulesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProjectScopeRulesTest(unittest.TestCase):
+    """install.project / requires / needs (ADR 0014) and the shared condition grammar."""
+
+    QIDS = {"D1": ["Go", "Python", "TypeScript (Node)"], "E2": ["Flutter", "Native (Swift + Kotlin)"], "E3": ["iOS only", "Android only"]}
+
+    def item(self, **install):
+        spec = {"kind": "plugin", "marketplace": {"source": "a/b", "name": "b"}, "plugins": ["p"], **install}
+        return {"id": 99, "name": "p", "install_when": "D1 = Go", "install": spec}
+
+    def test_project_is_copied_and_its_conditions_become_when(self):
+        out, errs = b.entry(self.item(project={"backend": "D1 = Go", "mobile": "E2 = Native and E3 != iOS only"}), self.QIDS)
+        self.assertEqual(errs, [])
+        self.assertEqual(out["project"], {"backend": "D1 = Go", "mobile": "E2 = Native and E3 != iOS only"})
+        self.assertEqual(out["when"], "D1 = Go or E2 = Native and E3 != iOS only")
+
+    def test_unknown_part_is_rejected(self):
+        _, errs = b.entry(self.item(project={"desktop": "D1 = Go"}), self.QIDS)
+        self.assertTrue(any("install.project" in e for e in errs), errs)
+
+    def test_condition_value_must_match_an_option(self):
+        _, errs = b.entry(self.item(project={"backend": "D1 = Golang"}), self.QIDS)
+        self.assertTrue(any("matches no option of D1" in e for e in errs), errs)
+        _, errs = b.entry(self.item(project={"backend": "D9 = Go"}), self.QIDS)
+        self.assertTrue(any("unknown question id D9" in e for e in errs), errs)
+
+    def test_and_parses_in_install_when(self):
+        item = self.item()
+        item["install_when"] = "E2 = Native and E3 != Android only"
+        out, errs = b.entry(item, self.QIDS)
+        self.assertEqual(errs, [])
+        self.assertEqual(out["when"], "E2 = Native and E3 != Android only")
+
+    def test_requires_and_needs(self):
+        out, errs = b.entry(self.item(requires={"os": "macos", "commands": ["xcrun"], "why": "needs Xcode"}, needs=["java"]), self.QIDS)
+        self.assertEqual(errs, [])
+        self.assertEqual(out["requires"]["os"], "macos")
+        self.assertEqual(out["needs"], ["java"])
+        _, errs = b.entry(self.item(requires={"os": "beos"}), self.QIDS)
+        self.assertTrue(any("install.requires" in e for e in errs), errs)
+        _, errs = b.entry(self.item(needs=["cobol"]), self.QIDS)
+        self.assertTrue(any("install.needs" in e for e in errs), errs)
+
+    def test_shipped_plan_builds_clean(self):
+        plan, errs = b.build()
+        self.assertEqual(errs, [])
+        java = plan["requirements"]["java"]
+        self.assertEqual((java["min"], java["when_needed"]), ("25", True))

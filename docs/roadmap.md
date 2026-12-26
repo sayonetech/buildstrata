@@ -12,7 +12,7 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 | 1. Setup | `bootstrap` | Runs the questionnaire, then creates the repos and their Claude setup | Built (questionnaire and generation); all nine stack packs built |
 | 1. Setup | stack packs (`stack-packs/`) | A running base for each backend and web framework; format and order in ADR 0009, CI security scans and the E2E smoke in ADR 0010 | All nine built (FastAPI, NestJS, Next.js, Django, Rails, Spring Boot, React + Vite, Go, Rust) |
 | 1. Setup | `estimate` | Reads the estimate sheet and warns on overruns; files in ADR 0012 | Built |
-| 1. Setup | issues | Before the trial: security and E2E commands for every pack ([#25](https://github.com/sayonetech/buildstrata/issues/25), ADR 0010, PR #33), base images by digest ([#30](https://github.com/sayonetech/buildstrata/issues/30), ADR 0011, PR #34), official skills per language ([#11](https://github.com/sayonetech/buildstrata/issues/11)), preview before approval ([#15](https://github.com/sayonetech/buildstrata/issues/15)), demo mode ([#14](https://github.com/sayonetech/buildstrata/issues/14)) | In progress |
+| 1. Setup | issues | Before the trial: security and E2E commands for every pack ([#25](https://github.com/sayonetech/buildstrata/issues/25), ADR 0010, PR #33), base images by digest ([#30](https://github.com/sayonetech/buildstrata/issues/30), ADR 0011, PR #34), official skills per language, project-only, and options filtered by earlier answers ([#11](https://github.com/sayonetech/buildstrata/issues/11), ADR 0014), preview before approval ([#15](https://github.com/sayonetech/buildstrata/issues/15)), demo mode ([#14](https://github.com/sayonetech/buildstrata/issues/14)) | In progress |
 | 1. Setup | trial | Group 1 end to end on one sample project (invented data) | To do |
 | 2. Feature | `using-buildstrata` | Tells Claude which of our skills to run at each workflow step | To do |
 | 2. Feature | `research` | Research before design | To do |
@@ -47,6 +47,7 @@ Release, distribution and CI for Buildstrata itself are not covered by the requi
 7. **Governance** — done: GOVERNANCE.md, MAINTAINERS.md, issue forms, PR template, DCO (ADR 0004). Repository: `sayonetech/buildstrata`.
 8. **Telemetry** — none planned; say so explicitly in the README.
 9. ~~**Upstream sources**~~ — done: every item in `defaults/plugins.yaml` has an `install:` block with its upstream and licence (docs/research/2026-12-24-install-sources.md). Still open: item 62 (Teams toolkit deprecated) goes back through `decide`.
+10. **I4 for more than one language** (ADR 0014) — I4 (package manager) is single-choice, but a project with a web front end and a non-Node back end needs two (pnpm and uv, say), and Flutter (pub) and Swift (SwiftPM) have no option. Its options are now filtered to the chosen languages, but the question itself is not redesigned. Also open from the same research: the Go team's `gopls mcp` (experimental) beside `gopls-lsp`; wiring `uvx library-skills@0.0.23 --claude --yes` into the FastAPI pack (item 81); Laravel Boost once a Laravel pack exists; D4 filtered by D3 (which ORMs fit MongoDB, DynamoDB, Firestore); the Astral, Gradle, Prisma and Hibernate tool-owner skills.
 
 ## Release blockers (carried from planning)
 

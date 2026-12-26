@@ -1,6 +1,6 @@
 # How to show a screen
 
-A screen is what `questionnaire.py next` returns: `{"screen": {section, kind, questions[...]}}`, at most 4 questions, one section, one kind (`choice` or `text`). Each question carries `id`, `question`, `type` (`single`, `multi`, `text`), `options`, `multi`, `recommended`, `prefill` and `quote`. Show the screen as the engine gives it: do not add questions from later screens or reorder them. One exception: B7 is asked alone (SKILL.md, Step 5).
+A screen is what `questionnaire.py next` returns: `{"screen": {section, kind, questions[...]}}`, at most 4 questions, one section, one kind (`choice` or `text`). Each question carries `id`, `question`, `type` (`single`, `multi`, `text`), `options`, `multi`, `recommended`, `prefill` and `quote`. Show the screen as the engine gives it: do not add questions from later screens or reorder them. `options` are only the ones that fit the earlier answers (`option_if`); never add a hidden option back, and never ask a question the engine returned under `fill`. One exception: B7 is asked alone (SKILL.md, Step 5).
 
 ## Choice screens: AskUserQuestion
 
@@ -15,7 +15,7 @@ Order and marks:
 
 | The question has | First option | Mark on it |
 |---|---|---|
-| `prefill` (a PRD pre-fill not yet confirmed), on a loop screen or a Step 7.1 screen (the question itself, full options from the questionnaire), any id | the pre-fill | "(From the PRD)", with `PRD: "<quote>"` in the question text. Never "(Recommended)" |
+| `prefill` (a PRD pre-fill not yet confirmed), on a loop screen or a Step 7.1 screen (the question itself, with the questionnaire's options that fit the earlier answers), any id | the pre-fill | "(From the PRD)", with `PRD: "<quote>"` in the question text. Never "(Recommended)" |
 | an answer the person gave earlier in a message (held, never written early) | that option | "(from your message)" |
 | `recommended` (a design recommendation) and no pre-fill | the recommended option | "(Recommended)" |
 | I4 while B11 = "Yes, use the defaults" | the chosen stack's package manager | "(Suggested for <stack>)", the one exception, sourced from the I4 line of `b11_fitting` in `../../defaults/house-defaults.yaml` |
@@ -52,7 +52,7 @@ Six questions are the skill's, not the questionnaire's: five here, and the GitHu
 | Step 8, after "Approve" | `Who is approving (suggestion: your git config user.name)?` | none: plain text |
 | Step 9, after the generator commands are shown (`generation.md`, Start the apps) | `Run these generators now?` | `Yes, run them`; `No, I'll start the apps by hand` |
 
-"Change an answer": ask which answer in plain text, then show that question's own screen.
+"Change an answer": ask which answer in plain text, then show that question's own screen. An `implied` answer has one option, so it gets no screen: say which earlier answer it follows from, and take a typed value as `value: "Other"` with `other`, `source: user`.
 
 The sixth, after generation in Step 11, follows the same rules: the GitHub question in `generation.md` (Then offer GitHub).
 

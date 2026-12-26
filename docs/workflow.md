@@ -58,4 +58,4 @@ docs/system/  docs/adr/  docs/architecture.md  docs/estimation/
 STATE.md  ROADMAP.md
 ```
 
-No plugin list and no `.mcp.json` in generated repos: plugins and MCP servers are installed at user level by the `install` skill.
+No plugin list and no `.mcp.json` in generated repos: the `install` skill installs plugins and MCP servers at user level, and the language and framework ones with Claude Code's `local` scope for each repo (ADR 0014): the repo's untracked `.claude/settings.local.json` (listed in `.git/info/exclude`) and the user's `~/.claude.json`, never a committed file.

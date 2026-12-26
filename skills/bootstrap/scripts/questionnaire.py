@@ -3,7 +3,9 @@
 
     python3 -I questionnaire.py next --profile project-profile.yaml [--questionnaire Q.yaml] [--defaults D.yaml]
 
-`next` prints one JSON object: the next screen of questions, `{"action": "architect"}`, or `{"done": true}`.
+`next` prints one JSON object: the next screen of questions, `{"fill": [...]}` (questions left with one option that fits
+the earlier answers: write each with `source: implied`), `{"action": "architect"}`, or `{"done": true}`.
+Options carry conditions (`option_if`, ADR 0014): a screen shows only the options that fit the earlier answers.
 `check` prints one problem per line (exit 1 if any); `check --ready` adds the approval rules, which also apply
 whenever the profile has `status: approved`. `summary` prints the profile grouped by who answered.
 """
@@ -24,7 +26,7 @@ except ImportError:  # pragma: no cover - exercised by hand
     print("PyYAML is needed: pip install pyyaml (or run with: uv run --with pyyaml python3 -I ...)", file=sys.stderr)
     sys.exit(2)
 
-from conditions import evaluate  # noqa: E402
+from conditions import evaluate, referenced_ids  # noqa: E402
 
 DEFAULT_QUESTIONNAIRE = HERE / ".." / ".." / ".." / "data" / "questionnaire.yaml"
 DEFAULT_DEFAULTS = HERE / ".." / ".." / ".." / "defaults" / "house-defaults.yaml"
@@ -82,15 +84,73 @@ def is_answered_r5(profile: dict) -> bool:
     return isinstance(extra, list) and bool(extra)
 
 
+def pending(qid: str, answers: dict, by_id: dict, seen: frozenset = frozenset()) -> bool:
+    """Whether `qid` is unanswered and may still be asked: its ask_if holds, or names a question that is pending."""
+    q = by_id.get(qid)
+    if q is None or qid in answers or qid in seen:
+        return False
+    expr = q.get("ask_if", "always")
+    if evaluate(expr, answers):
+        return True
+    return any(pending(r, answers, by_id, seen | {qid}) for r in referenced_ids(expr))
+
+
+def offered_options(q: dict, answers: dict, by_id: dict) -> list[str]:
+    """The options that fit the earlier answers (ADR 0014). An option with an `option_if` is offered when its
+    condition holds, or while a question it names is still pending (nothing to rule it out yet). When nothing fits
+    (an earlier answer was `Other`), every option is offered: the filter never leaves only `Other`."""
+    options = list(q.get("options") or [])
+    conds = q.get("option_if") or {}
+    if not conds:
+        return options
+    out = []
+    for o in options:
+        c = conds.get(o)
+        if c is None or evaluate(c, answers) or any(pending(r, answers, by_id) for r in referenced_ids(c) if r != q["id"]):
+            out.append(o)
+    return out or options
+
+
+def only_option(q: dict, answers: dict, by_id: dict):
+    """The one option a single-choice question has left once every question its conditions name is answered, or None."""
+    conds = q.get("option_if") or {}
+    if q.get("type") != "single" or not conds:
+        return None
+    if any(pending(r, answers, by_id) for c in conds.values() for r in referenced_ids(c)):
+        return None
+    offered = offered_options(q, answers, by_id)
+    return offered[0] if len(offered) == 1 and len(q.get("options") or []) > 1 else None
+
+
+def answer_fits(q: dict, answer, answers: dict, by_id: dict) -> bool:
+    """Whether a stored answer still fits the earlier answers: each value is `Other` or an offered option, and an
+    `implied` answer is still the only option left."""
+    if not isinstance(answer, dict) or not q.get("options"):
+        return True
+    if answer.get("source") == "implied":
+        return only_option(q, answers, by_id) == answer.get("value")
+    value = answer.get("value")
+    offered = offered_options(q, answers, by_id)
+    return all(v == "Other" or v in offered for v in (value if isinstance(value, list) else [value]))
+
+
 def due_questions(qs: list[dict], profile: dict, defaults: dict) -> list[dict]:
-    """Questions still to ask, in file order. B11 = Yes never covers `no_default` ids (they stay due)."""
+    """Questions still to ask, in file order. B11 = Yes never covers `no_default` ids (they stay due). An answer that
+    no longer fits the earlier answers (one of them changed) is asked again."""
     answers = confirmed_answers(profile)
+    by_id = {q["id"]: q for q in qs}
     no_default = set(defaults.get("no_default") or [])
     architecture_accepted = evaluate("B10 = Accept", answers)
     house_defaults = evaluate("B11 = Yes", answers)
     due = []
     for q in qs:
-        if is_answered(answers, q["id"]) or (q["id"] == EXTRA_QUESTIONS_ID and is_answered_r5(profile)):
+        if q["id"] == EXTRA_QUESTIONS_ID and is_answered_r5(profile):
+            continue
+        if is_answered(answers, q["id"]):
+            others = {k: v for k, v in answers.items() if k != q["id"]}
+            if answer_fits(q, answers[q["id"]], others, by_id) or not evaluate(q.get("ask_if", "always"), others):
+                continue
+            due.append(q)  # asked again: changed earlier answers rule it out
             continue
         if not evaluate(q.get("ask_if", "always"), answers):
             continue
@@ -102,7 +162,7 @@ def due_questions(qs: list[dict], profile: dict, defaults: dict) -> list[dict]:
     return due
 
 
-def recommended_for(q: dict, defaults: dict):
+def recommended_for(q: dict, defaults: dict, offered: list[str] | None = None):
     """The design recommendation as exact option text, or None.
 
     Single: the questionnaire default, only when it is one of the options. Multi: the house `b11` list for the id,
@@ -110,7 +170,7 @@ def recommended_for(q: dict, defaults: dict):
     """
     if q["id"] in (defaults.get("no_default") or []) or q["id"] in NEVER_RECOMMENDED:
         return None
-    options = list(q.get("options") or [])
+    options = list(q.get("options") or []) if offered is None else offered
     if q["type"] == "multi":
         house = (defaults.get("b11") or {}).get(q["id"])
         return list(house) if isinstance(house, list) and house and all(v in options for v in house) else None
@@ -118,16 +178,20 @@ def recommended_for(q: dict, defaults: dict):
     return default if default in options else None
 
 
-def build_question(q: dict, profile: dict, defaults: dict) -> dict:
+def build_question(q: dict, profile: dict, defaults: dict, by_id: dict | None = None) -> dict:
     answer = _answers(profile).get(q["id"])
     prefill = answer.get("value") if is_prefill(answer) else None
     quote = answer.get("quote") if is_prefill(answer) else None
-    recommended = recommended_for(q, defaults)
+    answers = {k: v for k, v in confirmed_answers(profile).items() if k != q["id"]}
+    offered = offered_options(q, answers, by_id or {q["id"]: q})
+    recommended = recommended_for(q, defaults, offered)
+    if prefill is not None and not all(v == "Other" or v in offered for v in (prefill if isinstance(prefill, list) else [prefill])):
+        prefill, quote = None, None  # a pre-fill that does not fit the earlier answers is not offered
     return {
         "id": q["id"],
         "question": q["question"],
         "type": q["type"],
-        "options": list(q.get("options") or []) if q["type"] != "text" else [],
+        "options": offered if q["type"] != "text" else [],
         "multi": q["type"] == "multi",
         "recommended": recommended,
         "prefill": prefill,
@@ -145,18 +209,30 @@ def next_step(qs: list[dict], profile: dict, defaults: dict) -> dict:
         return {"done": True}
     first = due[0]
     answers = confirmed_answers(profile)
+    by_id = {q["id"]: q for q in qs}
     if evaluate("B7 = Yes", answers) and not is_answered(answers, "B10") and (first["section"] == "B" or first["id"] in ARCHITECT_IDS):
         return {"action": "architect"}
+    fill = []
+    for q in due:
+        others = {k: v for k, v in answers.items() if k != q["id"]}
+        value = only_option(q, others, by_id)
+        if value is not None:
+            fill.append({"id": q["id"], "question": q["question"], "value": value})
+    if fill:  # one option left: written with `source: implied`, shown in the summary, changed there if needed
+        return {"fill": fill}
     batch = []
     for q in due:
         if q["section"] != first["section"] or _kind(q) != _kind(first) or len(batch) == MAX_PER_SCREEN:
             break
+        named = {r for c in (q.get("option_if") or {}).values() for r in referenced_ids(c)}
+        if batch and named & {b["id"] for b in batch}:
+            break  # its options depend on an answer on this screen: it goes on the next one, filtered
         batch.append(q)
     return {
         "screen": {
             "section": first["section"],
             "kind": _kind(first),
-            "questions": [build_question(q, profile, defaults) for q in batch],
+            "questions": [build_question(q, profile, defaults, by_id) for q in batch],
         }
     }
 
@@ -183,12 +259,13 @@ def cmd_next(args) -> int:
     return 0
 
 
-SOURCES = ("user", "prd", "architect", "default")
+SOURCES = ("user", "prd", "architect", "default", "implied")
 STATUSES = ("draft", "approved")
 ALWAYS_ASKED = ("I5", "H8")
 
 
-def _check_value(q: dict, answer: dict) -> list[str]:
+def _check_value(q: dict, answer: dict, answers: dict | None = None, by_id: dict | None = None) -> list[str]:
+    """Problems with one answer's value. With `answers`, an option that does not fit the other answers is one too."""
     qid, value = q["id"], answer.get("value")
     kind = q["type"]
     options = list(q.get("options") or [])
@@ -209,6 +286,20 @@ def _check_value(q: dict, answer: dict) -> list[str]:
                 problems.append(f"{qid}: 'Other' needs the typed text in `other`")
         elif v not in options:
             problems.append(f"{qid}: {v!r} is not an option; allowed: " + " | ".join(options))
+    if problems or answers is None or is_prefill(answer):
+        return problems
+    others = {k: a for k, a in answers.items() if k != qid}
+    if not evaluate(q.get("ask_if", "always"), others):
+        return problems  # not asked with these answers: a left-over answer, which the option filter does not judge
+    if answer.get("source") == "implied":
+        only = only_option(q, others, by_id or {qid: q})
+        if only != value:
+            problems.append(f"{qid}: source `implied` needs the only option the earlier answers leave; ask it again")
+        return problems
+    offered = offered_options(q, others, by_id or {qid: q})
+    for v in values:
+        if v != "Other" and v not in offered:
+            problems.append(f"{qid}: {v!r} does not fit the earlier answers; offered: " + " | ".join(offered))
     return problems
 
 
@@ -228,6 +319,7 @@ def check_profile(qs: list[dict], profile: dict, defaults: dict, ready: bool = F
     no_default_ids = set(defaults.get("no_default") or [])
     no_default = no_default_ids | set(ALWAYS_ASKED)
     problems = []
+    confirmed = confirmed_answers(profile)
     for qid, answer in _answers(profile).items():
         q = by_id.get(qid)
         if q is None and qid in RETIRED_IDS:
@@ -243,7 +335,7 @@ def check_profile(qs: list[dict], profile: dict, defaults: dict, ready: bool = F
             problems.append(f"{qid}: source {source!r} must be one of " + " | ".join(SOURCES))
         elif source == "default" and qid in no_default:
             problems.append(f"{qid}: source `default` is not allowed here; this question is always asked")
-        problems.extend(_check_value(q, answer))
+        problems.extend(_check_value(q, answer, confirmed, by_id))
     status = (profile or {}).get("status")
     if status is not None and status not in STATUSES:
         problems.append(f"status: {status!r} must be one of " + " | ".join(STATUSES))
@@ -274,8 +366,8 @@ def summary(qs: list[dict], profile: dict, defaults: dict, workspace=None) -> di
     where the files will land before approving."""
     answers = _answers(profile)
     by_id = {q["id"]: q for q in qs}
-    out = {"you": [], "prd": [], "architect": [], "default": [], "not_asked": [], "unanswered_due": [], "repos": []}
-    group = {"user": "you", "prd": "prd", "architect": "architect", "default": "default"}
+    out = {"you": [], "prd": [], "architect": [], "default": [], "implied": [], "not_asked": [], "unanswered_due": [], "repos": []}
+    group = {"user": "you", "prd": "prd", "architect": "architect", "default": "default", "implied": "implied"}
 
     def entry(qid, value):
         return {"id": qid, "question": by_id[qid]["question"], "value": value}
@@ -306,6 +398,7 @@ SUMMARY_HEADINGS = (
     ("prd", "From the PRD"),
     ("architect", "From the architect"),
     ("default", "House defaults"),
+    ("implied", "Only option left by earlier answers"),
     ("not_asked", "Defaults, not asked"),
 )
 
@@ -314,11 +407,11 @@ def format_summary(data: dict) -> str:
     lines = []
     for key, heading in SUMMARY_HEADINGS:
         lines.append(f"{heading}:")
-        for e in data[key]:
+        for e in data.get(key, []):
             value = e["value"]
             value = "(none)" if value is None else ", ".join(map(str, value)) if isinstance(value, list) else value
             lines.append(f"  {e['id']} {e['question']}: {value}")
-        if not data[key]:
+        if not data.get(key):
             lines.append("  (none)")
     lines.append("Repos (where the files will land):")
     for r in data.get("repos") or []:

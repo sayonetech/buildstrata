@@ -93,6 +93,7 @@ def install_hint(tool: str) -> str:
         "git": "install git from your package manager (for example `sudo apt install git`)",
         "gh": "install the GitHub CLI: https://github.com/cli/cli#installation",
         "node": "install Node.js 22 or later (an LTS line): https://nodejs.org",
+        "java": "install a JDK, version 25 or later (for example from https://adoptium.net)",
         "claude": "claude update",
     }.get(tool, f"install {tool}")
 
@@ -107,6 +108,7 @@ class Doctor:
             plan, include, dry_run=True, answers=answers, plugins=set(self.details or {})
         )  # reads; installs nothing
         self.items = self.inst.selected()
+        self.project_items = [item for item, _ in self.inst.selected_project()]  # installed per repo (ADR 0014)
 
     def add(self, check: str, status: str, detail: str = "", fix: str = "") -> None:
         line = {"check": check, "status": status}
@@ -138,7 +140,9 @@ class Doctor:
     def needs(self, tool: str) -> bool:
         """Whether a selected item needs this tool (for requirements marked when_needed)."""
         runners = {"node": ("npx", "node", "npm"), "gh": ("gh",)}.get(tool, (tool,))
-        for item in self.items:
+        if any(tool in (item.get("needs") or []) for item in self.items + self.project_items):
+            return True
+        for item in self.items + self.project_items:
             cli = item.get("cli") or {}
             if self.inst.part_on(cli):
                 words = [str(cli.get(k, "")).split()[:1] for k in ("check", install.os_key())]
@@ -164,9 +168,18 @@ class Doctor:
         else:
             self.add("PyYAML", FIX, "not importable with `python3 -I` (the bootstrap and estimate skills need it)", install_hint("pyyaml"))
         self.tool_version("git", ["git", "--version"])
-        for tool, cmd in (("gh", ["gh", "--version"]), ("node", ["node", "--version"])):
-            req = (self.plan.get("requirements") or {}).get(tool, {})
-            if not req.get("when_needed") or self.needs(tool):
+        for tool, cmd in (("gh", ["gh", "--version"]), ("node", ["node", "--version"]), ("java", ["java", "--version"])):
+            req = (self.plan.get("requirements") or {}).get(tool)
+            if req is None and tool == "java":  # checked only when the plan sets a floor for it
+                continue
+            if (req or {}).get("when_needed") and not self.needs(tool):
+                continue
+            if tool == "java" and shutil.which("java"):  # `openjdk 25 2025-09-16`: the major version may stand alone
+                p = run(cmd, timeout=30)
+                first = ((p.stdout or p.stderr) if p else "").strip().splitlines()[:1]
+                m = re.search(r"\s(\d+)(?:\.(\d+))?(?:\.(\d+))?\b", first[0]) if first else None
+                self.tool_version(tool, cmd, have_text=".".join(g or "0" for g in m.groups()) if m else "")
+            else:
                 self.tool_version(tool, cmd)
 
     # ---- plugins -------------------------------------------------------------------------------------------
@@ -468,6 +481,14 @@ class Doctor:
         if install.os_key() == "windows":
             self.add("Windows", UNKNOWN, "doctor is not tested on Windows yet (ADR 0013); some lines may be wrong")
         self.prerequisites()
+        if self.project_items:
+            self.add(
+                "project-only items",
+                UNKNOWN,
+                f"{len(self.project_items)} language or framework items install into each generated repo, not user-wide;"
+                " doctor checks the user-level set only",
+                "run `make setup` in a repo to install or update them there",
+            )
         self.plugins()
         self.mcp()
         self.clis()

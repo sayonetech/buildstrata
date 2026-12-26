@@ -268,13 +268,32 @@ def condition_problems(expr, qs) -> list[str]:
 
 
 def check_ask_if() -> None:
-    """Every question needs a parseable ask_if that references real ids and options."""
+    """Every question needs a parseable ask_if that references real ids and options; every `option_if` (ADR 0014)
+    names real options of its question and holds valid conditions on other questions."""
     qs = questionnaire()
     if qs is None:
         return
     for qid, q in qs.items():
         for p in condition_problems(q.get("ask_if"), qs):
             err("data/questionnaire.yaml", f"{qid}: ask_if {p}")
+        option_if = q.get("option_if")
+        if option_if is None:
+            continue
+        if not isinstance(option_if, dict) or not option_if:
+            err("data/questionnaire.yaml", f"{qid}: option_if maps option text to a condition")
+            continue
+        if q.get("type") not in ("single", "multi"):
+            err("data/questionnaire.yaml", f"{qid}: option_if needs a single or multi question")
+        for option, cond in option_if.items():
+            if option not in (q.get("options") or []):
+                err("data/questionnaire.yaml", f"{qid}: option_if names {option!r}, which is not an option (copy it exactly)")
+            for p in condition_problems(cond, qs):
+                err("data/questionnaire.yaml", f"{qid}: option_if for {option!r} {p}")
+            if isinstance(cond, str) and not condition_problems(cond, qs):
+                import conditions
+
+                if qid in conditions.referenced_ids(cond):
+                    err("data/questionnaire.yaml", f"{qid}: option_if for {option!r} names the question itself")
 
 
 def check_agents(catalog: Path | None = None) -> None:

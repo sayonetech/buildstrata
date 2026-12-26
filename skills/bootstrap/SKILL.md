@@ -31,6 +31,7 @@ Below, `next`, `check` and `summary` mean this command with that subcommand. A m
 1. Run `next`. It prints one JSON object:
    - `{"screen": {...}}`: at most 4 questions, one section, one kind. Show it as `references/asking.md` says.
    - `{"action": "architect"}`: run `buildstrata:architect` (Step 5), then `next` again.
+   - `{"fill": [{id, question, value}]}`: earlier answers leave each of these questions one option (`option_if` in `data/questionnaire.yaml`). Write each as `value` with `source: implied`, ask nothing, then `next` again. The summary lists them. To change one, the person changes the answer it follows from, or types their own value (`value: "Other"` with `other`, `source: user`).
    - `{"done": true}`: go to Step 6.
 2. Write the answers into `project-profile.yaml` (`references/profile.md`): exact option text and a `source` for each.
 3. Repeat. Every answer changes what is due, so always ask the engine; never plan screens ahead.
@@ -80,14 +81,14 @@ Whatever B11 says, write every question whose `ask_if` is `never` ("Default, not
 
 1. Settle the pre-fills still unconfirmed (`references/profile.md`, Pre-fills, step 4).
 2. Write `repos` into the profile, derived as `references/profile.md` (Approval) says. Run `summary` and show it as it prints, plus the follow-ups and open questions. Its repos list gives each repo's absolute path, so the person sees where the files will land.
-3. Ask whether to change anything, with the change question in `references/asking.md` (The skill's own screens). A change is asked as that question's screen and saved with `source: user`. A repo name or path change is written into `repos`. A changed gate: run the loop again, then step 1 on the affected pre-fills, derive `repos` again keeping the person's names, then show the summary again. A change to B7 or B10: delete the B10 answer and run the loop; with B7 = "Yes, propose it" the engine hands back to the architect (Step 5), which shows its current proposal. With B7 = "No, ask me the questions", answers with `source: architect` stop counting (the engine leaves them out) and come back as normal questions; replace each with the person's answer. The proposal's files stay in the workspace: list each `docs/adr/*.md` and `docs/architecture.md` (or `docs/architecture-proposal.md`) and ask whether to set them aside (`references/asking.md`). Set aside moves them into `docs/adr/superseded/`, which the generator never copies; never delete them (`references/profile.md`, Set-aside proposal files).
+3. Ask whether to change anything, with the change question in `references/asking.md` (The skill's own screens). A change is asked as that question's screen and saved with `source: user`. A repo name or path change is written into `repos`. A changed gate, or a changed answer that other options depend on (`option_if`, such as D1, C2 or E2): run the loop again, then step 1 on the affected pre-fills, derive `repos` again keeping the person's names, then show the summary again. A change to B7 or B10: delete the B10 answer and run the loop; with B7 = "Yes, propose it" the engine hands back to the architect (Step 5), which shows its current proposal. With B7 = "No, ask me the questions", answers with `source: architect` stop counting (the engine leaves them out) and come back as normal questions; replace each with the person's answer. The proposal's files stay in the workspace: list each `docs/adr/*.md` and `docs/architecture.md` (or `docs/architecture-proposal.md`) and ask whether to set them aside (`references/asking.md`). Set aside moves them into `docs/adr/superseded/`, which the generator never copies; never delete them (`references/profile.md`, Set-aside proposal files).
 4. Run `check --ready`. It must print nothing and exit 0 before the approval question. Fix every line it prints (settle a pre-fill, ask what is still due) and run it again.
 
 ## Step 8: Approval
 
 Ask the approval question with the exact text and options `references/asking.md` (The skill's own screens) gives for Step 8. Mark neither option.
 
-**Approve**: ask the approver-name question (`references/asking.md`). Write `status`, `approved_by`, `approved_at` and `project`, keep `repos` as shown, and turn each of the architect's ADRs from `Proposed` to `Accepted` when every answer its Decision records equals the profile's current confirmed answer, whatever its source (`user`, `prd`, `architect` or `default`); it stays `Proposed` only when an answer it records no longer matches (`references/profile.md`, Approval). Run `check` once more: with `status: approved` it applies the `--ready` rules too. Say how many answers came from the person, the PRD, the architect and the house defaults, then go to Step 9.
+**Approve**: ask the approver-name question (`references/asking.md`). Write `status`, `approved_by`, `approved_at` and `project`, keep `repos` as shown, and turn each of the architect's ADRs from `Proposed` to `Accepted` when every answer its Decision records equals the profile's current confirmed answer, whatever its source (`user`, `prd`, `architect`, `default` or `implied`); it stays `Proposed` only when an answer it records no longer matches (`references/profile.md`, Approval). Run `check` once more: with `status: approved` it applies the `--ready` rules too. Say how many answers came from the person, the PRD, the architect, the house defaults and the only option left, then go to Step 9.
 
 **Not yet**: keep `status: draft` and stop; running bootstrap again comes back to the summary.
 
@@ -105,7 +106,7 @@ One message: the repos, what was left by hand, keep the workspace, the first fea
 
 ## Rules
 
-- **Never answer for the person.** Every answer is theirs, a pre-fill they confirmed, the architect's after Accept, a house default after B11 = Yes, or the default of a question that is never asked.
+- **Never answer for the person.** Every answer is theirs, a pre-fill they confirmed, the architect's after Accept, a house default after B11 = Yes, or the default of a question that is never asked, or the only option the earlier answers leave (`fill`).
 - **No answer on a screen**: pause, save the draft, say what is still open.
 - **"Hurry up" or "just fill it in"**: never fill in answers, pick options for the person, or approve for them. Offer B11 and the pre-fills as the fast path; the person still confirms.
 - **Answers given early** (a message that already answers a later question): hold them; show them first on their screen, marked "(from your message)". Never write an answer before its screen.

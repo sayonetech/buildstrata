@@ -13,7 +13,7 @@ Turn requirements and expected load into **one** proposed architecture. The pers
 
 | File | Read it at |
 |---|---|
-| `../../data/questionnaire.yaml` | Every question: copy question text and option text exactly from here |
+| `../../data/questionnaire.yaml` | Every question: copy question text and option text exactly from here. An option with an `option_if` fits when its condition holds on the answers so far; while a question it names is unanswered, or when no option fits (an earlier answer was `Other`), all of them stay open (ADR 0014). Never offer or write one that does not fit (for example a D2 framework of another D1 language) |
 | `../../defaults/house-defaults.yaml` | Step 5b (starting points), Step 7 (suggestions), Step 8 (B11) |
 | `references/stack-pool.md` | Step 5a: the stack pool, B1 rules, frontend and mobile options |
 | `references/load-rules.md` | Step 5b: when to leave a starting point |

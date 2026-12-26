@@ -33,7 +33,7 @@ From the JSON (`checks`, each with `check`, `status`, `detail` and, when there i
 2. **Could not check**: one line each, with why. Never present one of these as fine. Group the "is current" plugin lines into one.
 3. **OK**: a count, and the names only if the person asks.
 
-Asked for a yes or no: "yes" only when nothing needs fixing **and** nothing is "Could not check" apart from whether plugins are current (that one is never known without a refresh): then say "no problems found; whether the plugins are current is not known". Otherwise say what stands in the way.
+Asked for a yes or no: "yes" only when nothing needs fixing **and** nothing is "Could not check" apart from whether plugins are current (never known without a refresh) and the project-only items (installed per repo, ADR 0014): then say "no problems found; whether the plugins are current, and the project-only items, were not checked". Otherwise say what stands in the way.
 
 Then stop. If the person asks you to fix things:
 - **Installs and updates:** run `buildstrata:install`, after saying that it installs and updates the whole set for their project, not only the broken item.

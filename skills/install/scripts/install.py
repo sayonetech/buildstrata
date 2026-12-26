@@ -14,6 +14,11 @@ Uses only the Python standard library and Claude Code's own CLI:
   claude plugin install <plugin>@<marketplace> --scope user
   claude mcp add --scope user ...
 
+Language and framework items (a `project` mapping in the plan, ADR 0014) are project-only: they are installed
+with `--scope local`, run inside each generated repo that holds the part they serve, so they load in that repo
+and nowhere else. The repos come from the profile's `repos` (run from the workspace), or the repo the profile
+copy sits in (`make setup` in a repo).
+
 Exit codes: 0 all good, 1 something failed (see report), 2 cannot run (no `claude`, bad plan).
 """
 
@@ -30,6 +35,12 @@ import sys
 from pathlib import Path
 
 DEFAULT_PLAN = Path(__file__).resolve().parent.parent / "install-set.json"
+# The questionnaire's condition grammar (ADR 0007), shared so the plan and the questions read conditions alike.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "bootstrap" / "scripts"))
+import conditions  # noqa: E402
+
+PARTS = ("backend", "web", "mobile")
+MANIFEST = Path(".buildstrata") / "manifest.json"  # written by bootstrap's generate.py into every generated repo
 TIMEOUT = 600
 
 
@@ -37,8 +48,10 @@ TIMEOUT = 600
 CHILD_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
 
 
-def run(cmd: list[str] | str, shell: bool = False) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, shell=shell, capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL, env=CHILD_ENV)
+def run(cmd: list[str] | str, shell: bool = False, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        cmd, shell=shell, capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL, env=CHILD_ENV, cwd=cwd
+    )
 
 
 def progress(state: str, key: str, detail: str = "") -> None:
@@ -46,42 +59,70 @@ def progress(state: str, key: str, detail: str = "") -> None:
     print(f"{state}: {key}" + (f" ({detail})" if detail else ""), file=sys.stderr, flush=True)
 
 
-def answer_values(answers: dict, qid: str) -> list[str]:
-    """The answer to one question as a list of lower-case strings ([] when unanswered)."""
-    a = answers.get(qid)
-    if isinstance(a, dict):
-        a = [a.get("value"), a.get("other")] if a.get("value") == "Other" else a.get("value")
-    values = a if isinstance(a, list) else [a]
-    return [str(v).strip().lower() for v in values if v not in (None, "")]
-
-
 def meets(when: str, answers: dict) -> bool:
-    """`QID = value`, `QID != value` or `QID includes value`, joined by ` or `. An answer matches a value
-    it starts with, so option text with a bracketed example still matches. Unanswered never matches."""
-    for clause in when.split(" or "):
-        m = re.fullmatch(r"\s*([A-Z]+\d+)\s*(!=|=|includes)\s*(.+?)\s*", clause)
-        if not m:
-            continue
-        qid, op, want = m.group(1), m.group(2), m.group(3).lower()
-        got = answer_values(answers, qid)
-        hit = any(v.startswith(want) or (op == "includes" and want in v) for v in got)
-        if (op == "!=" and got and not hit) or (op != "!=" and hit):
-            return True
-    return False
+    """Whether the answers meet a plan condition, in the questionnaire's grammar (skills/bootstrap/scripts/conditions.py):
+    `QID = value`, `QID != value`, `QID includes value`, `QID set`, joined by `and` / `or`. An answer matches a
+    value it starts with, so option text with a bracketed example still matches. Unanswered never matches, and
+    neither does a condition that does not parse."""
+    try:
+        return conditions.evaluate(when, answers)
+    except ValueError:
+        return False
 
 
-def claude(*args: str) -> subprocess.CompletedProcess:
-    return run(["claude", *args])
+def claude(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    return run(["claude", *args], cwd=cwd)
 
 
-def installed_plugins() -> set[str]:
+def plugin_rows() -> list[dict]:
     p = claude("plugin", "list", "--json")
     if p.returncode != 0:
-        return set()
+        return []
     try:
-        return {x["id"] for x in json.loads(p.stdout or "[]") if x.get("scope", "user") == "user"}
-    except (json.JSONDecodeError, KeyError, TypeError):
-        return set()
+        rows = json.loads(p.stdout or "[]")
+        return [x for x in rows if isinstance(x, dict) and x.get("id")]
+    except (json.JSONDecodeError, TypeError):
+        return []
+
+
+def installed_plugins(rows: list[dict] | None = None) -> set[str]:
+    return {x["id"] for x in (plugin_rows() if rows is None else rows) if x.get("scope", "user") == "user"}
+
+
+def same_dir(a, b) -> bool:
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except (OSError, TypeError):
+        return False
+
+
+def repo_targets(profile_path: Path | None, profile: dict, answers: dict) -> list[tuple[Path, set[str]]]:
+    """(repo folder, the parts it holds) for every generated repo on disk this run can reach.
+
+    A profile beside `.buildstrata/manifest.json` is a repo's own copy (`make setup`): that repo only. Otherwise the
+    profile is the workspace's, and its `repos` paths are relative to it. A repo whose kind is not known holds
+    every part; an `apps` repo holds the backend, and the web and mobile parts when C1 / E1 say so."""
+    if profile_path is None:
+        return []
+    here = profile_path.resolve().parent
+    repos = [r for r in (profile.get("repos") or []) if isinstance(r, dict)]
+
+    def parts(repo: dict | None) -> set[str]:
+        kind = (repo or {}).get("kind")
+        if kind == "apps":
+            return {"backend"} | ({"web"} if meets("C1 = Yes", answers) else set()) | ({"mobile"} if meets("E1 = Yes", answers) else set())
+        return {kind} if kind in PARTS else ({"infra"} if kind == "infra" else set(PARTS))
+
+    if (here / MANIFEST).is_file():
+        mine = next((r for r in repos if Path(str(r.get("path") or r.get("name") or "")).name == here.name), None)
+        return [(here, parts(mine))]
+    out = []
+    for r in repos:
+        rel = str(r.get("path") or r.get("name") or "")
+        folder = (here / rel) if rel else None
+        if folder is not None and folder.is_dir() and not any(same_dir(folder, f) for f, _ in out):
+            out.append((folder, parts(r)))
+    return out
 
 
 def norm_source(src: str | None) -> str:
@@ -101,8 +142,8 @@ def known_marketplaces() -> dict[str, str]:
         return {}
 
 
-def known_mcp_servers() -> set[str]:
-    p = claude("mcp", "list")
+def known_mcp_servers(cwd: Path | None = None) -> set[str]:
+    p = claude("mcp", "list", cwd=cwd)
     names = set()
     for line in (p.stdout or "").splitlines():
         if ": " in line:
@@ -127,24 +168,64 @@ def short(text: str) -> str:
 
 
 class Installer:
-    def __init__(self, plan: dict, include: set[int], dry_run: bool, answers: dict | None = None, plugins: set[str] | None = None):
+    def __init__(
+        self,
+        plan: dict,
+        include: set[int],
+        dry_run: bool,
+        answers: dict | None = None,
+        plugins: set[str] | None = None,
+        targets: list[tuple[Path, set[str]]] | None = None,
+    ):
         self.plan, self.include, self.dry_run, self.answers = plan, include, dry_run, answers or {}
         self.report = {"installed": [], "updated": [], "skipped": [], "failed": [], "manual": [], "would_install": []}
-        self.plugins = installed_plugins() if plugins is None else plugins
+        rows = plugin_rows() if plugins is None else []
+        self.plugins = installed_plugins(rows) if plugins is None else plugins
+        # project-only plugins already enabled for one folder: (plugin id, folder) from the local and project scopes
+        self.project_plugins = [(x["id"], x.get("projectPath")) for x in rows if x.get("scope") in ("local", "project")]
+        self.targets = targets or []
+        # Where the parts being installed go: the user's setup, or one repo (scope local, run inside the repo).
+        self.scope, self.cwd, self.where = "user", None, ""
+        self.mcp_by_dir: dict[str, set[str]] = {}
         self.marketplaces = known_marketplaces()
         self.seen: set[str] = set()
         self.refreshed: set[str] = set()  # marketplaces refreshed this run, each before its first plugin update
         self.mcp = None  # loaded lazily: `claude mcp list` health-checks every server
 
     def selected(self) -> list[dict]:
+        """The user-level items this run installs. Project-only items are in `selected_project`."""
         out = []
         for item in self.plan["items"]:
-            if item.get("kind") in ("none", "builtin", "ci", "ours"):
+            if item.get("kind") in ("none", "builtin", "ci", "ours") or item.get("project"):
                 continue
             when = item.get("when", "")
             if when == "always" or item.get("id") in self.include or (when != "never" and meets(when, self.answers)):
                 out.append(item)
         return out
+
+    def selected_project(self) -> list[tuple[dict, set[str]]]:
+        """Project-only items the answers switch on, each with the repo parts (backend, web, mobile) it serves."""
+        out = []
+        for item in self.plan["items"]:
+            project = item.get("project")
+            if not project or item.get("kind") in ("none", "builtin", "ci", "ours"):
+                continue
+            parts = {part for part, when in project.items() if meets(when, self.answers)}
+            if item.get("id") in self.include:
+                parts = set(project)
+            if parts:
+                out.append((item, parts))
+        return out
+
+    def requirement_unmet(self, item: dict) -> str:
+        """Why this machine cannot take the item (wrong system, a program missing), or ''."""
+        req = item.get("requires") or {}
+        if req.get("os") and os_key() != req["os"]:
+            return req.get("why") or f"needs {req['os']}"
+        missing = [c for c in req.get("commands") or [] if not shutil.which(c)]
+        if missing:
+            return (req.get("why") or "needs") + f" (`{'`, `'.join(missing)}` not found)"
+        return ""
 
     def part_on(self, part: dict) -> bool:
         """A part of an item (a plugin group, MCP server or CLI) may carry its own `when`."""
@@ -212,7 +293,8 @@ class Installer:
 
     def install_plugin_group(self, mp: dict, names: list[str]) -> None:
         for name in names:
-            key = f"{name}@{mp['name']}"
+            plugin_id = f"{name}@{mp['name']}"
+            key = plugin_id + self.where
             wrong = self.wrong_marketplace(mp)
             if wrong:
                 if key not in self.seen:
@@ -220,25 +302,35 @@ class Installer:
                     self.done(key, False, wrong)
                 continue
 
-            def act(name=name, key=key):
+            scope, cwd = self.scope, self.cwd
+
+            def act(plugin_id=plugin_id, key=key, scope=scope, cwd=cwd):
+                # The marketplace (a catalogue; it loads nothing) is known user-wide, so its source is checked once.
                 if mp["name"] not in self.marketplaces:
                     p = claude("plugin", "marketplace", "add", mp["source"], "--scope", "user", "--json")
                     if p.returncode != 0:
                         return self.done(key, False, "marketplace add: " + short(p.stdout or p.stderr))
                     self.marketplaces[mp["name"]] = norm_source(mp["source"])
-                p = claude("plugin", "install", key, "--scope", "user", "--json")
+                p = claude("plugin", "install", plugin_id, "--scope", scope, "--json", cwd=cwd)
                 self.done(key, p.returncode == 0, short(p.stdout or p.stderr))
                 if p.returncode == 0:
-                    self.plugins.add(key)
+                    if scope == "user":
+                        self.plugins.add(plugin_id)
+                    else:
+                        self.project_plugins.append((plugin_id, str(cwd)))
 
-            def upd(key=key):
+            def upd(plugin_id=plugin_id, scope=scope, cwd=cwd):
                 if mp["name"] not in self.refreshed:  # only this verified marketplace, once a run
                     claude("plugin", "marketplace", "update", mp["name"])
                     self.refreshed.add(mp["name"])
-                p = claude("plugin", "update", key, "--scope", "user", "--json")
+                p = claude("plugin", "update", plugin_id, "--scope", scope, "--json", cwd=cwd)
                 return p.returncode == 0, short(p.stdout or p.stderr)
 
-            self.step(key, key in self.plugins, act, upd)
+            if scope == "user":
+                already = plugin_id in self.plugins
+            else:
+                already = any(i == plugin_id and same_dir(path, cwd) for i, path in self.project_plugins if path)
+            self.step(key, already, act, upd)
 
     def install_mcp(self, item: dict) -> None:
         servers = item["mcp"] if isinstance(item["mcp"], list) else [item["mcp"]]
@@ -247,22 +339,27 @@ class Installer:
                 self.install_one_mcp(m)
 
     def install_one_mcp(self, m: dict) -> None:
-        key = f"mcp:{m['name']}"
-        if self.mcp is None:
-            self.mcp = known_mcp_servers()
+        key = f"mcp:{m['name']}" + self.where
+        scope, cwd = self.scope, self.cwd
+        if scope == "user":
+            if self.mcp is None:
+                self.mcp = known_mcp_servers()
+            known = self.mcp
+        else:  # `claude mcp list` inside the repo also shows the servers set for that folder only
+            known = self.mcp_by_dir.setdefault(str(cwd), known_mcp_servers(cwd))
 
         def act():
             if m.get("url"):
-                cmd = ["mcp", "add", "--scope", "user", "--transport", m.get("transport", "http"), m["name"], m["url"]]
+                cmd = ["mcp", "add", "--scope", scope, "--transport", m.get("transport", "http"), m["name"], m["url"]]
             else:
-                cmd = ["mcp", "add", "--scope", "user"]
+                cmd = ["mcp", "add", "--scope", scope]
                 for k, v in (m.get("env") or {}).items():
                     cmd += ["-e", f"{k}={v}"]
                 cmd += [m["name"], "--", m["command"], *m.get("args", [])]
-            p = claude(*cmd)
+            p = claude(*cmd, cwd=cwd)
             self.done(key, p.returncode == 0, short(p.stderr or p.stdout))
 
-        self.step(key, m["name"] in self.mcp, act)
+        self.step(key, m["name"] in known, act)
 
     def install_cli(self, item: dict) -> None:
         c = item["cli"]
@@ -296,8 +393,11 @@ class Installer:
 
     def install_skills(self, item: dict) -> None:
         s = item["skills"]
-        key = "skills:" + ",".join(Path(rel).name for rel in s["paths"]) + f" ({s['repo']})"
+        key = "skills:" + ",".join(Path(rel).name for rel in s["paths"]) + f" ({s['repo']})" + self.where
         checkout, dest_root, dirname = skill_paths(s)
+        repo = self.cwd if self.scope != "user" else None
+        if repo is not None:  # project-only: linked into the repo's own .claude/skills, kept out of git
+            dest_root = repo / ".claude" / "skills"
 
         def fetch() -> str:
             """Check out exactly the pinned commit; returns an error, or '' when HEAD is the pin."""
@@ -356,6 +456,8 @@ class Installer:
                                 " turn it on and run the install again"
                             )
                         return self.done(key, False, f"cannot link {link}: {e}")
+            if repo is not None:
+                self.exclude_from_git(repo, [f"/.claude/skills/{Path(rel).name}" for rel in s["paths"]], item)
             self.done(key, True)
 
         names = [Path(rel).name for rel in s["paths"]]
@@ -367,6 +469,22 @@ class Installer:
             return not error, error
 
         self.step(key, all((dest_root / n).exists() for n in names), act, upd)
+
+    def exclude_from_git(self, repo: Path, patterns: list[str], item: dict) -> None:
+        """Keep machine-specific links out of commits with the repo's own `.git/info/exclude` (never committed)."""
+        exclude = repo / ".git" / "info" / "exclude"
+        if not (repo / ".git").is_dir():
+            self.manual(f"{item['name']}: {repo} is not a git repository yet; keep {', '.join(patterns)} out of commits")
+            return
+        try:
+            have = exclude.read_text().splitlines() if exclude.exists() else []
+            new = [p for p in patterns if p not in have]
+            if new:
+                exclude.parent.mkdir(parents=True, exist_ok=True)
+                with exclude.open("a") as f:
+                    f.write(("\n" if have and have[-1] != "" else "") + "\n".join(new) + "\n")
+        except OSError as e:
+            self.manual(f"{item['name']}: could not write {exclude} ({e}); keep {', '.join(patterns)} out of commits")
 
     def apply_settings(self, item: dict) -> None:
         """Merge keys into a JSON settings file (e.g. a tool's telemetry opt-out); other keys are kept."""
@@ -400,7 +518,39 @@ class Installer:
             self.step(key, already, act)
 
     def run(self) -> dict:
+        for item in self.selected():
+            self.install_item(item)
+        self.install_project_items()
+        return self.report
+
+    def install_project_items(self) -> None:
+        """Project-only items: into each repo that holds a part they serve, with scope local (run inside the repo)."""
+        for item, parts in self.selected_project():
+            unmet = self.requirement_unmet(item)
+            if unmet:
+                self.manual(f"{item['name']}: not installed on this machine: {unmet}")
+                continue
+            repos = [(folder, held & parts) for folder, held in self.targets if held & parts]
+            if not repos:
+                self.manual(
+                    f"{item['name']}: project-only, so it installs into the generated repos ({', '.join(sorted(parts))});"
+                    " run `make setup` in each repo once they exist"
+                )
+                continue
+            for folder, _ in repos:
+                self.scope, self.cwd, self.where = "local", folder, f" [{folder.name}]"
+                try:
+                    self.install_item(item, after=False)
+                finally:
+                    self.scope, self.cwd, self.where = "user", None, ""
+                if item.get("plugins") and not self.dry_run:
+                    # Claude Code records local-scope plugins in the repo's .claude/settings.local.json: keep it out of git.
+                    self.exclude_from_git(folder, ["/.claude/settings.local.json"], item)
+            self.after_install(item)
+
+    def install_item(self, item: dict, after: bool = True) -> None:
         # One item can need several parts (e.g. a plugin plus its MCP server and CLI): install each part present.
+        # A CLI (a language server, say) is a program on the machine, so it is installed once, not per repo.
         parts = (
             ("plugins", self.install_plugin),
             ("mcp", self.install_mcp),
@@ -408,26 +558,33 @@ class Installer:
             ("skills", self.install_skills),
             ("settings", self.apply_settings),
         )
-        for item in self.selected():
-            for field, handler in parts:
-                if not item.get(field):
-                    continue
-                if field == "settings" and item.get("plugins") and not self.dry_run and not self.has_a_plugin(item):
-                    # The tool is not on this machine (its install failed or was refused): say so rather than skip silently.
-                    for entry in item["settings"]:
-                        self.manual(f"Once {item['name']} is installed, set {json.dumps(entry['json'])} in {entry['path']}")
-                    continue
-                try:
-                    handler(item)
-                except (subprocess.TimeoutExpired, OSError, KeyError) as e:
-                    self.done(f"{field}:{item.get('name')}", False, f"{type(e).__name__}: {e}")
-            for step in item.get("after_install") or []:
-                if isinstance(step, dict):  # a step for one part only: {"when": ..., "step": ...}
-                    if self.part_on(step):
-                        self.manual(step["step"])
-                else:
-                    self.manual(step)
-        return self.report
+        if not item.get("project"):
+            unmet = self.requirement_unmet(item)
+            if unmet:
+                self.manual(f"{item['name']}: not installed on this machine: {unmet}")
+                return
+        for field, handler in parts:
+            if not item.get(field):
+                continue
+            if field == "settings" and item.get("plugins") and not self.dry_run and not self.has_a_plugin(item):
+                # The tool is not on this machine (its install failed or was refused): say so rather than skip silently.
+                for entry in item["settings"]:
+                    self.manual(f"Once {item['name']} is installed, set {json.dumps(entry['json'])} in {entry['path']}")
+                continue
+            try:
+                handler(item)
+            except (subprocess.TimeoutExpired, OSError, KeyError) as e:
+                self.done(f"{field}:{item.get('name')}{self.where}", False, f"{type(e).__name__}: {e}")
+        if after:
+            self.after_install(item)
+
+    def after_install(self, item: dict) -> None:
+        for step in item.get("after_install") or []:
+            if isinstance(step, dict):  # a step for one part only: {"when": ..., "step": ...}
+                if self.part_on(step):
+                    self.manual(step["step"])
+            else:
+                self.manual(step)
 
 
 def print_human(r: dict) -> None:
@@ -464,6 +621,7 @@ def main() -> int:
         plan = json.loads(a.plan.read_text())
         include = {int(x) for x in a.include.split(",") if x.strip()}
         answers = json.loads(a.answers) if a.answers else {}
+        profile: dict = {}
     except (OSError, ValueError) as e:
         print(f"Cannot read the install plan, --include or --answers: {e}", file=sys.stderr)
         return 2
@@ -474,12 +632,14 @@ def main() -> int:
             print("Reading --profile needs PyYAML. Pass the profile's answers with --answers '<json>' instead.", file=sys.stderr)
             return 2
         try:
-            answers = (yaml.safe_load(a.profile.read_text()) or {}).get("answers") or {}
+            profile = yaml.safe_load(a.profile.read_text()) or {}
+            answers = profile.get("answers") or {}
         except (OSError, yaml.YAMLError) as e:
             print(f"Cannot read {a.profile}: {e}", file=sys.stderr)
             return 2
 
-    report = Installer(plan, include, a.dry_run, answers).run()
+    targets = repo_targets(a.profile, profile, answers) if a.profile else []
+    report = Installer(plan, include, a.dry_run, answers, targets=targets).run()
     if a.json:
         print(json.dumps(report))
     else:

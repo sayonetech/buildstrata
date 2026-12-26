@@ -2,11 +2,14 @@
 # Fake `claude` CLI for installer tests. Logs each call; state lives in $FAKE_CLAUDE_STATE.
 set -euo pipefail
 state="${FAKE_CLAUDE_STATE:?}"
-mkdir -p "$state"; touch "$state/plugins" "$state/marketplaces" "$state/mcp"
+mkdir -p "$state"; touch "$state/plugins" "$state/marketplaces" "$state/mcp" "$state/project-plugins" "$state/project-mcp"
 echo "$*" >> "$state/calls.log"
+echo "$PWD $*" >> "$state/cwd.log"
+scope=user; prev=""; for a in "$@"; do [ "$prev" = "--scope" ] && scope="$a"; prev="$a"; done
 case "$1 $2" in
   "plugin list")
-    printf '['; sep=''; while read -r p; do [ -n "$p" ] && { printf '%s{"id":"%s","scope":"user"}' "$sep" "$p"; sep=','; }; done < "$state/plugins"; printf ']\n' ;;
+    printf '['; sep=''; while read -r p; do [ -n "$p" ] && { printf '%s{"id":"%s","scope":"user"}' "$sep" "$p"; sep=','; }; done < "$state/plugins"
+    while read -r p s d; do [ -n "$p" ] && { printf '%s{"id":"%s","scope":"%s","projectPath":"%s"}' "$sep" "$p" "$s" "$d"; sep=','; }; done < "$state/project-plugins"; printf ']\n' ;;
   "plugin marketplace")
     case "$3" in
       list) printf '['; sep=''; while read -r m r; do [ -n "$m" ] && { printf '%s{"name":"%s","source":"github","repo":"%s"}' "$sep" "$m" "$r"; sep=','; }; done < "$state/marketplaces"; printf ']\n' ;;
@@ -16,14 +19,17 @@ case "$1 $2" in
   "plugin install")
     p="$3"
     if [ -n "${FAKE_CLAUDE_FAIL:-}" ] && [[ "$p" == *"$FAKE_CLAUDE_FAIL"* ]]; then echo '{"ok":false,"error":"network down"}'; exit 1; fi
-    echo "$p" >> "$state/plugins"; echo '{"ok":true}' ;;
+    if [ "$scope" = user ]; then echo "$p" >> "$state/plugins"; else echo "$p $scope $PWD" >> "$state/project-plugins"; fi
+    echo '{"ok":true}' ;;
   "plugin update")
     if [ -n "${FAKE_CLAUDE_FAIL:-}" ] && [[ "$3" == *"$FAKE_CLAUDE_FAIL"* ]]; then echo '{"ok":false,"error":"network down"}'; exit 1; fi
     echo '{"ok":true}' ;;
   "mcp list")
-    while read -r m; do [ -n "$m" ] && echo "$m: https://example.invalid - ✓ Connected"; done < "$state/mcp" ;;
+    while read -r m; do [ -n "$m" ] && echo "$m: https://example.invalid - ✓ Connected"; done < "$state/mcp"
+    while read -r m d; do [ -n "$m" ] && [ "$d" = "$PWD" ] && echo "$m: https://example.invalid - ✓ Connected"; done < "$state/project-mcp" ;;
   "mcp add")
     shift 2; name=""; while [ $# -gt 0 ]; do case "$1" in --scope|-s|--transport|-t) shift 2;; *) name="$1"; break;; esac; done
-    echo "$name" >> "$state/mcp"; echo "Added $name" ;;
+    if [ "$scope" = user ]; then echo "$name" >> "$state/mcp"; else echo "$name $PWD" >> "$state/project-mcp"; fi
+    echo "Added $name" ;;
   *) echo "fake-claude: unhandled: $*" >&2; exit 64 ;;
 esac
