@@ -6,7 +6,7 @@ The format is the one `buildstrata:architect` writes (`../../architect/reference
 status: draft                    # draft | approved
 approved_by: null                # set at approval (Step 8)
 approved_at: null                # ISO 8601 date and time, UTC
-project: {name: "<A1>", slug: "<kebab-case of A1>"}   # set at approval
+project: {name: "<A1>", slug: "<kebab-case of A1>"}   # set at approval (the preview derives it from A1 in memory)
 answers:
   R2: {value: "docs/requirements/source/prd.pdf", source: user}
   R6: {value: "docs/estimation/estimate.xlsx: 1,250 hours, team of 5", source: user}
@@ -89,7 +89,7 @@ Every value written must be an option of its question: run `questionnaire.py che
 
 "Not yet: save the draft" changes nothing: `status` stays `draft`.
 
-## Set-aside proposal files (Step 7.3)
+## Set-aside proposal files (Step 7.5)
 
 When B7 changes to "No, ask me the questions" after an accepted proposal, its files describe a design the profile no longer holds. List them: every `docs/adr/*.md` (the README index too) and `docs/architecture.md` or `docs/architecture-proposal.md`. Ask the set-aside question (`references/asking.md`):
 
