@@ -42,7 +42,7 @@
       "floor_is": "",
       "for": "setup",
       "part": "",
-      "install": "npm install -g lefthook (or https://lefthook.dev/installation/)"
+      "install": "npm install -g lefthook (or https://lefthook.dev/install)"
     },
     {
       "id": "docker",

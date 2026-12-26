@@ -11,7 +11,7 @@ need() { # program, what to print
 }
 need node 'Node.js: https://nodejs.org/en/download (Node.js 22.22.3 or 24.15.0 or later)'
 need pnpm 'pnpm: npm install -g pnpm@12.30.1'
-need lefthook 'Lefthook: npm install -g lefthook (or https://lefthook.dev/installation/)'
+need lefthook 'Lefthook: npm install -g lefthook (or https://lefthook.dev/install)'
 if [ "$missing" = 1 ]; then
   echo "Install them, then run make setup again."
   exit 1

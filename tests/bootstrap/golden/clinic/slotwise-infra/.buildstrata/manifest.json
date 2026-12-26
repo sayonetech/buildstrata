@@ -1,6 +1,6 @@
 {
   "files": {
-    ".buildstrata/tools.json": "303ac8805fb7a5bde6ff564031f0145929c7edbcbaf65e91eb4bbb048d7260fb",
+    ".buildstrata/tools.json": "679960104cd4fa839ceffc9739a04b7030593965f0b7c1d6fe2f58f7558ff100",
     ".claude/agents/acceptance-criteria-tracer.md": "4196cef848d29e8e9781966c478d4ad3ba4282871005af3eef09eaf839d831b3",
     ".claude/agents/api-contract-checker.md": "abc96fc596c418e6f15cb393155a6c272cae8b64a299d8bf4b1164c409f001fe",
     ".claude/agents/architect.md": "01b001a32b331af4a46b1a77f78ee25460cb4bd1a762fe4b926ecaca5ef8856e",
@@ -64,7 +64,7 @@
     "lefthook.yml": "dfb752b568ebbf2fb346ef823ad78c53409f6c5c91e8f865e809b19c96c70d26",
     "project-profile.yaml": "c757947f6f51ea1e8f016ded885032f7adee46b3fc1c950ad71f59bb44246176",
     "renovate.json": "012d1e6c5cb03669545d99b8cf0c9ca1e80259a6e2182bca339735e003d7d3ca",
-    "scripts/check-tools.sh": "b764a6c9ee8dbe26ebf96ba91dd37dd2b8fd999e7c6eb311068753c5c597749c"
+    "scripts/check-tools.sh": "36020d7f1649768be26e7bdb97340456c004cd3905533c9973fe9fe2c5192d83"
   },
   "repo": {
     "kind": "infra",

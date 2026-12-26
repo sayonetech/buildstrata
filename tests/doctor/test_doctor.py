@@ -227,7 +227,9 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(checks["tool: uv"]["status"], "OK", "its floor is Python's, not its own")
         self.assertEqual(checks["tool: Lefthook"]["status"], "Needs fixing")
         self.assertIn("not installed", checks["tool: Lefthook"]["detail"])
-        self.assertEqual(checks["tools [api]"]["status"], "Could not check")
+        unknown = [c for k, c in checks.items() if k.startswith("tools [api] entry")]
+        self.assertEqual(len(unknown), 2, "one line per untrusted entry")
+        self.assertTrue(all(c["status"] == "Could not check" and "touch" not in c["detail"] for c in unknown))
         self.assertFalse(planted.exists(), "a command from the repo's tools.json ran")
         # without a profile, nothing changes
         _, checks = self.doctor("--no-mcp")

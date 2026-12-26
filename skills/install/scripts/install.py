@@ -741,7 +741,9 @@ class Installer:
                 continue
             repos = [(folder, label) for folder, held, label in self.targets if held & parts]
             if not repos and self.repo_mode:
-                continue  # it serves a part another repo holds: that repo's `make setup` installs it
+                # It serves a part another repo holds: that repo's `make setup` installs it and lists its
+                # after_install steps, so this repo lists neither (#49).
+                continue
             if not repos:
                 self.manual(
                     f"{item['name']}: project-only, so it installs into the generated repos ({', '.join(sorted(parts))});"

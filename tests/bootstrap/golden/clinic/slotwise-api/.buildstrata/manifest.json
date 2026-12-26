@@ -1,6 +1,6 @@
 {
   "files": {
-    ".buildstrata/tools.json": "686b8bcae57137ae5ee61ee58a50fcf1865e34d5953c3f63896f4ce37e8a41df",
+    ".buildstrata/tools.json": "889ccf444cb2f4138fc4e530951926f10aea025a3056713ca05b94aed53806e0",
     ".claude/agents/acceptance-criteria-tracer.md": "4196cef848d29e8e9781966c478d4ad3ba4282871005af3eef09eaf839d831b3",
     ".claude/agents/api-contract-checker.md": "abc96fc596c418e6f15cb393155a6c272cae8b64a299d8bf4b1164c409f001fe",
     ".claude/agents/architect.md": "01b001a32b331af4a46b1a77f78ee25460cb4bd1a762fe4b926ecaca5ef8856e",
@@ -71,7 +71,7 @@
     "main.py": "5d7e0ff3a61ecfac70f205a3243227f7f7a618b420b3117ca77f0cb93561d51f",
     "project-profile.yaml": "c757947f6f51ea1e8f016ded885032f7adee46b3fc1c950ad71f59bb44246176",
     "renovate.json": "012d1e6c5cb03669545d99b8cf0c9ca1e80259a6e2182bca339735e003d7d3ca",
-    "scripts/check-tools.sh": "e7c6b392bbbddfd2d4853fca3298d4f31930afb5229dac3354f9add891616023",
+    "scripts/check-tools.sh": "7796b0b4b136b951b8086ff337d0c0e548c9c9696448d7dbab0a714818aff920",
     "tests/test_health.py": "6e7ed67d753ce731ef964c0b1728283847d99a9a044f91dba8ed849c4d8fb7c5"
   },
   "repo": {

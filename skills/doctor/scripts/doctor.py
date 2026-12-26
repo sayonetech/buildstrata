@@ -372,9 +372,9 @@ class Doctor:
                 floor = t.get("floor") if isinstance(t, dict) else None
                 if spec is None or not (isinstance(floor, list) and all(isinstance(f, str) and PLAIN_VERSION.fullmatch(f) for f in floor)):
                     self.add(
-                        f"tools [{label}]",
+                        f"tools [{label}] entry {len(self.lines)}",  # one line each, never the repo's own text
                         UNKNOWN,
-                        f"an entry Buildstrata does not know in its tools.json ({str(tool_id)[:40]!r}); not run",
+                        "an entry Buildstrata does not know in its tools.json; not run",
                     )
                     continue
                 key = (tool_id, tuple(floor))
@@ -503,7 +503,7 @@ class Doctor:
             self.judge_mcp(name, status.get(name), "plan")
         for name in from_plugins:
             server = name.rsplit(":", 1)[-1]
-            if name not in status and any(k != name and k.rsplit(":", 1)[-1] == server for k in status):
+            if name not in status and any(k != name and k in status and k.rsplit(":", 1)[-1] == server for k in from_plugins):
                 continue  # Claude Code lists a server two plugins bring once, under the other plugin (#50)
             self.judge_mcp(name, status.get(name), "plugin")
 

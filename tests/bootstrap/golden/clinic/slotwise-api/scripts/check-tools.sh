@@ -10,7 +10,7 @@ need() { # program, what to print
   fi
 }
 need uv 'uv: https://docs.astral.sh/uv/getting-started/installation/ (uv then installs Python 3.11 or later)'
-need lefthook 'Lefthook: npm install -g lefthook (or https://lefthook.dev/installation/)'
+need lefthook 'Lefthook: npm install -g lefthook (or https://lefthook.dev/install)'
 if [ "$missing" = 1 ]; then
   echo "Install them, then run make setup again."
   exit 1

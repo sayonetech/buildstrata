@@ -58,13 +58,14 @@ def tools_for(packs: list[tuple[dict, str]], answers: dict, data: dict | None = 
     for extra in data.get("answers") or []:
         if evaluate(extra["when"], answers):
             out.append(_entry(data, extra["tool"], extra["for"]))
-    seen, unique = set(), []
+    unique: dict[tuple, dict] = {}
     for t in out:
         key = (t["id"], tuple(t["floor"]))
-        if key not in seen:
-            seen.add(key)
-            unique.append(t)
-    return unique
+        if key not in unique:
+            unique[key] = t
+        elif t["for"] == SETUP:  # one entry per tool; if setup needs it, it is listed as setup's
+            unique[key] = {**unique[key], "for": SETUP}
+    return list(unique.values())
 
 
 def tools_json(tools: list[dict]) -> str:

@@ -9,7 +9,7 @@ need() { # program, what to print
     missing=1
   fi
 }
-need lefthook 'Lefthook: npm install -g lefthook (or https://lefthook.dev/installation/)'
+need lefthook 'Lefthook: npm install -g lefthook (or https://lefthook.dev/install)'
 if [ "$missing" = 1 ]; then
   echo "Install them, then run make setup again."
   exit 1

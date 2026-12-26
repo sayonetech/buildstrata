@@ -11,7 +11,7 @@
 #   pack's toolchain.floor; pnpm gets the pack's exact toolchain.pnpm.
 # packs.<pack id>: more tools a pack needs, with what for (they do not stop make setup).
 # answers: tools an answer calls for, with the condition (conditions.py grammar) and what for.
-# Install links are the projects' own install pages, seen 2026-12-26.
+# Install links are the projects' own install pages, seen 2026-12-26 (docs/research/2026-12-26-repo-tools.md).
 
 tools:
   go:
@@ -56,7 +56,7 @@ tools:
     name: Lefthook
     # `go install` of lefthook does not build on Go 1.27 (seen in the group 1 trial, #48), so the hint is npm.
     check: [lefthook, version]
-    install: "npm install -g lefthook (or https://lefthook.dev/installation/)"
+    install: "npm install -g lefthook (or https://lefthook.dev/install)"
   docker:
     name: Docker
     check: [docker, --version]
