@@ -1053,6 +1053,12 @@ class PackFilesTest(unittest.TestCase):
         self.assertEqual(self.plan(self.profile["repos"][0], templates)["probe.txt"], "uv run pytest\n")
         self.assertEqual(self.plan(self.profile["repos"][3], templates)["probe.txt"], "none\n")
 
+    def test_apps_repo_has_no_tool_versions_and_says_so(self):
+        """#55, I11 (the review of #66): one .tool-versions cannot hold several apps' toolchains yet."""
+        files = self.plan(self.apps())  # the fixture's I11 is mise
+        self.assertFalse(any(rel.endswith(".tool-versions") for rel in files))
+        self.assertIn("`.tool-versions` (I11) is not generated for a repo with several apps", files["README.md"])
+
     def test_monorepo_pack_files_under_apps(self):
         files = self.plan(self.apps())
         self.assertIn("apps/backend/Dockerfile", files)
