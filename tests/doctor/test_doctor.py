@@ -320,6 +320,9 @@ class DoctorTest(unittest.TestCase):
         _, checks = self.doctor()
         self.assertEqual(checks["mcp:ctx"]["status"], "Needs fixing")
         self.assertIn("managed settings", checks["mcp:ctx"]["fix"])
+        self.write(PLAN, {**GOOD, "mcp": {"ctx": "⏸ Pending approval (run `claude`)"}})
+        _, checks = self.doctor()
+        self.assertEqual(checks["mcp:ctx"]["fix"], "run /mcp in Claude Code and approve ctx")
         self.write(PLAN, {**GOOD, "mcp": {"ctx": "⊘ Disabled"}})
         _, checks = self.doctor()
         self.assertEqual(checks["mcp:ctx"]["status"], "Needs fixing")  # the plan uses it
@@ -327,6 +330,18 @@ class DoctorTest(unittest.TestCase):
         self.write(PLAN, {**GOOD, "plugins": [plugin], "mcp": {"ctx": "✔ Connected", "plugin:superpowers:srv": "⊘ Disabled"}})
         _, checks = self.doctor()
         self.assertEqual(checks["mcp:plugin:superpowers:srv"]["status"], "Could not check")  # maybe off on purpose
+
+    def test_a_bad_minimum_version_in_a_hand_edited_plan_exits_2(self):
+        self.write({**PLAN, "requirements": {"python": {"min": "3.x"}}}, GOOD)
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(self.plan), "--json", "--no-mcp"],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            timeout=120,
+        )
+        self.assertEqual(p.returncode, 2, p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
 
     def test_plugin_list_is_read_once(self):
         self.doctor("--no-mcp")

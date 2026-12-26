@@ -553,7 +553,7 @@ def main(argv=None) -> int:
                 return 2
     try:
         lines = Doctor(plan, include, answers, check_mcp=not a.no_mcp).run() + extra
-    except (subprocess.SubprocessError, OSError, KeyError, TypeError, AttributeError) as e:
+    except (subprocess.SubprocessError, OSError, KeyError, TypeError, AttributeError, ValueError) as e:
         print(f"doctor could not finish: {type(e).__name__}: {e}", file=sys.stderr)
         return 2
     if a.json:
