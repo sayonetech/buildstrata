@@ -35,19 +35,38 @@ def files(base: Path) -> dict:
     return {p.relative_to(base).as_posix(): p.read_bytes() for p in sorted(base.rglob("*")) if p.is_file()}
 
 
+def save(profile: Path, data: dict) -> None:
+    """Write the profile as the skill must on every run: its leading comment (the demo marker) stays on top."""
+    lines = profile.read_text(encoding="utf-8").splitlines(keepends=True)
+    head = "".join(line for line in lines[: next(i for i, x in enumerate(lines) if not x.startswith("#"))])
+    profile.write_text(head + yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+
+def fake_plugin(base: Path, header: str) -> Path:
+    """A plugin root with one example, `x`, whose profile starts with `header`."""
+    (base / ".claude-plugin").mkdir(parents=True)
+    (base / ".claude-plugin" / "plugin.json").write_text("{}")
+    (base / "examples" / "x").mkdir(parents=True)
+    (base / "examples" / "x" / "project-profile.yaml").write_text(header + "status: draft\nanswers: {}\n")
+    return base
+
+
 class DemoTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.here = Path(tmp.name).resolve()
 
-    def create(self):
-        p = subprocess.run(
-            [sys.executable, "-I", str(SCRIPTS / "demo.py"), "create", "--into", str(self.here)],
+    def run_demo(self, *args):
+        return subprocess.run(
+            [sys.executable, "-I", str(SCRIPTS / "demo.py"), "create", "--into", str(self.here), *args],
             capture_output=True,
             text=True,
             timeout=60,
         )
+
+    def create(self):
+        p = self.run_demo()
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout)
 
@@ -95,7 +114,8 @@ class DemoTest(unittest.TestCase):
         self.assertEqual(made["asks"], ["A3", "B2", "C2", "C4", "C5", "C6"])
         picks = {"B2": "Multi-repo (FE, BE, mobile, infra)", "C2": "Next.js (React)"}
         asked = []
-        for _ in range(10):
+        profile = folder / "project-profile.yaml"
+        for _ in range(10):  # each round is a resume: the engine reads only the saved profile
             out = json.loads(self.run_engine(folder, "next").stdout)
             if "screen" not in out:
                 self.assertEqual(out, {"done": True})
@@ -110,8 +130,9 @@ class DemoTest(unittest.TestCase):
                     value = picks.get(q["id"], q["options"][0])  # C4-C6 follow C2: take the first fitting option
                     self.assertIn(value, q["options"])
                     data["answers"][q["id"]] = {"value": value, "source": "user"}
-            (folder / "project-profile.yaml").write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
-        self.assertEqual(sorted(asked), sorted(made["asks"]))
+            save(profile, data)
+            self.assertTrue(profile.read_text().startswith("# Buildstrata demo"))  # still a demo when resumed
+        self.assertEqual(sorted(asked), sorted(made["asks"]))  # a resume asks only what is still open
         ready = self.run_engine(folder, "check", "--ready")
         self.assertEqual(ready.returncode, 0, ready.stdout + ready.stderr)
 
@@ -123,28 +144,73 @@ class DemoTest(unittest.TestCase):
             {"name": f"{slug}-mobile", "kind": "mobile", "stack": "Flutter", "path": f"{slug}-mobile"},
             {"name": f"{slug}-infra", "kind": "infra", "stack": "Terraform", "path": f"{slug}-infra"},
         ]
-        (folder / "project-profile.yaml").write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+        save(profile, data)
         dry = generate.generate(folder / "project-profile.yaml", folder, ROOT, dry_run=True)  # the Step 7.4 preview
         self.assertEqual(len(dry["repos"]), 4)
         data |= {"status": "approved", "approved_by": "Demo user", "approved_at": "2026-12-26T00:00:00Z"}
         data["project"] = {"name": "SlotWise (demo)", "slug": slug}
-        (folder / "project-profile.yaml").write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+        save(profile, data)
         if not shutil.which("git"):
             self.skipTest("git is not installed")
         report = generate.generate(folder / "project-profile.yaml", folder, ROOT)
         self.assertEqual([r["name"] for r in report["repos"]], [r["name"] for r in data["repos"]])
         self.assertTrue((folder / f"{slug}-api" / "README.md").read_text().startswith("# SlotWise (demo)"))
+        self.assertTrue(profile.read_text().startswith("# Buildstrata demo"))
 
     def test_a_failed_copy_leaves_no_folder(self):
         from unittest import mock
 
         def half_copy(src, dest, **kw):
-            Path(dest).mkdir()
+            Path(dest).mkdir(exist_ok=True)
             (Path(dest) / "project-profile.yaml").write_text("partial")
             raise OSError("disk full")
 
         with mock.patch.object(demo.shutil, "copytree", side_effect=half_copy), self.assertRaises(OSError):
             demo.create(self.here, "clinic", ROOT)
+        self.assertEqual(list(self.here.iterdir()), [])
+
+    def test_runs_at_once_each_get_their_own_folder(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(4) as pool:
+            made = list(pool.map(lambda _: demo.create(self.here, "clinic", ROOT), range(4)))
+        names = sorted(Path(m["folder"]).name for m in made)
+        self.assertEqual(names, ["buildstrata-demo", "buildstrata-demo-2", "buildstrata-demo-3", "buildstrata-demo-4"])
+        for m in made:
+            self.assertEqual(files(Path(m["folder"])), files(Path(made[0]["folder"])))
+
+    def test_a_file_or_symlink_in_the_way_is_skipped(self):
+        (self.here / "buildstrata-demo").write_text("not a folder")
+        (self.here / "buildstrata-demo-2").symlink_to(self.here / "elsewhere")
+        self.assertEqual(Path(demo.create(self.here, "clinic", ROOT)["folder"]).name, "buildstrata-demo-3")
+        self.assertFalse((self.here / "elsewhere").exists())
+
+    def test_the_asks_line_tolerates_rewording_but_not_removal(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = fake_plugin(Path(t), "# Buildstrata demo.\n# Prepared answers; the demo asks A3 and B2 itself.\n")
+            self.assertEqual(demo.create(self.here, "x", root)["asks"], ["A3", "B2"])
+        with tempfile.TemporaryDirectory() as t:
+            root = fake_plugin(Path(t), "# Buildstrata demo: every answer is prepared.\n")
+            with self.assertRaisesRegex(ValueError, "the demo asks"):
+                demo.create(self.here, "x", root)
+        self.assertEqual(sorted(p.name for p in self.here.iterdir()), ["buildstrata-demo"])  # the refused run made none
+
+    def test_a_symlinked_example_or_a_root_that_is_no_plugin_is_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = fake_plugin(Path(t), "")
+            (root / "examples" / "linked").symlink_to(EXAMPLE)
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                demo.create(self.here, "linked", root)
+            (root / ".claude-plugin" / "plugin.json").unlink()
+            with self.assertRaisesRegex(ValueError, "not a Buildstrata plugin"):
+                demo.create(self.here, "clinic", root)
+        self.assertEqual(list(self.here.iterdir()), [])
+
+    def test_the_command_exits_2_and_writes_nothing_on_an_unknown_example(self):
+        p = self.run_demo("--example", "nope")
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("no example named 'nope'", p.stderr)
+        self.assertEqual(p.stdout, "")
         self.assertEqual(list(self.here.iterdir()), [])
 
     def test_an_unknown_example_is_refused(self):

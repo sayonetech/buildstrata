@@ -60,7 +60,7 @@ In any folder, in Claude Code:
 /buildstrata:bootstrap demo
 ```
 
-It copies an invented sample project (SlotWise, a clinic booking app, with its PRD and estimate) into a new `buildstrata-demo` folder, asks you a few real questions (the project type, the repo layout, the web framework and a few that follow from it), takes the rest from prepared answers, shows you what it would create and asks you to approve, then generates the repos there. It installs nothing on your machine and creates nothing on GitHub. The sample is in [`examples/clinic/`](examples/clinic/).
+It copies an invented sample project (SlotWise, a clinic booking app, with its PRD and estimate) into a new `buildstrata-demo` folder, asks you a few real questions (the project type, the repo layout, the web framework and a few that follow from it), takes the rest from prepared answers, shows you what it would create and asks you to approve, then generates the repos there. It installs nothing on your machine and creates nothing on GitHub. It needs git: each generated repo is a local git repository with a first commit. The sample is in [`examples/clinic/`](examples/clinic/).
 
 ## Use
 
