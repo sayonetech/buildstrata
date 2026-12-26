@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Fake `az` / `aws` for doctor tests (copied under both names). Signed in when $FAKE_STATE/<name>-signed-in exists.
+name="$(basename "$0")"
+echo "$name $*" >> "$FAKE_STATE/calls.log"
+[ -e "$FAKE_STATE/$name-signed-in" ] && exit 0
+exit 1

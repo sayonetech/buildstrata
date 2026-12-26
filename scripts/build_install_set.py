@@ -33,6 +33,10 @@ FIELDS = {
 }
 MCP_KEYS = ("name", "transport", "url", "command", "args", "env", "when")
 CLI_KEYS = ("macos", "linux", "windows", "check", "when")
+SIGNIN_KEYS = ("check", "unverifiable", "fix", "if_supported", "verifies", "note", "when")
+SHELL_CHARS = re.compile(r"[;&|`$<>(){}\\'\"*?\n]")  # a sign-in check runs as plain words, never through a shell
+REQUIREMENT_KEYS = ("min", "why", "when_needed")
+VERSION = re.compile(r"\d+(?:\.\d+){0,2}")
 
 
 ALWAYS_WORDS = {"always", "must-have", "recommended", "each developer's machine"}
@@ -122,6 +126,19 @@ def entry(item: dict, qids: set[str]) -> tuple[dict | None, list[str]]:
             for part in parts:
                 if isinstance(part, dict) and part.get("when"):
                     errors += when_errors(item, part["when"], qids)
+    if spec.get("signin"):  # read-only sign-in checks for buildstrata:doctor (ADR 0013)
+        out["signin"] = []
+        for s in spec["signin"]:
+            if not (isinstance(s, dict) and (s.get("check") or s.get("unverifiable")) and s.get("fix")):
+                errors.append(f"id {item['id']}: each signin needs check (or unverifiable) and fix")
+                continue
+            if PIPE_TO_SHELL.search(str(s.get("check", ""))):
+                errors.append(f"id {item['id']}: signin.check runs a download in a shell")
+            elif SHELL_CHARS.search(str(s.get("check", ""))):
+                errors.append(f"id {item['id']}: signin.check must be plain words and flags, with no shell characters")
+            if s.get("when"):
+                errors += when_errors(item, s["when"], qids)
+            out["signin"].append({k: s[k] for k in SIGNIN_KEYS if k in s})
     if spec.get("settings"):  # JSON settings the installer merges, e.g. a telemetry opt-out
         out["settings"] = spec["settings"]
     if spec.get("after_install"):
@@ -137,12 +154,18 @@ def build() -> tuple[dict, list[str]]:
     qn = yaml.safe_load(QUESTIONNAIRE.read_text())
     qids = {q["id"] for sec in qn["sections"] for q in sec.get("questions", [])}
     items, errors = [], []
+    requirements = {}
+    for tool, r in (data.get("requirements") or {}).items():
+        if not (isinstance(r, dict) and VERSION.fullmatch(str(r.get("min", "")))):
+            errors.append(f"requirements.{tool}: min must be a version such as 3.11")
+            continue
+        requirements[tool] = {k: r[k] for k in REQUIREMENT_KEYS if k in r}
     for item in data["items"]:
         e, errs = entry(item, qids)
         errors += errs
         if e is not None:
             items.append(e)
-    return {"version": 1, "generated_from": "defaults/plugins.yaml", "items": items}, errors
+    return {"version": 1, "generated_from": "defaults/plugins.yaml", "requirements": requirements, "items": items}, errors
 
 
 def render(plan: dict) -> str:

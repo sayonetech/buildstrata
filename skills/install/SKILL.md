@@ -43,6 +43,8 @@ Install everything Buildstrata works with into the developer's own Claude Code s
    - **Only you can do these**: the `manual` list, each with its exact command or link (sign-ins, the Chrome extension, a missing tool such as npm, telemetry opt-outs). It also holds steps for items that were already installed; keep them, since the person may not have done them yet. None of these were waited on.
    - "Restart Claude Code to load the new plugins."
 
+To check a machine without changing it, use `buildstrata:doctor` instead.
+
 ## Rules
 
 - **User level only.** Everything goes into the user's setup (`--scope user`). Never write `.mcp.json`, plugin lists or settings into a project repo; the repo keeps only its own files.
