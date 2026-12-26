@@ -183,6 +183,26 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(checks["project-only items"]["status"], "Could not check")
         self.assertIn("Nuxt MCP (no generated repo holds web)", checks["project-only items"]["detail"])
 
+    def test_a_repo_path_is_quoted_in_the_fix(self):
+        # The fix is pasted into a shell, and a repo path from the profile may hold spaces or `;`.
+        gopls = {
+            "id": 93,
+            "name": "gopls-lsp",
+            "when": "D1 = Go",
+            "kind": "plugin",
+            "marketplace": MP,
+            "plugins": ["gopls-lsp"],
+            "project": {"backend": "D1 = Go"},
+        }
+        ws, name = self.tmp / "ws", "shop api;touch x"
+        (ws / name / ".buildstrata").mkdir(parents=True)
+        (ws / name / ".buildstrata" / "manifest.json").write_text(json.dumps({"repo": {"kind": "backend", "path": name}}))
+        profile = ws / "project-profile.yaml"
+        profile.write_text(f"answers:\n  D1: {{value: Go, source: user}}\nrepos:\n  - {{name: api, kind: backend, path: '{name}'}}\n")
+        self.write({**PLAN, "items": PLAN["items"] + [gopls]}, GOOD)
+        _, checks = self.doctor("--profile", str(profile))
+        self.assertEqual(checks[f"gopls-lsp@claude-plugins-official [{name}]"]["fix"], "cd 'shop api;touch x' && make setup")
+
     def test_an_mcp_server_that_needs_a_sign_in(self):
         self.write(PLAN, {**GOOD, "mcp": {"ctx": "! Needs authentication"}})
         _, checks = self.doctor()

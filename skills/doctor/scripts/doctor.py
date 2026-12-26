@@ -306,14 +306,18 @@ class Doctor:
                         ),
                         None,
                     )
-                    fix = f"cd {label} && make setup"
+                    where = shlex.quote(label)  # the label is a path from the profile; the fix is pasted into a shell
+                    fix = f"cd {where} && make setup"
                     if row is None:
                         self.add(check, FIX, f"not installed in {label} (project-only)", fix)
                     elif row.get("errors"):
                         self.add(check, FIX, redact("; ".join(map(str, row["errors"])))[:300], fix)
                     elif row.get("enabled") is False:
                         self.add(
-                            check, FIX, f"installed in {label} but turned off", f"cd {label} && claude plugin enable {pid} --scope local"
+                            check,
+                            FIX,
+                            f"installed in {label} but turned off",
+                            f"cd {where} && claude plugin enable {shlex.quote(pid)} --scope local",
                         )
                     else:
                         self.add(check, OK, f"installed in {label}, version {row.get('version') or 'unknown'}")
