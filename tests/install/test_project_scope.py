@@ -358,6 +358,26 @@ class WorktreeExcludeTest(unittest.TestCase):
         self.assertIn("/.claude/settings.local.json", (wt / exclude).read_text())
 
 
+class ExcludeRaceTest(unittest.TestCase):
+    """A link swapped in after the checks is refused at the write, not followed (O_NOFOLLOW, #45)."""
+
+    @unittest.skipIf(not hasattr(os, "O_NOFOLLOW"), "no O_NOFOLLOW on this system")
+    def test_a_link_swapped_in_after_the_checks_is_not_written_through(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        repo, outside = tmp / "repo", tmp / "outside.txt"
+        (repo / ".git" / "info").mkdir(parents=True)
+        outside.write_text("keep\n")
+        (repo / ".git" / "info" / "exclude").symlink_to(outside)
+        with mock.patch.object(install, "known_marketplaces", return_value={}):
+            inst = install.Installer({"version": 1, "items": []}, set(), dry_run=False, answers={}, plugins=set())
+        # The checks ran before the link appeared: they see nothing wrong.
+        with mock.patch.object(install, "linked_part", return_value=""), mock.patch.object(install, "inside", return_value=True):
+            inst.exclude_from_git(repo, ["/.claude/settings.local.json"], {"name": "x"})
+        self.assertEqual(outside.read_text(), "keep\n")
+        self.assertTrue(any("could not write" in m for m in inst.report["manual"]), inst.report["manual"])
+
+
 class LeftoverTest(ScopeBase):
     """Install never removes anything; it puts the uninstall command for each leftover on the manual list."""
 

@@ -30,7 +30,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # importing the installer must not write __pycache__ into the plugin folder
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parents[2]
-sys.path.insert(0, str(PLUGIN / "skills" / "install" / "scripts"))
+sys.path.append(str(PLUGIN / "skills" / "install" / "scripts"))
 import install  # noqa: E402  (the installer's plan selection and detection)
 
 OK, FIX, UNKNOWN = "OK", "Needs fixing", "Could not check"
@@ -101,8 +101,9 @@ def install_hint(tool: str) -> str:
 
 
 class Doctor:
-    def __init__(self, plan: dict, include: set[int], answers: dict, check_mcp: bool):
+    def __init__(self, plan: dict, include: set[int], answers: dict, check_mcp: bool, targets=None):
         self.plan, self.check_mcp = plan, check_mcp
+        self.targets = targets or []  # (repo folder, parts it holds, label): the generated repos the profile reaches
         self.lines: list[dict] = []
         self.too_old: set[str] = set()
         self.details = self.plugin_details()  # one `claude plugin list`, shared with the installer
@@ -267,6 +268,68 @@ class Doctor:
                     UNKNOWN,
                     "no newer version is known here without refreshing the marketplace" + (f" (last refreshed {when})" if when else ""),
                 )
+
+    def project_plugins(self) -> None:
+        """Each generated repo's project-only plugins (ADR 0014): `claude plugin list --json` run inside the repo shows
+        them with scope local and the repo as their project path. Skills and MCP servers of these items are not checked
+        per repo yet; their language servers are, as machine programs (clis)."""
+        lists: dict[Path, list | None] = {}
+        unchecked: list[str] = []  # items, or parts of them, no repo line covers: never left out silently
+        for item, parts in self.inst.selected_project():
+            ids = self.inst.plugin_ids(item, only_on=True)
+            held_by_one = any(held & parts for _, held, _ in self.targets)
+            if not held_by_one:
+                unchecked.append(f"{item['name']} (no generated repo holds {', '.join(sorted(parts))})")
+            elif any(item.get(k) for k in ("skills", "mcp")):
+                unchecked.append(f"{item['name']} (its skills or MCP server)")
+            for folder, held, label in self.targets:
+                if not ids or not (held & parts):
+                    continue
+                if folder not in lists:
+                    p = run(["claude", "plugin", "list", "--json"], timeout=60, cwd=folder)
+                    try:
+                        lists[folder] = json.loads(p.stdout or "[]") if p is not None and p.returncode == 0 else None
+                    except ValueError:
+                        lists[folder] = None
+                rows = lists[folder]
+                for pid in ids:
+                    check = f"{pid} [{label}]"
+                    if rows is None:
+                        self.add(check, UNKNOWN, f"`claude plugin list --json` did not answer in {label}")
+                        continue
+                    row = next(
+                        (
+                            r
+                            for r in rows
+                            if isinstance(r, dict)
+                            and r.get("id") == pid
+                            and r.get("scope") == "local"
+                            and install.same_dir(r.get("projectPath") or "", folder)
+                        ),
+                        None,
+                    )
+                    where = shlex.quote(label)  # the label is a path from the profile; the fix is pasted into a shell
+                    fix = f"cd {where} && make setup"
+                    if row is None:
+                        self.add(check, FIX, f"not installed in {label} (project-only)", fix)
+                    elif row.get("errors"):
+                        self.add(check, FIX, redact("; ".join(map(str, row["errors"])))[:300], fix)
+                    elif row.get("enabled") is False:
+                        self.add(
+                            check,
+                            FIX,
+                            f"installed in {label} but turned off",
+                            f"cd {where} && claude plugin enable {shlex.quote(pid)} --scope local",
+                        )
+                    else:
+                        self.add(check, OK, f"installed in {label}, version {row.get('version') or 'unknown'}")
+        if unchecked:
+            self.add(
+                "project-only items",
+                UNKNOWN,
+                "not checked in the repos: " + "; ".join(unchecked),
+                "run `make setup` in each repo to install or update them there",
+            )
 
     # ---- MCP servers ---------------------------------------------------------------------------------------
 
@@ -509,13 +572,17 @@ class Doctor:
         if install.os_key() == "windows":
             self.add("Windows", UNKNOWN, "doctor is not tested on Windows yet (ADR 0013); some lines may be wrong")
         self.prerequisites()
-        if self.project_items:
+        if self.project_items and self.targets:
+            self.project_plugins()
+        elif self.project_items:
             self.add(
                 "project-only items",
                 UNKNOWN,
                 f"{len(self.project_items)} language or framework items install into each generated repo, not user-wide;"
-                " doctor checks the user-level set and their language servers (machine programs), not the repos",
-                "run `make setup` in a repo to install or update them there",
+                " no generated repo was found from here, so doctor checked the user-level set and their language servers"
+                " (machine programs), not the repos",
+                "run doctor from the project folder (with --profile project-profile.yaml) once the repos exist,"
+                " or `make setup` in a repo to install them there",
             )
         self.plugins()
         self.mcp()
@@ -605,8 +672,17 @@ def main(argv=None) -> int:
             except (OSError, yaml.YAMLError, AttributeError) as e:
                 print(f"Cannot read {a.profile}: {e}", file=sys.stderr)
                 return 2
+    targets = []
+    if a.profile and answers:
+        try:
+            profile = (yaml.safe_load(a.profile.read_text()) or {}) if yaml is not None else {}
+            targets, rejected = install.repo_targets(a.profile, profile, answers)
+            for _, reason in rejected:
+                extra.append({"check": "repos", "status": UNKNOWN, "detail": reason})
+        except (OSError, ValueError, AttributeError) as e:
+            extra.append({"check": "repos", "status": UNKNOWN, "detail": f"could not read the repos from {a.profile}: {e}"})
     try:
-        lines = Doctor(plan, include, answers, check_mcp=not a.no_mcp).run() + extra
+        lines = Doctor(plan, include, answers, check_mcp=not a.no_mcp, targets=targets).run() + extra
     except (subprocess.SubprocessError, OSError, KeyError, TypeError, AttributeError, ValueError) as e:
         print(f"doctor could not finish: {type(e).__name__}: {e}", file=sys.stderr)
         return 2

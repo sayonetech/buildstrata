@@ -146,6 +146,69 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(checks["project-only items"]["status"], "Could not check")
         self.assertIn("make setup", checks["project-only items"]["fix"])
 
+    def test_project_only_plugins_are_checked_in_each_generated_repo(self):
+        # #45: with a profile and generated repos, doctor checks each repo's plugins instead of "Could not check".
+        gopls = {
+            "id": 93,
+            "name": "gopls-lsp",
+            "when": "D1 = Go",
+            "kind": "plugin",
+            "marketplace": MP,
+            "plugins": ["gopls-lsp"],
+            "project": {"backend": "D1 = Go"},
+        }
+        ws = self.tmp / "ws"
+        for name in ("shop-api", "shop-tools"):
+            (ws / name / ".buildstrata").mkdir(parents=True)
+            (ws / name / ".buildstrata" / "manifest.json").write_text(json.dumps({"repo": {"kind": "backend", "path": name}}))
+        profile = ws / "project-profile.yaml"
+        profile.write_text(
+            "answers:\n  D1: {value: Go, source: user}\n"
+            "repos:\n  - {name: shop-api, kind: backend, path: shop-api}\n  - {name: shop-tools, kind: backend, path: shop-tools}\n"
+        )
+        api = str((ws / "shop-api").resolve())
+        row = {"id": "gopls-lsp@claude-plugins-official", "scope": "local", "enabled": True, "version": "1.0.0", "projectPath": api}
+        self.write({**PLAN, "items": PLAN["items"] + [gopls]}, {**GOOD, "local": {api: [row]}})
+        _, checks = self.doctor("--profile", str(profile))
+        self.assertNotIn("project-only items", checks)
+        self.assertEqual(checks["gopls-lsp@claude-plugins-official [shop-api]"]["status"], "OK")
+        missing = checks["gopls-lsp@claude-plugins-official [shop-tools]"]
+        self.assertEqual(missing["status"], "Needs fixing")
+        self.assertEqual(missing["fix"], "cd shop-tools && make setup")
+        # Nothing is left out silently: an item with an MCP server gets named on the "Could not check" line.
+        nuxt = {
+            "id": 90,
+            "name": "Nuxt MCP",
+            "when": "D1 = Go",
+            "kind": "mcp",
+            "mcp": {"name": "nuxt", "url": "https://example.invalid/mcp"},
+            "project": {"web": "D1 = Go"},
+        }
+        self.write({**PLAN, "items": PLAN["items"] + [gopls, nuxt]}, {**GOOD, "local": {api: [row]}})
+        _, checks = self.doctor("--profile", str(profile))
+        self.assertEqual(checks["project-only items"]["status"], "Could not check")
+        self.assertIn("Nuxt MCP (no generated repo holds web)", checks["project-only items"]["detail"])
+
+    def test_a_repo_path_is_quoted_in_the_fix(self):
+        # The fix is pasted into a shell, and a repo path from the profile may hold spaces or `;`.
+        gopls = {
+            "id": 93,
+            "name": "gopls-lsp",
+            "when": "D1 = Go",
+            "kind": "plugin",
+            "marketplace": MP,
+            "plugins": ["gopls-lsp"],
+            "project": {"backend": "D1 = Go"},
+        }
+        ws, name = self.tmp / "ws", "shop api;touch x"
+        (ws / name / ".buildstrata").mkdir(parents=True)
+        (ws / name / ".buildstrata" / "manifest.json").write_text(json.dumps({"repo": {"kind": "backend", "path": name}}))
+        profile = ws / "project-profile.yaml"
+        profile.write_text(f"answers:\n  D1: {{value: Go, source: user}}\nrepos:\n  - {{name: api, kind: backend, path: '{name}'}}\n")
+        self.write({**PLAN, "items": PLAN["items"] + [gopls]}, GOOD)
+        _, checks = self.doctor("--profile", str(profile))
+        self.assertEqual(checks[f"gopls-lsp@claude-plugins-official [{name}]"]["fix"], "cd 'shop api;touch x' && make setup")
+
     def test_an_mcp_server_that_needs_a_sign_in(self):
         self.write(PLAN, {**GOOD, "mcp": {"ctx": "! Needs authentication"}})
         _, checks = self.doctor()

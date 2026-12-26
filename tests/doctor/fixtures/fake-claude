@@ -17,7 +17,9 @@ if any(" ".join(args).startswith(f) for f in state.get("fail", [])):
 if args == ["--version"]:
     print(f"{state.get('version', '2.1.358')} (Claude Code)")
 elif args[:3] == ["plugin", "list", "--json"]:
-    print(json.dumps(state.get("plugins", [])))
+    # Local-scope plugins show only in their own project folder, keyed here by its resolved path.
+    local = state.get("local", {}).get(str(Path(os.getcwd()).resolve()), [])
+    print(json.dumps(state.get("plugins", []) + local))
 elif args[:4] == ["plugin", "marketplace", "list", "--json"]:
     print(json.dumps(state.get("marketplaces", [])))
 elif args[:2] == ["mcp", "list"]:
