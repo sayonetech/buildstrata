@@ -130,6 +130,18 @@ class DemoTest(unittest.TestCase):
         self.assertEqual([r["name"] for r in report["repos"]], [r["name"] for r in data["repos"]])
         self.assertTrue((folder / f"{slug}-api" / "README.md").read_text().startswith("# SlotWise (demo)"))
 
+    def test_a_failed_copy_leaves_no_folder(self):
+        from unittest import mock
+
+        def half_copy(src, dest, **kw):
+            Path(dest).mkdir()
+            (Path(dest) / "project-profile.yaml").write_text("partial")
+            raise OSError("disk full")
+
+        with mock.patch.object(demo.shutil, "copytree", side_effect=half_copy), self.assertRaises(OSError):
+            demo.create(self.here, "clinic", ROOT)
+        self.assertEqual(list(self.here.iterdir()), [])
+
     def test_an_unknown_example_is_refused(self):
         with self.assertRaises(ValueError):
             demo.create(self.here, "../x", ROOT)

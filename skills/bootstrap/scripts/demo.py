@@ -46,7 +46,11 @@ def create(into: Path, example: str, root: Path) -> dict:
         raise ValueError(f"{into}: not a folder")
     dest = free_folder(into)
     # README.md describes the example for this repo; a workspace may hold only what SKILL.md Step 1.4 allows
-    shutil.copytree(src, dest, symlinks=False, ignore=shutil.ignore_patterns("README.md"))  # never merges into dest
+    try:
+        shutil.copytree(src, dest, symlinks=False, ignore=shutil.ignore_patterns("README.md"))  # never merges into dest
+    except BaseException:
+        shutil.rmtree(dest, ignore_errors=True)  # a half-copied folder would push the next demo to -2
+        raise
     head = (dest / "project-profile.yaml").read_text(encoding="utf-8")
     found = ASKS.search(head)
     asks = re.findall(r"[A-Z]+\d+", found.group(1)) if found else []

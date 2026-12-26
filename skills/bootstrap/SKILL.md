@@ -32,7 +32,7 @@ Below, `next`, `check` and `summary` mean this command with that subcommand. A m
 
 When the person asks for the demo by name (`/buildstrata:bootstrap demo`, "run the demo", "try it on the sample project"). A request to explain how bootstrap works is not one: explain, and offer the demo.
 
-A workspace whose `project-profile.yaml` starts with `# Buildstrata demo` is a demo on every run. On a resume or a re-run, create no folder (skip steps 1 and 2): this folder is the workspace; run Step 1 as on any run, 1.3 included, and keep steps 4 to 6 below. Keep that comment at the top whenever you write the profile.
+A workspace whose `project-profile.yaml` starts with `# Buildstrata demo` is a demo on every run. On a resume or a re-run, create no folder (skip demo items 1 and 2): this folder is the workspace; run Step 1 as on any run, 1.3 included, and keep demo items 4 to 6 below. The numbered items below are demo items, not the skill's Steps. Keep that comment at the top whenever you write the profile.
 
 1. Run `scripts/demo.py create` (full path, `python3 -I`) from the folder Claude Code was started in. It copies the invented clinic project into a new folder (`buildstrata-demo`, or `-2`, `-3` when one exists) and prints its path. In a demo, the workspace is that folder, not the start folder: begin every command with `cd '<folder>' &&`, and read and write only paths under it. Never read or change a `project-profile.yaml` in the start folder; Step 1.4 does not apply to it.
 2. Say in two lines: this is a demo on an invented project (SlotWise, a clinic booking app); a few questions are asked for real and the rest come from prepared answers; nothing is installed and nothing goes to GitHub.
