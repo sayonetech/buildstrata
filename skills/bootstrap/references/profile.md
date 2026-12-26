@@ -36,6 +36,7 @@ repos:                           # derived before the summary (Approval, below),
 | `prd` | A PRD pre-fill: always with `quote` (the sentence used) and `confirmed` |
 | `architect` | Written by `buildstrata:architect`, or by bootstrap for a pre-fill an accepted proposal settled (it keeps its `quote`); bootstrap leaves these alone unless the person changes them |
 | `default` | Written from the `b11` block because B11 = "Yes, use the defaults" |
+| `implied` | The one option the earlier answers leave, confirmed by the person on its one-option screen (`only_option`, ADR 0014) |
 
 ## Pre-fills (R3 = "Yes, pre-fill and I confirm")
 
@@ -44,7 +45,7 @@ repos:                           # derived before the summary (Approval, below),
 3. When `buildstrata:architect` runs in a bootstrap run, its Step 1 rule for `confirmed: false` answers applies. After B10 = "Accept", bootstrap rewrites each unconfirmed pre-fill whose id the proposal covers as `{value: <the proposal's value>, source: architect, quote: <kept>}`. Pre-fills the proposal does not cover wait for step 4.
 4. After the loop and before the summary (SKILL.md Step 7.1), for each pre-fill still unconfirmed:
    - its `ask_if` is false on the confirmed answers: delete it. It can never be asked; this is the only deletion case.
-   - its `ask_if` is true but the question is not due (skipped by an accepted architecture, or covered by B11): ask the question itself, at most 4 per screen, with its full options exactly as in the questionnaire, the PRD value first, marked "(From the PRD)" with its quote. Whatever the person picks is the answer: the PRD value keeps `source: prd` with `confirmed: true`; anything else, Other included, is written with `source: user`, dropping `quote` and `confirmed`. Every id is treated the same way.
+   - its `ask_if` is true but the question is not due (skipped by an accepted architecture, or covered by B11): ask the question itself, at most 4 per screen, with the questionnaire's options that fit the earlier answers (`option_if`), exactly as written there, the PRD value first, marked "(From the PRD)" with its quote, only if it fits the earlier answers. A PRD value that does not fit is not offered: show the question without it and add a follow-up (R5) quoting the PRD line, so the conflict is settled with the person. Whatever the person picks is the answer: the PRD value keeps `source: prd` with `confirmed: true`; anything else, Other included, is written with `source: user`, dropping `quote` and `confirmed`. Every id is treated the same way.
    - If a change at the summary alters a gate, run this step again on the affected pre-fills before showing the summary again.
 
 Pre-fill only questions whose `prefill` field in the questionnaire is "Yes" or "Partly" (R7 and R8 included). Never a question marked "No (always ask)" (A18, B7-B12, H8, I4, I5 and others).
@@ -75,7 +76,7 @@ Apply each `b11_fitting` line in `../../defaults/house-defaults.yaml` as written
 | A value it states (H1b with C6 = SSR, H3 with no UI, H6 unless B4 is REST) | that value, only when its condition holds |
 | "Drop" an item of a list (N2) | the list without that item |
 | I3's detail "in other" | the default value, with the stack's linter and formatter in `other` |
-| I4 | nothing: it is asked (`no_default`); the line only gives the suggestion to show |
+| I4 | nothing: it is asked (`no_default`), or confirmed on a one-option screen when the languages leave one package manager; the line only gives the suggestion to show |
 | A value it derives (I7 team size; J3 agent names) | an option of the question: for I7 the one holding the team size from R6, R8 or the estimate; for J3 the names from `../../agents/catalog.yaml` whose `generated_when` matches, never the rule sentence. An unanswered id in a condition makes it false, as in the engine |
 
 Every value written must be an option of its question: run `questionnaire.py check` after writing.
@@ -85,7 +86,7 @@ Every value written must be an option of its question: run `questionnaire.py che
 - `status: approved`, `approved_by` (the name the person types; offer `git config user.name` as the suggestion), `approved_at` (now, ISO 8601 UTC).
 - `project: {name: <A1 value>, slug: <slug>}`. Slug: A1 lower-cased, accents reduced to plain ASCII letters, every run of other characters turned into one `-`, no `-` at either end ("SlotWise" gives `slotwise`, "Café Orders 2" gives `cafe-orders-2`). If that leaves nothing (A1 has no Latin letters or digits), ask the person for the slug.
 - `repos`, from B2 and the gates: "Single repo (monorepo)" gives one repo `<slug>` with `apps/<kind>` folders; "Multi-repo (FE, BE, mobile, infra)" gives one repo per part present: backend `<slug>-api`, web `<slug>-web` if C1 = "Yes", mobile `<slug>-mobile` if E1 = "Yes", infra `<slug>-infra` if F1 is not "Manual (console)"; "Hybrid (apps monorepo + separate infra)" gives one apps repo `<slug>` plus `<slug>-infra`, the infra repo only if F1 is not "Manual (console)". `stack` is the option text that names the part's stack (D2, C2, E2, F1); the single apps repo of a monorepo or hybrid has `kind: apps` and a `stack` of those options joined with " + ", in the order backend, web, mobile. Write `repos` into the draft before the summary (SKILL.md Step 7.2), which shows each repo's absolute path; names and paths the person changes there are kept, also when a changed gate means deriving the list again.
-- In the workspace's `docs/adr/` (not `docs/adr/superseded/`), an ADR whose status line says `Proposed` (`Status: Proposed`, `**Status:** Proposed`, or `Proposed` under a `## Status` heading) gets `Accepted` when every answer its Decision records equals the profile's current confirmed answer, whatever its source (`user`, `prd`, `architect` or `default`); it stays `Proposed` only when an answer it records no longer matches (architecture style B1, stack D1/D2, database D3, hosting F1-F3, others by the ids they name). Name each ADR that stays `Proposed` in the approval message, with the answer that changed. Nothing else in the ADR changes.
+- In the workspace's `docs/adr/` (not `docs/adr/superseded/`), an ADR whose status line says `Proposed` (`Status: Proposed`, `**Status:** Proposed`, or `Proposed` under a `## Status` heading) gets `Accepted` when every answer its Decision records equals the profile's current confirmed answer, whatever its source (`user`, `prd`, `architect`, `default` or `implied`); it stays `Proposed` only when an answer it records no longer matches (architecture style B1, stack D1/D2, database D3, hosting F1-F3, others by the ids they name). Name each ADR that stays `Proposed` in the approval message, with the answer that changed. Nothing else in the ADR changes.
 
 "Not yet: save the draft" changes nothing: `status` stays `draft`.
 

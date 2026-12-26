@@ -23,6 +23,11 @@
       "min": "22",
       "why": "the oldest Node.js LTS line still maintained",
       "when_needed": true
+    },
+    "java": {
+      "min": "25",
+      "why": "Spring Tools runs its language server on Java 25+, whatever Java the project targets",
+      "when_needed": true
     }
   },
   "items": [
@@ -359,7 +364,7 @@
     {
       "id": 20,
       "name": "Playwright MCP / playwright-cli skill / webapp-testing",
-      "when": "H3 = Playwright",
+      "when": "H3 includes Playwright",
       "kind": "plugin",
       "upstream": "https://github.com/microsoft/playwright-mcp",
       "license": "Apache-2.0",
@@ -421,16 +426,12 @@
     {
       "id": 24,
       "name": "golang-backend-skills",
-      "when": "D1 = Go",
-      "kind": "plugin",
+      "when": "never",
+      "kind": "none",
       "upstream": "https://github.com/Dankosik/golang-backend-skills",
       "license": "MIT",
-      "marketplace": {
-        "source": "Dankosik/agent-skills-marketplace",
-        "name": "dankosik-skills"
-      },
-      "plugins": [
-        "golang-backend-skills"
+      "retired": [
+        "golang-backend-skills@dankosik-skills"
       ]
     },
     {
@@ -515,7 +516,7 @@
     {
       "id": 31,
       "name": "LangSmith MCP / SDK",
-      "when": "AI8 = LangSmith or AI3 = LangGraph / LangChain",
+      "when": "AI8 = LangSmith or AI3 = LangGraph or AI3 = LangChain",
       "kind": "mcp",
       "upstream": "https://docs.langchain.com/langsmith/langsmith-remote-mcp",
       "license": "MIT",
@@ -581,7 +582,10 @@
       },
       "plugins": [
         "dart-flutter"
-      ]
+      ],
+      "project": {
+        "mobile": "E2 = Flutter"
+      }
     },
     {
       "id": 36,
@@ -597,6 +601,9 @@
       "plugins": [
         "expo"
       ],
+      "project": {
+        "mobile": "E2 = React Native"
+      },
       "after_install": [
         "Optional: run /mcp and sign in to the Expo MCP server (browser), needed for EAS-related tools"
       ]
@@ -604,7 +611,7 @@
     {
       "id": 37,
       "name": "terraform-style-guide, terraform-test, terraform-search-import, terraform-stacks",
-      "when": "F1 = Terraform / OpenTofu",
+      "when": "F1 = Terraform or F1 = OpenTofu",
       "kind": "plugin",
       "upstream": "https://github.com/hashicorp/agent-skills",
       "license": "MPL-2.0",
@@ -961,7 +968,7 @@
     {
       "id": 56,
       "name": "playwright-conventions (ours)",
-      "when": "H3 = Playwright",
+      "when": "H3 includes Playwright",
       "kind": "ours",
       "license": "Apache-2.0"
     },
@@ -1308,7 +1315,10 @@
       },
       "plugins": [
         "nestjs"
-      ]
+      ],
+      "project": {
+        "backend": "D2 = NestJS"
+      }
     },
     {
       "id": 81,
@@ -1317,6 +1327,446 @@
       "kind": "none",
       "upstream": "https://github.com/fastapi/fastapi (skill ships inside the package at fastapi/.agents/skills); installer https://github.com/tiangolo/library-skills",
       "license": "fastapi MIT; library-skills MIT"
+    },
+    {
+      "id": 83,
+      "name": ".NET agent skills (dotnet/skills)",
+      "when": "D1 = C#",
+      "kind": "plugin",
+      "upstream": "https://github.com/dotnet/skills",
+      "license": "MIT",
+      "plugins": [
+        {
+          "marketplace": {
+            "source": "dotnet/skills",
+            "name": "dotnet-agent-skills"
+          },
+          "plugins": [
+            "dotnet",
+            "dotnet-aspnetcore",
+            "dotnet-test"
+          ]
+        },
+        {
+          "marketplace": {
+            "source": "dotnet/skills",
+            "name": "dotnet-agent-skills"
+          },
+          "when": "D4 = EF Core",
+          "plugins": [
+            "dotnet-data"
+          ]
+        }
+      ],
+      "project": {
+        "backend": "D1 = C#"
+      },
+      "after_install": [
+        ".NET skills: install the .NET 10 SDK (https://dotnet.microsoft.com/download) if it is not there; the C# language server downloads a prerelease build from NuGet the first time it starts"
+      ]
+    },
+    {
+      "id": 84,
+      "name": "Spring Tools (spring-tools@spring-tools-marketplace)",
+      "when": "D2 = Spring Boot",
+      "kind": "plugin",
+      "upstream": "https://github.com/spring-projects/spring-tools/tree/main/agent-plugins/spring-tools",
+      "license": "EPL-1.0",
+      "marketplace": {
+        "source": "https://cdn.spring.io/spring-tools/release/claude-plugins/marketplace.json",
+        "name": "spring-tools-marketplace"
+      },
+      "plugins": [
+        "spring-tools"
+      ],
+      "project": {
+        "backend": "D2 = Spring Boot"
+      },
+      "needs": [
+        "java",
+        "node"
+      ],
+      "after_install": [
+        "Spring Tools: needs Java 25+ and Node.js 22+ on PATH. The first session in the repo downloads its ~100 MB language server, which can take longer than the MCP start-up timeout; start a second session if its tools are missing"
+      ]
+    },
+    {
+      "id": 85,
+      "name": "Kotlin agent skills (Kotlin/kotlin-agent-skills)",
+      "when": "D1 = Kotlin or E2 = Native",
+      "kind": "plugin",
+      "upstream": "https://github.com/Kotlin/kotlin-agent-skills",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "Kotlin/kotlin-agent-skills",
+        "name": "Kotlin"
+      },
+      "plugins": [
+        "kotlin-agent-skills"
+      ],
+      "project": {
+        "backend": "D1 = Kotlin",
+        "mobile": "E2 = Native"
+      }
+    },
+    {
+      "id": 86,
+      "name": "TypeScript skills (microsoft/typescript-skills)",
+      "when": "D1 = TypeScript or C3 = TypeScript",
+      "kind": "plugin",
+      "upstream": "https://github.com/microsoft/typescript-skills",
+      "license": "MIT",
+      "marketplace": {
+        "source": "microsoft/typescript-skills",
+        "name": "typescript-skills"
+      },
+      "plugins": [
+        "typescript"
+      ],
+      "project": {
+        "backend": "D1 = TypeScript",
+        "web": "C3 = TypeScript"
+      }
+    },
+    {
+      "id": 87,
+      "name": "Next.js skills (nextjs@nextjs)",
+      "when": "C2 = Next.js or D2 = Next.js",
+      "kind": "plugin",
+      "upstream": "https://github.com/vercel/next.js/tree/canary/skills",
+      "license": "MIT",
+      "marketplace": {
+        "source": "vercel/next.js",
+        "name": "nextjs"
+      },
+      "plugins": [
+        "nextjs"
+      ],
+      "project": {
+        "web": "C2 = Next.js",
+        "backend": "D2 = Next.js"
+      },
+      "after_install": [
+        "Optional, for the next-dev-loop skill (Next.js 16.3+ with Turbopack): npm install -g agent-browser@0.31.1 (Vercel, Apache-2.0); it drives Chrome"
+      ]
+    },
+    {
+      "id": 88,
+      "name": "Angular skills (angular-developer, angular-new-app)",
+      "when": "C2 = Angular",
+      "kind": "skills",
+      "upstream": "https://github.com/angular/skills (generated mirror of angular/angular skills/dev-skills)",
+      "license": "MIT (declared in each SKILL.md, Copyright 2026 Google LLC; the mirror has no LICENSE file)",
+      "skills": {
+        "repo": "angular/skills",
+        "ref": "d7fa647197e2f4dc35cb66db4d1b0c2d86be13a5",
+        "paths": [
+          "angular-developer",
+          "angular-new-app"
+        ]
+      },
+      "project": {
+        "web": "C2 = Angular"
+      }
+    },
+    {
+      "id": 89,
+      "name": "Svelte plugin (svelte@svelte)",
+      "when": "C2 = SvelteKit",
+      "kind": "plugin",
+      "upstream": "https://github.com/sveltejs/ai-tools/tree/main/plugins/claude/svelte",
+      "license": "MIT",
+      "marketplace": {
+        "source": "sveltejs/ai-tools",
+        "name": "svelte"
+      },
+      "plugins": [
+        "svelte"
+      ],
+      "cli": {
+        "macos": "npm install -g svelte-language-server",
+        "linux": "npm install -g svelte-language-server",
+        "windows": "npm install -g svelte-language-server",
+        "check": "npm ls -g svelte-language-server"
+      },
+      "project": {
+        "web": "C2 = SvelteKit"
+      },
+      "needs": [
+        "node"
+      ]
+    },
+    {
+      "id": 90,
+      "name": "Nuxt MCP server (nuxt.com/mcp)",
+      "when": "C2 = Vue / Nuxt",
+      "kind": "mcp",
+      "upstream": "https://nuxt.com/docs/4.x/guide/ai/mcp",
+      "license": "Hosted service",
+      "mcp": {
+        "name": "nuxt",
+        "transport": "http",
+        "url": "https://nuxt.com/mcp"
+      },
+      "project": {
+        "web": "C2 = Vue / Nuxt"
+      }
+    },
+    {
+      "id": 91,
+      "name": "Android skills (android/skills)",
+      "when": "E2 = Native and E3 != iOS only",
+      "kind": "plugin",
+      "upstream": "https://github.com/android/skills",
+      "license": "Apache-2.0",
+      "marketplace": {
+        "source": "android/skills",
+        "name": "android-skills"
+      },
+      "plugins": [
+        "android-skills"
+      ],
+      "project": {
+        "mobile": "E2 = Native and E3 != iOS only"
+      },
+      "after_install": [
+        "If you install the optional Android CLI, run it with --no-metrics (or set it in ~/.androidrc): it collects usage data otherwise"
+      ]
+    },
+    {
+      "id": 92,
+      "name": "Xcode plugin (xcode@claude-plugins-official)",
+      "when": "E2 = Native and E3 != Android only",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official",
+      "license": "Part of Xcode",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "xcode"
+      ],
+      "project": {
+        "mobile": "E2 = Native and E3 != Android only"
+      },
+      "requires": {
+        "os": "macos",
+        "commands": [
+          "xcrun"
+        ],
+        "why": "needs a Mac with Xcode 27 (`xcrun agent`)"
+      },
+      "after_install": [
+        "Xcode plugin: approve Claude in Xcode the first time it connects"
+      ]
+    },
+    {
+      "id": 93,
+      "name": "gopls-lsp (Go language server for Claude)",
+      "when": "D1 = Go",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/gopls-lsp",
+      "license": "Apache-2.0 (plugin); gopls BSD-3-Clause",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "gopls-lsp"
+      ],
+      "cli": {
+        "macos": "go install golang.org/x/tools/gopls@latest",
+        "linux": "go install golang.org/x/tools/gopls@latest",
+        "windows": "go install golang.org/x/tools/gopls@latest",
+        "check": "gopls version"
+      },
+      "project": {
+        "backend": "D1 = Go"
+      }
+    },
+    {
+      "id": 94,
+      "name": "rust-analyzer-lsp (Rust language server for Claude)",
+      "when": "D1 = Rust",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/rust-analyzer-lsp",
+      "license": "Apache-2.0 (plugin); rust-analyzer MIT / Apache-2.0",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "rust-analyzer-lsp"
+      ],
+      "cli": {
+        "macos": "rustup component add rust-analyzer",
+        "linux": "rustup component add rust-analyzer",
+        "windows": "rustup component add rust-analyzer",
+        "check": "rust-analyzer --version"
+      },
+      "project": {
+        "backend": "D1 = Rust"
+      }
+    },
+    {
+      "id": 95,
+      "name": "pyright-lsp (Python language server for Claude)",
+      "when": "D1 = Python",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/pyright-lsp",
+      "license": "Apache-2.0 (plugin); pyright MIT",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "pyright-lsp"
+      ],
+      "cli": {
+        "macos": "npm install -g pyright",
+        "linux": "npm install -g pyright",
+        "windows": "npm install -g pyright",
+        "check": "pyright --version"
+      },
+      "project": {
+        "backend": "D1 = Python"
+      },
+      "needs": [
+        "node"
+      ]
+    },
+    {
+      "id": 96,
+      "name": "typescript-lsp (TypeScript language server for Claude)",
+      "when": "D1 = TypeScript or C3 = TypeScript",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/typescript-lsp",
+      "license": "Apache-2.0 (plugin and typescript-language-server)",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "typescript-lsp"
+      ],
+      "cli": {
+        "macos": "npm install -g typescript-language-server typescript",
+        "linux": "npm install -g typescript-language-server typescript",
+        "windows": "npm install -g typescript-language-server typescript",
+        "check": "typescript-language-server --version"
+      },
+      "project": {
+        "backend": "D1 = TypeScript",
+        "web": "C3 = TypeScript"
+      },
+      "needs": [
+        "node"
+      ]
+    },
+    {
+      "id": 97,
+      "name": "ruby-lsp (Ruby language server for Claude)",
+      "when": "D1 = Ruby",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/ruby-lsp",
+      "license": "Apache-2.0 (plugin); ruby-lsp MIT",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "ruby-lsp"
+      ],
+      "cli": {
+        "macos": "gem install ruby-lsp",
+        "linux": "gem install ruby-lsp",
+        "windows": "gem install ruby-lsp",
+        "check": "gem list -i ruby-lsp"
+      },
+      "project": {
+        "backend": "D1 = Ruby"
+      }
+    },
+    {
+      "id": 98,
+      "name": "jdtls-lsp (Java language server for Claude)",
+      "when": "D1 = Java",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/jdtls-lsp",
+      "license": "Apache-2.0 (plugin); jdtls EPL-2.0",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "jdtls-lsp"
+      ],
+      "cli": {
+        "macos": "brew install jdtls",
+        "check": "which jdtls"
+      },
+      "project": {
+        "backend": "D1 = Java"
+      }
+    },
+    {
+      "id": 99,
+      "name": "kotlin-lsp (Kotlin language server for Claude)",
+      "when": "D1 = Kotlin or E2 = Native",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/kotlin-lsp",
+      "license": "Apache-2.0 (plugin and kotlin-lsp)",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "kotlin-lsp"
+      ],
+      "cli": {
+        "macos": "brew install JetBrains/utils/kotlin-lsp",
+        "linux": "brew install JetBrains/utils/kotlin-lsp",
+        "check": "which kotlin-lsp"
+      },
+      "project": {
+        "backend": "D1 = Kotlin",
+        "mobile": "E2 = Native"
+      }
+    },
+    {
+      "id": 100,
+      "name": "swift-lsp (Swift language server for Claude)",
+      "when": "E2 = Native",
+      "kind": "plugin",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/swift-lsp",
+      "license": "Apache-2.0 (plugin and sourcekit-lsp)",
+      "marketplace": {
+        "source": "anthropics/claude-plugins-official",
+        "name": "claude-plugins-official"
+      },
+      "plugins": [
+        "swift-lsp"
+      ],
+      "project": {
+        "mobile": "E2 = Native"
+      }
+    },
+    {
+      "id": 101,
+      "name": "php-lsp (PHP language server for Claude)",
+      "when": "never",
+      "kind": "none",
+      "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/php-lsp",
+      "license": "Apache-2.0 (plugin); Intelephense proprietary"
+    },
+    {
+      "id": 102,
+      "name": "Laravel Boost",
+      "when": "never",
+      "kind": "none",
+      "upstream": "https://github.com/laravel/boost",
+      "license": "MIT"
     }
   ]
 }

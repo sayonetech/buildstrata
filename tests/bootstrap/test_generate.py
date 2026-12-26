@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import generate  # noqa: E402
 import packs  # noqa: E402
 from render import RenderError  # noqa: E402
+from stacks import fit_backend  # noqa: E402
 
 HAVE_GIT = shutil.which("git") is not None
 HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
@@ -560,7 +561,7 @@ class RealTemplatesTest(unittest.TestCase):
     def test_stack_without_pack_unchanged(self):
         def express(d):
             d["repos"][0]["stack"] = "Express / Fastify"
-            d["answers"]["D2"]["value"] = "Express / Fastify"
+            fit_backend(d["answers"], "Express / Fastify")
 
         self.edit(express)
         self.run_gen()
@@ -1056,7 +1057,8 @@ class TemplatePackTest(unittest.TestCase):
             (pack / "files" / f"{rel}.tmpl").write_text("module app\n" if rel == "go.mod" else "package main\n")
         self.profile = self.ws / "project-profile.yaml"
         data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
-        data["answers"]["D2"]["value"] = data["repos"][0]["stack"] = "Django"
+        data["repos"][0]["stack"] = "Django"
+        fit_backend(data["answers"], "Django")
         self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
         self.repo = self.ws / "slotwise-api"
 
@@ -1102,7 +1104,8 @@ class TemplatePackTest(unittest.TestCase):
         for stack, (mine, starter) in cases.items():
             with self.subTest(stack):
                 data = yaml.safe_load(self.profile.read_text())
-                data["answers"]["D2"]["value"] = data["repos"][0]["stack"] = stack
+                data["repos"][0]["stack"] = stack
+                fit_backend(data["answers"], stack)
                 self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
                 shutil.rmtree(self.repo, ignore_errors=True)
                 self.repo.mkdir()
@@ -1266,7 +1269,8 @@ class GeneratePacksTest(unittest.TestCase):
 
                 def one_repo(d, stack=stack):
                     d["repos"] = d["repos"][:1]
-                    d["repos"][0]["stack"] = d["answers"]["D2"]["value"] = stack
+                    d["repos"][0]["stack"] = stack
+                    fit_backend(d["answers"], stack)
 
                 shutil.rmtree(repo, ignore_errors=True)
                 self.edit(one_repo)
@@ -1464,6 +1468,7 @@ class CiTemplatesTest(unittest.TestCase):
         self.apps()
         self.edit(lambda d: d["answers"]["C1"].update(value="No"))
         self.edit(lambda d: [d["answers"].pop(k) for k in [k for k in d["answers"] if k[0] == "C" and k != "C1"]])
+        self.edit(lambda d: d["answers"]["I4"].update(value="uv"))  # no JavaScript part left for pnpm (I4 option_if)
         self.run_gen()
         self.assertEqual(self.e2e_repos(), [])
         self.assertTrue(self.has(f"{WORKFLOWS}/ci.yml", "slotwise"))
@@ -1917,7 +1922,10 @@ class ShippedPacksTest(unittest.TestCase):
             d["repos"] = [{"name": "slotwise", "kind": "apps", "stack": "apps", "path": "slotwise"}]
             d["answers"]["N2"]["value"] = list(N2_JOBS) + [E2E_OPTION]
             for qid, value in answers.items():
-                d["answers"][qid]["value"] = value
+                if qid == "D2":
+                    fit_backend(d["answers"], value)
+                else:
+                    d["answers"][qid]["value"] = value
 
         self.edit(fn)
         self.run_gen()
@@ -2300,7 +2308,10 @@ class ShippedPacksTest(unittest.TestCase):
         for stack, kind, name in stacks:
 
             def one_repo(d, stack=stack, kind=kind, name=name):
-                d["answers"]["D2" if kind == "backend" else "C2"]["value"] = stack
+                if kind == "backend":
+                    fit_backend(d["answers"], stack)
+                else:
+                    d["answers"]["C2"]["value"] = stack
                 d["repos"] = [{"name": name, "kind": kind, "stack": stack, "path": name}]
 
             with self.subTest(stack):

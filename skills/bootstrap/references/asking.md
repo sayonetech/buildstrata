@@ -1,6 +1,6 @@
 # How to show a screen
 
-A screen is what `questionnaire.py next` returns: `{"screen": {section, kind, questions[...]}}`, at most 4 questions, one section, one kind (`choice` or `text`). Each question carries `id`, `question`, `type` (`single`, `multi`, `text`), `options`, `multi`, `recommended`, `prefill` and `quote`. Show the screen as the engine gives it: do not add questions from later screens or reorder them. One exception: B7 is asked alone (SKILL.md, Step 5).
+A screen is what `questionnaire.py next` returns: `{"screen": {section, kind, questions[...]}}`, at most 4 questions, one section, one kind (`choice` or `text`). Each question carries `id`, `question`, `type` (`single`, `multi`, `text`), `options`, `multi`, `recommended`, `prefill` and `quote`. Show the screen as the engine gives it: do not add questions from later screens or reorder them. `options` are only the ones that fit the earlier answers (`option_if`); never add a hidden option back. A screen with `only_option` is a one-option confirmation: ask its one question alone, with that option first, marked "(Only option left by your earlier answers)", and say in the question text which answers leave it (for example "D1 = Go leaves one framework"). Save it with `source: implied`; anything typed under Other is `source: user`. One exception: B7 is asked alone (SKILL.md, Step 5).
 
 ## Choice screens: AskUserQuestion
 
@@ -15,7 +15,7 @@ Order and marks:
 
 | The question has | First option | Mark on it |
 |---|---|---|
-| `prefill` (a PRD pre-fill not yet confirmed), on a loop screen or a Step 7.1 screen (the question itself, full options from the questionnaire), any id | the pre-fill | "(From the PRD)", with `PRD: "<quote>"` in the question text. Never "(Recommended)" |
+| `prefill` (a PRD pre-fill not yet confirmed), on a loop screen or a Step 7.1 screen (the question itself, with the questionnaire's options that fit the earlier answers), any id | the pre-fill | "(From the PRD)", with `PRD: "<quote>"` in the question text. Never "(Recommended)" |
 | an answer the person gave earlier in a message (held, never written early) | that option | "(from your message)" |
 | `recommended` (a design recommendation) and no pre-fill | the recommended option | "(Recommended)" |
 | I4 while B11 = "Yes, use the defaults" | the chosen stack's package manager | "(Suggested for <stack>)", the one exception, sourced from the I4 line of `b11_fitting` in `../../defaults/house-defaults.yaml` |
@@ -23,7 +23,7 @@ Order and marks:
 
 A mark is not part of the value: save the bare option text.
 
-**More than 4 options.** The shown set is the marked option (pre-filled, from the person's message, or recommended) first, then the remaining options in questionnaire order until there are 4 in all; "Other" is automatic. Every option not shown is available by typing: list them in the question text, "Also possible (type it under Other): <option>; <option>; ...", copied exactly. When the person types under Other, save the matching option's exact text if the typed words clearly name one; otherwise save `value: "Other"` with what they typed in `other`.
+**More than 4 options.** The shown set is the marked option (pre-filled, from the person's message, or recommended) first, then the remaining options in questionnaire order until there are 4 in all; "Other" is automatic. Every option not shown is available by typing: list them in the question text, "Also possible (type it under Other): <option>; <option>; ...", copied exactly. When the person types under Other, save the matching option's exact text if the typed words clearly name an offered one; otherwise save `value: "Other"` with what they typed in `other`. "Every option not shown" means the offered ones only. If the typed words name an option the earlier answers hide (Django after D1 = Go), do not save it: name the answer it conflicts with, and ask whether to change that answer or save Other with their words.
 
 **No recommendation for facts.** When the engine gives `recommended: null`, mark nothing "(Recommended)". Never pick a favourite stack for a `no_default` id. If the person asks which to choose, offer `buildstrata:architect` (it compares stacks against this project) instead of naming one.
 
@@ -53,7 +53,7 @@ Seven questions are the skill's, not the questionnaire's: six here, and the GitH
 | Step 8, after "Approve" | `Who is approving (suggestion: your git config user.name)?` | none: plain text |
 | Step 9, after the generator commands are shown (`generation.md`, Start the apps) | `Run these generators now?` | `Yes, run them`; `No, I'll start the apps by hand` |
 
-"Change an answer": ask which answer in plain text, then show that question's own screen.
+"Change an answer": ask which answer in plain text, then show that question's own screen. For an `implied` answer, show its one-option screen again and say which earlier answer leaves it that option; to get other options, the person changes that answer. A typed value is `value: "Other"` with `other`, `source: user`.
 
 The seventh, after generation in Step 11, follows the same rules: the GitHub question in `generation.md` (Then offer GitHub).
 

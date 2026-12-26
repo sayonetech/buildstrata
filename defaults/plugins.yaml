@@ -1,6 +1,11 @@
 # What `buildstrata:install` installs on a developer's machine (user level), and when.
 # Third-party items are fetched from their own source at install time; nothing here is vendored.
 # 'install_when' uses question ids from data/questionnaire.yaml. 'phase' refers to docs/workflow.md steps.
+# Language and framework items carry install.project (ADR 0014): {part: condition}, part = backend | web | mobile.
+# They are project-only: installed with Claude Code's `local` scope inside each generated repo holding that part,
+# so they load there and in no other project. Everything else stays user level.
+# install.requires: what the machine must have (os, commands), else the item is skipped with a line in the report.
+# install.needs: tools from `requirements` (java, node) that buildstrata:doctor then checks.
 # An item's install.signin lists read-only sign-in checks for buildstrata:doctor (ADR 0013): `check` exits 0 when
 # signed in, `fix` is printed when it does not, `if_supported` is a flag added when the tool's help lists it,
 # `verifies: false` marks a check that cannot prove the sign-in still works, and `unverifiable` (instead of `check`)
@@ -14,6 +19,7 @@ requirements:
   git: {min: "2.31", why: "git rev-parse --path-format"}
   gh: {min: "2.57.0", why: "gh auth status --active", when_needed: true}
   node: {min: "22", why: "the oldest Node.js LTS line still maintained", when_needed: true}
+  java: {min: "25", why: "Spring Tools runs its language server on Java 25+, whatever Java the project targets", when_needed: true}
 items:
   - id: 1
     category: "Core (every project)"
@@ -364,7 +370,7 @@ items:
     category: "Testing"
     name: "Playwright MCP / playwright-cli skill / webapp-testing"
     source: "Microsoft MCP; Anthropic skill"
-    install_when: "H3 = Playwright"
+    install_when: "H3 includes Playwright"
     purpose: "Write and run E2E, drive the app for verification"
     phase: "7"
     location: "User level (user-scope MCP server)"
@@ -430,22 +436,19 @@ items:
       plugins:
       - engineering
   - id: 24
-    category: "Backend"
+    category: "Not installed"
     name: "golang-backend-skills"
-    source: "Plugin (installed)"
-    install_when: "D1 = Go"
+    source: "Community (one developer's project)"
+    install_when: "Not used: not official (ADR 0014); Go gets gopls-lsp (id 93) and Context7"
     purpose: "Idiomatic Go service, data, HTTP/gRPC, testing"
     phase: "6"
-    location: "User level"
+    location: "Not installed"
     install:
-      kind: plugin
+      kind: none
       upstream: https://github.com/Dankosik/golang-backend-skills
       license: MIT
-      marketplace:
-        source: Dankosik/agent-skills-marketplace
-        name: dankosik-skills
-      plugins:
-      - golang-backend-skills
+      why: Dropped in ADR 0014, official skills only
+      retired: ["golang-backend-skills@dankosik-skills"]  # installed user-wide before ADR 0014; install says how to remove it
   - id: 25
     category: "Backend"
     name: "graphql-guardian"
@@ -546,7 +549,7 @@ items:
     category: "AI"
     name: "LangSmith MCP / SDK"
     source: "Vendor (LangChain)"
-    install_when: "AI8 = LangSmith or AI3 = LangGraph / LangChain"
+    install_when: "AI8 = LangSmith or AI3 = LangGraph or AI3 = LangChain"
     purpose: "Tracing and datasets"
     phase: "6, 7"
     location: "User level (user-scope MCP server)"
@@ -614,8 +617,10 @@ items:
     install_when: "E2 = Flutter"
     purpose: "Flutter structure, routing, tests, i18n"
     phase: "4, 6, 7"
-    location: "User level"
+    location: "Project only (generated repos, local scope)"
     install:
+      project:
+        mobile: E2 = Flutter
       kind: plugin
       upstream: https://github.com/flutter/agent-plugins
       license: BSD-3-Clause
@@ -631,8 +636,10 @@ items:
     install_when: "E2 = React Native"
     purpose: "Expo setup, EAS builds"
     phase: "6"
-    location: "User level"
+    location: "Project only (generated repos, local scope)"
     install:
+      project:
+        mobile: E2 = React Native
       kind: plugin
       upstream: https://github.com/expo/skills
       license: MIT
@@ -647,7 +654,7 @@ items:
     category: "Infra"
     name: "terraform-style-guide, terraform-test, terraform-search-import, terraform-stacks"
     source: "HashiCorp agent skills (installed)"
-    install_when: "F1 = Terraform / OpenTofu"
+    install_when: "F1 = Terraform or F1 = OpenTofu"
     purpose: "Module layout, tests, imports"
     phase: "4, 6"
     location: "User level"
@@ -1014,7 +1021,7 @@ items:
     category: "Testing"
     name: "playwright-conventions (ours)"
     source: "Buildstrata (to build)"
-    install_when: "H3 = Playwright"
+    install_when: "H3 includes Playwright"
     purpose: "Locators, sign-in per role, smoke / regression tags, test data setup. test-author uses it to turn every flow the browser check passed into a Playwright test"
     phase: "6, 7"
     location: "User level"
@@ -1413,8 +1420,10 @@ items:
     install_when: "D2 = NestJS"
     purpose: "Current NestJS APIs for features, auth, data, testing and production"
     phase: "6"
-    location: "User level"
+    location: "Project only (generated repos, local scope)"
     install:
+      project:
+        backend: D2 = NestJS
       kind: plugin
       upstream: https://github.com/nestjs/agent-skills
       license: MIT
@@ -1435,7 +1444,9 @@ items:
       kind: none
       upstream: https://github.com/fastapi/fastapi (skill ships inside the package at fastapi/.agents/skills); installer https://github.com/tiangolo/library-skills
       license: fastapi MIT; library-skills MIT
-      why: Installed per project by the FastAPI stack pack (uvx library-skills --claude), not per machine
+      why: 'Belongs in the FastAPI stack pack (stack-packs/fastapi), which exists but does not run it yet: follow-up to add
+        `uvx library-skills@0.0.23 --claude --yes` to the pack (ADR 0014). Not per machine'
+
   - id: 82
     category: "Core (every project)"
     name: "buildstrata:install (ours)"
@@ -1444,3 +1455,462 @@ items:
     purpose: "Installs everything on this sheet at user level without asking anything: the core set first, then what the approved profile switches on. Lists sign-ins and admin steps once at the end. Safe to run again"
     phase: "0"
     location: "User level"
+
+  # Official language and framework items (ADR 0014, docs/research/2026-12-26-official-skills.md). All project-only.
+  - id: 83
+    category: "Backend"
+    name: ".NET agent skills (dotnet/skills)"
+    source: ".NET team, Microsoft (official)"
+    install_when: "D1 = C#"
+    purpose: "C# and ASP.NET Core guidance, tests, and Roslyn's own C# language server; dotnet-data with EF Core"
+    phase: "4, 6, 7"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        backend: D1 = C#
+      upstream: https://github.com/dotnet/skills
+      license: MIT
+      why: 'Needs the .NET 10 SDK. The dotnet plugin starts a prerelease Roslyn language server fetched from NuGet on first
+        use (dotnet dnx roslyn-language-server --prerelease); dotnet-test adds 10 subagents. csharp-lsp is left out: this
+        brings its own C# server'
+      plugins:
+      - marketplace:
+          source: dotnet/skills
+          name: dotnet-agent-skills
+        plugins:
+        - dotnet
+        - dotnet-aspnetcore
+        - dotnet-test
+      - marketplace:
+          source: dotnet/skills
+          name: dotnet-agent-skills
+        when: D4 = EF Core
+        plugins:
+        - dotnet-data
+      after_install:
+      - '.NET skills: install the .NET 10 SDK (https://dotnet.microsoft.com/download) if it is not there; the C# language
+        server downloads a prerelease build from NuGet the first time it starts'
+  - id: 84
+    category: "Backend"
+    name: "Spring Tools (spring-tools@spring-tools-marketplace)"
+    source: "Spring team (official)"
+    install_when: "D2 = Spring Boot"
+    purpose: "Spring Boot guidance, project index, and Spring's language server for Claude"
+    phase: "4, 6, 7"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        backend: D2 = Spring Boot
+      needs: [java, node]
+      upstream: https://github.com/spring-projects/spring-tools/tree/main/agent-plugins/spring-tools
+      license: EPL-1.0
+      why: 'Needs Java 25+ and Node.js 22+ on PATH. Its SessionStart hook downloads a ~100 MB language-server JAR from
+        cdn.spring.io (SHA-256 checked) into ~/.spring-tools/data; PostToolUse hooks refresh its index after edits. Adds
+        10 skills and a reviewer agent'
+      marketplace:
+        source: https://cdn.spring.io/spring-tools/release/claude-plugins/marketplace.json
+        name: spring-tools-marketplace
+      plugins:
+      - spring-tools
+      after_install:
+      - 'Spring Tools: needs Java 25+ and Node.js 22+ on PATH. The first session in the repo downloads its ~100 MB language
+        server, which can take longer than the MCP start-up timeout; start a second session if its tools are missing'
+  - id: 85
+    category: "Backend"
+    name: "Kotlin agent skills (Kotlin/kotlin-agent-skills)"
+    source: "Kotlin team, JetBrains (official)"
+    install_when: "D1 = Kotlin or E2 = Native"
+    purpose: "Kotlin, Gradle, multiplatform and JPA-entity guidance"
+    phase: "4, 6"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        backend: D1 = Kotlin
+        mobile: E2 = Native
+      upstream: https://github.com/Kotlin/kotlin-agent-skills
+      license: Apache-2.0
+      why: Also adds a hosted MCP server, https://mcp.kotlinlang.org/mcp (HTTP), so Kotlin docs lookups go to kotlinlang.org
+      marketplace:
+        source: Kotlin/kotlin-agent-skills
+        name: Kotlin
+      plugins:
+      - kotlin-agent-skills
+  - id: 86
+    category: "Backend"
+    name: "TypeScript skills (microsoft/typescript-skills)"
+    source: "TypeScript team, Microsoft (official)"
+    install_when: "D1 = TypeScript or C3 = TypeScript"
+    purpose: "Project setup, strict mode, upgrades, build references and type publishing"
+    phase: "4, 6"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        backend: D1 = TypeScript
+        web: C3 = TypeScript
+      upstream: https://github.com/microsoft/typescript-skills
+      license: MIT
+      marketplace:
+        source: microsoft/typescript-skills
+        name: typescript-skills
+      plugins:
+      - typescript
+  - id: 87
+    category: "Frontend"
+    name: "Next.js skills (nextjs@nextjs)"
+    source: "Vercel / Next.js team (official)"
+    install_when: "C2 = Next.js or D2 = Next.js"
+    purpose: "Current Next.js APIs and the dev loop against a running app"
+    phase: "4, 6, 7"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        web: C2 = Next.js
+        backend: D2 = Next.js
+      upstream: https://github.com/vercel/next.js/tree/canary/skills
+      license: MIT
+      why: The marketplace is the whole vercel/next.js repository (about 2.6 GB on GitHub), fetched to read 7 skills
+      marketplace:
+        source: vercel/next.js
+        name: nextjs
+      plugins:
+      - nextjs
+      after_install:
+      - 'Optional, for the next-dev-loop skill (Next.js 16.3+ with Turbopack): npm install -g agent-browser@0.31.1 (Vercel,
+        Apache-2.0); it drives Chrome'
+  - id: 88
+    category: "Frontend"
+    name: "Angular skills (angular-developer, angular-new-app)"
+    source: "Angular team, Google (official)"
+    install_when: "C2 = Angular"
+    purpose: "Current Angular APIs and new-app setup"
+    phase: "4, 6"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: skills
+      project:
+        web: C2 = Angular
+      upstream: https://github.com/angular/skills (generated mirror of angular/angular skills/dev-skills)
+      license: MIT (declared in each SKILL.md, Copyright 2026 Google LLC; the mirror has no LICENSE file)
+      skills:
+        repo: angular/skills
+        ref: d7fa647197e2f4dc35cb66db4d1b0c2d86be13a5
+        paths:
+        - angular-developer
+        - angular-new-app
+  - id: 89
+    category: "Frontend"
+    name: "Svelte plugin (svelte@svelte)"
+    source: "Svelte team (official)"
+    install_when: "C2 = SvelteKit"
+    purpose: "Svelte 5 and SvelteKit docs, autofixer and playground links"
+    phase: "4, 6"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        web: C2 = SvelteKit
+      needs: [node]
+      upstream: https://github.com/sveltejs/ai-tools/tree/main/plugins/claude/svelte
+      license: MIT
+      why: 'Its MCP server runs npx -y @sveltejs/mcp (latest) and reads svelte.dev; its LSP needs svelteserver from
+        svelte-language-server (npm, MIT, community)'
+      marketplace:
+        source: sveltejs/ai-tools
+        name: svelte
+      plugins:
+      - svelte
+      cli:
+        macos: npm install -g svelte-language-server
+        linux: npm install -g svelte-language-server
+        windows: npm install -g svelte-language-server
+        check: npm ls -g svelte-language-server
+  - id: 90
+    category: "Frontend"
+    name: "Nuxt MCP server (nuxt.com/mcp)"
+    source: "Nuxt team (official, hosted)"
+    install_when: "C2 = Vue / Nuxt"
+    purpose: "Nuxt docs, modules and reproductions; useful for Nuxt, not plain Vue"
+    phase: "4, 6"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: mcp
+      project:
+        web: C2 = Vue / Nuxt
+      upstream: https://nuxt.com/docs/4.x/guide/ai/mcp
+      license: Hosted service
+      why: Every call goes to nuxt.com; no sign-in for its tools
+      mcp:
+        name: nuxt
+        transport: http
+        url: https://nuxt.com/mcp
+  - id: 91
+    category: "Mobile"
+    name: "Android skills (android/skills)"
+    source: "Android team, Google (official)"
+    install_when: "E2 = Native and E3 != iOS only"
+    purpose: "Android app guidance (46 skills, including XR, TV, Wear, Cars)"
+    phase: "4, 6, 7"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        mobile: E2 = Native and E3 != iOS only
+      upstream: https://github.com/android/skills
+      license: Apache-2.0
+      why: 46 skills, many outside a typical app; project-only so they do not load in other projects
+      marketplace:
+        source: android/skills
+        name: android-skills
+      plugins:
+      - android-skills
+      after_install:
+      - 'If you install the optional Android CLI, run it with --no-metrics (or set it in ~/.androidrc): it collects usage
+        data otherwise'
+  - id: 92
+    category: "Mobile"
+    name: "Xcode plugin (xcode@claude-plugins-official)"
+    source: "Apple (official)"
+    install_when: "E2 = Native and E3 != Android only"
+    purpose: "Xcode's own tools for Claude: build, run, previews, documentation"
+    phase: "4, 6, 7"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        mobile: E2 = Native and E3 != Android only
+      requires:
+        os: macos
+        commands: [xcrun]
+        why: needs a Mac with Xcode 27 (`xcrun agent`)
+      upstream: https://github.com/anthropics/claude-plugins-official
+      license: Part of Xcode
+      why: Linked from the local Xcode (`xcrun agent plugin path`), not downloaded
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - xcode
+      after_install:
+      - 'Xcode plugin: approve Claude in Xcode the first time it connects'
+  # Anthropic's code-intelligence plugins: each declares a language server that must be on PATH (the cli part).
+  - id: 93
+    category: "Backend"
+    name: "gopls-lsp (Go language server for Claude)"
+    source: "Anthropic plugin; gopls by the Go team (official)"
+    install_when: "D1 = Go"
+    purpose: "Go code intelligence: definitions, references, diagnostics"
+    phase: "6, 7"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        backend: D1 = Go
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/gopls-lsp
+      license: Apache-2.0 (plugin); gopls BSD-3-Clause
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - gopls-lsp
+      cli:
+        macos: go install golang.org/x/tools/gopls@latest
+        linux: go install golang.org/x/tools/gopls@latest
+        windows: go install golang.org/x/tools/gopls@latest
+        check: gopls version
+  - id: 94
+    category: "Backend"
+    name: "rust-analyzer-lsp (Rust language server for Claude)"
+    source: "Anthropic plugin; rust-analyzer by the Rust project (official)"
+    install_when: "D1 = Rust"
+    purpose: "Rust code intelligence"
+    phase: "6, 7"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        backend: D1 = Rust
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/rust-analyzer-lsp
+      license: Apache-2.0 (plugin); rust-analyzer MIT / Apache-2.0
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - rust-analyzer-lsp
+      cli:
+        macos: rustup component add rust-analyzer
+        linux: rustup component add rust-analyzer
+        windows: rustup component add rust-analyzer
+        check: rust-analyzer --version
+  - id: 95
+    category: "Backend"
+    name: "pyright-lsp (Python language server for Claude)"
+    source: "Anthropic plugin; pyright by Microsoft (official)"
+    install_when: "D1 = Python"
+    purpose: "Python code intelligence and type checking"
+    phase: "6, 7"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        backend: D1 = Python
+      needs: [node]
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/pyright-lsp
+      license: Apache-2.0 (plugin); pyright MIT
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - pyright-lsp
+      cli:
+        macos: npm install -g pyright
+        linux: npm install -g pyright
+        windows: npm install -g pyright
+        check: pyright --version
+  - id: 96
+    category: "Backend"
+    name: "typescript-lsp (TypeScript language server for Claude)"
+    source: "Anthropic plugin; typescript-language-server (community)"
+    install_when: "D1 = TypeScript or C3 = TypeScript"
+    purpose: "TypeScript and JavaScript code intelligence"
+    phase: "6, 7"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        backend: D1 = TypeScript
+        web: C3 = TypeScript
+      needs: [node]
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/typescript-lsp
+      license: Apache-2.0 (plugin and typescript-language-server)
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - typescript-lsp
+      cli:
+        macos: npm install -g typescript-language-server typescript
+        linux: npm install -g typescript-language-server typescript
+        windows: npm install -g typescript-language-server typescript
+        check: typescript-language-server --version
+  - id: 97
+    category: "Backend"
+    name: "ruby-lsp (Ruby language server for Claude)"
+    source: "Anthropic plugin; ruby-lsp by Shopify"
+    install_when: "D1 = Ruby"
+    purpose: "Ruby code intelligence"
+    phase: "6, 7"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        backend: D1 = Ruby
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/ruby-lsp
+      license: Apache-2.0 (plugin); ruby-lsp MIT
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - ruby-lsp
+      cli:
+        macos: gem install ruby-lsp
+        linux: gem install ruby-lsp
+        windows: gem install ruby-lsp
+        check: gem list -i ruby-lsp
+  - id: 98
+    category: "Backend"
+    name: "jdtls-lsp (Java language server for Claude)"
+    source: "Anthropic plugin; jdtls by Eclipse"
+    install_when: "D1 = Java"
+    purpose: "Java code intelligence"
+    phase: "6, 7"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        backend: D1 = Java
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/jdtls-lsp
+      license: Apache-2.0 (plugin); jdtls EPL-2.0
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - jdtls-lsp
+      cli:
+        macos: brew install jdtls
+        check: which jdtls
+  - id: 99
+    category: "Backend"
+    name: "kotlin-lsp (Kotlin language server for Claude)"
+    source: "Anthropic plugin; kotlin-lsp by JetBrains (official)"
+    install_when: "D1 = Kotlin or E2 = Native"
+    purpose: "Kotlin code intelligence"
+    phase: "6, 7"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        backend: D1 = Kotlin
+        mobile: E2 = Native
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/kotlin-lsp
+      license: Apache-2.0 (plugin and kotlin-lsp)
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - kotlin-lsp
+      cli:
+        macos: brew install JetBrains/utils/kotlin-lsp
+        linux: brew install JetBrains/utils/kotlin-lsp
+        check: which kotlin-lsp
+  - id: 100
+    category: "Mobile"
+    name: "swift-lsp (Swift language server for Claude)"
+    source: "Anthropic plugin; sourcekit-lsp by Apple / the Swift project (official)"
+    install_when: "E2 = Native"
+    purpose: "Swift code intelligence"
+    phase: "6, 7"
+    location: "Project only (generated repos, local scope)"
+    install:
+      kind: plugin
+      project:
+        mobile: E2 = Native
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/swift-lsp
+      license: Apache-2.0 (plugin and sourcekit-lsp)
+      why: sourcekit-lsp comes with Xcode or the Swift toolchain
+      marketplace:
+        source: anthropics/claude-plugins-official
+        name: claude-plugins-official
+      plugins:
+      - swift-lsp
+  - id: 101
+    category: "Not installed"
+    name: "php-lsp (PHP language server for Claude)"
+    source: "Anthropic plugin; Intelephense (one developer, proprietary free tier)"
+    install_when: "Not used: Intelephense is not open source (ADR 0014)"
+    purpose: "PHP code intelligence"
+    phase: "6, 7"
+    location: "Not installed"
+    install:
+      kind: none
+      upstream: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/php-lsp
+      license: Apache-2.0 (plugin); Intelephense proprietary
+      why: The plugin runs intelephense, whose licence is not open source; left out until an open-source PHP server is offered
+  - id: 102
+    category: "Not installed"
+    name: "Laravel Boost"
+    source: "Laravel (official)"
+    install_when: "Not used: parked until a Laravel stack pack exists (ADR 0014)"
+    purpose: "Laravel guidelines, MCP tools and docs search in a Laravel app"
+    phase: "6"
+    location: "Not installed"
+    install:
+      kind: none
+      upstream: https://github.com/laravel/boost
+      license: MIT
+      why: 'A project dependency, not a machine install (composer require laravel/boost --dev; php artisan boost:install);
+        its docs search calls a Laravel-hosted service. Belongs in a future Laravel stack pack'

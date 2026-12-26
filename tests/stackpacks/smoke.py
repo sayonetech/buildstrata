@@ -42,7 +42,7 @@ sys.path.insert(0, str(SCRIPTS))
 import yaml  # noqa: E402
 from generate import STACK_QUESTION, load_stack_packs  # noqa: E402
 from packs import command  # noqa: E402
-from questionnaire import load_questions  # noqa: E402
+from questionnaire import answer_fits, load_questions, offered_options  # noqa: E402
 
 STEP_TIMEOUT = 600  # below the workflow job's timeout, so a hung step is named here
 HEALTH_TIMEOUT = 60
@@ -187,7 +187,18 @@ def profile_for(pack: dict) -> dict:
     options = {q["id"]: q.get("options", []) for q in load_questions(ROOT / "data" / "questionnaire.yaml")}
     kind = next(k for k in ("backend", "web") if stack in options[STACK_QUESTION[k]])
     profile = copy.deepcopy(yaml.safe_load(FIXTURE.read_text(encoding="utf-8")))
-    profile["answers"][STACK_QUESTION[kind]] = {"value": stack, "source": "user"}
+    qs = load_questions(ROOT / "data" / "questionnaire.yaml")
+    by_id = {q["id"]: q for q in qs}
+    answers = profile["answers"]
+    # The stack only fits its own language (option_if, ADR 0014): set the earlier answer its condition names.
+    cond = (by_id[STACK_QUESTION[kind]].get("option_if") or {}).get(stack, "")
+    if cond.startswith("D1 = "):
+        answers["D1"] = {"value": cond[len("D1 = ") :].split(" or ")[0], "source": "user"}
+    answers[STACK_QUESTION[kind]] = {"value": stack, "source": "user"}
+    # Answers that no longer fit the new language (an ORM, a test tool): take the first option that does.
+    for q in qs:
+        if q["id"] in answers and not answer_fits(q, answers[q["id"]], answers, by_id):
+            answers[q["id"]] = {"value": offered_options(q, answers, by_id)[0], "source": "user"}
     name = f"smoke-{pack['id']}"
     profile["repos"] = [{"name": name, "kind": kind, "stack": stack, "path": name}]
     return profile

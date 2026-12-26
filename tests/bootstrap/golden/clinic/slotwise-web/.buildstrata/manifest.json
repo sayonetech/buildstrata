@@ -41,7 +41,7 @@
     "CONTRIBUTING.md": "bfa8474f75eff1c4a0a910c99d209b4c4ca383992f342861d013cc311c9ab399",
     "Dockerfile": "45d1ce1c2a2094b88c837895eb3f5f70e85833bebe2a5ceba7d89cc52000c706",
     "GLOSSARY.md": "9beb94f69a7fd1cd905d784013076caa18dbc8412aee0125274ebde8cc9e1c8e",
-    "Makefile": "e1009d65a0897988a475e790bb91d1153400ffb6a18a2bc32e1845cee85039d5",
+    "Makefile": "7c415022a92f30e33b83ad650d8b5a9f6cbe19c8db46af4de6040e51044c6828",
     "README.md": "a84f3b487c4435bab8b7046eec252cf81ecbcabdd883bf24fcdd83277cf17cc3",
     "ROADMAP.md": "6f6232464cfee2fd84521d88d9e69ed7ab1f3236eb7d012c65e917cf97ceb1f6",
     "STATE.md": "92947d7716899cad8b48dae03941740c9bca30cdbe77c7f9d2cbdb513ab31e61",
@@ -74,5 +74,9 @@
     "renovate.json": "012d1e6c5cb03669545d99b8cf0c9ca1e80259a6e2182bca339735e003d7d3ca",
     "tests/health.test.ts": "f296c8ee4df6c9f69cc39de63fb56be239fd84523e6fe53afc3164822f86c788",
     "vitest.config.ts": "8189254788b27fe08a3b3c2343270b811a359c19120b9f33ce78314ede0bcb66"
+  },
+  "repo": {
+    "kind": "web",
+    "path": "slotwise-web"
   }
 }

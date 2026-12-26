@@ -14,6 +14,8 @@ Three parts, each on its own so one that cannot run never hides the others:
   machine  `install.py --dry-run --profile`: what the installer would add, what is already there (a real run checks
            those for updates), and what it could not resolve. `claude mcp list` health-checks the MCP servers
            configured on this machine, which starts them.
+  project  the project-only language and framework items (ADR 0014) that go into each planned repo after generation
+           (`make setup`), from the install plan, the answers and each repo's kind. Runs nothing.
 
 A draft that passes `questionnaire.py check --ready` is enough; its `project` is derived from A1 as approval will.
 Human output prints each part as soon as it is ready, so a slow machine part never hides the files. `--full` lists
@@ -129,6 +131,38 @@ def machine_part(profile_path: Path) -> dict:
     return {k: r.get(k, []) for k in ("would_install", "skipped", "manual", "failed")}
 
 
+def project_part(profile_path: Path) -> dict:
+    """{repo path: [item names]} for the project-only items each planned repo gets after generation."""
+    try:
+        sys.path.append(str(INSTALL.parent))
+        import install  # noqa: PLC0415  (only this part needs it)
+
+        profile = yaml.safe_load(profile_path.read_text()) or {}
+        plan = json.loads((INSTALL.parents[1] / "install-set.json").read_text())
+    except (OSError, ValueError, yaml.YAMLError, ImportError) as e:
+        return {"error": f"could not read the install plan or the profile: {e}"}
+    answers = profile.get("answers") or {}
+    items = install.project_items(plan, answers)
+    out = {}
+    for r in profile.get("repos") or []:
+        if not isinstance(r, dict):
+            continue
+        held = install.repo_parts(r.get("kind"), answers) or set()
+        out[str(r.get("path") or r.get("name"))] = [item["name"] for item, parts in items if held & parts]
+    return {"repos": out}
+
+
+def project_text(m: dict) -> list[str]:
+    lines = ["Into the repos, after generation (`make setup` installs them, for that repo only)"]
+    if "error" in m:
+        return lines + [f"  Could not preview it: {m['error']}"]
+    if not m["repos"]:
+        return lines + ["  No repos planned yet"]
+    for path, names in m["repos"].items():
+        lines.append(f"  {path}: {', '.join(names) if names else 'nothing'}")
+    return lines
+
+
 def _names(items: list[str], limit: int | None = 5) -> str:
     if limit is None or len(items) <= limit:
         return ", ".join(items)
@@ -211,6 +245,7 @@ def preview(profile_path, out, root=DEFAULT_ROOT, templates=None) -> dict:
         "repos": repos_part(profile_path, out, root, templates),
         "commands": commands_part(profile_path, root, out),
         "machine": machine_part(profile_path),
+        "project": project_part(profile_path),
     }
 
 
@@ -231,6 +266,7 @@ def main(argv=None) -> int:
     print("\n".join(repos_text(repos, args.full)), flush=True)
     print("\n".join(commands_text(commands_part(profile, root, out))), flush=True)
     print("\n".join(machine_text(machine_part(profile))), flush=True)
+    print("\n".join(project_text(project_part(profile))), flush=True)
     return 1 if "error" in repos else 0
 
 

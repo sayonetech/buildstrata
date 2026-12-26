@@ -19,6 +19,9 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.append(str(ROOT / "skills" / "bootstrap" / "scripts"))
+import conditions  # noqa: E402  (the questionnaire's condition grammar, ADR 0007; the installer reads the same)
+
 SOURCE = ROOT / "defaults" / "plugins.yaml"
 QUESTIONNAIRE = ROOT / "data" / "questionnaire.yaml"
 TARGET = ROOT / "skills" / "install" / "install-set.json"
@@ -50,13 +53,18 @@ PIPE_TO_SHELL = re.compile(
     r"|[<$]\(\s*(?:curl|wget|irm|iwr|invoke-restmethod|invoke-webrequest)\b",
     re.I,
 )
-CLAUSE = re.compile(r"\s*([A-Z]+\d+)\s*(!=|=|includes)\s*(.+?)\s*")
+PARTS = ("backend", "web", "mobile")  # the repo parts a project-only item can serve (ADR 0014)
+REQUIRES_KEYS = ("os", "commands", "why")
+NEEDS = ("java", "node")  # tools buildstrata:doctor checks against `requirements` when a selected item needs them
 
 
 def when_of(item: dict) -> str:
-    """The condition the installer evaluates: `always`, `never`, or `QID op value` clauses joined by ` or `.
-    `install.when` overrides the human wording in `install_when`."""
+    """The condition the installer evaluates: `always`, `never`, or a condition in the questionnaire's grammar.
+    `install.when` overrides the human wording in `install_when`. A project-only item is on when any of its
+    parts' conditions is."""
     spec = item.get("install") or {}
+    if isinstance(spec.get("project"), dict) and spec["project"]:
+        return " or ".join(str(w) for w in spec["project"].values())
     text = str(spec.get("when") or item.get("install_when", "")).strip()
     if item.get("location") == "Not installed" or text.lower().startswith("not used"):
         return "never"
@@ -69,16 +77,32 @@ def when_of(item: dict) -> str:
     return text
 
 
-def when_errors(item: dict, when: str, qids: set[str]) -> list[str]:
+def same_condition(a: str, b: str) -> bool:
+    """Whether two conditions have the same or-groups of and-clauses, in any order."""
+    try:
+        norm = [sorted(sorted(map(repr, g)) for g in conditions.parse(x)) for x in (a, b)]
+    except ValueError:
+        return False
+    return norm[0] == norm[1]
+
+
+def when_errors(item: dict, when: str, qids) -> list[str]:
+    """Problems with a condition: it must parse, name real questions and, when `qids` maps ids to their options,
+    compare with a value that some option starts with (or, for `includes`, contains)."""
     if when in ("always", "never"):
         return []
+    try:
+        groups = conditions.parse(when)
+    except ValueError:
+        return [f"id {item['id']}: cannot evaluate when '{when}'; give install.when as `QID = value` clauses joined by `and` / `or`"]
     errs = []
-    for clause in when.split(" or "):
-        m = CLAUSE.fullmatch(clause)
-        if not m:
-            errs.append(f"id {item['id']}: cannot evaluate when '{clause}'; give install.when as `QID = value` clauses joined by ` or `")
-        elif m.group(1) not in qids:
-            errs.append(f"id {item['id']}: unknown question id {m.group(1)} in when")
+    for qid, op, value in (c for g in groups for c in g):
+        if qid not in qids:
+            errs.append(f"id {item['id']}: unknown question id {qid} in when")
+        elif isinstance(qids, dict) and op != "set" and qids[qid]:
+            v = value.lower()
+            if not any(v in o.lower() if op == "includes" else o.lower().startswith(v) for o in qids[qid]):
+                errs.append(f"id {item['id']}: '{value}' matches no option of {qid} in when")
     return errs
 
 
@@ -141,6 +165,38 @@ def entry(item: dict, qids: set[str]) -> tuple[dict | None, list[str]]:
             if s.get("when"):
                 errors += when_errors(item, s["when"], qids)
             out["signin"].append({k: s[k] for k in SIGNIN_KEYS if k in s})
+    if "project" in spec:  # project-only (ADR 0014): {part: condition}, installed into the repos holding the part
+        project = spec["project"]
+        if not isinstance(project, dict) or not project or set(project) - set(PARTS):
+            errors.append(f"id {item['id']}: install.project maps parts ({', '.join(PARTS)}) to conditions")
+        else:
+            for cond in project.values():
+                errors += when_errors(item, str(cond), qids)
+            out["project"] = {k: str(v) for k, v in project.items()}
+            # install_when is what people read; the installer goes by project. They must say the same thing.
+            said = when_of({**item, "install": {k: v for k, v in spec.items() if k != "project"}})
+            if not same_condition(said, " or ".join(str(v) for v in project.values())):
+                errors.append(
+                    f"id {item['id']}: install_when ({said!r}) and install.project ({' or '.join(map(str, project.values()))!r})"
+                    " must give the same condition"
+                )
+    if "requires" in spec:  # what the machine must have, or the item is skipped with a line in the report
+        req = spec["requires"]
+        if not isinstance(req, dict) or set(req) - set(REQUIRES_KEYS) or req.get("os") not in (None, "macos", "linux", "windows"):
+            errors.append(f"id {item['id']}: install.requires takes os (macos | linux | windows), commands and why")
+        else:
+            out["requires"] = {k: req[k] for k in REQUIRES_KEYS if k in req}
+    if "needs" in spec:
+        if not (isinstance(spec["needs"], list) and set(spec["needs"]) <= set(NEEDS)):
+            errors.append(f"id {item['id']}: install.needs lists tools from {', '.join(NEEDS)}")
+        else:
+            out["needs"] = list(spec["needs"])
+    if "retired" in spec:  # plugin ids an earlier plan installed user-wide; the installer tells how to remove them
+        ret = spec["retired"]
+        if not (isinstance(ret, list) and ret and all(isinstance(x, str) and re.fullmatch(r"[\w.-]+@[\w.-]+", x) for x in ret)):
+            errors.append(f"id {item['id']}: install.retired lists plugin ids as name@marketplace")
+        else:
+            out["retired"] = list(ret)
     if spec.get("settings"):  # JSON settings the installer merges, e.g. a telemetry opt-out
         out["settings"] = spec["settings"]
     if spec.get("after_install"):
@@ -154,7 +210,7 @@ def entry(item: dict, qids: set[str]) -> tuple[dict | None, list[str]]:
 def build() -> tuple[dict, list[str]]:
     data = yaml.safe_load(SOURCE.read_text())
     qn = yaml.safe_load(QUESTIONNAIRE.read_text())
-    qids = {q["id"] for sec in qn["sections"] for q in sec.get("questions", [])}
+    qids = {q["id"]: [str(o) for o in q.get("options") or []] for sec in qn["sections"] for q in sec.get("questions", [])}
     items, errors = [], []
     requirements = {}
     for tool, r in (data.get("requirements") or {}).items():

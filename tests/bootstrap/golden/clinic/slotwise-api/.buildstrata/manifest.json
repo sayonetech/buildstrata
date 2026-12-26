@@ -41,7 +41,7 @@
     "CONTRIBUTING.md": "bfa8474f75eff1c4a0a910c99d209b4c4ca383992f342861d013cc311c9ab399",
     "Dockerfile": "d510fec34f6d2e879a644a774815c1dbbe5cb13cc0365f63950192cffcb0c37c",
     "GLOSSARY.md": "9beb94f69a7fd1cd905d784013076caa18dbc8412aee0125274ebde8cc9e1c8e",
-    "Makefile": "6d37991926e1b85cedc33201ba04da4000b6f80c582f1fc098fc011f18a0263e",
+    "Makefile": "db0a98868ef9e9a52281bf0393eb26f6279dce10bd3abd3c985ccdfeb33d9a2c",
     "README.md": "4458ff39410962c4e6ad2e4c2b96725e563d1c3773d1a5919383188f1b0e2f3f",
     "ROADMAP.md": "6f6232464cfee2fd84521d88d9e69ed7ab1f3236eb7d012c65e917cf97ceb1f6",
     "STATE.md": "92947d7716899cad8b48dae03941740c9bca30cdbe77c7f9d2cbdb513ab31e61",
@@ -71,5 +71,9 @@
     "project-profile.yaml": "c757947f6f51ea1e8f016ded885032f7adee46b3fc1c950ad71f59bb44246176",
     "renovate.json": "012d1e6c5cb03669545d99b8cf0c9ca1e80259a6e2182bca339735e003d7d3ca",
     "tests/test_health.py": "6e7ed67d753ce731ef964c0b1728283847d99a9a044f91dba8ed849c4d8fb7c5"
+  },
+  "repo": {
+    "kind": "backend",
+    "path": "slotwise-api"
   }
 }

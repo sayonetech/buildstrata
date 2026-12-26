@@ -16,7 +16,16 @@ setup:
 	@# The plugins reference does not document it, so if it changes the lookup finds nothing and the fallback below prints the install commands.
 	@path=$$(claude plugin list --json 2>/dev/null | python3 -c 'import json,sys; print(next((p["installPath"] for p in json.load(sys.stdin) if p.get("id") == "buildstrata@buildstrata" and p.get("installPath")), ""))' 2>/dev/null); \
 	if [ -n "$$path" ] && [ -f "$$path/skills/install/scripts/install.py" ]; then \
-		python3 "$$path/skills/install/scripts/install.py" --profile project-profile.yaml || echo "The Buildstrata install reported problems (see above). Setup carries on."; \
+		if python3 -c 'import yaml' 2>/dev/null; then run=python3; \
+		elif command -v uv >/dev/null 2>&1; then run="uv run --no-project --with pyyaml python3"; \
+		else run=; fi; \
+		if [ -z "$$run" ]; then \
+			echo "The Buildstrata install reads project-profile.yaml, which needs PyYAML (or uv). Install one, for example:"; \
+			echo "  python3 -m pip install --user pyyaml"; \
+			echo "then run make setup again. Nothing was installed."; \
+		else \
+			$$run "$$path/skills/install/scripts/install.py" --profile project-profile.yaml || echo "The Buildstrata install reported problems (see above). Setup carries on."; \
+		fi; \
 	else \
 		echo "Buildstrata is not installed. In Claude Code, run these two commands, then restart it:"; \
 		echo "  /plugin marketplace add sayonetech/buildstrata"; \

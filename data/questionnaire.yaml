@@ -1,5 +1,7 @@
 # Buildstrata questionnaire v1.3: the single source for question wording and option text.
 # Every single/multi question lists its options exactly; 'Other' is always allowed.
+# option_if (ADR 0014): an option is offered only when its condition holds, or while a question it names is still
+# to be answered. Options not listed are always offered. One option left: it is filled in (source: implied).
 # Edit here, not in skills: skills cite question ids, this file holds the wording.
 sections:
   - id: "R"
@@ -328,6 +330,8 @@ sections:
         default: "Turborepo"
         ask_when: "B2 = monorepo / hybrid; skipped if the architecture is accepted (B10)"
         ask_if: "B2 = Single repo or B2 = Hybrid"
+        option_if:
+          "Melos (Flutter)": "E2 = Flutter"
         skip_if_architecture: true
         drives: "Workspace config, CI caching"
         prefill: "No (always ask)"
@@ -390,6 +394,8 @@ sections:
         default: "TypeScript"
         ask_when: "C1 = Yes; skipped if the architecture is accepted (B10)"
         ask_if: "C1 = Yes"
+        option_if:
+          "JavaScript": "C2 != Angular"
         skip_if_architecture: true
         drives: "tsconfig, lint rules"
         prefill: "No (always ask)"
@@ -400,6 +406,10 @@ sections:
         default: "shadcn/ui + Tailwind"
         ask_when: "C1 = Yes"
         ask_if: "C1 = Yes"
+        option_if:
+          "MUI": "C2 = Next.js or C2 = React"
+          "Ant Design": "C2 = Next.js or C2 = React"
+          "Chakra UI": "C2 = Next.js or C2 = React"
         drives: "Component setup, Shadcn MCP"
         prefill: "No (always ask)"
       - id: "C5"
@@ -469,6 +479,18 @@ sections:
         default: "No fixed default: best fit for the project"
         ask_when: "Always (filtered by D1); skipped if the architecture is accepted (B10)"
         ask_if: "always"
+        option_if:
+          "ASP.NET Core": "D1 = C#"
+          "Axum": "D1 = Rust"
+          "Django": "D1 = Python"
+          "Express / Fastify": "D1 = TypeScript"
+          "FastAPI": "D1 = Python"
+          "Gin / Echo / chi": "D1 = Go"
+          "Laravel": "D1 = PHP"
+          "NestJS": "D1 = TypeScript"
+          "Next.js (full-stack)": "D1 = TypeScript"
+          "Ruby on Rails": "D1 = Ruby"
+          "Spring Boot": "D1 = Java or D1 = Kotlin"
         skip_if_architecture: true
         drives: "Project skeleton, module structure"
         prefill: "No (always ask)"
@@ -489,6 +511,19 @@ sections:
         default: "No fixed default: follows the framework"
         ask_when: "Always (filtered by D1/D3); skipped if the architecture is accepted (B10)"
         ask_if: "always"
+        option_if:
+          "Active Record": "D1 = Ruby"
+          "Django ORM": "D1 = Python and D2 = Django"
+          "Drizzle": "D1 = TypeScript"
+          "EF Core": "D1 = C#"
+          "Eloquent": "D1 = PHP"
+          "GORM (+ pgx)": "D1 = Go"
+          "JPA / Hibernate": "D1 = Java or D1 = Kotlin"
+          "Prisma": "D1 = TypeScript"
+          "SQLAlchemy": "D1 = Python and D2 != Django"
+          "sqlc": "D1 = Go"
+          "SQLx / SeaORM": "D1 = Rust"
+          "TypeORM": "D1 = TypeScript"
         skip_if_architecture: true
         drives: "Schema + migration setup"
         prefill: "No (always ask)"
@@ -529,6 +564,15 @@ sections:
         default: "No fixed default: follows the framework, None if not needed"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
         ask_if: "always"
+        option_if:
+          "apalis (Rust)": "D1 = Rust"
+          "BullMQ": "D1 = TypeScript"
+          "Celery + Beat": "D1 = Python"
+          "Hangfire (.NET)": "D1 = C#"
+          "Laravel queues": "D1 = PHP and D2 = Laravel"
+          "Quartz / JobRunr (Java)": "D1 = Java or D1 = Kotlin"
+          "River (Go)": "D1 = Go"
+          "Solid Queue / Sidekiq (Ruby)": "D1 = Ruby"
         skip_if_architecture: true
         drives: "Worker template"
         prefill: "No (always ask)"
@@ -829,8 +873,14 @@ sections:
         type: "single"
         options: ["Riverpod", "Bloc / Cubit", "Provider", "GetX", "Zustand / Redux Toolkit (React Native)"]
         default: "No fixed default: follows the framework"
-        ask_when: "E1 = Yes; skipped if the architecture is accepted (B10)"
-        ask_if: "E1 = Yes"
+        ask_when: "E1 = Yes, except Native or PWA only; skipped if the architecture is accepted (B10)"
+        ask_if: "E1 = Yes and E2 != Native and E2 != PWA"
+        option_if:
+          "Riverpod": "E2 = Flutter"
+          "Bloc / Cubit": "E2 = Flutter"
+          "Provider": "E2 = Flutter"
+          "GetX": "E2 = Flutter"
+          "Zustand / Redux Toolkit (React Native)": "E2 = React Native"
         skip_if_architecture: true
         drives: "Store scaffolding, mobile conventions skill"
         prefill: "No (always ask)"
@@ -868,6 +918,9 @@ sections:
         default: "None (store releases only)"
         ask_when: "E1 = Yes"
         ask_if: "E1 = Yes"
+        option_if:
+          "Shorebird (Flutter)": "E2 = Flutter"
+          "Expo Updates (React Native)": "E2 = React Native"
         drives: "OTA setup and release channel"
         prefill: "No (always ask)"
       - id: "E12"
@@ -1543,6 +1596,19 @@ sections:
         default: "No fixed default: follows the language (pnpm for web apps)"
         ask_when: "Always; house default if B11 = Yes"
         ask_if: "always"
+        option_if:
+          "pnpm": "D1 = TypeScript or C1 = Yes or E2 = React Native"
+          "npm": "D1 = TypeScript or C1 = Yes or E2 = React Native"
+          "yarn": "D1 = TypeScript or C1 = Yes or E2 = React Native"
+          "bun": "D1 = TypeScript or C1 = Yes or E2 = React Native"
+          "uv": "D1 = Python"
+          "poetry": "D1 = Python"
+          "Go modules": "D1 = Go"
+          "Bundler": "D1 = Ruby"
+          "Cargo": "D1 = Rust"
+          "Gradle / Maven": "D1 = Java or D1 = Kotlin or E2 = Native"
+          "NuGet": "D1 = C#"
+          "Composer": "D1 = PHP"
         b11_default: true
         drives: "Lockfiles, CI install"
         prefill: "No (always ask)"
@@ -1592,6 +1658,8 @@ sections:
         default: "Lefthook (format, lint, secret scan)"
         ask_when: "Always; house default if B11 = Yes"
         ask_if: "always"
+        option_if:
+          "Husky + lint-staged": "D1 = TypeScript or C1 = Yes or E2 = React Native"
         b11_default: true
         drives: "lefthook.yml; runs for people too, not only for Claude"
         prefill: "No (always ask)"

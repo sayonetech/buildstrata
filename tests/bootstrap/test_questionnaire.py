@@ -190,7 +190,7 @@ class NextStepTest(unittest.TestCase):
             if "action" in step:
                 profile["answers"]["B10"] = {"value": "Discard", "source": "user"}
                 continue
-            for q in step["screen"]["questions"]:
+            for q in step.get("screen", {}).get("questions", []):
                 seen.add(q["id"])
                 if q["id"] in banned:
                     self.assertIsNone(q["recommended"], q["id"])
@@ -414,7 +414,9 @@ def complete_profile():
         step = qn.next_step(REAL, profile, REAL_DEFAULTS)
         if "done" in step:
             return profile
-        for q in step["screen"]["questions"]:
+        for f in step.get("fill", []):
+            profile["answers"][f["id"]] = {"value": f["value"], "source": "implied"}
+        for q in step.get("screen", {}).get("questions", []):
             value = picks.get(q["id"]) or (q["options"][0] if q["options"] else "text")
             profile["answers"][q["id"]] = {"value": [value] if q["multi"] else value, "source": "user"}
     raise AssertionError("walk did not finish")
@@ -493,7 +495,7 @@ class SummaryTest(unittest.TestCase):
             }
         }
         s = qn.summary(REAL, profile, REAL_DEFAULTS)
-        self.assertEqual(set(s), {"you", "prd", "architect", "default", "not_asked", "unanswered_due", "repos"})
+        self.assertEqual(set(s), {"you", "prd", "architect", "default", "implied", "not_asked", "unanswered_due", "repos"})
         self.assertEqual([e["id"] for e in s["you"]], ["A1"])
         self.assertEqual(s["you"][0]["value"], "Acme portal")
         self.assertIn("question", s["you"][0])

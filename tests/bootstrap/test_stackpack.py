@@ -25,6 +25,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import generate  # noqa: E402
 import stackpack  # noqa: E402
+from stacks import fit_backend  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
 
@@ -70,7 +71,7 @@ class StackPackTest(unittest.TestCase):
         self.edit_pack(lambda p: p["create"]["run"][0].__setitem__(2, str(self.pack_dir / "fake_gen.py")))
         self.profile = self.ws / "project-profile.yaml"
         data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
-        data["answers"]["D2"]["value"] = "Django"
+        fit_backend(data["answers"], "Django")
         data["repos"][0]["stack"] = "Django"
         self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
 

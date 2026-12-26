@@ -718,7 +718,8 @@ def write_repo(
                 write(repo_dir / rel, src.read_bytes(), 0o644)
                 report["written"].append(rel)
 
-    data = {"files": manifest} | ({"starters": records} if records else {})
+    # `repo` tells the installer which parts this repo holds (ADR 0014), even after the folder is renamed.
+    data = {"files": manifest, "repo": {"kind": repo["kind"], "path": repo["path"]}} | ({"starters": records} if records else {})
     write(manifest_path, json.dumps(data, indent=2, sort_keys=True) + "\n", 0o644)
     return report, prose
 
