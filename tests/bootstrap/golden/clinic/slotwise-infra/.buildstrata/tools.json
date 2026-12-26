@@ -1,0 +1,28 @@
+{
+  "tools": [
+    {
+      "id": "lefthook",
+      "name": "Lefthook",
+      "check": [
+        "lefthook",
+        "version"
+      ],
+      "floor": [],
+      "for": "setup",
+      "part": "",
+      "install": "npm install -g lefthook (or https://lefthook.dev/installation/)"
+    },
+    {
+      "id": "docker",
+      "name": "Docker",
+      "check": [
+        "docker",
+        "--version"
+      ],
+      "floor": [],
+      "for": "containers",
+      "part": "",
+      "install": "https://docs.docker.com/get-started/get-docker/"
+    }
+  ]
+}

@@ -226,6 +226,43 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(r["failed"], [])
         self.assertTrue(any("npm-not-here-xyz" in m for m in r["manual"]), r["manual"])
 
+    def test_an_install_warning_goes_on_the_manual_list_whole(self):
+        # #51: Claude Code installed the plugin but says it is not ready; the whole message is kept, never cut.
+        warning = "1 userConfig option not yet set — run /plugin configure shopify-ai-toolkit " + "x" * 400
+        plan = {
+            "version": 1,
+            "items": [
+                {
+                    "id": 60,
+                    "name": "Shopify",
+                    "when": "always",
+                    "kind": "plugin",
+                    "marketplace": {"source": "anthropics/claude-plugins-official", "name": "claude-plugins-official"},
+                    "plugins": ["shopify-ai-toolkit"],
+                }
+            ],
+        }
+        f = self.tmp / "warn.json"
+        f.write_text(json.dumps(plan))
+        env = {**self.env, "FAKE_CLAUDE_WARN": f"shopify-ai-toolkit|{warning}"}
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json"], capture_output=True, text=True, env=env, timeout=60
+        )
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("shopify-ai-toolkit@claude-plugins-official", r["installed"])
+        self.assertIn(f"shopify-ai-toolkit@claude-plugins-official: installed, but Claude Code says: {warning}", r["manual"])
+
+    def test_install_warning_reads_message_or_text(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        self.addCleanup(sys.path.remove, str(SCRIPT.parent))
+        import install
+
+        self.assertEqual(install.install_warning('{"ok":true}'), "")
+        self.assertEqual(install.install_warning('{"message":"Installed."}'), "")
+        self.assertEqual(install.install_warning('{"message":"Packages were not installed"}'), "Packages were not installed")
+        self.assertEqual(install.install_warning("Warning: run /plugin configure x"), "Warning: run /plugin configure x")
+
     def test_progress_goes_to_stderr(self):
         p, _ = self.run_installer()
         self.assertIn("superpowers@claude-plugins-official", p.stderr)

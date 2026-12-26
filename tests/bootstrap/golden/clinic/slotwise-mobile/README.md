@@ -6,7 +6,7 @@ Appointment booking for a chain of 12 small clinics: patients book on a web port
 
 ## Getting started
 
-Run `make setup` once after cloning. It installs this repo's tools and git hooks, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the two commands that install them and carries on.
+Run `make setup` once after cloning. It first checks that the programs this repo needs are installed, and stops with how to get any that are missing (`.buildstrata/tools.json` lists them). Then it installs this repo's dependencies and git hooks, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the two commands that install them and carries on.
 
 ## How we build a feature
 

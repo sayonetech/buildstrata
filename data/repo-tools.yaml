@@ -1,0 +1,76 @@
+# The programs a generated repo needs on the developer's machine, and where to get each.
+# One list for two checks: `make setup` checks the `setup` ones first (generated scripts/check-tools.sh, #48), and
+# `buildstrata:doctor --profile` checks them all in each generated repo (#56), from the repo's .buildstrata/tools.json.
+#
+# tools.<id>:
+#   name:    shown to people
+#   check:   argv that prints the version; only its presence is checked by make setup, doctor compares the version
+#   install: where to get it; {version} is the version the repo needs, when it has one
+# toolchains.<toolchain name>: the tools a pack with that toolchain needs for `make setup`. The first one gets the
+#   pack's toolchain.floor; pnpm gets the pack's exact toolchain.pnpm.
+# packs.<pack id>: more tools a pack needs, with what for (they do not stop make setup).
+# answers: tools an answer calls for, with the condition (conditions.py grammar) and what for.
+# Install links are the projects' own install pages, seen 2026-12-26.
+
+tools:
+  go:
+    name: Go
+    check: [go, version]
+    install: "https://go.dev/doc/install (Go {version} or later)"
+  node:
+    name: Node.js
+    check: [node, --version]
+    install: "https://nodejs.org/en/download (Node.js {version} or later)"
+  pnpm:
+    name: pnpm
+    check: [pnpm, --version]
+    install: "npm install -g pnpm@{version}"
+  uv:
+    name: uv
+    check: [uv, --version]
+    install: "https://docs.astral.sh/uv/getting-started/installation/ (uv then installs Python {version} or later)"
+  ruby:
+    name: Ruby
+    check: [ruby, --version]
+    install: "https://www.ruby-lang.org/en/documentation/installation/ (Ruby {version} or later)"
+  bundler:
+    name: Bundler
+    check: [bundle, --version]
+    install: "gem install bundler"
+  java:
+    name: Java (JDK)
+    check: [java, -version]
+    install: "a JDK {version} or later, for example from https://dev.java/download/"
+  cargo:
+    name: Rust (cargo)
+    check: [cargo, --version]
+    install: "https://rustup.rs (Rust {version} or later)"
+  golangci-lint:
+    name: golangci-lint
+    check: [golangci-lint, --version]
+    install: 'curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0'
+  lefthook:
+    name: Lefthook
+    # `go install` of lefthook does not build on Go 1.27 (seen in the group 1 trial, #48), so the hint is npm.
+    check: [lefthook, version]
+    install: "npm install -g lefthook (or https://lefthook.dev/installation/)"
+  docker:
+    name: Docker
+    check: [docker, --version]
+    install: "https://docs.docker.com/get-started/get-docker/"
+
+toolchains:
+  go: [go]
+  node-pnpm: [node, pnpm]
+  python-uv: [uv]
+  ruby-bundler: [ruby, bundler]
+  java-maven: [java]
+  rust-cargo: [cargo]
+
+packs:
+  go:
+    - {tool: golangci-lint, for: "make lint"}
+
+answers:
+  - {tool: lefthook, when: "I9 = Lefthook", for: setup}
+  - {tool: docker, when: "F10 = Docker Compose or F11 = Dockerfile per app or F11 = docker-compose for services", for: "containers"}

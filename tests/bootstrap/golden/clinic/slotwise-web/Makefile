@@ -3,6 +3,7 @@
 .PHONY: setup dev test lint build e2e
 
 setup:
+	@sh scripts/check-tools.sh
 	@echo "Setting up slotwise"
 	pnpm install
 	lefthook install

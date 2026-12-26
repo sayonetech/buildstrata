@@ -1,0 +1,42 @@
+{
+  "tools": [
+    {
+      "id": "uv",
+      "name": "uv",
+      "check": [
+        "uv",
+        "--version"
+      ],
+      "floor": [
+        "3.11"
+      ],
+      "for": "setup",
+      "part": "",
+      "install": "https://docs.astral.sh/uv/getting-started/installation/ (uv then installs Python 3.11 or later)"
+    },
+    {
+      "id": "lefthook",
+      "name": "Lefthook",
+      "check": [
+        "lefthook",
+        "version"
+      ],
+      "floor": [],
+      "for": "setup",
+      "part": "",
+      "install": "npm install -g lefthook (or https://lefthook.dev/installation/)"
+    },
+    {
+      "id": "docker",
+      "name": "Docker",
+      "check": [
+        "docker",
+        "--version"
+      ],
+      "floor": [],
+      "for": "containers",
+      "part": "",
+      "install": "https://docs.docker.com/get-started/get-docker/"
+    }
+  ]
+}

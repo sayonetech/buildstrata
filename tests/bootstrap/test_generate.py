@@ -690,7 +690,9 @@ class RealTemplatesTest(unittest.TestCase):
 
     def test_non_v1_ci_and_hook_choices_get_a_todo_note(self):
         self.run_gen()
-        self.assertNotIn("TODO", (self.ws / "slotwise-api" / "README.md").read_text())
+        readme = (self.ws / "slotwise-api" / "README.md").read_text()
+        self.assertNotIn("TODO: CI for", readme)
+        self.assertNotIn("TODO: git hooks for", readme)
         shutil.rmtree(self.ws / "slotwise-api")
         self.edit(lambda d: d["answers"]["N1"].update(value="GitLab CI"))
         self.edit(lambda d: d["answers"]["I9"].update(value="Husky + lint-staged"))
@@ -699,6 +701,24 @@ class RealTemplatesTest(unittest.TestCase):
         self.assertIn("TODO: CI for GitLab CI", readme)
         self.assertIn("TODO: git hooks for Husky + lint-staged", readme)
         self.assertNotIn("lefthook install", (self.ws / "slotwise-api" / "Makefile").read_text())
+
+    def test_readme_names_each_answer_nothing_is_generated_for(self):
+        # #54, #55: the fixture asks for these, and nothing makes them yet; the README must not let a team assume it.
+        self.run_gen()
+        readme = section((self.ws / "slotwise-api" / "README.md").read_text(), "## Not generated yet")
+        for needle in (
+            "coverage gate",
+            "`.tool-versions`",
+            "`docker-compose.yml`",
+            "`.env.example`",
+            "seed command",
+            "licence check",
+            "performance budgets",
+        ):
+            self.assertIn(needle, readme, needle)
+        self.assertNotIn("seed command", (self.ws / "slotwise-infra" / "README.md").read_text(), "an infra repo has no app")
+        ci = (self.ws / "slotwise-api" / ".github/workflows/ci.yml").read_text()
+        self.assertNotIn("coverage gate", ci, "the job does not measure coverage, so its name must not promise it")
 
     def test_readme_feature_guide_names_build_feature_and_the_project_skills(self):
         self.run_gen()

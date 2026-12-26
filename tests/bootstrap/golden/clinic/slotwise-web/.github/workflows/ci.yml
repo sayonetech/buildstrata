@@ -57,7 +57,7 @@ jobs:
         run: |
           pnpm run build
   unit-tests:
-    name: Unit tests and coverage gate
+    name: Unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

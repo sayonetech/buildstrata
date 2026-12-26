@@ -173,6 +173,29 @@ class ProjectScopeTest(ScopeBase):
         p, r = self.run_installer(plan, "--profile", str(self.profile({"D1": "Go", "C2": "SvelteKit"}, where=repo)))
         self.assertEqual(r["installed"], ["gopls-lsp@claude-plugins-official [shop-api]"])
 
+    def test_make_setup_lists_only_this_repos_steps(self):
+        # #49: other repos' items, and steps make setup has just done, are not on this repo's manual list.
+        repo = self.ws / "shop-api"
+        self.manifest(repo, "backend")
+        hooks = {
+            "id": 69,
+            "name": "Lefthook",
+            "when": "always",
+            "kind": "manual",
+            "after_install": [{"when": "I9 = Lefthook", "setup_runs": True, "step": "lefthook: `lefthook install` in each repo"}],
+        }
+        plan = self.plan(plugin_item(93, "gopls-lsp", {"backend": "D1 = Go"}), plugin_item(89, "svelte", {"web": "C2 = SvelteKit"}), hooks)
+        answers = {"D1": "Go", "C2": "SvelteKit", "I9": "Lefthook (format, lint, secret scan)"}
+        p, r = self.run_installer(plan, "--profile", str(self.profile(answers, where=repo)))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertFalse(any("svelte" in m or "lefthook" in m for m in r["manual"]), r["manual"])
+        # From the workspace, both stay: the web repo does not exist yet, and nothing has run lefthook.
+        for name in ("shop-web", "shop-mobile"):
+            shutil.rmtree(self.ws / name)
+        p, r = self.run_installer(plan, "--profile", str(self.profile(answers)))
+        self.assertTrue(any("svelte" in m for m in r["manual"]), r["manual"])
+        self.assertTrue(any("lefthook install" in m for m in r["manual"]), r["manual"])
+
     def test_apps_repo_takes_each_part_the_gates_open(self):
         repos = [{"name": "shop", "kind": "apps", "stack": "apps", "path": "shop"}]
         (self.ws / "shop" / ".git").mkdir(parents=True)

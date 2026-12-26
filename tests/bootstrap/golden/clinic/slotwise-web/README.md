@@ -6,7 +6,7 @@ Appointment booking for a chain of 12 small clinics: patients book on a web port
 
 ## Getting started
 
-Run `make setup` once after cloning. It installs this repo's tools and git hooks, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the two commands that install them and carries on.
+Run `make setup` once after cloning. It first checks that the programs this repo needs are installed, and stops with how to get any that are missing (`.buildstrata/tools.json` lists them). Then it installs this repo's dependencies and git hooks, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the two commands that install them and carries on.
 
 ## Start the app
 
@@ -49,3 +49,13 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 ## Licence
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
+
+## Not generated yet
+
+- TODO: the coverage gate is not generated. CI runs the unit tests but does not measure coverage, so the coverage targets in `CLAUDE.md` are not enforced yet.
+- TODO: `.tool-versions` (I11) is not generated. The versions this repo needs are in `.buildstrata/tools.json`.
+- TODO: `docker-compose.yml` is not generated, nor the local stand-ins (Mailpit (email)).
+- TODO: `.env.example` is not generated (D17).
+- TODO: the seed command for local and staging data (F16) is not generated.
+- TODO: the licence check and the SBOM at each release (G6) are not generated.
+- TODO: the performance budgets (H10) are not checked in CI.

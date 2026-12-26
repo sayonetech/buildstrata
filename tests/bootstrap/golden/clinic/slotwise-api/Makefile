@@ -3,6 +3,7 @@
 .PHONY: setup dev test lint format typecheck
 
 setup:
+	@sh scripts/check-tools.sh
 	@echo "Setting up slotwise"
 	uv sync
 	lefthook install

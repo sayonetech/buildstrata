@@ -273,6 +273,27 @@ def short(text: str) -> str:
     return text[-1][:300] if text else ""
 
 
+# What Claude Code says when a plugin installed but is not ready yet (seen in the group 1 trial, #51).
+WARNING = re.compile(r"not installed|not yet set|run /plugin|warning", re.IGNORECASE)
+
+
+def install_warning(output: str) -> str:
+    """The full warning in `claude plugin install|update --json` output, or ''. The output's shape is not documented,
+    so the message is read from a JSON object's `message`, `warning` or `warnings`, else from the text itself."""
+    texts: list[str] = []
+    try:
+        data = json.loads(output or "")
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        for k in ("message", "warning", "warnings"):
+            v = data.get(k)
+            texts += [v] if isinstance(v, str) else [str(x) for x in v] if isinstance(v, list) else []
+    elif output and output.strip():
+        texts.append(output.strip())
+    return " ".join(t.strip() for t in texts if WARNING.search(t))
+
+
 class Installer:
     def __init__(
         self,
@@ -283,6 +304,7 @@ class Installer:
         plugins: set[str] | None = None,
         targets: list[tuple[Path, set[str], str]] | None = None,
         rejected: list[tuple[str, str]] | None = None,
+        repo_mode: bool = False,
     ):
         self.plan, self.include, self.dry_run, self.answers = plan, include, dry_run, answers or {}
         self.report = {"installed": [], "updated": [], "skipped": [], "failed": [], "manual": [], "would_install": []}
@@ -292,6 +314,8 @@ class Installer:
         self.project_plugins = [(x["id"], x.get("projectPath")) for x in rows if x.get("scope") in ("local", "project")]
         self.targets = targets or []
         self.rejected = rejected or []  # repos the profile lists that this run will not write into, with the reason
+        # `make setup` in one generated repo (its own profile copy): the manual list is for this repo only (#49)
+        self.repo_mode = repo_mode
         # Where the parts being installed go: the user's setup, or one repo (scope local, run inside the repo).
         self.scope, self.cwd, self.where = "user", None, ""
         self.mcp_by_dir: dict[str, set[str]] = {}
@@ -453,17 +477,21 @@ class Installer:
                     self.marketplaces[mp["name"]] = norm_source(mp["source"])
                 p = claude("plugin", "install", plugin_id, "--scope", scope, "--json", cwd=cwd)
                 self.done(key, p.returncode == 0, short(p.stdout or p.stderr))
+                if p.returncode == 0 and (warning := install_warning(p.stdout)):
+                    self.manual(f"{key}: installed, but Claude Code says: {warning}")  # whole, never cut (#51)
                 if p.returncode == 0:
                     if scope == "user":
                         self.plugins.add(plugin_id)
                     else:
                         self.project_plugins.append((plugin_id, str(cwd)))
 
-            def upd(plugin_id=plugin_id, scope=scope, cwd=cwd):
+            def upd(plugin_id=plugin_id, key=key, scope=scope, cwd=cwd):
                 if mp["name"] not in self.refreshed:  # only this verified marketplace, once a run
                     claude("plugin", "marketplace", "update", mp["name"])
                     self.refreshed.add(mp["name"])
                 p = claude("plugin", "update", plugin_id, "--scope", scope, "--json", cwd=cwd)
+                if p.returncode == 0 and (warning := install_warning(p.stdout)):
+                    self.manual(f"{key}: updated, but Claude Code says: {warning}")
                 return p.returncode == 0, short(p.stdout or p.stderr)
 
             if scope == "user":
@@ -518,7 +546,7 @@ class Installer:
             return
         tool = command.split()[0] if command else ""
         if not already and tool not in ("irm", "iwr") and not shutil.which(tool):
-            self.manual(f"{item['name']}: needs `{tool}`, which is not installed. Install it, then run: {command}")
+            self.manual(f"{item['name']}: its program was not installed: it needs `{tool}`. Install `{tool}`, then run: {command}")
             return
 
         def act():
@@ -702,6 +730,8 @@ class Installer:
                 self.manual(f"{item['name']}: not installed on this machine: {unmet}")
                 continue
             repos = [(folder, label) for folder, held, label in self.targets if held & parts]
+            if not repos and self.repo_mode:
+                continue  # it serves a part another repo holds: that repo's `make setup` installs it
             if not repos:
                 self.manual(
                     f"{item['name']}: project-only, so it installs into the generated repos ({', '.join(sorted(parts))});"
@@ -756,6 +786,8 @@ class Installer:
     def after_install(self, item: dict) -> None:
         for step in item.get("after_install") or []:
             if isinstance(step, dict):  # a step for one part only: {"when": ..., "step": ...}
+                if step.get("setup_runs") and self.repo_mode:
+                    continue  # the repo's `make setup` has just done it
                 if self.part_on(step):
                     self.manual(step["step"])
             else:
@@ -814,7 +846,8 @@ def main() -> int:
             return 2
 
     targets, rejected = repo_targets(a.profile, profile, answers) if a.profile else ([], [])
-    report = Installer(plan, include, a.dry_run, answers, targets=targets, rejected=rejected).run()
+    repo_mode = bool(a.profile) and (a.profile.resolve().parent / MANIFEST).is_file()
+    report = Installer(plan, include, a.dry_run, answers, targets=targets, rejected=rejected, repo_mode=repo_mode).run()
     if a.json:
         print(json.dumps(report))
     else:

@@ -45,7 +45,7 @@ jobs:
           printf '%s\n' "$MESSAGE" >&2
           exit 1
   unit-tests:
-    name: Unit tests and coverage gate
+    name: Unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

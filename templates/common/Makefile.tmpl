@@ -3,6 +3,7 @@
 .PHONY: setup{{#if pack.dev set}} dev{{/if}}{{#if pack.test set}} test{{/if}}{{#if pack.lint set}} lint{{/if}}{{#if pack.format set}} format{{/if}}{{#if pack.typecheck set}} typecheck{{/if}}{{#if pack.build set}} build{{/if}}{{#if pack.e2e set}} e2e{{/if}}
 
 setup:
+	@sh scripts/check-tools.sh
 	@echo "Setting up {{project.slug}}"
 {{#if pack.install set}}
 	{{pack.install}}

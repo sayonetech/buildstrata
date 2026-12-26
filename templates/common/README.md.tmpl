@@ -8,7 +8,7 @@
 
 ## Getting started
 
-Run `make setup` once after cloning. It installs this repo's tools{{#if I9 = Lefthook}} and git hooks{{/if}}, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the two commands that install them and carries on.
+Run `make setup` once after cloning. It first checks that the programs this repo needs are installed, and stops with how to get any that are missing (`.buildstrata/tools.json` lists them). Then it installs this repo's dependencies{{#if I9 = Lefthook}} and git hooks{{/if}}, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the two commands that install them and carries on.
 
 {{#if pack.id set}}
 ## Start the app
@@ -112,7 +112,7 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
 {{#if pack.id set or pack.parts set}}
-{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST}}
+{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST or N2 includes Unit tests or I11 = mise or I11 = asdf or F10 = Docker Compose or F11 includes docker-compose or D17 = Typed config or F16 = Seed command or G6 != None or H10 != None}}
 
 ## Not generated yet
 
@@ -132,6 +132,29 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 {{/if}}
 {{#if I9 != Lefthook and I9 != None}}
 - TODO: git hooks for {{I9}} are not generated. Add format, lint and secret-scan hooks by hand.
+{{/if}}
+{{#if pack.id set or pack.parts set}}
+{{#if N2 includes Unit tests}}
+- TODO: the coverage gate is not generated. CI runs the unit tests but does not measure coverage, so the coverage targets in `CLAUDE.md` are not enforced yet.
+{{/if}}
+{{#if I11 = mise or I11 = asdf}}
+- TODO: `.tool-versions` (I11) is not generated. The versions this repo needs are in `.buildstrata/tools.json`.
+{{/if}}
+{{#if F10 = Docker Compose or F11 includes docker-compose}}
+- TODO: `docker-compose.yml` is not generated{{#if F12 set and F12 != None}}, nor the local stand-ins ({{F12}}){{/if}}.
+{{/if}}
+{{#if D17 = Typed config}}
+- TODO: `.env.example` is not generated (D17).
+{{/if}}
+{{#if F16 = Seed command}}
+- TODO: the seed command for local and staging data (F16) is not generated.
+{{/if}}
+{{#if G6 != None}}
+- TODO: the licence check{{#if G6 includes SBOM}} and the SBOM at each release{{/if}} (G6) are not generated.
+{{/if}}
+{{#if H10 != None}}
+- TODO: the performance budgets (H10) are not checked in CI.
+{{/if}}
 {{/if}}
 {{#if pack.id set or pack.parts set}}
 {{else}}
