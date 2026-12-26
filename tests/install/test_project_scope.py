@@ -283,6 +283,16 @@ class UnsafeRepoTest(ScopeBase):
         self.assert_refused(r, "is a symlink")
         self.assertEqual(list(out.iterdir()), [])
 
+    def test_local_settings_linked_outside_the_repo_is_refused(self):
+        out = self.tmp / "elsewhere-settings.json"
+        out.write_text("{}")
+        (self.ws / "shop-api" / ".claude").mkdir(exist_ok=True)
+        (self.ws / "shop-api" / ".claude" / "settings.local.json").symlink_to(out)
+        p, r = self.run_installer(self.plan(self.gopls()), "--profile", str(self.profile({"D1": "Go"})))
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assert_refused(r, "is a symlink")
+        self.assertEqual(out.read_text(), "{}")
+
     def test_linked_skills_folder_is_not_written_through(self):
         out = self.tmp / "elsewhere-skills"
         out.mkdir()

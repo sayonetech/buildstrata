@@ -98,7 +98,16 @@ def same_dir(a, b) -> bool:
 
 UNSAFE_PARTS = {".git", "git~1"}  # as in generate.py: `git~1` is the NTFS short name of `.git`
 # Inside a repo, the folders install.py writes through; any of them being a link could send a write elsewhere.
-REPO_WRITE_PATHS = (".claude", ".claude/skills", ".git", ".git/info", ".git/info/exclude")
+# `claude plugin install --scope local` writes .claude/settings.local.json; .claude/settings.json is listed in case it reads or writes it too.
+REPO_WRITE_PATHS = (
+    ".claude",
+    ".claude/skills",
+    ".claude/settings.local.json",
+    ".claude/settings.json",
+    ".git",
+    ".git/info",
+    ".git/info/exclude",
+)
 
 
 def repo_path_problem(path) -> str:
