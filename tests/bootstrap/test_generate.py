@@ -228,6 +228,19 @@ class GenerateTest(unittest.TestCase):
                 (self.ws / "docs/requirements/source/clinic-prd.md").read_bytes(),
             )
 
+    def test_copies_the_estimate_but_not_the_workspace_actuals(self):
+        est = self.ws / "docs/estimation"
+        (est / "actuals").mkdir(parents=True)
+        (est / "sheet.md").write_text("Phase 1: 160 h\n")
+        (est / "estimate.yaml").write_text("version: 1\n")
+        (est / "actuals/2026-02-01-x.yaml").write_text("hours: 3\n")
+        self.run_gen()
+        for name in ("slotwise-api", "slotwise-infra"):
+            copy = self.repo(name) / "docs/estimation"
+            self.assertEqual((copy / "sheet.md").read_text(), "Phase 1: 160 h\n")
+            self.assertEqual((copy / "estimate.yaml").read_text(), "version: 1\n")
+            self.assertFalse((copy / "actuals").exists(), "each repo logs its own hours")
+
     def test_apps_repo_renders_kind_templates_under_apps(self):
         self.edit(
             lambda d: d.update(

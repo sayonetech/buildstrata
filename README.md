@@ -105,6 +105,20 @@ Before you see it, the proposal is challenged for anything over-built or missed,
 
 No language is favoured: the stack is picked by comparing the whole pool against your project's needs.
 
+### Track the estimate (available now)
+
+```text
+/buildstrata:estimate
+```
+
+At setup, bootstrap runs it to read your estimate sheet into `docs/estimation/estimate.yaml` and the roadmap, and it asks about anything unclear. After that it watches the hours at three points:
+
+- **A plan is written:** it checks the plan's hours against what is left of its phase.
+- **A feature is finished:** it logs the hours you state.
+- **Scope changes:** it stops for a revised estimate.
+
+It warns when a phase goes over the M5 limit (20% by default). Run it on its own to see every phase: its estimate, the hours used and left, and its status, added up across the project's repos. Claude never guesses hours into the files; the numbers are always yours.
+
 ### Build features (coming)
 
 Each feature moves through the same steps: spec → decisions on gray areas → plan → build with tests → check in a real browser → review → ship. At the end of every step Buildstrata tells you the next one and the exact command. See [how the workflow works](docs/workflow.md).

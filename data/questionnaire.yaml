@@ -1793,7 +1793,7 @@ sections:
         default: "Warn at 20% over the phase's hours"
         ask_when: "Always"
         ask_if: "always"
-        drives: "buildstrata:estimate check after each task; warning in buildstrata:report"
+        drives: "buildstrata:estimate plan check before each feature and hours logged after it; warning in buildstrata:report"
         prefill: "No (always ask)"
       - id: "M6"
         question: "When requirements change"

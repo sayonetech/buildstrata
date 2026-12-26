@@ -51,6 +51,8 @@ Follow the loop through section R.
 - **R2**: files already in `docs/requirements/` or `docs/estimation/` stay put; documents named from elsewhere are copied into `docs/requirements/source/`. A link you cannot open: ask the person to export the file into that folder.
 - **R6, the estimate gate.** Required, in hours, and answered before any pre-fill or follow-up (the engine holds R5 until R6 is answered). Save the path and total hours (and team size when given).
   - **No estimate** (no file, no figure from the person): save the section R answers so far, ask for the estimate, and **stop**: setup does not start without an estimate in hours; running bootstrap again resumes here. Never invent one, never write into `docs/estimation/`, never go on to other sections.
+  - **Estimate given**: a figure given in the chat with no sheet goes into `docs/estimation/estimate.md` first, in the person's words. Then run `buildstrata:estimate` (its Intake), and say it is a bootstrap run. It reads the sheet, asks about what is unclear and writes `estimate.yaml`.
+  - **Before Step 3, every run, a resumed one too:** the estimate skill's `scripts/estimate.py check --dir <workspace>` must exit 0. If it does not, run the Intake. If the Intake cannot finish (the owner has not answered yet), save the answers so far and **stop**; running bootstrap again resumes here.
 
 ## Step 3: Pre-fill (R3)
 
