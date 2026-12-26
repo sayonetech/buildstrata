@@ -1665,6 +1665,7 @@ HEALTH_FILES = {  # pack -> the generated files that must name its health path
     "rust": ("src/main.rs",),
 }
 WEB_PACKS = ("nextjs", "react-vite")
+ANSWERS_MARK = "# ---- From your answers ----"
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
@@ -1683,7 +1684,7 @@ class ShippedPacksTest(unittest.TestCase):
         data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
         data["answers"]["N2"]["value"] = list(N2_JOBS) + [E2E_OPTION]
         for qid, value in answers.items():
-            data["answers"][qid]["value"] = value
+            data["answers"].setdefault(qid, dict(data["answers"]["D3"]))["value"] = value  # D3 gives an answer's shape
         stack = pack["matches"][0]
         kind = "web" if pack["id"] in WEB_PACKS else "backend"
         repo = {"name": "slotwise-x", "kind": kind, "stack": stack, "path": "slotwise-x"}
@@ -1712,7 +1713,8 @@ class ShippedPacksTest(unittest.TestCase):
                 text = files[".env.example"]
                 self.assertTrue(text.startswith("# The environment variables this app reads"))
                 self.assertIn("set -a; . ./.env; set +a", text)  # nothing loads .env by itself (the review of #69)
-                assigned = [line for line in text.splitlines() if line and not line.startswith("#")]
+                starter = text.partition(ANSWERS_MARK)[0]  # the answers' block below it has its own tests
+                assigned = [line for line in starter.splitlines() if line and not line.startswith("#")]
                 self.assertEqual(assigned, reads[name])
                 if not reads[name]:
                     self.assertIn("# This app reads none yet.", text)
@@ -1722,6 +1724,88 @@ class ShippedPacksTest(unittest.TestCase):
                 self.assertIn(".env", ignored)
                 self.assertIn("!.env.example", ignored)
                 self.assertNotIn(".env.example", self.plan(pack, D17="Plain environment variables"))
+
+    def test_env_example_adds_what_the_answers_imply(self):
+        """#55, D17, ADR 0016: under the starter's lines, the variables the answers imply, server side for a backend,
+        with the bundler's prefix for a browser part, local values only."""
+        packs = self.packs()
+        port = {name: str(packs[name]["health"]["port"]) for name in packs}
+        rich = dict(
+            D3="PostgreSQL",
+            D7="Clerk",
+            D11="Stripe",
+            AI2="Claude (Anthropic API)",
+            AI1="LLM features (drafting, summaries, classification)",
+            L4="PostHog",
+        )
+        secret = re.compile(r"(KEY|SECRET|TOKEN|DSN|SALT|CREDENTIALS|CONNECTION_STRING)(_ID)?$")
+        for name, pack in packs.items():
+            with self.subTest(pack=name):
+                text = self.plan(pack, **rich)[".env.example"]
+                self.assertIn(ANSWERS_MARK, text)
+                names = [line.partition("=")[0] for line in text.splitlines() if line and not line.startswith("#")]
+                self.assertEqual(len(names), len(set(names)), "a name is written twice")
+                for line in text.partition(ANSWERS_MARK)[2].splitlines():
+                    if not line or line.startswith("#"):
+                        continue
+                    key, _, value = line.partition("=")
+                    self.assertRegex(key, r"^[A-Z][A-Z0-9_]*$")
+                    if secret.search(key) and not key.endswith(("KEY_ID", "CLIENT_ID")):
+                        self.assertEqual(value, "", f"{key} must be empty: no secret has a value here")
+                    if "://" in value and "@" in value:  # credentials in a URL only for a local service
+                        self.assertRegex(value, r"@localhost[:/]")
+                if name in WEB_PACKS:  # a web part: browser names only, with the bundler's prefix
+                    prefix = {"nextjs": "NEXT_PUBLIC_", "react-vite": "VITE_"}[name]
+                    answers = text.partition(ANSWERS_MARK)[2]
+                    self.assertIn(f"{prefix}API_URL=http://localhost:{port['fastapi']}\n", answers)
+                    self.assertIn(f"{prefix}CLERK_PUBLISHABLE_KEY=\n", answers)
+                    self.assertIn(f"{prefix}STRIPE_PUBLISHABLE_KEY=\n", answers)
+                    self.assertNotIn("CLERK_SECRET_KEY", text)
+                    self.assertNotIn("ANTHROPIC_API_KEY", text)
+                    self.assertNotIn("DATABASE_URL", text)
+                else:  # a backend: server names, no browser prefix
+                    self.assertIn("CLERK_SECRET_KEY=\n", text)
+                    self.assertIn("STRIPE_SECRET_KEY=\n", text)
+                    self.assertIn("ANTHROPIC_API_KEY=\n", text)
+                    self.assertIn("LOG_FORMAT=json\n", text)
+                    self.assertIn(f"CORS_ORIGINS=http://localhost:{port['nextjs']}\n", text)
+                    self.assertNotIn("NEXT_PUBLIC_", text)
+                    if name == "spring-boot":  # Spring reads no DATABASE_URL
+                        self.assertIn("SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/slotwise\n", text)
+                        self.assertNotIn("DATABASE_URL=", text.replace("SPRING_DATASOURCE_URL=", ""))
+                    elif name == "rails":  # the starter's production-only DATABASE_URL stays the one line
+                        self.assertEqual(names.count("DATABASE_URL"), 1)
+                        self.assertNotIn("SESSION_SECRET", text)  # Rails has SECRET_KEY_BASE
+                    else:
+                        self.assertIn("DATABASE_URL=postgres://slotwise:slotwise@localhost:5432/slotwise\n", text)
+
+    def test_env_vars_conditions_name_real_options(self):
+        """data/env-vars.yaml: every clause names a question and the start of one of its options, or a pack id."""
+        import env_example
+        from conditions import parse
+
+        questions = yaml.safe_load((ROOT / "data" / "questionnaire.yaml").read_text())
+        options = {q["id"]: [o.lower() for o in q.get("options", [])] for s in questions["sections"] for q in s["questions"]}
+        for g in env_example.load_groups():
+            for group in parse(g["when"]):
+                for qid, op, value in group:
+                    with self.subTest(when=g["when"], clause=qid):
+                        if qid == "pack.id":
+                            self.assertIn(value, self.packs())
+                        elif op == "includes":
+                            self.assertTrue(any(value.lower() in o for o in options[qid]))
+                        elif op != "set":
+                            self.assertTrue(any(o.startswith(value.lower()) for o in options[qid]))
+
+    def test_env_example_answers_block_is_absent_when_nothing_applies(self):
+        """A web part whose answers name no browser service still gets the API URL; with D17 plain, no file at all."""
+        pack = self.packs()["react-vite"]
+        text = self.plan(pack, D7="The framework's own auth (sessions or JWT)", L2="None", L4="None")[".env.example"]
+        answers = text.partition(ANSWERS_MARK)[2]
+        self.assertEqual(
+            [line for line in answers.splitlines() if line and not line.startswith("#")],
+            [f"VITE_API_URL=http://localhost:{self.packs()['fastapi']['health']['port']}"],
+        )
 
     def test_tool_versions_follow_the_pack_toolchain(self):
         """#55, I11: mise reads prefixes, so every stack gets a file; asdf reads only exact versions."""

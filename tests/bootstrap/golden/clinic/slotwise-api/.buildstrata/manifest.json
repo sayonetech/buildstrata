@@ -29,7 +29,7 @@
     ".claude/skills/requirements-lifecycle/SKILL.md": "bc8901b13be32197cbfae6653a3b552e5fb4dd1f764687dc77b25d25ed67d055",
     ".dockerignore": "192bf0112650322e6f981b8a6a9fcd907f4a59be0bba05f5481a82ccc15b67e3",
     ".editorconfig": "83dc8c43ec960c32acd34f5ce61935aa7f76f4195c3daeb1ebbc1c9d8021d8b0",
-    ".env.example": "768f80286b8712deafcbbd796c7ff2874856dac62dc81dc0422fb70e78cc60da",
+    ".env.example": "26bdc55e722c0252639de3e3b49ce6fd8d0396dca88ddc748eeef5fab04a9d62",
     ".github/ISSUE_TEMPLATE/bug.yml": "34f72df2df3aa4584bb4cdc64f56dcf3848e7c57eee1abaa324481ff4e45a645",
     ".github/ISSUE_TEMPLATE/config.yml": "1f103c6a9dd07cd13a9a6f17ace6b813f47747eb9cb7e00488cb2073caaf91bb",
     ".github/ISSUE_TEMPLATE/feature.yml": "97595fdabe638e9287df50c8b50881935be0a81b8efac16294956618fd99a5e3",
