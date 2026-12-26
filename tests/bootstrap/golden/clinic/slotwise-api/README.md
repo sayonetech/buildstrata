@@ -53,7 +53,7 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 ## Not generated yet
 
 - TODO: `docker-compose.yml` is not generated, nor the local stand-ins (Mailpit (email)).
-- TODO: `.env.example` is not generated (D17).
+- TODO: the config module that checks the variables in `.env.example` at startup, and a CI check that `.env.example` lists every variable the code reads (D17), are not generated. Keep `.env.example` current by hand until then.
 - TODO: the seed command for local and staging data (F16) is not generated.
 - TODO: the licence check and the SBOM at each release (G6) are not generated.
 - TODO: the performance budgets (H10) are not checked in CI.

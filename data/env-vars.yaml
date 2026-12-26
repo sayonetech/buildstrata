@@ -1,0 +1,482 @@
+# The environment variables a project's answers imply, for the generated `.env.example` (D17, #55).
+#
+# generate.py adds a block under the starter's own lines of each pack's `.env.example`: every group whose `when` holds
+# (a conditions.py expression over the answers and the pack's `pack.*` values) and that fits the part:
+#   side: server   backend parts only
+#   side: browser  parts whose pack builds a browser bundle (Next.js, React + Vite); `{public}` becomes the prefix
+#                  the bundler exposes (NEXT_PUBLIC_ or VITE_)
+#   part: web      (optional) web parts only, not a full-stack Next.js backend
+# A name already written, by the starter or by an earlier group, is not written again. Order is kept.
+#
+# Values: local services get their usual local port, with the project slug as database, user and password;
+# hosted services get an empty value. Never a real key or secret here.
+#   {slug}  the project slug      {db}  the slug as a database name (letters, digits, `_`)
+#   {api_port} / {web_port}       the backend / web pack's dev port; a variable that needs one the project lacks is dropped
+#
+# `source` says who decided the name: sdk (the SDK or framework reads it), docs (the provider's docs use it, our code
+# passes it in) or ours (no provider names it; the generated comment says so). Facts and sources:
+# docs/research/2026-12-26-env-example.md. Decision: docs/adr/0016-env-example-names.md.
+
+groups:
+  # ---- app basics -----------------------------------------------------------------------------------------
+  - when: always
+    side: server
+    source: ours
+    comment: "Which environment this is, and how much to log."
+    vars: [APP_ENV=development, LOG_LEVEL=info]
+  - when: F13 = Structured JSON logs
+    side: server
+    source: ours
+    comment: "F13: one JSON object per log line."
+    vars: [LOG_FORMAT=json]
+  - when: C1 = Yes
+    side: server
+    source: ours
+    comment: "C1: the web app's origin, which the API lets call it (CORS)."
+    vars: ["CORS_ORIGINS=http://localhost:{web_port}"]
+  - when: always
+    side: browser
+    part: web
+    source: ours
+    comment: "Where the browser finds the API."
+    vars: ["{public}API_URL=http://localhost:{api_port}"]
+
+  # ---- D3 database ----------------------------------------------------------------------------------------
+  - when: D3 = PostgreSQL and pack.id != spring-boot
+    side: server
+    source: docs
+    comment: "D3 PostgreSQL. Rails and sqlx read DATABASE_URL themselves; other stacks pass it to the driver."
+    vars: ["DATABASE_URL=postgres://{db}:{db}@localhost:5432/{db}"]
+  - when: D3 = MySQL and pack.id != spring-boot
+    side: server
+    source: docs
+    comment: "D3 MySQL. Rails reads DATABASE_URL itself; other stacks pass it to the driver."
+    vars: ["DATABASE_URL=mysql://{db}:{db}@localhost:3306/{db}"]
+  - when: D3 = SQL Server and pack.id != spring-boot
+    side: server
+    source: docs
+    comment: "D3 SQL Server, in Prisma's URL form."
+    vars: ["DATABASE_URL=sqlserver://localhost:1433;database={db};user=sa;password="]
+  - when: D3 = PostgreSQL and pack.id = spring-boot
+    side: server
+    source: sdk
+    comment: "D3 PostgreSQL. Spring Boot binds these to spring.datasource.*; it reads no DATABASE_URL."
+    vars: ["SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/{db}", "SPRING_DATASOURCE_USERNAME={db}", "SPRING_DATASOURCE_PASSWORD={db}"]
+  - when: D3 = MySQL and pack.id = spring-boot
+    side: server
+    source: sdk
+    comment: "D3 MySQL. Spring Boot binds these to spring.datasource.*; it reads no DATABASE_URL."
+    vars: ["SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3306/{db}", "SPRING_DATASOURCE_USERNAME={db}", "SPRING_DATASOURCE_PASSWORD={db}"]
+  - when: D3 = SQL Server and pack.id = spring-boot
+    side: server
+    source: sdk
+    comment: "D3 SQL Server. Spring Boot binds these to spring.datasource.*."
+    vars: ["SPRING_DATASOURCE_URL=jdbc:sqlserver://localhost:1433;databaseName={db}", "SPRING_DATASOURCE_USERNAME=sa", "SPRING_DATASOURCE_PASSWORD="]
+  - when: D3 = MongoDB
+    side: server
+    source: ours
+    comment: "D3 MongoDB. No MongoDB driver reads a variable; the code passes this in."
+    vars: ["MONGODB_URI=mongodb://localhost:27017/{db}"]
+  - when: D3 = DynamoDB
+    side: server
+    source: sdk
+    comment: "D3 DynamoDB. Current AWS SDKs read the endpoint; DynamoDB Local accepts any credentials."
+    vars: ["AWS_ENDPOINT_URL_DYNAMODB=http://localhost:8000"]
+  - when: D3 = Firestore
+    side: server
+    source: sdk
+    comment: "D3 Firestore. The SDKs use the emulator when FIRESTORE_EMULATOR_HOST is set (host:port, no scheme)."
+    vars: ["FIRESTORE_EMULATOR_HOST=127.0.0.1:8080", "GOOGLE_CLOUD_PROJECT=demo-{slug}"]
+
+  # ---- D5 cache -------------------------------------------------------------------------------------------
+  - when: D5 = Redis / Valkey or B5 = Redis Streams
+    side: server
+    source: docs
+    comment: "D5 / B5 Redis. redis-rb and Rails read REDIS_URL; redis-py, ioredis and go-redis need it passed in."
+    vars: ["REDIS_URL=redis://localhost:6379/0"]
+  - when: D5 = Memcached
+    side: server
+    source: docs
+    comment: "D5 Memcached. Dalli (Ruby) reads MEMCACHE_SERVERS; other stacks pass it in."
+    vars: ["MEMCACHE_SERVERS=localhost:11211"]
+
+  # ---- B5 messaging ---------------------------------------------------------------------------------------
+  - when: B5 = AWS SQS/SNS
+    side: server
+    source: ours
+    comment: "B5 SQS / SNS. The queue and topic are ours to name; the AWS settings are below."
+    vars: [SQS_QUEUE_URL=, SNS_TOPIC_ARN=]
+  - when: B5 = AWS SQS/SNS and F12 includes SQS
+    side: server
+    source: sdk
+    comment: "F12 LocalStack: current AWS SDKs send SQS and SNS calls here."
+    vars: ["AWS_ENDPOINT_URL_SQS=http://localhost:4566", "AWS_ENDPOINT_URL_SNS=http://localhost:4566"]
+  - when: B5 = Kafka
+    side: server
+    source: ours
+    comment: "B5 Kafka. No Kafka client reads a variable (name is our proposal)."
+    vars: ["KAFKA_BROKERS=localhost:9092"]
+  - when: B5 = RabbitMQ
+    side: server
+    source: ours
+    comment: "B5 RabbitMQ (name is our proposal)."
+    vars: ["RABBITMQ_URL=amqp://guest:guest@localhost:5672"]
+  - when: B5 = GCP Pub/Sub
+    side: server
+    source: sdk
+    comment: "B5 Pub/Sub. The client libraries use the emulator when PUBSUB_EMULATOR_HOST is set."
+    vars: ["PUBSUB_EMULATOR_HOST=localhost:8085", "PUBSUB_PROJECT_ID={slug}-local"]
+  - when: B5 = Azure Service Bus
+    side: server
+    source: docs
+    comment: "B5 Service Bus, the names Azure's samples use; the credentials are below."
+    vars: [SERVICEBUS_FULLY_QUALIFIED_NAMESPACE=, SERVICE_BUS_QUEUE_NAME=]
+
+  # ---- D6 search, AI5 vector store ------------------------------------------------------------------------
+  - when: D6 = OpenSearch or AI5 = OpenSearch
+    side: server
+    source: ours
+    comment: "D6 / AI5 OpenSearch (name is our proposal)."
+    vars: ["OPENSEARCH_URL=http://localhost:9200"]
+  - when: D6 = Algolia
+    side: server
+    source: docs
+    comment: "D6 Algolia, the names Algolia's docs use. The admin key stays on the server."
+    vars: [ALGOLIA_APPLICATION_ID=, ALGOLIA_API_KEY=]
+  - when: D6 = Algolia
+    side: browser
+    source: ours
+    comment: "D6 Algolia: the search-only key, which is safe in the browser."
+    vars: ["{public}ALGOLIA_APPLICATION_ID=", "{public}ALGOLIA_SEARCH_KEY="]
+  - when: D6 = Vector DB or AI5 = Qdrant
+    side: server
+    source: ours
+    comment: "D6 / AI5 Qdrant (name is our proposal). pgvector uses DATABASE_URL."
+    vars: ["QDRANT_URL=http://localhost:6333", QDRANT_API_KEY=]
+  - when: AI5 = Pinecone
+    side: server
+    source: ours
+    comment: "AI5 Pinecone (name not checked against Pinecone's SDK)."
+    vars: [PINECONE_API_KEY=, PINECONE_INDEX=]
+  - when: AI5 = Weaviate
+    side: server
+    source: ours
+    comment: "AI5 Weaviate (name is our proposal)."
+    vars: ["WEAVIATE_URL=http://localhost:8080", WEAVIATE_API_KEY=]
+  - when: AI5 = Chroma
+    side: server
+    source: ours
+    comment: "AI5 Chroma (name is our proposal)."
+    vars: ["CHROMA_URL=http://localhost:8000"]
+
+  # ---- D7 auth --------------------------------------------------------------------------------------------
+  - when: D7 = The framework and pack.id != rails and pack.id != django
+    side: server
+    source: ours
+    comment: "D7 the framework's own auth: the key that signs sessions or tokens. Make one with: openssl rand -hex 32"
+    vars: [SESSION_SECRET=]
+  - when: D7 = AWS Cognito
+    side: server
+    source: ours
+    comment: "D7 Cognito. The pool and client ids are ours to name; the region is below."
+    vars: [COGNITO_USER_POOL_ID=, COGNITO_CLIENT_ID=]
+  - when: D7 = AWS Cognito
+    side: browser
+    source: ours
+    comment: "D7 Cognito, for the sign-in screens."
+    vars: ["{public}COGNITO_USER_POOL_ID=", "{public}COGNITO_CLIENT_ID=", "{public}AWS_REGION="]
+  - when: D7 = Auth0 and pack.id = nextjs
+    side: server
+    source: sdk
+    comment: "D7 Auth0. @auth0/nextjs-auth0 reads these."
+    vars: [AUTH0_DOMAIN=, AUTH0_CLIENT_ID=, AUTH0_CLIENT_SECRET=, AUTH0_SECRET=, "APP_BASE_URL=http://localhost:{api_port}"]
+  - when: D7 = Auth0 and pack.id != nextjs
+    side: server
+    source: ours
+    comment: "D7 Auth0. An API that checks Auth0 tokens needs the tenant and the API's audience."
+    vars: [AUTH0_DOMAIN=, AUTH0_AUDIENCE=]
+  - when: D7 = Auth0 and pack.id != nextjs
+    side: browser
+    source: ours
+    comment: "D7 Auth0, for the sign-in screens."
+    vars: ["{public}AUTH0_DOMAIN=", "{public}AUTH0_CLIENT_ID="]
+  - when: D7 = Firebase Auth
+    side: server
+    source: sdk
+    comment: "D7 Firebase Auth. Firebase Admin reads the key file path."
+    vars: [GOOGLE_APPLICATION_CREDENTIALS=]
+  - when: D7 = Firebase Auth and F12 includes Firebase
+    side: server
+    source: sdk
+    comment: "F12 Firebase emulators: Firebase Admin uses the Auth emulator when this is set."
+    vars: ["FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099"]
+  - when: D7 = Clerk
+    side: server
+    source: sdk
+    comment: "D7 Clerk. Clerk's SDKs read the secret key."
+    vars: [CLERK_SECRET_KEY=]
+  - when: D7 = Clerk
+    side: browser
+    source: sdk
+    comment: "D7 Clerk: the publishable key, which is safe in the browser."
+    vars: ["{public}CLERK_PUBLISHABLE_KEY="]
+  - when: D7 = Keycloak
+    side: server
+    source: ours
+    comment: "D7 Keycloak (names are our proposal)."
+    vars: ["KEYCLOAK_URL=http://localhost:8080", "KEYCLOAK_REALM={slug}", "KEYCLOAK_CLIENT_ID={slug}", KEYCLOAK_CLIENT_SECRET=]
+  - when: D7 = Entra ID
+    side: server
+    source: sdk
+    comment: "D7 Entra ID. azure-identity reads these (also listed under Azure below)."
+    vars: [AZURE_TENANT_ID=, AZURE_CLIENT_ID=, AZURE_CLIENT_SECRET=]
+
+  # ---- D10 file storage -----------------------------------------------------------------------------------
+  - when: D10 = S3
+    side: server
+    source: ours
+    comment: "D10 S3. The bucket is ours to name; the AWS settings are below."
+    vars: ["S3_BUCKET={slug}-uploads"]
+  - when: D10 = S3 and F12 includes S3
+    side: server
+    source: sdk
+    comment: "F12 local S3: current AWS SDKs send S3 calls here (LocalStack; MinIO listens on 9000)."
+    vars: ["AWS_ENDPOINT_URL_S3=http://localhost:4566"]
+  - when: D10 = GCS
+    side: server
+    source: sdk
+    comment: "D10 GCS. Google's SDKs read the key file path; the bucket is ours to name."
+    vars: [GOOGLE_APPLICATION_CREDENTIALS=, "GCS_BUCKET={slug}-uploads"]
+  - when: D10 = Azure Blob
+    side: server
+    source: docs
+    comment: "D10 Azure Blob. The code passes the connection string to the SDK; the container is ours to name."
+    vars: [AZURE_STORAGE_CONNECTION_STRING=, "AZURE_STORAGE_CONTAINER={slug}-uploads"]
+
+  # ---- D11 payments ---------------------------------------------------------------------------------------
+  - when: D11 = Stripe
+    side: server
+    source: docs
+    comment: "D11 Stripe, the names Stripe's samples use. Use test-mode keys locally."
+    vars: [STRIPE_SECRET_KEY=, STRIPE_WEBHOOK_SECRET=]
+  - when: D11 = Stripe
+    side: browser
+    source: docs
+    comment: "D11 Stripe: the publishable key, which is safe in the browser."
+    vars: ["{public}STRIPE_PUBLISHABLE_KEY="]
+  - when: D11 = Razorpay
+    side: server
+    source: ours
+    comment: "D11 Razorpay (names are our proposal). Use test-mode keys locally."
+    vars: [RAZORPAY_KEY_ID=, RAZORPAY_KEY_SECRET=, RAZORPAY_WEBHOOK_SECRET=]
+  - when: D11 = Razorpay
+    side: browser
+    source: ours
+    comment: "D11 Razorpay: the key id, which Checkout needs in the browser."
+    vars: ["{public}RAZORPAY_KEY_ID="]
+  - when: D11 = Cashfree
+    side: server
+    source: ours
+    comment: "D11 Cashfree (names are our proposal)."
+    vars: [CASHFREE_CLIENT_ID=, CASHFREE_CLIENT_SECRET=, CASHFREE_ENV=sandbox]
+  - when: D11 = PayU
+    side: server
+    source: ours
+    comment: "D11 PayU (names are our proposal). Use the test merchant key and salt locally."
+    vars: [PAYU_MERCHANT_KEY=, PAYU_MERCHANT_SALT=]
+
+  # ---- D12 email ------------------------------------------------------------------------------------------
+  - when: D12 set and D12 != None
+    side: server
+    source: ours
+    comment: "D12: the address mail is sent from (name is our proposal)."
+    vars: [EMAIL_FROM=]
+  - when: D12 = SendGrid
+    side: server
+    source: docs
+    comment: "D12 SendGrid."
+    vars: [SENDGRID_API_KEY=]
+  - when: D12 = Postmark
+    side: server
+    source: ours
+    comment: "D12 Postmark: the Server API token (name is our proposal)."
+    vars: [POSTMARK_SERVER_TOKEN=]
+  - when: D12 = Mailgun
+    side: server
+    source: docs
+    comment: "D12 Mailgun."
+    vars: [MAILGUN_API_KEY=, MAILGUN_DOMAIN=]
+  - when: D12 = Resend
+    side: server
+    source: sdk
+    comment: "D12 Resend. The SDK reads RESEND_API_KEY."
+    vars: [RESEND_API_KEY=]
+  - when: F12 includes Mailpit
+    side: server
+    source: ours
+    comment: "F12 Mailpit: send mail here locally and read it at http://localhost:8025 (names are our proposal)."
+    vars: [SMTP_HOST=localhost, SMTP_PORT=1025]
+
+  # ---- E6 push --------------------------------------------------------------------------------------------
+  - when: E6 = FCM
+    side: server
+    source: sdk
+    comment: "E6 FCM. Firebase Admin reads the key file path."
+    vars: [GOOGLE_APPLICATION_CREDENTIALS=]
+  - when: E6 = OneSignal
+    side: server
+    source: ours
+    comment: "E6 OneSignal (names are our proposal). The REST API key stays on the server."
+    vars: [ONESIGNAL_APP_ID=, ONESIGNAL_REST_API_KEY=]
+
+  # ---- AI2 model provider ---------------------------------------------------------------------------------
+  - when: AI2 = Claude
+    side: server
+    source: sdk
+    comment: "AI2 Claude. The Anthropic SDKs read ANTHROPIC_API_KEY."
+    vars: [ANTHROPIC_API_KEY=]
+  - when: AI2 = OpenAI
+    side: server
+    source: sdk
+    comment: "AI2 OpenAI. The OpenAI SDKs read OPENAI_API_KEY."
+    vars: [OPENAI_API_KEY=]
+  - when: AI2 = Google Gemini
+    side: server
+    source: sdk
+    comment: "AI2 Gemini. The Google Gen AI SDK reads GEMINI_API_KEY."
+    vars: [GEMINI_API_KEY=]
+  - when: AI2 = AWS Bedrock
+    side: server
+    source: sdk
+    comment: "AI2 Bedrock. Uses the AWS settings below, or a Bedrock API key here."
+    vars: [AWS_BEARER_TOKEN_BEDROCK=]
+  - when: AI2 = Azure OpenAI
+    side: server
+    source: sdk
+    comment: "AI2 Azure OpenAI, v1 API: the OpenAI SDK with https://<resource>.openai.azure.com/openai/v1/ as base URL."
+    vars: [OPENAI_BASE_URL=, OPENAI_API_KEY=]
+  - when: AI2 = Self-hosted
+    side: server
+    source: sdk
+    comment: "AI2 self-hosted. The Ollama client reads OLLAMA_HOST."
+    vars: ["OLLAMA_HOST=http://localhost:11434"]
+
+  # ---- AI8 LLM tracing ------------------------------------------------------------------------------------
+  - when: AI8 = LangSmith
+    side: server
+    source: sdk
+    comment: "AI8 LangSmith. Tracing stays off until you turn it on."
+    vars: [LANGSMITH_TRACING=false, LANGSMITH_API_KEY=, "LANGSMITH_PROJECT={slug}"]
+  - when: AI8 = Langfuse
+    side: server
+    source: sdk
+    comment: "AI8 Langfuse. LANGFUSE_BASE_URL is the cloud or your own server (older SDKs: LANGFUSE_HOST)."
+    vars: [LANGFUSE_PUBLIC_KEY=, LANGFUSE_SECRET_KEY=, LANGFUSE_BASE_URL=]
+  - when: AI8 = Arize Phoenix
+    side: server
+    source: sdk
+    comment: "AI8 Phoenix, run locally."
+    vars: ["PHOENIX_COLLECTOR_ENDPOINT=http://localhost:6006", "PHOENIX_PROJECT_NAME={slug}"]
+  - when: AI8 = Helicone
+    side: server
+    source: docs
+    comment: "AI8 Helicone: the code sends it with each model call."
+    vars: [HELICONE_API_KEY=]
+  - when: AI8 = OpenTelemetry
+    side: server
+    source: sdk
+    comment: "AI8 OpenTelemetry. Every OpenTelemetry SDK reads these; 4318 is the OTLP/HTTP port."
+    vars: ["OTEL_SERVICE_NAME={slug}", "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318", OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf]
+
+  # ---- L2 APM ---------------------------------------------------------------------------------------------
+  - when: L2 = Sentry
+    side: server
+    source: sdk
+    comment: "L2 Sentry. The SDKs read these; with no DSN nothing is sent."
+    vars: [SENTRY_DSN=, SENTRY_ENVIRONMENT=development]
+  - when: L2 = Sentry
+    side: browser
+    source: ours
+    comment: "L2 Sentry: the DSN is safe in the browser."
+    vars: ["{public}SENTRY_DSN="]
+  - when: L2 = New Relic
+    side: server
+    source: sdk
+    comment: "L2 New Relic. The agent reads these."
+    vars: [NEW_RELIC_LICENSE_KEY=, "NEW_RELIC_APP_NAME={slug}"]
+  - when: L2 = Datadog
+    side: server
+    source: sdk
+    comment: "L2 Datadog. The tracer reads these; the Datadog Agent holds the API key."
+    vars: ["DD_SERVICE={slug}", DD_ENV=development, DD_VERSION=]
+  - when: L2 = Elastic APM
+    side: server
+    source: sdk
+    comment: "L2 Elastic APM. The agent reads these."
+    vars: ["ELASTIC_APM_SERVER_URL=http://localhost:8200", "ELASTIC_APM_SERVICE_NAME={slug}", ELASTIC_APM_SECRET_TOKEN=, ELASTIC_APM_ENVIRONMENT=development]
+
+  # ---- L4 analytics ---------------------------------------------------------------------------------------
+  - when: L4 = Google Analytics
+    side: browser
+    source: ours
+    comment: "L4 Google Analytics 4: the measurement id (name is our proposal)."
+    vars: ["{public}GA_MEASUREMENT_ID="]
+  - when: L4 = Firebase Analytics
+    side: browser
+    source: ours
+    comment: "L4 Firebase Analytics: the web app's Firebase config, which is public (names are our proposal)."
+    vars: ["{public}FIREBASE_API_KEY=", "{public}FIREBASE_PROJECT_ID=", "{public}FIREBASE_APP_ID=", "{public}FIREBASE_MEASUREMENT_ID="]
+  - when: L4 = Mixpanel
+    side: browser
+    source: ours
+    comment: "L4 Mixpanel (name is our proposal)."
+    vars: ["{public}MIXPANEL_TOKEN="]
+  - when: L4 = PostHog or N9 = PostHog
+    side: browser
+    source: docs
+    comment: "L4 / N9 PostHog, the names PostHog's docs use."
+    vars: ["{public}POSTHOG_PROJECT_TOKEN=", "{public}POSTHOG_HOST=https://us.i.posthog.com"]
+  - when: L4 = PostHog or N9 = PostHog
+    side: server
+    source: ours
+    comment: "L4 / N9 PostHog, for events and flags sent from the server."
+    vars: [POSTHOG_PROJECT_TOKEN=, "POSTHOG_HOST=https://us.i.posthog.com"]
+  - when: L4 = Amplitude
+    side: browser
+    source: ours
+    comment: "L4 Amplitude (name is our proposal)."
+    vars: ["{public}AMPLITUDE_API_KEY="]
+
+  # ---- N9 feature flags -----------------------------------------------------------------------------------
+  - when: N9 = Unleash
+    side: server
+    source: ours
+    comment: "N9 Unleash (names are our proposal)."
+    vars: ["UNLEASH_URL=http://localhost:4242/api", UNLEASH_API_TOKEN=, "UNLEASH_APP_NAME={slug}"]
+  - when: N9 = LaunchDarkly
+    side: server
+    source: docs
+    comment: "N9 LaunchDarkly."
+    vars: [LAUNCHDARKLY_SDK_KEY=]
+  - when: N9 = LaunchDarkly
+    side: browser
+    source: ours
+    comment: "N9 LaunchDarkly: the client-side id, which is safe in the browser."
+    vars: ["{public}LAUNCHDARKLY_CLIENT_ID="]
+
+  # ---- cloud credentials, once for all the services above -------------------------------------------------
+  - when: D3 = DynamoDB or B5 = AWS SQS/SNS or D7 = AWS Cognito or D10 = S3 or D12 = AWS SES or AI2 = AWS Bedrock
+    side: server
+    source: sdk
+    comment: "AWS. Every current AWS SDK reads these. Locally, LocalStack accepts any key, for example test."
+    vars: [AWS_REGION=, AWS_ACCESS_KEY_ID=, AWS_SECRET_ACCESS_KEY=]
+  - when: D3 = Firestore or B5 = GCP Pub/Sub
+    side: server
+    source: sdk
+    comment: "Google Cloud. The SDKs read the key file path."
+    vars: [GOOGLE_APPLICATION_CREDENTIALS=]
+  - when: B5 = Azure Service Bus or D10 = Azure Blob or D7 = Entra ID
+    side: server
+    source: sdk
+    comment: "Azure. azure-identity reads these."
+    vars: [AZURE_TENANT_ID=, AZURE_CLIENT_ID=, AZURE_CLIENT_SECRET=]

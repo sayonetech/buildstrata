@@ -70,6 +70,7 @@ from pathlib import Path, PurePosixPath
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import env_example  # noqa: E402
 import repo_tools  # noqa: E402
 import yaml  # noqa: E402
 from conditions import evaluate  # noqa: E402
@@ -459,6 +460,7 @@ def plan_repo(
             skipped.append(rel)
         else:  # fixed modes, never the checkout's: a script (shebang) is executable, the rest is not
             files[rel] = (normalize(out), 0o755 if out.startswith("#!") else 0o644)
+    add_answer_blocks(files, repo, served, profile, packs or {})
     agent_files, agent_skipped = agents
     for rel in agent_files:
         if rel in files:
@@ -478,6 +480,27 @@ def plan_repo(
         files[rel] = (content, mode)
     files["project-profile.yaml"] = (PROFILE_HEADER + profile_text, 0o644)
     return files, skipped + held + agent_skipped
+
+
+def add_answer_blocks(files: dict, repo: dict, served: list[tuple[dict, str]], profile: dict, packs: dict) -> None:
+    """Adds, to each pack's `.env.example` in `files`, the variables the answers imply (env_example.py, ADR 0016)."""
+    answers = confirmed_answers(profile)
+    slug = str((profile.get("project") or {}).get("slug") or "app")
+    fields = {"slug": slug, "db": env_example.db_name(slug)}
+    value = lambda qid: (answers.get(qid) or {}).get("value")  # noqa: E731
+    if (api := pack_for(value("D2"), packs)) is not None:
+        fields["api_port"] = str(api["health"]["port"])
+    if value("C1") == "Yes" and (web := pack_for(value("C2"), packs)) is not None:
+        fields["web_port"] = str(web["health"]["port"])
+    groups = None
+    for pack, prefix in served:
+        rel = prefix + ".env.example"
+        if rel not in files:
+            continue
+        groups = groups if groups is not None else env_example.load_groups()
+        kind = prefix.split("/")[1] if prefix else repo["kind"]  # an apps repo's parts are in apps/<kind>/
+        text, mode = files[rel]
+        files[rel] = (normalize(text + env_example.answer_block(text, kind, pack, answers, fields, groups)), mode)
 
 
 # ---- agents -----------------------------------------------------------------------------------------------
