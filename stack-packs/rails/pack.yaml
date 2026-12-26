@@ -15,9 +15,9 @@ create:
     # --no-rc: the person's ~/.railsrc must not change what is generated.
     - [env, GEM_HOME=.gemhome, GEM_PATH=.gemhome, .gemhome/bin/rails, _8.1.4.1_, new, "{name}", --api, -d, postgresql, --skip-ci, --skip-docker, --skip-kamal, --skip-solid, --skip-git, --skip-bundle, --no-rc]
   after:
-    # SimpleCov for the coverage gate (#54). 1.4.0 needs Ruby 3.4; the floor is 3.3. require: false, so only the
-    # coverage run (ruby -rsimplecov) starts it.
-    - [bundle, add, simplecov, --version=1.3.3, --group=test, --require=false, --skip-install]
+    # SimpleCov for the coverage gate (#54). 1.4.0 needs Ruby 3.4; the floor is 3.3. No --group or --require: bundle
+    # add writes those as `:group =>`, which RuboCop's style rejects. .simplecov starts it only when COVERAGE is set.
+    - [bundle, add, simplecov, --version=1.3.3, --skip-install]
     - [bundle, lock]
   # The credentials key must never reach git, and .ruby-version names the generating machine's Ruby.
   drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", config/master.key, config/credentials.yml.enc, .ruby-version]
@@ -35,8 +35,8 @@ health:
   port: 3000
   port_arg: [-p, "{port}"]
 coverage:
-  # .simplecov starts SimpleCov; one test process, so no worker's coverage is lost
-  run: [env, PARALLEL_WORKERS=1, bundle, exec, ruby, -rsimplecov, bin/rails, test]
+  # .simplecov starts SimpleCov when COVERAGE is set; one test process, so no worker's coverage is lost
+  run: [env, COVERAGE=1, PARALLEL_WORKERS=1, bundle, exec, ruby, -rsimplecov, bin/rails, test]
   report: coverage/.resultset.json
   format: simplecov
   all: ["app/**/*.rb", "lib/**/*.rb"]

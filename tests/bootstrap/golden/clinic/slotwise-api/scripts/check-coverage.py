@@ -93,7 +93,7 @@ def _rel(name: str, root: Path, prefix: str = "") -> str:
         except ValueError:
             return ""  # outside the repo: a dependency, never ours
     name = (prefix + name) if prefix else name
-    return name[2:] if name.startswith("./") else name
+    return name.removeprefix("./")
 
 
 def _add(files: dict, path: str, lines: dict) -> None:
@@ -107,14 +107,14 @@ def _add(files: dict, path: str, lines: dict) -> None:
 def read_cobertura(text: str, root: Path, prefix: str) -> dict:
     files: dict = {}
     for cls in ET.fromstring(text).iter("class"):
-        lines = {int(ln.get("number")): int(ln.get("hits", "0")) > 0 for ln in cls.iter("line")}
+        lines = {int(ln.get("number", "0")): int(ln.get("hits", "0")) > 0 for ln in cls.iter("line")}
         _add(files, _rel(cls.get("filename", ""), root, prefix), lines)
     return files
 
 
 def read_lcov(text: str, root: Path, prefix: str) -> dict:
     files: dict = {}
-    path, lines = "", {}
+    path, lines = "", dict[int, bool]()
     for raw in text.splitlines():
         if raw.startswith("SF:"):
             path, lines = _rel(raw[3:].strip(), root, prefix), {}
@@ -132,7 +132,7 @@ def read_jacoco(text: str, root: Path, prefix: str) -> dict:
     for pkg in ET.fromstring(text).iter("package"):
         for src in pkg.iter("sourcefile"):
             lines = {
-                int(ln.get("nr")): int(ln.get("ci", "0")) > 0
+                int(ln.get("nr", "0")): int(ln.get("ci", "0")) > 0
                 for ln in src.iter("line")
                 if int(ln.get("mi", "0")) + int(ln.get("ci", "0")) > 0
             }
@@ -167,7 +167,7 @@ def read_go(text: str, root: Path, prefix: str) -> dict:
         if path:
             old = blocks.setdefault(path, {}).get(key, (stmts, False))
             blocks[path][key] = (stmts, old[1] or hit)
-    files = {}
+    files: dict[str, dict[int, bool]] = {}
     for path, bs in blocks.items():
         n = 0
         files[path] = {}

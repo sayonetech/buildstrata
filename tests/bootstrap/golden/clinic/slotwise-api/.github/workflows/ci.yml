@@ -30,10 +30,10 @@ jobs:
           uv sync --locked
       - name: Lint
         run: |
-          uv run ruff check --extend-exclude .claude
+          uv run ruff check --extend-exclude .claude,scripts/check-coverage.py
       - name: Format check
         run: |
-          uv run ruff format --extend-exclude .claude
+          uv run ruff format --extend-exclude .claude,scripts/check-coverage.py
           git diff --exit-code
   typecheck:
     name: Type check

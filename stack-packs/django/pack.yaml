@@ -25,9 +25,10 @@ commands:
   # config/settings.py is off debug unless asked: development names config/settings_dev.py (so do pytest.ini and mypy.ini).
   dev: [uv, run, python, manage.py, runserver, --settings=config.settings_dev]
   test: [uv, run, pytest]
-  # --extend-exclude keeps ruff off our .claude/ hooks and keeps its own default excludes.
-  lint: [uv, run, ruff, check, --extend-exclude, .claude]
-  format: [uv, run, ruff, format, --extend-exclude, .claude]
+  # --extend-exclude keeps ruff off our .claude/ hooks and the coverage check we generate (both guarded files), and
+  # keeps its own default excludes.
+  lint: [uv, run, ruff, check, --extend-exclude, ".claude,scripts/check-coverage.py"]
+  format: [uv, run, ruff, format, --extend-exclude, ".claude,scripts/check-coverage.py"]
   typecheck: [uv, run, mypy, .]
   migrate: [uv, run, python, manage.py, migrate, --settings=config.settings_dev]
 health:

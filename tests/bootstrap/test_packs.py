@@ -361,7 +361,7 @@ class RealPacksTest(unittest.TestCase):
     def test_command_joins_argv(self):
         fastapi, nextjs = self.packs["fastapi"], self.packs["nextjs"]
         self.assertEqual(packs.command(fastapi, "test"), "uv run pytest")
-        self.assertEqual(packs.command(fastapi, "lint"), "uv run ruff check --extend-exclude .claude")
+        self.assertEqual(packs.command(fastapi, "lint"), "uv run ruff check --extend-exclude .claude,scripts/check-coverage.py")
         self.assertEqual(packs.command(fastapi, "build"), "")
         self.assertEqual(packs.command(nextjs, "format"), "")
         self.assertEqual(packs.command(nextjs, "typecheck"), "")

@@ -39,10 +39,10 @@ coverage:
 	python3 -I scripts/check-coverage.py
 
 lint:
-	uv run ruff check --extend-exclude .claude
+	uv run ruff check --extend-exclude .claude,scripts/check-coverage.py
 
 format:
-	uv run ruff format --extend-exclude .claude
+	uv run ruff format --extend-exclude .claude,scripts/check-coverage.py
 
 typecheck:
 	uv run mypy .

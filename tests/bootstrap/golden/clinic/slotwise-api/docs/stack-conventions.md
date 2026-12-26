@@ -9,8 +9,8 @@ Run them in this folder.
 - `uv sync`: install dependencies.
 - `uv run fastapi dev`: run the app.
 - `uv run pytest`: tests.
-- `uv run ruff check --extend-exclude .claude`: lint.
-- `uv run ruff format --extend-exclude .claude`: format.
+- `uv run ruff check --extend-exclude .claude,scripts/check-coverage.py`: lint.
+- `uv run ruff format --extend-exclude .claude,scripts/check-coverage.py`: format.
 - `uv run mypy .`: type check.
 
 ## Layout

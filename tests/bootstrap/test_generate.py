@@ -733,7 +733,9 @@ class RealTemplatesTest(unittest.TestCase):
         self.assertFalse((api / "scripts/check-coverage.py").exists())
         ci = yaml.safe_load((api / ".github/workflows/ci.yml").read_text())
         self.assertEqual(ci["jobs"]["unit-tests"]["name"], "Unit tests")
-        self.assertNotIn("coverage", (api / "Makefile").read_text())
+        make = (api / "Makefile").read_text()  # ruff's exclude still names the checker, which is harmless when it is absent
+        self.assertNotIn("\ncoverage:", make)
+        self.assertNotIn(" coverage\n", make)
         self.assertNotIn("coverage gate", (api / "README.md").read_text())
         shutil.rmtree(api)
         self.edit(lambda d: d["answers"]["H1"].update(value="80% line coverage"))
@@ -1880,9 +1882,8 @@ class ShippedPacksTest(unittest.TestCase):
                         "Edit(./.buildstrata/coverage.json)",
                         "Edit(./scripts/check-coverage.py)",
                     ]  # the test profile asks for a coverage target; the tool's own config is guarded too
-                    gate += {"fastapi": ["Edit(./.coveragerc)"], "django": ["Edit(./.coveragerc)"], "rails": ["Edit(./.simplecov)"]}.get(
-                        name, []
-                    )
+                    rc = ["Edit(./.coveragerc)", "Edit(./.coveragerc.toml)"]
+                    gate += {"fastapi": rc, "django": rc, "rails": ["Edit(./.simplecov)"]}.get(name, [])
                     self.assertEqual(perms["ask"], base[:1] + escape + gate + base[1:] + guarded)
 
     def test_auto_mode_sandbox_denies_writes_to_every_guarded_file(self):

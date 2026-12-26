@@ -35,4 +35,5 @@ coverage:
   format: lcov
   all: ["src/**/*.ts"]
   logic: ["src/**/*.service.ts"]
-  exclude: ["src/main.ts", "**/*.spec.ts", "**/*.test.ts"]
+  # main.ts and *.module.ts only wire the app; no unit test loads them
+  exclude: ["src/main.ts", "src/**/*.module.ts", "**/*.spec.ts", "**/*.test.ts"]
