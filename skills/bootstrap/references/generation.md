@@ -110,14 +110,14 @@ Requirements are copied into each repo on the first run only, and so are the wor
 
 ## Step 10: Install
 
-Invoke `buildstrata:install` from the workspace. It finds `project-profile.yaml` there, runs its script with `--profile project-profile.yaml`, asks nothing and reports what it installed. Keep its "Only you can do these" list and its restart line for the finish message. If it cannot start (exit 2), say why and go on: `make setup` in any repo runs it again.
+Invoke `buildstrata:install` from the workspace. Its script reads `project-profile.yaml` there by itself, asks nothing and reports what it installed. Keep its 👉 Your turn steps, its 🟡 Optional ones and its line on loading the plugins (`/reload-plugins` or a restart) for the finish message. If it cannot start (exit 2), say why and go on: `make setup` in any repo runs it again.
 
 ## Step 11: Finish
 
 Show one message, in this order:
 
 1. **Repos**: each repo's name, absolute path, kind and stack, and whether its first commit was made.
-2. **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install, not tried after a failure, or no generator), except a `template` part (its starter was written, or its app was already there), plus the points step 2 lists for a held-back starter; the `TODO` lines under "Not generated yet" in each README; install's "Only you can do these" list and restart line; any repo left uncommitted; on a re-run, the `stale` and `.buildstrata-new` files with what to do (above); any `TODO:` written into a prose slot.
+2. **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install, not tried after a failure, or no generator), except a `template` part (its starter was written, or its app was already there), plus the points step 2 lists for a held-back starter; the `TODO` lines under "Not generated yet" in each README; install's 👉 Your turn and 🟡 Optional steps and its line on loading the plugins; any repo left uncommitted; on a re-run, the `stale` and `.buildstrata-new` files with what to do (above); any `TODO:` written into a prose slot.
 3. **Keep the workspace**: keep this folder (or make it a private repo of its own). Re-runs and updates start from its `project-profile.yaml`; the copy in each repo is only a copy. To change an answer: set `status: draft` in the workspace profile, run `/buildstrata:bootstrap` again, approve, and the re-run updates the repos while keeping human edits.
 4. **First feature**: start it with `superpowers:brainstorming`, in the repo the feature belongs to. If Superpowers did not install in Step 10, say first: run `make setup` in a repo to install it.
 5. **How we build a feature**, as below: one line per skill, `<skill>: <purpose> (start: …)`. Skill names are copied exactly. It names Superpowers skills and the project skills generated into each repo's `.claude/skills/`; name no `buildstrata:*` skill and no skill that is not built yet (the README guide also lists planned ones, marked "when installed"; this message does not).

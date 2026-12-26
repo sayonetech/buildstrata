@@ -2,7 +2,8 @@
 """Install Buildstrata's install set for the current user, without questions.
 
 Reads the install plan (install-set.json, generated from defaults/plugins.yaml), installs every
-"always" item, every item whose `when` the project's answers meet (--profile or --answers), and
+"always" item, every item whose `when` the project's answers meet (--profile or --answers; without either,
+project-profile.yaml in the current folder when there is one), and
 the ids passed with --include. What is already there is brought up to date instead: marketplaces are
 refreshed and installed plugins updated (`claude plugin update`), skill checkouts pulled. MCP servers
 and CLIs that exist are left as they are. It carries on
@@ -32,6 +33,7 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path, PurePosixPath
 
 DEFAULT_PLAN = Path(__file__).resolve().parent.parent / "install-set.json"
@@ -828,21 +830,135 @@ class Installer:
                 self.manual(step)
 
 
-def print_human(r: dict) -> None:
-    for title, key in (
-        ("Installed", "installed"),
-        ("Updated", "updated"),
-        ("Already there", "skipped"),
-        ("Would install", "would_install"),
+MARKS = {"ok": "✅", "updated": "🔄", "failed": "❌", "yours": "👉", "optional": "🟡"}  # all two cells wide
+COLOURS = {"ok": "32", "updated": "32", "failed": "31", "yours": "36", "optional": "33"}
+WIDTH, LABEL = 100, 14
+
+
+def upper_first(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def short_name(key: str) -> str:
+    """superpowers@claude-plugins-official -> superpowers; skills:grill-me -> grill-me; mcp:sentry -> sentry."""
+    return re.sub(r"\s*[(\[].*$", "", re.sub(r"^(skills|mcp|cli):", "", key)).split("@")[0]  # no "(owner/repo)" or "[repo]"
+
+
+def count(keys: list[str]) -> str:
+    """'2 plugins and 3 skills', counting each skill of a group, for the verdict."""
+    words = {
+        "Plugins": ("plugin", "plugins"),
+        "Skills": ("skill", "skills"),
+        "MCP servers": ("MCP server", "MCP servers"),
+        "Tools": ("tool", "tools"),
+    }
+    parts = []
+    for line in by_kind(keys):
+        title, names = line.split(": ", 1)
+        n = len(names.split(", "))
+        parts.append(f"{n} {words[title][n != 1]}")
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def by_kind(keys: list[str]) -> list[str]:
+    """`Plugins: a, b` lines, one per kind of thing, in a fixed order."""
+    kinds = (
+        ("Plugins", lambda k: "@" in k),
+        ("Skills", lambda k: k.startswith("skills:")),
+        ("MCP servers", lambda k: k.startswith("mcp:")),
+    )
+    lines, left = [], list(keys)
+    for title, belongs in kinds:
+        mine = [k for k in left if belongs(k)]
+        left = [k for k in left if k not in mine]
+        names = [n for k in mine for n in short_name(k).split(",")]
+        if names:
+            lines.append(f"{title}: {', '.join(names)}")
+    if left:
+        lines.append("Tools: " + ", ".join(short_name(k) for k in left))
+    return lines
+
+
+def render(r: dict, profile: str | None, colour: bool = False, dry_run: bool = False) -> str:
+    """The report the skill shows as it is (#73): the verdict, then only groups that hold something, the person's
+    steps, the optional ones after them, and how to load what was installed."""
+
+    def paint(key: str, text: str) -> str:
+        return f"\033[{COLOURS[key]}m{text}\033[0m" if colour else text
+
+    pad = " " * (3 + LABEL)
+
+    def block(key: str, label: str, texts: list[str]) -> list[str]:
+        out = []
+        for i, text in enumerate(texts):
+            wrapped = textwrap.wrap(text, WIDTH - len(pad), break_on_hyphens=False, break_long_words=False) or [""]
+            head = f"{MARKS[key]} {paint(key, label.ljust(LABEL))}" if i == 0 else pad
+            out += [head + wrapped[0]] + [pad + w for w in wrapped[1:]]
+        return out
+
+    def bullets(steps: list[str]) -> list[str]:
+        return numbered(steps, lead_of=lambda n: "• ")
+
+    def numbered(steps: list[str], lead_of=lambda n: f"{n}. ") -> list[str]:
+        out = []
+        for n, step in enumerate(steps, 1):
+            lead = lead_of(n)
+            wrapped = textwrap.wrap(step, WIDTH - len(pad) - len(lead), break_on_hyphens=False, break_long_words=False) or [""]
+            out += [lead + wrapped[0]] + [" " * len(lead) + w for w in wrapped[1:]]
+        return out
+
+    dry = dry_run or bool(r.get("would_install"))
+    where = {None: "for the core set (no project-profile.yaml in this folder)", "answers": "with the answers passed in"}.get(
+        profile, f"with {profile}"
+    )
+    out = [f"Buildstrata {plugin_version()} {'would set up' if dry else 'set up'} this machine {where}.", ""]
+    done = [f"{count(r[k])} {w}" for k, w in (("installed", "installed"), ("updated", "updated"), ("skipped", "already there")) if r[k]]
+    if dry:
+        verdict = (
+            f"Dry run: {count(r['would_install'])} would be installed." if r.get("would_install") else "Dry run: nothing new to install."
+        ) + " Nothing was changed."
+    elif r["failed"]:
+        verdict = f"Done, with problems: {len(r['failed'])} failed." + (" " + upper_first(", ".join(done)) + "." if done else "")
+    else:
+        verdict = "Done: " + (", ".join(done) if done else "nothing to do") + ". Nothing failed."
+    out += [verdict, ""]
+    for key, label, field in (
+        ("ok", "Installed", "installed"),
+        ("updated", "Updated", "updated"),
+        ("ok", "Would install", "would_install"),
     ):
-        if r[key]:
-            print(f"{title} ({len(r[key])}): " + ", ".join(r[key]))
+        if r.get(field):
+            out += block(key, label, by_kind(r[field]))
+    if r["skipped"]:
+        out += block("ok", "Already there", [f"{len(r['skipped'])} item{'s' * (len(r['skipped']) != 1)}, left as they are"])
     for f in r["failed"]:
-        print(f"FAILED {f['item']}: {f['error']}")
-    if r["manual"]:
-        print("\nOnly you can do these (the installer did not wait for them):")
-        for i, s in enumerate(r["manual"], 1):
-            print(f"  {i}. {s}")
+        out += block("failed", "Failed", [f"{f['item']}: {f['error']}"])
+    steps = [m for m in r["manual"] if not m.startswith("Optional")]
+    optional = [re.sub(r"^Optional[,:]?\s*", "", m) for m in r["manual"] if m.startswith("Optional")]
+    for key, label, items in (("yours", "Your turn", steps), ("optional", "Optional", optional)):
+        if items:  # the person's steps are a list to work through, so numbered; optional ones are choices
+            lines = numbered(items) if key == "yours" else bullets(items)
+            out += block(key, label, [lines[0]]) + [pad + line for line in lines[1:]]
+    if (r["installed"] or r["updated"]) and not dry:
+        load = (
+            "To load them, type /reload-plugins in this session, or restart Claude Code. After /plugin configure, or when"
+            " an MCP server was added, restart."
+        )
+        if any(k.endswith("]") for k in r["installed"] + r["updated"]):  # project-only keys end in " [repo]"
+            load += " In each repo, open Claude Code there, or type /reload-plugins in a session already open in it."
+        out += [""] + textwrap.wrap(load, WIDTH, break_on_hyphens=False)
+    return "\n".join(out)
+
+
+def plugin_version() -> str:
+    try:
+        return json.loads((Path(__file__).resolve().parents[3] / ".claude-plugin" / "plugin.json").read_text()).get("version", "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def print_human(r: dict, profile: str | None = None, dry_run: bool = False) -> None:
+    print(render(r, profile, colour=sys.stdout.isatty() and not os.environ.get("NO_COLOR"), dry_run=dry_run))
 
 
 def main() -> int:
@@ -854,6 +970,8 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="show what would be installed; change nothing")
     ap.add_argument("--json", action="store_true", help="print the report as one JSON line")
     a = ap.parse_args()
+    if not (a.profile or a.answers) and Path("project-profile.yaml").is_file():
+        a.profile = Path("project-profile.yaml")  # the folder's own profile, so nobody has to look for it first (#73)
 
     if not shutil.which("claude"):
         print("Claude Code's `claude` command is not on PATH. Install Claude Code first: https://code.claude.com", file=sys.stderr)
@@ -870,7 +988,11 @@ def main() -> int:
         try:
             import yaml  # optional: the script otherwise needs only the standard library
         except ImportError:
-            print("Reading --profile needs PyYAML. Pass the profile's answers with --answers '<json>' instead.", file=sys.stderr)
+            print(
+                "Reading the profile needs PyYAML. Run this script with `uv run --no-project --with pyyaml python3 ...`, or install"
+                " PyYAML. (--answers '<json>' installs only the user-level set, never a profile's repos.)",
+                file=sys.stderr,
+            )
             return 2
         try:
             profile = yaml.safe_load(a.profile.read_text()) or {}
@@ -885,7 +1007,7 @@ def main() -> int:
     if a.json:
         print(json.dumps(report))
     else:
-        print_human(report)
+        print_human(report, str(a.profile) if a.profile else ("answers" if a.answers else None), dry_run=a.dry_run)
     return 1 if report["failed"] else 0
 
 

@@ -92,9 +92,9 @@ class DoctorTest(unittest.TestCase):
         self.plan.write_text(json.dumps(plan))
         (self.state / "state.json").write_text(json.dumps(state))
 
-    def doctor(self, *args):
+    def doctor(self, *args, cwd=None):
         cmd = [sys.executable, "-I", str(SCRIPT), "--plan", str(self.plan), "--json", *args]
-        p = subprocess.run(cmd, capture_output=True, text=True, env=self.env, timeout=120)
+        p = subprocess.run(cmd, capture_output=True, text=True, env=self.env, timeout=120, cwd=cwd or self.tmp)
         self.assertTrue(p.stdout.strip(), p.stderr)
         return p.returncode, {c["check"]: c for c in json.loads(p.stdout.strip().splitlines()[-1])["checks"]}
 
@@ -551,9 +551,11 @@ class DoctorTest(unittest.TestCase):
         _, checks = self.doctor()
         # #50: a plugin's connector waiting for its first sign-in is optional, not a problem
         self.assertEqual(checks["mcp:plugin:superpowers:srv"]["status"], "Optional")
+        # #73 (g): a connector its plugin lists that Claude Code does not show here (a claude.ai one, say) is
+        # optional too: Buildstrata does not rely on it. Never OK, since nothing was seen.
         self.write(PLAN, {**GOOD, "plugins": [plugin]})
         _, checks = self.doctor()
-        self.assertEqual(checks["mcp:plugin:superpowers:srv"]["status"], "Could not check")
+        self.assertEqual(checks["mcp:plugin:superpowers:srv"]["status"], "Optional")
 
     def test_plugin_connectors_without_a_loop_or_duplicates(self):
         # #50: no /buildstrata:install fix for what install cannot change, and a server two plugins bring is
@@ -664,6 +666,114 @@ class DoctorTest(unittest.TestCase):
         p = subprocess.run([sys.executable, "-I", str(SCRIPT), "--plan", str(self.plan)], capture_output=True, text=True, env=env)
         self.assertEqual(p.returncode, 2)
         self.assertIn("Install Claude Code first", p.stderr)
+
+
+class TrialFixesTest(unittest.TestCase):
+    """What the group 1 trial found (#73, #74). Borrows DoctorTest's fake machine, not its tests."""
+
+    setUp, write, doctor = DoctorTest.setUp, DoctorTest.write, DoctorTest.doctor
+
+    def plugin_with_hooks(self, command: dict) -> dict:
+        root = self.tmp / "plugin-cache" / "mem"
+        (root / "hooks").mkdir(parents=True)
+        (root / "hooks" / "hooks.json").write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "", "hooks": [command]}]}}))
+        return {"id": "mem@other", "version": "1.0.0", "scope": "user", "enabled": True, "installPath": str(root)}
+
+    def test_a_plugin_whose_hooks_call_a_missing_program_needs_fixing(self):
+        # #74: claude-mem's hooks ran `claude-mem`, which a plugin install does not put on PATH, and doctor said fine
+        plugin = self.plugin_with_hooks({"type": "command", "command": "no-such-program-here", "args": ["hook"]})
+        self.write(PLAN, {**GOOD, "plugins": GOOD["plugins"] + [plugin]})
+        code, checks = self.doctor()
+        line = checks["hooks: mem@other"]
+        self.assertEqual(line["status"], "Needs fixing")
+        self.assertIn("`no-such-program-here`", line["detail"])
+        self.assertIn("claude plugin disable mem@other", line["fix"])
+        self.assertEqual(code, 1)
+
+    def test_hooks_that_start_from_a_path_or_a_found_program_are_fine(self):
+        found = self.plugin_with_hooks({"type": "command", "command": "claude --version"})
+        self.write(PLAN, {**GOOD, "plugins": GOOD["plugins"] + [found]})
+        _, checks = self.doctor()
+        self.assertNotIn("hooks: mem@other", checks)
+        doctor = load_doctor(self)
+        root = self.tmp / "p2"
+        (root / "hooks").mkdir(parents=True)
+        hooks = [
+            {"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/run.sh"},
+            {"type": "command", "command": "/bin/sh -c 'x'"},
+            {"type": "command", "command": "node script.js"},
+            {"type": "prompt", "prompt": "not a program"},
+        ]
+        (root / "hooks" / "hooks.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": hooks}]}}))
+        self.assertEqual(doctor.hook_programs(root), {"node"})
+        self.assertEqual(doctor.hook_programs(self.tmp / "nothing-here"), set())
+
+    def test_exit_zero_keeps_a_run_with_problems_from_failing(self):
+        # #73 (b): Claude Code shows any non-zero exit as a failed call
+        self.write(PLAN, {**GOOD, "plugins": []})
+        code, checks = self.doctor("--exit-zero")
+        self.assertEqual(checks["superpowers@claude-plugins-official"]["status"], "Needs fixing")
+        self.assertEqual(code, 0)
+
+    def test_the_folder_profile_is_used_without_being_named(self):
+        # #73 (a): the skill no longer reads the file first to see whether it is there
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest("needs PyYAML")
+        folder = self.tmp / "project"
+        folder.mkdir()
+        (folder / "project-profile.yaml").write_text("answers:\n  F6:\n    value: GitHub\n")
+        _, checks = self.doctor(cwd=folder)
+        self.assertIn("sign-in: gh", checks)
+        _, checks = self.doctor()  # no profile in the folder: the core set only
+        self.assertNotIn("sign-in: gh", checks)
+
+    def test_an_optional_manual_item_is_optional_not_unchecked(self):
+        plan = {
+            **PLAN,
+            "items": PLAN["items"]
+            + [
+                {
+                    "id": 70,
+                    "name": "Memory",
+                    "when": "always",
+                    "kind": "manual",
+                    "optional": True,
+                    "after_install": ["Optional, memory: run its installer", "Optional, memory: turn off analytics"],
+                }
+            ],
+        }
+        self.write(plan, GOOD)
+        _, checks = self.doctor()
+        line = checks["Memory"]
+        self.assertEqual(line["status"], "Optional")
+        self.assertTrue(line["fix"].startswith("memory: run its installer"), line["fix"])
+        self.assertIn("1 more step", line["fix"])
+        self.assertEqual(checks["Browser extension"]["status"], "Could not check")
+
+    def test_the_report_gives_the_verdict_and_leaves_out_empty_sections(self):
+        doctor = load_doctor(self)
+        doctor.version_of_buildstrata = lambda: "9.9.9"
+        ok = [{"check": "claude", "status": "OK", "detail": "version 2.1.358"}, {"check": "a@m", "status": "OK", "detail": "x"}]
+        text = doctor.render(ok, None)
+        self.assertIn("Ready: nothing to fix.", text)
+        self.assertIn("claude 2.1.358", text)
+        for empty in ("❌", "🟡", "⚪", "none", "Not checked", "Optional"):
+            self.assertNotIn(empty, text)
+        fixes = [{"check": f"p{i}@m", "status": "Needs fixing", "detail": "not installed", "fix": "/buildstrata:install"} for i in range(3)]
+        text = doctor.render(ok + fixes, "project-profile.yaml")
+        self.assertIn("Not ready: 3 to fix.", text)
+        self.assertEqual(text.count("/buildstrata:install"), 1, text)  # one fix shared by three lines is said once
+        self.assertNotIn("\033[", text)  # no colour codes unless asked for
+        self.assertIn("\033[31m", doctor.render(ok + fixes, None, colour=True))
+        self.assertTrue(all(len(line) <= doctor.WIDTH for line in text.splitlines()), text)
+        # the header says what was checked: never "the core set" for an answers run (review of #73)
+        self.assertIn("with the answers passed in", doctor.render(ok, "answers"))
+        self.assertIn("reading other.yaml needs PyYAML", doctor.render(ok, "core:other.yaml"))
+        long = [{"check": "cli:gh", "status": "OK", "detail": "x"}]
+        self.assertIn("CLIs          gh", doctor.render(long, None))
+        self.assertTrue(all(len(name) < doctor.LABEL for name, _ in doctor.AREAS))  # every area name fits its column
 
 
 if __name__ == "__main__":

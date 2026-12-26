@@ -1,5 +1,6 @@
 """Rules scripts/build_install_set.py enforces on defaults/plugins.yaml install blocks."""
 
+import json
 import shutil
 import sys
 import tempfile
@@ -11,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import build_install_set as b  # noqa: E402
 
 SHA = "0" * 40
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def cli_item(command: str, field: str = "macos") -> dict:
@@ -46,6 +48,30 @@ class GeneratorRulesTest(unittest.TestCase):
         for cmd in ("brew install gh", "winget install --id GitHub.cli -e", "pipx install tool"):
             with self.subTest(cmd=cmd):
                 self.assertEqual(self.errors(cli_item(cmd)), [])
+
+    def test_only_a_manual_item_can_be_optional(self):
+        """ADR 0019: an optional item is a step the person chooses; the installer never installs it."""
+        manual = {
+            "id": 70,
+            "name": "memory",
+            "install_when": "always",
+            "install": {"kind": "manual", "optional": True, "after_install": ["Optional: x"]},
+        }
+        out, errs = b.entry(manual, set())
+        self.assertEqual(errs, [])
+        self.assertIs(out["optional"], True)
+        item = cli_item("brew install tool")
+        item["install"]["optional"] = True
+        self.assertTrue(any("only a manual item can be optional" in e for e in self.errors(item)))
+
+    def test_claude_mem_is_an_optional_step(self):
+        """#74: a plugin install alone leaves claude-mem's hooks failing, so the plan installs nothing for it."""
+        plan = json.loads((ROOT / "skills/install/install-set.json").read_text())
+        mem = next(i for i in plan["items"] if i["name"].startswith("claude-mem"))
+        self.assertEqual((mem["kind"], mem.get("optional")), ("manual", True))
+        self.assertNotIn("plugins", mem)
+        self.assertTrue(all(step.startswith("Optional") for step in mem["after_install"]))
+        self.assertIn("npx claude-mem@", mem["after_install"][0])
 
     def test_npm_gem_go_and_uv_installs_pin_an_exact_version(self):
         """#65, ADR 0017: these installers can take an exact version, so they must; the build fills it in."""

@@ -6,6 +6,9 @@ installer's own code, so the two never disagree about what should be there. Each
 fix) or Could not check (with why); something that cannot be verified is never shown as OK.
 
   doctor.py [--profile project-profile.yaml | --answers-file FILE | --answers JSON] [--include IDS] [--no-mcp] [--json]
+            [--exit-zero]
+
+Without --profile or answers it uses project-profile.yaml from the current folder when there is one.
 
 It installs, configures and signs in to nothing, and refreshes no marketplace. It runs only read commands:
 `claude plugin list --json`, `claude plugin marketplace list --json`, `claude mcp list`, each CLI's `check`, each
@@ -13,19 +16,22 @@ sign-in `check` from the plan, `git` reads without optional locks, `--version` a
 caches: `claude mcp list` starts each server to health-check it (an `npx`/`uvx` server may download its package;
 --no-mcp skips it), and a cloud sign-in check may refresh that tool's cached credentials. Standard library only.
 
-Exit codes: 0 nothing needs fixing, 1 something does, 2 cannot run (no `claude`, unreadable plan, bad arguments).
+Exit codes: 0 nothing needs fixing, 1 something does (0 with --exit-zero), 2 cannot run (no `claude`, unreadable plan,
+bad arguments).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # importing the installer must not write __pycache__ into the plugin folder
@@ -35,6 +41,7 @@ sys.path.append(str(PLUGIN / "skills" / "install" / "scripts"))
 import install  # noqa: E402  (the installer's plan selection and detection)
 
 OK, FIX, UNKNOWN = "OK", "Needs fixing", "Could not check"
+PROFILE = "project-profile.yaml"  # used from the current folder when no --profile or answers are given
 NEEDED_FOR = ("setup", "make lint", "make coverage", "containers")  # the `for` values data/repo-tools.yaml uses
 PLAIN_VERSION = re.compile(r"[0-9]+(\.[0-9]+){0,3}")  # a floor read from a repo is used only when it is this
 # A plugin's extra connector that waits for a sign-in on first use: not a problem, but worth a line (#50).
@@ -85,6 +92,36 @@ def older(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
 def redact(text: str) -> str:
     """Drop user:password@ from URLs, so a token in a remote is never printed."""
     return re.sub(r"(//)[^/@\s]+@", r"\1", text or "")
+
+
+# How to fix a plugin whose hooks call a program that is missing, where the generic fix would mislead (#74).
+MISSING_HOOK_FIX = {
+    "claude-mem": "run its own installer (the command is in /buildstrata:install's Optional steps), or turn it off:"
+    " claude plugin disable claude-mem@thedotmack",
+}
+
+
+def hook_programs(root: Path) -> set[str]:
+    """The programs a plugin's hooks start: the bare first word of each command hook in hooks/hooks.json."""
+    try:
+        data = json.loads((root / "hooks" / "hooks.json").read_text())
+    except (OSError, ValueError):
+        return set()
+    events = data.get("hooks", data) if isinstance(data, dict) else {}
+    found = set()
+    for groups in events.values() if isinstance(events, dict) else []:
+        for group in groups if isinstance(groups, list) else []:
+            for hook in (group.get("hooks") or []) if isinstance(group, dict) else []:
+                if not isinstance(hook, dict) or hook.get("type", "command") != "command":
+                    continue
+                command = str(hook.get("command") or "")
+                try:
+                    first = command if hook.get("args") is not None else (shlex.split(command) or [""])[0]
+                except ValueError:
+                    continue
+                if first and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", first):  # no path, no variable
+                    found.add(first)
+    return found
 
 
 def install_hint(tool: str) -> str:
@@ -429,7 +466,14 @@ class Doctor:
         if status is None:
             if where == "plan":
                 return self.add(key, FIX, "not configured for this user", "/buildstrata:install")
-            return self.add(key, UNKNOWN, "its plugin is installed, but `claude mcp list` does not show it")
+            # a connector the plugin lists that Claude Code does not offer here (for example one that needs a claude.ai
+            # account): not something Buildstrata relies on, so not a problem (#73)
+            return self.add(
+                key,
+                OPTIONAL,
+                "a connector its plugin lists, which Claude Code does not show here",
+                "if you want it, run /mcp in Claude Code to see whether it is offered",
+            )
         s = status.lower()
         if status.startswith(("✔", "✓")) and "connected" in s:
             self.add(key, OK, "connected")
@@ -641,6 +685,23 @@ class Doctor:
                 else:
                     self.add(key, OK, s.get("note") or "signed in")
 
+    def hooks(self) -> None:
+        """Every enabled user plugin, in the plan or not: the programs its hooks run must be on PATH, or each of them
+        fails on every tool call (#74). Only a hook's first word is looked up; a hook that starts from a variable or a
+        path is left to Claude Code."""
+        for pid, d in sorted((self.details or {}).items()):
+            if d.get("enabled") is False or not d.get("installPath"):
+                continue
+            missing = sorted({cmd for cmd in hook_programs(Path(d["installPath"])) if not shutil.which(cmd)})
+            if missing:
+                names = ", ".join(f"`{m}`" for m in missing)
+                self.add(
+                    f"hooks: {pid}",
+                    FIX,
+                    f"its hooks run {names}, which is not on PATH, so they fail on every tool call",
+                    MISSING_HOOK_FIX.get(pid.split("@")[0], f"install {names}, or turn the plugin off: claude plugin disable {pid}"),
+                )
+
     def manual(self) -> None:
         for item in self.items:
             if item.get("kind") == "manual":
@@ -649,7 +710,16 @@ class Doctor:
                     for st in item.get("after_install") or []
                     if isinstance(st, str) or self.inst.part_on(st)
                 ]
-                self.add(item["name"], UNKNOWN, "set up by hand; doctor cannot see it", "; ".join(steps)[:400])
+                if item.get("optional"):  # its first step is how to get it; /buildstrata:install lists the rest
+                    more = (
+                        f" (then {len(steps) - 1} more step{'s' * (len(steps) > 2)} that /buildstrata:install lists)"
+                        if len(steps) > 1
+                        else ""
+                    )
+                    first = re.sub(r"^Optional[,:]?\s*", "", steps[0]) if steps else ""
+                    self.add(item["name"], OPTIONAL, "set up by hand, only if you want it", first + more)
+                else:
+                    self.add(item["name"], UNKNOWN, "set up by hand; doctor cannot see it", "; ".join(steps)[:400])
 
     def run(self) -> list[dict]:
         if install.os_key() == "windows":
@@ -675,6 +745,7 @@ class Doctor:
         self.skills()
         self.settings()
         self.signins()
+        self.hooks()
         self.manual()
         return self.lines
 
@@ -686,33 +757,118 @@ def version_of_buildstrata() -> str:
         return "unknown"
 
 
-def print_human(lines: list[dict]) -> None:
-    print(f"Buildstrata {version_of_buildstrata()}")
+PREREQUISITES = ("claude", "python", "PyYAML", "git", "gh", "node", "java", "Windows")
+AREAS = (  # (area, does this check belong to it); the first match wins, in this order
+    ("Tools", lambda c: c in PREREQUISITES),
+    ("Repo tools", lambda c: c.startswith(("tool:", "tools"))),
+    ("CLIs", lambda c: c.startswith("cli:")),
+    ("Plugins", lambda c: "@" in c or c.startswith("hooks:")),
+    ("Skills", lambda c: c.startswith("skills:")),
+    ("MCP servers", lambda c: c.startswith(("mcp:", "MCP servers"))),
+    ("Sign-ins", lambda c: c.startswith("sign-in:")),
+    ("Settings", lambda c: c.startswith("settings:")),
+)
+MARK = {OK: "✅", FIX: "❌", OPTIONAL: "🟡", UNKNOWN: "⚪"}  # all two cells wide, so the columns stay aligned
+COLOUR = {OK: "32", FIX: "31", OPTIONAL: "33", UNKNOWN: "2", "fix": "36;1"}  # green, red, yellow, dim, bold cyan
+WIDTH, LABEL = 100, 14  # report width, and the area column after the mark
+
+
+def area_of(check: str) -> str:
+    return next((name for name, belongs in AREAS if belongs(check)), "Other")
+
+
+def ok_summary(area: str, rows: list[dict]) -> str:
+    """One line for an area whose checks passed: versions for the basic tools, a count for the rest."""
+    if area == "Tools":
+        return ", ".join(
+            f"{x['check']} {x['detail'].removeprefix('version ')}" if x.get("detail", "").startswith("version") else x["check"]
+            for x in rows
+        )
+    if area == "Skills":
+        n = sum(len(x["check"].removeprefix("skills:").split(",")) for x in rows)
+        return f"{n} linked at their pinned commits"
+    if area in ("Repo tools", "CLIs"):
+        return ", ".join(x["check"].split(":", 1)[-1].strip() for x in rows)
+    word = {"Plugins": "installed", "MCP servers": "connected", "Sign-ins": "signed in", "Settings": "set"}.get(area, "fine")
+    return f"{len(rows)} {word}"
+
+
+def upper_first(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def verdict(fix: int, optional: int, unknown: int, ok: int) -> str:
+    """The answer first: is this machine ready?"""
+    head = "Ready: nothing to fix." if not fix else f"Not ready: {fix} to fix."
+    rest = [f"{n} {word}" for n, word in ((optional, "optional"), (unknown, "not checked"), (ok, "fine")) if n]
+    return head + (" " + upper_first(", ".join(rest)) + "." if rest else "")
+
+
+def render(lines: list[dict], profile: str | None, colour: bool = False) -> str:
+    """The report, in the spirit of `flutter doctor`: the verdict, a line per area that passed, then only what needs
+    attention, each with its fix. Sections with nothing in them are left out (#73)."""
+
+    def paint(key: str, text: str) -> str:
+        return f"\033[{COLOUR[key]}m{text}\033[0m" if colour else text
+
+    pad = " " * (3 + LABEL)  # mark, space, area column
+
+    def row(status: str, label: str, text: str) -> list[str]:
+        first, *more = textwrap.wrap(text, WIDTH - len(pad), break_on_hyphens=False, break_long_words=False) or [""]
+        return [f"{MARK[status]} {paint(status, label.ljust(LABEL))}{first}"] + [pad + m for m in more]
+
+    def under(text: str, lead: str = "") -> list[str]:
+        """Lines under a row; `lead` ("Fix:" or "How:") starts the first and the rest hang under it."""
+        indent = " " * (len(lead) + 1) if lead else ""
+        width = WIDTH - len(pad) - len(indent)
+        wrapped = textwrap.wrap(text, width, break_on_hyphens=False, break_long_words=False) or [""]
+        first = (paint("fix", lead) + " " if lead else "") + wrapped[0]
+        return [pad + first] + [pad + indent + w for w in wrapped[1:]]
+
     current = [x for x in lines if x["status"] == UNKNOWN and x["check"].endswith(" is current")]
-    for status in (FIX, UNKNOWN):
-        rows = [x for x in lines if x["status"] == status and x not in current]
-        if status == UNKNOWN and current:
-            names = ", ".join(x["check"].removesuffix(" is current") for x in current)
-            rows.append(
-                {
-                    "check": "whether these plugins are current",
-                    "detail": f"{names}. {current[0]['detail']}",
-                    "fix": "/buildstrata:install updates them",
-                }
-            )
-        if rows:
-            print(f"\n{status} ({len(rows)}):")
-            for x in rows:
-                print(f"  - {x['check']}: {x.get('detail', '')}")
-                if x.get("fix"):
-                    print(f"    fix: {x['fix']}")
+    unknown = [x for x in lines if x["status"] == UNKNOWN and x not in current]
+    if current:
+        names = ", ".join(x["check"].removesuffix(" is current").split("@")[0] for x in current)
+        unknown.append({"check": f"whether {len(current)} plugins are current", "detail": f"{current[0]['detail']} ({names})"})
+    fixes = [x for x in lines if x["status"] == FIX]
     optional = [x for x in lines if x["status"] == OPTIONAL]
-    if optional:
-        print(f"\n{OPTIONAL}, not problems ({len(optional)}):")
-        for x in optional:
-            print(f"  - {x['check']}: {x.get('detail', '')}" + (f" ({x['fix']})" if x.get("fix") else ""))
     oks = [x for x in lines if x["status"] == OK]
-    print(f"\n{OK} ({len(oks)}): " + ", ".join(x["check"] for x in oks))
+
+    where = {
+        None: "for the core set (no project-profile.yaml in this folder)",
+        "answers": "with the answers passed in",
+    }.get(profile) or (f"for the core set (reading {profile[5:]} needs PyYAML)" if profile.startswith("core:") else f"with {profile}")
+    out = [f"Buildstrata {version_of_buildstrata()} checked this machine {where}.", ""]
+    out += [verdict(len(fixes), len(optional), len(unknown), len(oks)), ""]
+    for area in [a for a, _ in AREAS] + ["Other"]:
+        rows = [x for x in oks if area_of(x["check"]) == area]
+        if rows:
+            out += row(OK, area, ok_summary(area, rows))
+    by_fix: dict[str, list[dict]] = {}
+    for x in fixes:
+        by_fix.setdefault(x.get("fix", ""), []).append(x)
+    for fix, rows in by_fix.items():
+        if fix and len(rows) > 1:  # one fix for several lines: say it once
+            out += row(FIX, area_of(rows[0]["check"]) if len({area_of(x["check"]) for x in rows}) == 1 else "To fix", f"{len(rows)} items")
+            for x in rows:
+                out += under(f"{x['check']}: {x.get('detail', '')}")
+            out += under(fix, "Fix:")
+            continue
+        for x in rows:
+            out += row(FIX, area_of(x["check"]), f"{x['check']}: {x.get('detail', '')}")
+            if fix:
+                out += under(fix, "Fix:")
+    for status, label, rows in ((OPTIONAL, "Optional", optional), (UNKNOWN, "Not checked", unknown)):
+        for i, x in enumerate(rows):
+            out += row(status, label if i == 0 else "", f"{x['check']}: {x.get('detail', '')}")
+            if x.get("fix"):
+                out += under(x["fix"], "How:" if status == OPTIONAL else "")
+    return "\n".join(out)
+
+
+def print_human(lines: list[dict], profile: str | None = None) -> None:
+    colour = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+    print(render(lines, profile, colour))
 
 
 def main(argv=None) -> int:
@@ -724,7 +880,14 @@ def main(argv=None) -> int:
     ap.add_argument("--answers", help="the profile's answers as JSON (instead of --profile)")
     ap.add_argument("--no-mcp", action="store_true", help="skip `claude mcp list`, which health-checks every server")
     ap.add_argument("--json", action="store_true", help="print the checks as one JSON line")
+    ap.add_argument(
+        "--exit-zero",
+        action="store_true",
+        help="exit 0 even when something needs fixing (the report says so); for the skill, where exit 1 shows as a failed call",
+    )
     a = ap.parse_args(argv)
+    if not (a.profile or a.answers or a.answers_file) and Path(PROFILE).is_file():
+        a.profile = Path(PROFILE)  # the folder's own profile, so nobody has to look for it first (#73)
     if not shutil.which("claude"):
         print("Claude Code's `claude` command is not on PATH. Install Claude Code first: https://code.claude.com", file=sys.stderr)
         return 2
@@ -771,11 +934,17 @@ def main(argv=None) -> int:
     except (subprocess.SubprocessError, OSError, KeyError, TypeError, AttributeError, ValueError) as e:
         print(f"doctor could not finish: {type(e).__name__}: {e}", file=sys.stderr)
         return 2
-    if a.json:
-        print(json.dumps({"buildstrata": version_of_buildstrata(), "checks": lines}))
+    if a.profile and yaml is None:
+        profile_name = f"core:{a.profile}"  # the profile could not be read: say so in the header, not "with the profile"
+    elif a.profile:
+        profile_name = str(a.profile)
     else:
-        print_human(lines)
-    return 1 if any(x["status"] == FIX for x in lines) else 0
+        profile_name = "answers" if (a.answers or a.answers_file) else None
+    if a.json:
+        print(json.dumps({"buildstrata": version_of_buildstrata(), "profile": str(a.profile) if a.profile else None, "checks": lines}))
+    else:
+        print_human(lines, profile_name)
+    return 1 if any(x["status"] == FIX for x in lines) and not a.exit_zero else 0
 
 
 if __name__ == "__main__":
