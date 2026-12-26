@@ -35,11 +35,31 @@ FIELDS = {
     "skills": ("skills",),
 }
 MCP_KEYS = ("name", "transport", "url", "command", "args", "env", "when")
-CLI_KEYS = ("macos", "linux", "windows", "check", "when")
+CLI_KEYS = ("macos", "linux", "windows", "check", "when", "version")
+# Installers that can take an exact version (ADR 0017): their commands must pin `{version}`, which this build fills in.
+PINNABLE = re.compile(r"^(npm install -g|gem install|go install|uv tool install)\b")
+EXACT = re.compile(r"\d+\.\d+\.\d+(?:[.-][0-9A-Za-z.]+)?")
 SIGNIN_KEYS = ("check", "unverifiable", "fix", "if_supported", "verifies", "note", "when")
 SHELL_CHARS = re.compile(r"[;&|`$<>(){}\\'\"*?\n]")  # a sign-in check runs as plain words, never through a shell
 REQUIREMENT_KEYS = ("min", "why", "when_needed")
 VERSION = re.compile(r"\d+(?:\.\d+){0,2}")
+
+
+def pin_errors(item_id, cli: dict) -> list[str]:
+    """A command npm, gem, go or uv runs installs the item's `version`, exactly (ADR 0017)."""
+    errors = []
+    version = cli.get("version")
+    if version is not None and not EXACT.fullmatch(str(version)):
+        errors.append(f"id {item_id}: cli.version must be an exact version like 1.2.3, not {version!r}")
+    for os_name in ("macos", "linux", "windows"):
+        command = str(cli.get(os_name, ""))
+        if not PINNABLE.search(command):
+            continue
+        if "@latest" in command or "{version}" not in command or version is None:
+            errors.append(f"id {item_id}: cli.{os_name} must install {{version}} (set cli.version), never the latest")
+    if version is not None and not any("{version}" in str(cli.get(o, "")) for o in ("macos", "linux", "windows")):
+        errors.append(f"id {item_id}: cli.version is set but no command uses {{version}}")
+    return errors
 
 
 ALWAYS_WORDS = {"always", "must-have", "recommended", "each developer's machine"}
@@ -140,6 +160,12 @@ def entry(item: dict, qids: set[str]) -> tuple[dict | None, list[str]]:
                 )
             elif field == "cli":
                 value = {k: value[k] for k in CLI_KEYS if k in value}
+                errors += pin_errors(item["id"], value)
+                if value.get("version"):
+                    value = {
+                        k: (str(v).replace("{version}", str(value["version"])) if k in ("macos", "linux", "windows") else v)
+                        for k, v in value.items()
+                    }
                 for name in ("macos", "linux", "windows", "check"):  # check runs in a shell too
                     if PIPE_TO_SHELL.search(str(value.get(name, ""))):
                         errors.append(f"id {item['id']}: cli.{name} runs a download in a shell; make it a manual step")

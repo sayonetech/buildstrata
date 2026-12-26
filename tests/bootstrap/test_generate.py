@@ -710,12 +710,12 @@ class RealTemplatesTest(unittest.TestCase):
         for needle in (
             "`docker-compose.yml`",
             "`.env.example`",
-            "seed command",
+            "`make seed` (F16)",
             "licence check",
             "performance budgets",
         ):
             self.assertIn(needle, readme, needle)
-        self.assertNotIn("seed command", (self.ws / "slotwise-infra" / "README.md").read_text(), "an infra repo has no app")
+        self.assertNotIn("seed", (self.ws / "slotwise-infra" / "README.md").read_text(), "an infra repo has no app")
         self.assertNotIn("`.tool-versions`", readme, "mise reads the generated .tool-versions")
         # #54: the FastAPI pack measures coverage, so the API repo has its gate and no TODO for it
         self.assertNotIn("coverage gate", readme)
@@ -1807,6 +1807,36 @@ class ShippedPacksTest(unittest.TestCase):
             [f"VITE_API_URL=http://localhost:{self.packs()['fastapi']['health']['port']}"],
         )
 
+    def test_seed_command_follows_f16(self):
+        """#55, F16, ADR 0018: `make seed` runs each stack's seed, a stub until the app has models."""
+        stubs = {
+            "fastapi": "scripts/seed.py",
+            "django": "scripts/seed.py",
+            "go": "cmd/seed/main.go",
+            "rust": "src/bin/seed.rs",
+            "nestjs": "src/seed.ts",
+            "nextjs": None,  # a web part more often than a full-stack app: the README says what to add
+            "rails": None,  # `rails new` writes db/seeds.rb
+            "spring-boot": None,  # its Java package comes from Spring Initializr: the README says what to add
+            "react-vite": None,  # a web app with no database
+        }
+        self.assertEqual(set(stubs), set(self.packs()))
+        for name, pack in self.packs().items():
+            with self.subTest(pack=name):
+                files = self.plan(pack)
+                seed = packs.command(pack, "seed")
+                self.assertEqual(f"\nseed:\n\t{seed}\n" in files["Makefile"], bool(seed))
+                if stubs[name]:
+                    self.assertIn("No seed data yet", files[stubs[name]])
+                    self.assertIn(stubs[name], pack["coverage"].get("exclude", []))  # never counted at 0%
+                todo = section(files["README.md"], "## Not generated yet")
+                self.assertIn("`make seed` (F16)" if seed else "seed command for local and staging data (F16)", todo)
+                self.assertEqual("CommandLineRunner" in todo, name == "spring-boot")
+                other = self.plan(pack, F16="Copy production into staging")
+                self.assertNotIn("\nseed:", other["Makefile"])
+                if stubs[name]:
+                    self.assertNotIn(stubs[name], other)
+
     def test_tool_versions_follow_the_pack_toolchain(self):
         """#55, I11: mise reads prefixes, so every stack gets a file; asdf reads only exact versions."""
         for name, pack in self.packs().items():
@@ -2251,7 +2281,7 @@ class ShippedPacksTest(unittest.TestCase):
             targets.pop("setup", None)
             self.assertEqual(targets.pop("coverage", None), shlex.join(pack["coverage"]["run"]))  # then the check
             targets_and_gate = {*targets, "coverage"}
-            want = {n: packs.command(pack, n) for n in ("dev", "test", "lint", "format", "typecheck", "build", "e2e")}
+            want = {n: packs.command(pack, n) for n in ("dev", "test", "lint", "format", "typecheck", "build", "e2e", "seed")}
             jobs = {j["name"]: j for j in yaml.safe_load(files["lefthook.yml"])["pre-commit"]["jobs"]}
             with self.subTest(pack=name):
                 self.assertEqual(targets, {n: c for n, c in want.items() if c})

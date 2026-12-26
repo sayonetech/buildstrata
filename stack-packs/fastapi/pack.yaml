@@ -23,6 +23,8 @@ commands:
   lint: [uv, run, ruff, check, --extend-exclude, ".claude,scripts/check-coverage.py"]
   format: [uv, run, ruff, format, --extend-exclude, ".claude,scripts/check-coverage.py"]
   typecheck: [uv, run, mypy, .]
+  # F16: loads seed data; a stub until the app has models (ADR 0018)
+  seed: [uv, run, python, scripts/seed.py]
 health:
   path: /health
   port: 8000
@@ -33,4 +35,4 @@ coverage:
   format: cobertura
   all: ["**/*.py"]
   logic: ["services/**/*.py", "domain/**/*.py"]
-  exclude: ["tests/**", "**/test_*.py", "conftest.py", ".venv/**"]
+  exclude: ["tests/**", "**/test_*.py", "conftest.py", ".venv/**", "scripts/seed.py"]

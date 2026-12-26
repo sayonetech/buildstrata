@@ -26,6 +26,8 @@ commands:
   # Only the root .prettierrc is read: no nested config or .editorconfig can change it.
   format: [pnpm, run, format, --config, .prettierrc, --no-editorconfig]
   typecheck: [pnpm, exec, tsc, --noEmit, -p, tsconfig.json]
+  # F16: loads seed data; a stub until the app has models (ADR 0018)
+  seed: [node, src/seed.ts]
 health:
   path: /health
   port: 3000
@@ -36,4 +38,4 @@ coverage:
   all: ["src/**/*.ts"]
   logic: ["src/**/*.service.ts"]
   # main.ts and *.module.ts only wire the app; no unit test loads them
-  exclude: ["src/main.ts", "src/**/*.module.ts", "**/*.spec.ts", "**/*.test.ts"]
+  exclude: ["src/main.ts", "src/**/*.module.ts", "**/*.spec.ts", "**/*.test.ts", "src/seed.ts"]

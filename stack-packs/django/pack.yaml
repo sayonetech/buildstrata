@@ -31,6 +31,8 @@ commands:
   format: [uv, run, ruff, format, --extend-exclude, ".claude,scripts/check-coverage.py"]
   typecheck: [uv, run, mypy, .]
   migrate: [uv, run, python, manage.py, migrate, --settings=config.settings_dev]
+  # F16: loads seed data; a stub until the app has models (ADR 0018)
+  seed: [uv, run, python, scripts/seed.py]
 health:
   path: /health/
   port: 8000
@@ -43,4 +45,4 @@ coverage:
   all: ["**/*.py"]
   logic: ["**/services.py", "**/services/**/*.py"]
   # entry points a test never runs, and generated migrations
-  exclude: ["tests/**", "**/tests/**", "**/test_*.py", "conftest.py", ".venv/**", "manage.py", "config/wsgi.py", "config/asgi.py", "**/migrations/**"]
+  exclude: ["tests/**", "**/tests/**", "**/test_*.py", "conftest.py", ".venv/**", "manage.py", "config/wsgi.py", "config/asgi.py", "**/migrations/**", "scripts/seed.py"]

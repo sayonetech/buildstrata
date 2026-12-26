@@ -30,6 +30,8 @@ commands:
   # Not a type checker: loads every file and checks that names match file names.
   typecheck: [bin/rails, "zeitwerk:check"]
   migrate: [bin/rails, "db:migrate"]
+  # F16: loads seed data; a stub until the app has models (ADR 0018)
+  seed: [bin/rails, "db:seed"]
 health:
   path: /up
   port: 3000

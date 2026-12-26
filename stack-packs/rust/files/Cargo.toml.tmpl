@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "{{pack.rust_version}}"
 publish = false
+# `cargo run` starts the app; the seed binary runs with `cargo run --bin seed`
+default-run = "app"
 
 [dependencies]
 axum = "=0.8.9"

@@ -18,6 +18,8 @@ for _name in [n for n in os.environ if n.startswith("GIT_") and n != "GIT_EXEC_P
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "skills/install/scripts/install.py"
 FIXTURES = Path(__file__).parent / "fixtures"
+sys.path.insert(0, str(SCRIPT.parent))
+import install  # noqa: E402
 
 
 class InstallerTest(unittest.TestCase):
@@ -566,6 +568,23 @@ class InstallerTest(unittest.TestCase):
         p, r = self.run_installer(env=env)
         self.assertEqual(p.returncode, 2)
         self.assertIn("Claude Code", p.stderr)
+
+
+class PinStatusTest(unittest.TestCase):
+    """install.pin_status, which install and doctor share (#65, ADR 0017)."""
+
+    def test_compares_the_printed_version_with_the_pin(self):
+        cli = {"version": "2.4.0.1"}
+        self.assertIs(install.pin_status(cli, "code-review-graph 2.4.0.1"), True)
+        self.assertIs(install.pin_status(cli, "2.5.0"), True)  # newer: someone updated it on purpose
+        self.assertIs(install.pin_status(cli, "2.4.0"), False)
+        self.assertIsNone(install.pin_status(cli, "no version"))
+        self.assertIs(install.pin_status({}, "anything"), True)  # not pinned (Homebrew, winget, rustup)
+        self.assertIs(install.pin_status({"version": "0.25.0"}, "golang.org/x/tools/gopls v0.24.1"), False)
+        # `npm ls -g` prints its prefix first; under nvm that path holds the Node version, which must not count
+        ls = "/home/u/.nvm/versions/node/v22.22.3/lib\n└── svelte-language-server@0.19.2\n"
+        self.assertIs(install.pin_status({"version": "0.19.3"}, ls), False)
+        self.assertEqual(install.version_tuple(ls), (0, 19, 2))
 
 
 if __name__ == "__main__":

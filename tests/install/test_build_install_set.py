@@ -43,9 +43,40 @@ class GeneratorRulesTest(unittest.TestCase):
         self.assertTrue(any("shell" in e for e in self.errors(cli_item("curl -s https://x.invalid | sh", "check"))))
 
     def test_ordinary_installs_pass(self):
-        for cmd in ("brew install gh", "npm install -g @scope/tool", "winget install --id GitHub.cli -e", "pipx install tool"):
+        for cmd in ("brew install gh", "winget install --id GitHub.cli -e", "pipx install tool"):
             with self.subTest(cmd=cmd):
                 self.assertEqual(self.errors(cli_item(cmd)), [])
+
+    def test_npm_gem_go_and_uv_installs_pin_an_exact_version(self):
+        """#65, ADR 0017: these installers can take an exact version, so they must; the build fills it in."""
+        for cmd in (
+            "npm install -g @scope/tool",
+            "npm install -g tool@latest",
+            "gem install tool",
+            "go install x/tool@latest",
+            "uv tool install tool",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertTrue(any("never the latest" in e for e in self.errors(cli_item(cmd))))
+        item = cli_item("npm install -g @scope/tool@{version}")
+        self.assertTrue(any("set cli.version" in e for e in self.errors(item)))
+        item["install"]["cli"]["version"] = "1.2"
+        self.assertTrue(any("exact version" in e for e in self.errors(item)))
+        for cmd, version, want in (
+            ("npm install -g @scope/tool@{version}", "1.2.3", "npm install -g @scope/tool@1.2.3"),
+            ("go install x/tool@v{version}", "0.25.0", "go install x/tool@v0.25.0"),
+            ("gem install tool -v {version}", "0.26.11", "gem install tool -v 0.26.11"),
+            ("uv tool install tool=={version}", "2.4.0.1", "uv tool install tool==2.4.0.1"),
+        ):
+            with self.subTest(cmd=cmd):
+                item = cli_item(cmd)
+                item["install"]["cli"]["version"] = version
+                out, errs = b.entry(item, set())
+                self.assertEqual(errs, [])
+                self.assertEqual((out["cli"]["macos"], out["cli"]["version"]), (want, version))
+        item = cli_item("brew install tool")
+        item["install"]["cli"]["version"] = "1.2.3"
+        self.assertTrue(any("no command uses" in e for e in self.errors(item)))
 
     def test_signin_checks_are_copied_and_validated(self):
         item = cli_item("brew install tool")
@@ -153,3 +184,35 @@ class ProjectScopeRulesTest(unittest.TestCase):
         self.assertEqual(errs, [])
         java = plan["requirements"]["java"]
         self.assertEqual((java["min"], java["when_needed"]), ("25", True))
+
+
+class PinCliVersionsTest(unittest.TestCase):
+    """scripts/pin-cli-versions.py rewrites the `version:` lines whose registry moved (ADR 0017)."""
+
+    def setUp(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("pin_cli", Path(b.ROOT) / "scripts" / "pin-cli-versions.py")
+        self.pin = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.pin)
+
+    def test_every_pinned_command_names_its_package(self):
+        asked = []
+        text = b.SOURCE.read_text(encoding="utf-8")
+        new, moved = self.pin.refresh(text, lambda registry, pkg: asked.append((registry, pkg)) or "9.9.9")
+        self.assertEqual(len(asked), text.count('        version: "'))  # one lookup per pin
+        self.assertIn(("npm", "typescript-language-server"), asked)
+        self.assertIn(("go", "golang.org/x/tools/gopls"), asked)
+        self.assertIn(("gem", "ruby-lsp"), asked)
+        self.assertIn(("pypi", "code-review-graph"), asked)
+        self.assertNotIn(("npm", "typescript"), asked)  # held on 6.x by hand
+        self.assertEqual(len(moved), len(asked))
+        self.assertEqual(new.count('version: "9.9.9"'), len(asked))
+
+    def test_a_current_pin_is_left_alone(self):
+        text = 'x:\n      cli:\n        version: "1.2.3"\n        macos: npm install -g tool@{version}\n        check: tool --version\n'
+        new, moved = self.pin.refresh(text, lambda registry, pkg: "1.2.3")
+        self.assertEqual((new, moved), (text, []))
+        new, moved = self.pin.refresh(text, lambda registry, pkg: "1.3.0")
+        self.assertIn('version: "1.3.0"', new)
+        self.assertEqual(moved, ["tool: 1.2.3 -> 1.3.0"])

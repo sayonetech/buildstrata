@@ -826,10 +826,11 @@
         ]
       },
       "cli": {
-        "macos": "uv tool install code-review-graph",
-        "linux": "uv tool install code-review-graph",
-        "windows": "uv tool install code-review-graph",
-        "check": "code-review-graph --version"
+        "macos": "uv tool install code-review-graph==2.4.0.1",
+        "linux": "uv tool install code-review-graph==2.4.0.1",
+        "windows": "uv tool install code-review-graph==2.4.0.1",
+        "check": "code-review-graph --version",
+        "version": "2.4.0.1"
       },
       "after_install": [
         "In each repo: code-review-graph build"
@@ -1011,10 +1012,11 @@
         "shopify-ai-toolkit"
       ],
       "cli": {
-        "macos": "npm install -g @shopify/cli",
-        "linux": "npm install -g @shopify/cli",
-        "windows": "npm install -g @shopify/cli",
-        "check": "shopify version"
+        "macos": "npm install -g @shopify/cli@5.2.9",
+        "linux": "npm install -g @shopify/cli@5.2.9",
+        "windows": "npm install -g @shopify/cli@5.2.9",
+        "check": "shopify version",
+        "version": "5.2.9"
       },
       "signin": [
         {
@@ -1053,10 +1055,11 @@
       "upstream": "https://github.com/OfficeDev/microsoft-365-agents-toolkit",
       "license": "MIT (LICENSE text; GitHub API reports NOASSERTION)",
       "cli": {
-        "macos": "npm install -g @microsoft/m365agentstoolkit-cli",
-        "linux": "npm install -g @microsoft/m365agentstoolkit-cli",
-        "windows": "npm install -g @microsoft/m365agentstoolkit-cli",
-        "check": "atk --version"
+        "macos": "npm install -g @microsoft/m365agentstoolkit-cli@1.1.19",
+        "linux": "npm install -g @microsoft/m365agentstoolkit-cli@1.1.19",
+        "windows": "npm install -g @microsoft/m365agentstoolkit-cli@1.1.19",
+        "check": "atk --version",
+        "version": "1.1.19"
       },
       "signin": [
         {
@@ -1093,10 +1096,11 @@
         "forge-skills"
       ],
       "cli": {
-        "macos": "npm install -g @forge/cli",
-        "linux": "npm install -g @forge/cli",
-        "windows": "npm install -g @forge/cli",
-        "check": "forge --version"
+        "macos": "npm install -g @forge/cli@16.2.0",
+        "linux": "npm install -g @forge/cli@16.2.0",
+        "windows": "npm install -g @forge/cli@16.2.0",
+        "check": "forge --version",
+        "version": "16.2.0"
       },
       "signin": [
         {
@@ -1491,10 +1495,11 @@
         "svelte"
       ],
       "cli": {
-        "macos": "npm install -g svelte-language-server",
-        "linux": "npm install -g svelte-language-server",
-        "windows": "npm install -g svelte-language-server",
-        "check": "npm ls -g svelte-language-server"
+        "macos": "npm install -g svelte-language-server@0.19.3",
+        "linux": "npm install -g svelte-language-server@0.19.3",
+        "windows": "npm install -g svelte-language-server@0.19.3",
+        "check": "npm ls -g svelte-language-server",
+        "version": "0.19.3"
       },
       "project": {
         "web": "C2 = SvelteKit"
@@ -1583,10 +1588,11 @@
         "gopls-lsp"
       ],
       "cli": {
-        "macos": "go install golang.org/x/tools/gopls@latest",
-        "linux": "go install golang.org/x/tools/gopls@latest",
-        "windows": "go install golang.org/x/tools/gopls@latest",
-        "check": "gopls version"
+        "macos": "go install golang.org/x/tools/gopls@v0.25.0",
+        "linux": "go install golang.org/x/tools/gopls@v0.25.0",
+        "windows": "go install golang.org/x/tools/gopls@v0.25.0",
+        "check": "gopls version",
+        "version": "0.25.0"
       },
       "project": {
         "backend": "D1 = Go"
@@ -1631,10 +1637,11 @@
         "pyright-lsp"
       ],
       "cli": {
-        "macos": "npm install -g pyright",
-        "linux": "npm install -g pyright",
-        "windows": "npm install -g pyright",
-        "check": "pyright --version"
+        "macos": "npm install -g pyright@1.1.414",
+        "linux": "npm install -g pyright@1.1.414",
+        "windows": "npm install -g pyright@1.1.414",
+        "check": "pyright --version",
+        "version": "1.1.414"
       },
       "project": {
         "backend": "D1 = Python"
@@ -1658,10 +1665,11 @@
         "typescript-lsp"
       ],
       "cli": {
-        "macos": "npm install -g typescript-language-server typescript",
-        "linux": "npm install -g typescript-language-server typescript",
-        "windows": "npm install -g typescript-language-server typescript",
-        "check": "typescript-language-server --version"
+        "macos": "npm install -g typescript-language-server@6.1.0 typescript@6.0.3",
+        "linux": "npm install -g typescript-language-server@6.1.0 typescript@6.0.3",
+        "windows": "npm install -g typescript-language-server@6.1.0 typescript@6.0.3",
+        "check": "typescript-language-server --version",
+        "version": "6.1.0"
       },
       "project": {
         "backend": "D1 = TypeScript",
@@ -1686,10 +1694,11 @@
         "ruby-lsp"
       ],
       "cli": {
-        "macos": "gem install ruby-lsp",
-        "linux": "gem install ruby-lsp",
-        "windows": "gem install ruby-lsp",
-        "check": "gem list -i ruby-lsp"
+        "macos": "gem install ruby-lsp -v 0.26.11",
+        "linux": "gem install ruby-lsp -v 0.26.11",
+        "windows": "gem install ruby-lsp -v 0.26.11",
+        "check": "ruby-lsp --version",
+        "version": "0.26.11"
       },
       "project": {
         "backend": "D1 = Ruby"
@@ -1733,7 +1742,6 @@
       ],
       "cli": {
         "macos": "brew install JetBrains/utils/kotlin-lsp",
-        "linux": "brew install JetBrains/utils/kotlin-lsp",
         "check": "which kotlin-lsp"
       },
       "project": {

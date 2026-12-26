@@ -1,6 +1,6 @@
 {
   "files": {
-    ".buildstrata/coverage.json": "e649627546b21522aaa970c48b82aea2591e9668164356b06572485e7c54b2c5",
+    ".buildstrata/coverage.json": "2355222e3043300b4281f0bc5a2b5c7051172e8a3d615b1eaa91ae1305221d01",
     ".buildstrata/tools.json": "889ccf444cb2f4138fc4e530951926f10aea025a3056713ca05b94aed53806e0",
     ".claude/agents/acceptance-criteria-tracer.md": "4196cef848d29e8e9781966c478d4ad3ba4282871005af3eef09eaf839d831b3",
     ".claude/agents/api-contract-checker.md": "abc96fc596c418e6f15cb393155a6c272cae8b64a299d8bf4b1164c409f001fe",
@@ -45,8 +45,8 @@
     "CONTRIBUTING.md": "bfa8474f75eff1c4a0a910c99d209b4c4ca383992f342861d013cc311c9ab399",
     "Dockerfile": "d510fec34f6d2e879a644a774815c1dbbe5cb13cc0365f63950192cffcb0c37c",
     "GLOSSARY.md": "9beb94f69a7fd1cd905d784013076caa18dbc8412aee0125274ebde8cc9e1c8e",
-    "Makefile": "686091b9cff0ff8f3ddb494a9b8173bd3c0e6ee6ef8b1914600ab50ea2c7b4fe",
-    "README.md": "61e577ec54da649abdea924c22afb4a570af859fb2f3cfeade4ce9adfc83a5dc",
+    "Makefile": "ec31f7e0f1273522378cd81bf57c66f58c182819c57c119e92cf3caafe9b3f2c",
+    "README.md": "994719efe87cd201de91f74caa5c103eacfec736c449c729b6ba2ee9a9a3d037",
     "ROADMAP.md": "6f6232464cfee2fd84521d88d9e69ed7ab1f3236eb7d012c65e917cf97ceb1f6",
     "STATE.md": "92947d7716899cad8b48dae03941740c9bca30cdbe77c7f9d2cbdb513ab31e61",
     "conftest.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -76,6 +76,7 @@
     "renovate.json": "012d1e6c5cb03669545d99b8cf0c9ca1e80259a6e2182bca339735e003d7d3ca",
     "scripts/check-coverage.py": "e229b79d9950a1589db0a672d79586f34a6059aaeda1981b1b930bd4315c2218",
     "scripts/check-tools.sh": "7796b0b4b136b951b8086ff337d0c0e548c9c9696448d7dbab0a714818aff920",
+    "scripts/seed.py": "70829430d8c618886df040e6730572ad5607aff46d5856f781039330139322e9",
     "tests/test_health.py": "6e7ed67d753ce731ef964c0b1728283847d99a9a044f91dba8ed849c4d8fb7c5"
   },
   "repo": {
