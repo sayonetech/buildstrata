@@ -604,8 +604,8 @@ extra_questions:
   answer: Cached day view plus bookings queued on the device and synced later
   prd_ref: 4.4 Offline staff booking
 - question: (PRD 4.5 Availability) The PRD allows a couple of hours of downtime a
-    month outside clinic hours, but A22 was answered "Under 1 hour a month". Which
-    target should the design use?
+    month outside clinic hours, but the availability target chosen earlier is under
+    1 hour a month. Which target should the design use?
   answer: 'Keep A22: under 1 hour a month, and confirm with the clinic chain'
   prd_ref: 4.5 Availability
 - question: (PRD 3.3 Booking) Where should the 5-minute slot holds live?
