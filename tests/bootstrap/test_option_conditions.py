@@ -65,6 +65,17 @@ class OfferedOptionsTest(unittest.TestCase):
         self.assertIn("MUI", offered("C4", C1="Yes", C2="React + Vite SPA"))
         self.assertIn("Chakra UI", offered("C4", C1="Yes", C2="Next.js (React)"))
 
+    def test_shadcn_only_with_react_and_never_recommended_for_angular(self):
+        # Found in the group 1 trial (#46): shadcn/ui is C4's default, so Angular got a React library recommended (#45).
+        for c2 in ("Angular", "SvelteKit", "Vue / Nuxt"):
+            with self.subTest(c2=c2):
+                self.assertNotIn("shadcn/ui + Tailwind", offered("C4", C1="Yes", C2=c2))
+                q = qn.build_question(BY_ID["C4"], {"answers": answers(C1="Yes", C2=c2)}, DEFAULTS, BY_ID)
+                self.assertIsNone(q.get("recommended"))
+        self.assertIn("shadcn/ui + Tailwind", offered("C4", C1="Yes", C2="React + Vite SPA"))
+        q = qn.build_question(BY_ID["C4"], {"answers": answers(C1="Yes", C2="Next.js (React)")}, DEFAULTS, BY_ID)
+        self.assertEqual(q.get("recommended"), "shadcn/ui + Tailwind")
+
     def test_package_managers_follow_the_languages(self):
         self.assertEqual(offered("I4", D1="Go", C1="No", E1="No"), ["Go modules"])
         self.assertIn("pnpm", offered("I4", D1="Go", C1="Yes", E1="No"))

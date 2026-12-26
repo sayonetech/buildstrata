@@ -106,7 +106,7 @@ The question text also says "filtered by D3" (database). For `D3 = MongoDB`, `Dy
 
 **C3 Language, by C2 (missed by the issue):** `C2 = Angular` → hide `JavaScript` (Angular projects are TypeScript), which leaves one option: fill and skip.
 
-**C4 UI / styling, by C2:** `MUI`, `Ant Design`, `Chakra UI` only when `C2 = Next.js (React)` or `C2 = React + Vite SPA`. `shadcn/ui + Tailwind` is also a React library (ports for Vue and Svelte exist but are separate projects) — a judgement call; the issue does not mention it. `Tailwind only` and `Custom design system` stay for all.
+**C4 UI / styling, by C2:** `MUI`, `Ant Design`, `Chakra UI` only when `C2 = Next.js (React)` or `C2 = React + Vite SPA`. `shadcn/ui + Tailwind` is also a React library (ports for Vue and Svelte exist but are separate projects), so it is offered only with React or Next.js too. This was first left open; the group 1 trial (#46) showed the engine *recommending* it for Angular, because it is C4's default (#45). `Tailwind only` and `Custom design system` stay for all.
 
 **E7 Mobile state management, by E2:** `E2 = Flutter` → `Riverpod`, `Bloc / Cubit`, `Provider`, `GetX`. `E2 = React Native (Expo)` → `Zustand / Redux Toolkit (React Native)` only (single option: fill and skip). `E2 = Native (Swift + Kotlin)` and `E2 = PWA only` → no option fits: skip E7 (change its `ask_if`), or add a native option.
 
@@ -135,10 +135,10 @@ The question text also says "filtered by D3" (database). For `D3 = MongoDB`, `Dy
 - LSP plugins: commands from the official marketplace entries; install lines from each plugin README; licences from npm ([plugins](https://github.com/anthropics/claude-plugins-official/tree/main/plugins), [npm registry](https://registry.npmjs.org/), seen 2026-12-26). [S]
 - `gopls mcp` ([doc](https://github.com/golang/tools/blob/master/gopls/doc/features/mcp.md), seen 2026-12-26). [S]
 - Installer: `install.py` `meets()` splits on ` or ` only and matches by prefix; skill installs do `git fetch --depth 1 origin <sha>` into `~/.claude/buildstrata/skill-repos/`; marketplace sources are compared with `claude plugin marketplace list --json` (local repo, 2026-12-26). [S]
+- `claude plugin install --scope local` takes its project from the working directory: in a clean container (Claude Code 2.1.358), `install.py --profile` put `gopls-lsp` into the api repo only (`scope: local`, `projectPath` set to that repo), the TypeScript items into web only, nothing user-wide, and each repo's git status stayed clean ([#44](https://github.com/sayonetech/buildstrata/issues/44), [#46](https://github.com/sayonetech/buildstrata/issues/46), 2026-12-26). [S]
 - Option conditions: `conditions.py` already parses `and`/`or` with `=`, `!=`, `includes`, `set`; `questionnaire.py` applies it only to whole questions (`ask_if`), not to options (local repo). [S]
 
 ## Not verified
-- `claude plugin install --scope local` taking its project from the working directory: the docs say so, but it was not tried against a real `claude`. Checked in a clean container in [#44](https://github.com/sayonetech/buildstrata/issues/44) [U].
 - No item was installed or run. That the Spring CDN marketplace (a URL source, not GitHub) passes `install.py`'s `wrong_marketplace` source check is [U].
 - Whether Claude Code clones `vercel/next.js` shallowly or in full when adding the marketplace, and how long it takes [U].
 - `xcode@claude-plugins-official` (a `source: command` entry) installing unattended, and the minimum Xcode version: "Xcode 27" comes from secondary blogs only; no Apple page was read [U].
