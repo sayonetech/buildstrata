@@ -1,0 +1,57 @@
+# Written from estimate.md for the demo (the estimate skill's Intake output).
+version: 1
+unit: hours
+source: docs/estimation/estimate.md
+total: 1100
+team: 4
+phases:
+- id: phase-1
+  name: Foundations
+  hours: 160
+  features:
+  - Accounts and roles
+  - Clinic and doctor setup
+  - CI
+  - Staging
+  milestone: 'Week 3: staging running'
+- id: phase-2
+  name: Booking core
+  hours: 280
+  features:
+  - Slots
+  - Holds
+  - Booking
+  - Reschedule
+  - Cancel (web)
+  milestone: 'Week 7: web booking demo'
+- id: phase-3
+  name: Staff dashboard
+  hours: 240
+  features:
+  - Day view
+  - Walk-in booking
+  - Arrivals
+  - Doctor notes and attachments
+  milestone: 'Week 10: front-desk pilot'
+- id: phase-4
+  name: Mobile app
+  hours: 220
+  features:
+  - Patient app for iOS and Android with the booking features
+  milestone: 'Week 13: app in test stores'
+- id: phase-5
+  name: Reminders and reports
+  hours: 120
+  features:
+  - SMS and push reminders
+  - Monthly report
+  milestone: 'Week 14: delivery'
+- id: phase-6
+  name: Hardening
+  hours: 80
+  features:
+  - Accessibility fixes
+  - Load test
+  - Security fixes
+  - Handover
+  milestone: 'Week 16: warranty starts'

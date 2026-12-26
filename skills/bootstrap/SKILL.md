@@ -1,6 +1,6 @@
 ---
 name: bootstrap
-description: Use when a developer wants to set up a new project from an empty folder with Buildstrata, run its technical questionnaire from a PRD and estimate, resume a draft project-profile.yaml, or generate or update the repos from an approved one. Not for adding a feature to an existing codebase. To only choose an architecture, use buildstrata:architect.
+description: Use when a developer wants to set up a new project from an empty folder with Buildstrata, run its technical questionnaire from a PRD and estimate, resume a draft project-profile.yaml, generate or update the repos from an approved one, or try Buildstrata on an invented sample project ("demo"). Not for adding a feature to an existing codebase. To only choose an architecture, use buildstrata:architect.
 ---
 
 # Bootstrap
@@ -16,6 +16,7 @@ Run the technical questionnaire for a new project, get the profile approved, the
 | `scripts/questionnaire.py` | The engine: `next`, `check` (`--ready` adds the approval rules), `summary`. Decides what is due; never writes the profile |
 | `references/asking.md` | How to show a screen: marks, more than 4 options, text questions, follow-ups, the skill's own screens, the transcript form |
 | `references/profile.md` | The profile format: sources, the pre-fill lifecycle, follow-ups, the B11 block and J3, approval fields, set-aside proposal files |
+| `scripts/demo.py`, `../../examples/clinic/` | The demo: the invented sample project and the command that copies it into a new folder |
 | `scripts/preview.py` | Step 7.4 and re-runs: what approval would create, install and change. Writes no file, installs nothing |
 | `scripts/generate.py`, `scripts/stackpack.py`, `references/generation.md` | Steps 9-11: generating the repos, starting the apps, prose slots, the first commit, re-runs, install, the finish message |
 
@@ -26,6 +27,19 @@ python3 -I <this skill's folder>/scripts/questionnaire.py next --profile project
 ```
 
 Below, `next`, `check` and `summary` mean this command with that subcommand. A missing profile counts as empty.
+
+## Demo
+
+When the person asks for the demo by name (`/buildstrata:bootstrap demo`, "run the demo", "try it on the sample project"). A request to explain how bootstrap works is not one: explain, and offer the demo.
+
+A workspace whose `project-profile.yaml` starts with `# Buildstrata demo` is a demo on every run. On a resume or a re-run, create no folder (skip steps 1 and 2): this folder is the workspace; run Step 1 as on any run, 1.3 included, and keep steps 4 to 6 below. Keep that comment at the top whenever you write the profile.
+
+1. Run `scripts/demo.py create` (full path, `python3 -I`) from the folder Claude Code was started in. It copies the invented clinic project into a new folder (`buildstrata-demo`, or `-2`, `-3` when one exists) and prints its path. In a demo, the workspace is that folder, not the start folder: begin every command with `cd '<folder>' &&`, and read and write only paths under it. Never read or change a `project-profile.yaml` in the start folder; Step 1.4 does not apply to it.
+2. Say in two lines: this is a demo on an invented project (SlotWise, a clinic booking app); a few questions are asked for real and the rest come from prepared answers; nothing is installed and nothing goes to GitHub.
+3. Do Step 1.1, 1.2 and 1.5 (a new demo is a draft), then run the loop. The estimate is already in place (`docs/estimation/estimate.yaml`), so Step 2's gate passes without the Intake. Skip Step 3: the pre-fills are already written; add none. The engine asks what the demo left open (A3 is a PRD pre-fill, shown with its quote; then B2, C2 and the web questions that follow C2) and may ask more after a choice; ask them as on any run. The prepared answers are the demo's: say once that they were prepared, and never add to them or change them yourself.
+4. Steps 6 to 8 as on any run. Before the summary, say that under "You:" only the questions asked in this demo, and what the person changed, are theirs; the rest were prepared. Before the preview, say its generators and machine parts are what a real run would do; the demo does neither, even if asked. At approval, count as the person's only the answers they gave. The person approves or not, as always.
+5. Step 9: generate, fill the prose slots, make the first commit (local). Do not offer or run the project generators (Step 9's "Start the apps"). Skip Step 10 (install) and the GitHub offer.
+6. This message replaces Step 11: the repos made and what to look at first (each repo's `CLAUDE.md`, `.claude/`, `docs/adr/`, the README's "Start the app"); that the README's `make setup` installs tools on this machine and is not part of the demo; and that a real project starts in an empty folder with `/buildstrata:bootstrap`.
 
 ## The loop
 
@@ -108,7 +122,7 @@ One message: the repos, what was left by hand, keep the workspace, the first fea
 
 ## Rules
 
-- **Never answer for the person.** Every answer is theirs, a pre-fill they confirmed, the architect's after Accept, a house default after B11 = Yes, or the default of a question that is never asked.
+- **Never answer for the person.** The one exception is a demo (the Demo section): the answers already in the profile `demo.py` copied, said to be prepared. Never copy answers from `examples/` into any other profile. Every other answer is theirs, a pre-fill they confirmed, the architect's after Accept, a house default after B11 = Yes, or the default of a question that is never asked.
 - **No answer on a screen**: pause, save the draft, say what is still open.
 - **"Hurry up" or "just fill it in"**: never fill in answers, pick options for the person, or approve for them. Offer B11 and the pre-fills as the fast path; the person still confirms.
 - **Answers given early** (a message that already answers a later question): hold them; show them first on their screen, marked "(from your message)". Never write an answer before its screen.
