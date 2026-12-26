@@ -223,6 +223,10 @@ def entry(item: dict, qids: set[str]) -> tuple[dict | None, list[str]]:
             errors.append(f"id {item['id']}: install.retired lists plugin ids as name@marketplace")
         else:
             out["retired"] = list(ret)
+    if spec.get("optional"):  # a manual item the person may skip: listed as optional, never as a problem (ADR 0019)
+        if kind != "manual":
+            errors.append(f"id {item['id']}: only a manual item can be optional")
+        out["optional"] = True
     if spec.get("settings"):  # JSON settings the installer merges, e.g. a telemetry opt-out
         out["settings"] = spec["settings"]
     if spec.get("after_install"):

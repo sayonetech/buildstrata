@@ -39,15 +39,69 @@ class InstallerTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp)
 
-    def run_installer(self, *args, env=None):
+    def run_installer(self, *args, env=None, cwd=None):
         cmd = [sys.executable, "-I", str(SCRIPT), "--plan", str(FIXTURES / "plan.json"), "--json", *args]
-        p = subprocess.run(cmd, capture_output=True, text=True, env=env or self.env, timeout=60)
+        p = subprocess.run(cmd, capture_output=True, text=True, env=env or self.env, timeout=60, cwd=cwd or self.tmp)
         report = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else None
         return p, report
 
     def calls(self):
         f = self.state / "calls.log"
         return f.read_text().splitlines() if f.exists() else []
+
+    def test_the_folder_profile_is_used_without_being_named(self):
+        """#73 (a): the skill no longer reads project-profile.yaml first to see whether it is there."""
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest("needs PyYAML")
+        folder = self.tmp / "project"
+        folder.mkdir()
+        (folder / "project-profile.yaml").write_text("answers:\n  F8:\n    value: Sentry\n")
+        p, report = self.run_installer("--dry-run", cwd=folder)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(("mcp:sentry" in report["would_install"]), report["would_install"])
+        p, report = self.run_installer("--dry-run")  # no profile here: the core set only
+        self.assertFalse(("mcp:sentry" in report["would_install"]), report["would_install"])
+
+    def test_the_report_gives_the_verdict_and_leaves_out_empty_groups(self):
+        """#73: the skill shows this report as it is, so it must carry the verdict, no empty groups, the person's
+        steps before the optional ones, and how to load the plugins."""
+        sys.path.insert(0, str(SCRIPT.parent))
+        self.addCleanup(sys.path.remove, str(SCRIPT.parent))
+        import install
+
+        report = {"installed": ["a@m", "skills:x,y"], "updated": [], "skipped": [], "failed": [], "would_install": []}
+        report["manual"] = ["Optional, memory: run its installer", "ctx: run /mcp and sign in"]
+        text = install.render(report, None)
+        self.assertIn("Done: 1 plugin and 2 skills installed. Nothing failed.", text)
+        for empty in ("none", "Updated", "Failed", "Already there", "❌"):
+            self.assertNotIn(empty, text)
+        self.assertLess(text.index("1. ctx: run /mcp"), text.index("• memory: run its installer"))
+        self.assertIn("/reload-plugins", text)
+        self.assertTrue(all(len(line) <= install.WIDTH for line in text.splitlines()), text)
+        failed = {**report, "installed": [], "manual": [], "failed": [{"item": "b@m", "error": "offline"}]}
+        text = install.render(failed, None)
+        self.assertIn("Done, with problems: 1 failed.", text)
+        self.assertNotIn("/reload-plugins", text)  # nothing new to load
+        # review of #73: what the text claims must match what happened
+        skills = {**report, "manual": ["Optional: turn off telemetry", "Optional, memory: x"], "installed": ["skills:x (owner/repo)"]}
+        text = install.render(skills, None)
+        self.assertIn("• turn off telemetry", text)
+        self.assertNotIn("• :", text)
+        self.assertNotIn("In each repo", text)  # a user-level skill is not a repo install
+        self.assertNotIn("owner/repo", text)
+        repos = install.render({**report, "installed": ["p@m [api]", "p@m [web]", "cli:tool@2"]}, None)
+        self.assertIn("In each repo", repos)
+        self.assertIn("p [api], p [web]", repos)  # each repo's copy stays apart
+        self.assertIn("Tools: tool", repos)  # a cli key with an @ is not a plugin
+        dry = install.render({**report, "installed": [], "skipped": ["a@m"], "manual": []}, None, dry_run=True)
+        self.assertIn("Dry run: nothing new to install. Nothing was changed.", dry)
+        self.assertIn("would set up this machine", dry)
+        self.assertIn("1 item, left as they are", dry)
+        self.assertIn("with the answers passed in", install.render(report, "answers"))
+        mcp = install.render({**failed, "updated": ["mcp:sentry"]}, None)
+        self.assertIn("1 MCP server updated", mcp)
 
     def test_one_item_with_plugin_and_mcp_installs_both(self):
         plan = {

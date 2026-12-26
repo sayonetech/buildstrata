@@ -1278,22 +1278,17 @@ items:
     name: "claude-mem (thedotmack/claude-mem)"
     source: "Community (Apache-2.0)"
     install_when: "Each developer's machine"
-    purpose: "Remembers what happened in past sessions and brings it back in new ones (hooks + local SQLite / vector search). Keep it local: Cloud Sync off, and follow the AI data policy (G9). Overlaps a little with Claude Code's own memory, STATE.md and handoff"
+    purpose: "Optional. Remembers what happened in past sessions and brings it back in new ones (hooks + local SQLite / vector search). Keep it local: Cloud Sync off, and follow the AI data policy (G9). Overlaps a little with Claude Code's own memory, STATE.md and handoff. Its hooks need the `claude-mem` command and Bun, which only its own installer sets up, so it is a manual step the person chooses (ADR 0019)"
     phase: "All"
     location: "User level"
     install:
-      kind: plugin
+      kind: manual
+      optional: true
       upstream: https://github.com/thedotmack/claude-mem
       license: Apache-2.0
-      marketplace:
-        source: thedotmack/claude-mem
-        name: thedotmack
-      plugins:
-      - claude-mem
       after_install:
-      - 'Turn off anonymous analytics: `npx claude-mem telemetry disable`'
-      - 'Optional: turn off self-update: set CLAUDE_MEM_AUTO_UPDATE to false in ~/.claude-mem/settings.json'
-      - Keep Cloud Sync off (it is opt-in; do not start the trial)
+      - 'Optional, claude-mem (memory across sessions): install it with its own installer, which also sets up the `claude-mem` command and Bun that its hooks need: `CLAUDE_MEM_ONLINE_OPTIN=false npx claude-mem@17.20.9 install`. A plugin install alone leaves its hooks failing'
+      - 'Optional, claude-mem, once installed: turn off anonymous analytics with `npx claude-mem telemetry disable`, turn off self-update by setting CLAUDE_MEM_AUTO_UPDATE to false in ~/.claude-mem/settings.json, and keep Cloud Sync off (it is opt-in; do not start the trial)'
   - id: 71
     category: "Infrastructure"
     name: "Docker skills (docker/skills)"

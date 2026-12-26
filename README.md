@@ -42,7 +42,7 @@ This installs the plugins and tools Buildstrata works with into your own Claude 
 /buildstrata:doctor
 ```
 
-When something does not work, this says what is missing, signed out or too old, and the command that fixes each: plugins, skills, MCP servers that fail to connect, the `gh` and AWS sign-ins, and the versions of Claude Code, Python, PyYAML and git (gh, Node and Java when a tool needs them). It installs, configures and signs in to nothing. What it cannot verify, such as an Azure token or whether a plugin is the newest version, is shown as "Could not check", never as OK.
+When something does not work, this says what is missing, signed out or too old, and the command that fixes each: plugins, skills, MCP servers that fail to connect, the `gh` and AWS sign-ins, and the versions of Claude Code, Python, PyYAML and git (gh, Node and Java when a tool needs them). It installs, configures and signs in to nothing. What it cannot verify, such as an Azure token or whether a plugin is the newest version, is shown as "Not checked", never as OK.
 
 ### Updating
 

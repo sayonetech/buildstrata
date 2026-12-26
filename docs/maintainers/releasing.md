@@ -44,6 +44,7 @@ Because the plugin and its marketplace live in one repo, there is no separate ma
 - [ ] Skills changed since the last release were scenario-tested.
 - [ ] `scripts/pin-base-images.py --check` reports no moved pins (ADR 0011). If some moved, run it without `--check` in a PR of its own, and merge that PR first, once the stack-packs smoke is green.
 - [ ] `scripts/pin-cli-versions.py --check` reports no moved pins (ADR 0017). If some moved, run it without `--check`, then `scripts/build_install_set.py`, in a PR of its own.
+- [ ] claude-mem's pinned installer version in `defaults/plugins.yaml` (item 70, ADR 0019) is its latest release (`npm view claude-mem version`); the pin script does not cover it.
 - [ ] The release notes follow the section above.
 - [ ] The issues this release fixes are listed, one `Fixes #N` per line.
 - [ ] Squash-merged as `chore(main): release X.Y.Z` (keep release-please's title).
