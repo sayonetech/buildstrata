@@ -52,7 +52,6 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 
 ## Not generated yet
 
-- TODO: `.tool-versions` (I11) is not generated. The versions this repo needs are in `.buildstrata/tools.json`.
 - TODO: `docker-compose.yml` is not generated, nor the local stand-ins (Mailpit (email)).
 - TODO: `.env.example` is not generated (D17).
 - TODO: the seed command for local and staging data (F16) is not generated.

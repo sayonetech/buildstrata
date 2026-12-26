@@ -708,7 +708,6 @@ class RealTemplatesTest(unittest.TestCase):
         self.run_gen()
         readme = section((self.ws / "slotwise-api" / "README.md").read_text(), "## Not generated yet")
         for needle in (
-            "`.tool-versions`",
             "`docker-compose.yml`",
             "`.env.example`",
             "seed command",
@@ -717,6 +716,7 @@ class RealTemplatesTest(unittest.TestCase):
         ):
             self.assertIn(needle, readme, needle)
         self.assertNotIn("seed command", (self.ws / "slotwise-infra" / "README.md").read_text(), "an infra repo has no app")
+        self.assertNotIn("`.tool-versions`", readme, "mise reads the generated .tool-versions")
         # #54: the FastAPI pack measures coverage, so the API repo has its gate and no TODO for it
         self.assertNotIn("coverage gate", readme)
         ci = yaml.safe_load((self.ws / "slotwise-api" / ".github/workflows/ci.yml").read_text())
@@ -1052,6 +1052,12 @@ class PackFilesTest(unittest.TestCase):
         templates = self.probe_templates()
         self.assertEqual(self.plan(self.profile["repos"][0], templates)["probe.txt"], "uv run pytest\n")
         self.assertEqual(self.plan(self.profile["repos"][3], templates)["probe.txt"], "none\n")
+
+    def test_apps_repo_has_no_tool_versions_and_says_so(self):
+        """#55, I11 (the review of #66): one .tool-versions cannot hold several apps' toolchains yet."""
+        files = self.plan(self.apps())  # the fixture's I11 is mise
+        self.assertFalse(any(rel.endswith(".tool-versions") for rel in files))
+        self.assertIn("`.tool-versions` (I11) is not generated for a repo with several apps", files["README.md"])
 
     def test_monorepo_pack_files_under_apps(self):
         files = self.plan(self.apps())
@@ -1683,6 +1689,27 @@ class ShippedPacksTest(unittest.TestCase):
         repo = {"name": "slotwise-x", "kind": kind, "stack": stack, "path": "slotwise-x"}
         files, _ = generate.plan_repo(repo, data, ROOT / "templates", "", packs=self.packs())
         return {rel: content for rel, (content, _) in files.items()}
+
+    def test_tool_versions_follow_the_pack_toolchain(self):
+        """#55, I11: mise reads prefixes, so every stack gets a file; asdf reads only exact versions."""
+        for name, pack in self.packs().items():
+            floor = pack["toolchain"]["floor"][0]
+            exact = {
+                "node-pnpm": f"nodejs {floor}\npnpm {pack['toolchain'].get('pnpm')}\n",
+                "go": f"golang {floor}\n",
+                "rust-cargo": f"rust {floor}\n",
+            }
+            prefix = {"python-uv": f"python {floor}\n", "ruby-bundler": f"ruby {floor}\n", "java-maven": f"java temurin-{floor}\n"}
+            toolchain = pack["toolchain"]["name"]
+            with self.subTest(pack=name, I11="mise"):
+                self.assertEqual(self.plan(pack).get(".tool-versions"), exact.get(toolchain) or prefix[toolchain])
+                self.assertNotIn(".tool-versions` (I11)", self.plan(pack)["README.md"])
+            with self.subTest(pack=name, I11="asdf"):
+                files = self.plan(pack, I11="asdf")
+                self.assertEqual(files.get(".tool-versions"), exact.get(toolchain))
+                self.assertEqual(".tool-versions` (I11) is not generated: asdf" in files["README.md"], toolchain in prefix)
+            with self.subTest(pack=name, I11="None"):
+                self.assertNotIn(".tool-versions", self.plan(pack, I11="None"))
 
     def test_g3_picks_the_security_steps(self):
         g3 = yaml.safe_load((ROOT / "data" / "questionnaire.yaml").read_text())

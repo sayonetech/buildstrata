@@ -19,6 +19,7 @@ COVERAGE_FORMATS = ("cobertura", "lcov", "jacoco", "go", "simplecov")  # what ch
 TOOLCHAINS = ("python-uv", "node-pnpm", "ruby-bundler", "java-maven", "go", "rust-cargo")
 # toolchains whose first floor entry templates may read, and the value name it gets
 FLOOR_VALUES = {
+    "python-uv": "python_version",
     "node-pnpm": "node_version",
     "ruby-bundler": "ruby_version",
     "java-maven": "java_version",
@@ -31,6 +32,7 @@ COMMANDS = ("install", "dev", "build", "test", "lint", "format", "typecheck", "m
 VALUE_NAMES = (
     "id",
     "toolchain",
+    "python_version",
     "node_version",
     "pnpm_version",
     "ruby_version",

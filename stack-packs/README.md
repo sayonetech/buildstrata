@@ -50,7 +50,7 @@ All six top keys are required. An unknown key is a problem.
 | `health.port_arg` | argv | Optional. The arguments that make `dev` listen on another port. At least one element contains `{port}`, alone or inside it (`127.0.0.1:{port}`) |
 
 Templates read a pack as `{{pack.<name>}}` and `{{#if pack.<name> set}}`: `id`, `toolchain` (the toolchain
-name), `health_path`, `health_port`, for `node-pnpm` `node_version` (the first floor entry) and `pnpm_version`, for
+name), `health_path`, `health_port`, for `python-uv` `python_version` (the first floor entry, the Python uv installs), for `node-pnpm` `node_version` (the first floor entry) and `pnpm_version`, for
 `ruby-bundler` `ruby_version`, for `java-maven` `java_version`, for `go` `go_version` and for `rust-cargo`
 `rust_version` (each the first floor entry), and one per command the pack sets (`{{pack.test}}`). A pack's own `files/` always see its
 values. The shared templates of a `kind: apps` repo see none of these, however many of its parts have a pack;

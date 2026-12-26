@@ -1,0 +1,25 @@
+{{#if pack.id set}}
+{{#if I11 = mise or I11 = asdf}}
+{{#if pack.toolchain = node-pnpm}}
+nodejs {{pack.node_version}}
+pnpm {{pack.pnpm_version}}
+{{/if}}
+{{#if pack.toolchain = go}}
+golang {{pack.go_version}}
+{{/if}}
+{{#if pack.toolchain = rust-cargo}}
+rust {{pack.rust_version}}
+{{/if}}
+{{#if I11 = mise}}
+{{#if pack.toolchain = python-uv}}
+python {{pack.python_version}}
+{{/if}}
+{{#if pack.toolchain = ruby-bundler}}
+ruby {{pack.ruby_version}}
+{{/if}}
+{{#if pack.toolchain = java-maven}}
+java temurin-{{pack.java_version}}
+{{/if}}
+{{/if}}
+{{/if}}
+{{/if}}
