@@ -15,7 +15,7 @@ Buildstrata is a plugin for [Claude Code](https://code.claude.com). You give it 
 
 It works with Claude Code today. Support for other coding agents is planned after v1 ([roadmap](docs/roadmap.md#platforms)).
 
-> **Early development.** Version 0.x. The architecture assistant, machine setup and bootstrap (the full questionnaire and the repo generator) are built; stack packs, which add each stack's app skeleton, are built for FastAPI, Django, Rails, Spring Boot, NestJS, Next.js, React + Vite, Go and Rust (Axum). See the [roadmap](docs/roadmap.md).
+> **Early development.** Version 0.x. The architecture assistant, machine setup and check (`install`, `doctor`), the estimate tracking and bootstrap (the full questionnaire and the repo generator, with a demo) are built; the feature workflow and the progress report are not yet; stack packs, which add each stack's app skeleton, are built for FastAPI, Django, Rails, Spring Boot, NestJS, Next.js, React + Vite, Go and Rust (Axum). See the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -28,7 +28,7 @@ In Claude Code:
 
 Restart Claude Code after installing.
 
-Then, once per machine (coming in 0.2):
+Then, once per machine:
 
 ```text
 /buildstrata:install
@@ -52,7 +52,7 @@ When something does not work, this says what is missing, signed out or too old, 
 
 Or turn on auto-update for the `buildstrata` marketplace in `/plugin`.
 
-## Try it on a sample project (coming in 0.2)
+## Try it on a sample project
 
 In any folder, in Claude Code:
 
@@ -71,7 +71,7 @@ It copies an invented sample project (SlotWise, a clinic booking app, with its P
 3. Run:
 
    ```text
-   /buildstrata:bootstrap        (coming in 0.2)
+   /buildstrata:bootstrap
    ```
 
 Buildstrata reads your documents, pre-fills every answer it can, and asks the rest as clickable questions. You approve the resulting `project-profile.yaml`, and it generates the repositories.
