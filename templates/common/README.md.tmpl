@@ -13,7 +13,7 @@ Run `make setup` once after cloning. It first checks that the programs this repo
 {{#if pack.id set}}
 ## Start the app
 
-`make setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}. `make test` runs the first test.
+`make setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}. `make test` runs the first test.{{#if F16 = Seed command and pack.seed set}} `make seed` loads the seed data.{{/if}}
 {{#if pack.toolchain = go}}
 
 Install golangci-lint too: `make lint` needs it, and `make setup` stops at its end until it is there. `docs/stack-conventions.md` has the command.
@@ -152,7 +152,11 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 - TODO: the config module that checks the variables in `.env.example` at startup, and a CI check that `.env.example` lists every variable the code reads (D17), are not generated. Keep `.env.example` current by hand until then.
 {{/if}}
 {{#if F16 = Seed command}}
-- TODO: the seed command for local and staging data (F16) is not generated.
+{{#if pack.seed set}}
+- TODO: `make seed` (F16) loads no data yet: once the app has models, put seed code that is safe to run twice in {{#if pack.id = rails}}`db/seeds.rb`{{else}}its seed script{{/if}}. The anonymised copy of production for staging is not generated{{#if D3 = PostgreSQL}}; PostgreSQL Anonymizer and Greenmask are maintained open-source tools for it{{/if}}{{#if D3 = MySQL}}; Greenmask supports MySQL (in beta){{/if}}.
+{{else}}
+- TODO: the seed command for local and staging data (F16) is not generated{{#if pack.id = spring-boot}}: add a `CommandLineRunner` that runs only under a `seed` profile{{/if}}.
+{{/if}}
 {{/if}}
 {{#if G6 != None}}
 - TODO: the licence check{{#if G6 includes SBOM}} and the SBOM at each release{{/if}} (G6) are not generated.

@@ -10,7 +10,7 @@ Run `make setup` once after cloning. It first checks that the programs this repo
 
 ## Start the app
 
-`make setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:8000/health. `make test` runs the first test.
+`make setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:8000/health. `make test` runs the first test. `make seed` loads the seed data.
 
 `.claude/settings.json` makes Claude ask before it edits the known files that configure what `make test` and `make lint` run. This narrows the gap and does not close it: ordinary test files and application code are not on that list, and `make test` runs them without asking.
 
@@ -54,6 +54,6 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 
 - TODO: `docker-compose.yml` is not generated, nor the local stand-ins (Mailpit (email)).
 - TODO: the config module that checks the variables in `.env.example` at startup, and a CI check that `.env.example` lists every variable the code reads (D17), are not generated. Keep `.env.example` current by hand until then.
-- TODO: the seed command for local and staging data (F16) is not generated.
+- TODO: `make seed` (F16) loads no data yet: once the app has models, put seed code that is safe to run twice in its seed script. The anonymised copy of production for staging is not generated; PostgreSQL Anonymizer and Greenmask are maintained open-source tools for it.
 - TODO: the licence check and the SBOM at each release (G6) are not generated.
 - TODO: the performance budgets (H10) are not checked in CI.

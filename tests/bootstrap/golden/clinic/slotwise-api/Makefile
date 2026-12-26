@@ -1,6 +1,6 @@
 # slotwise: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup dev test coverage lint format typecheck
+.PHONY: setup dev test coverage lint format typecheck seed
 
 setup:
 	@sh scripts/check-tools.sh
@@ -46,3 +46,7 @@ format:
 
 typecheck:
 	uv run mypy .
+
+# Loads seed data for local and staging (F16). Safe to run twice; staging gets no real personal data.
+seed:
+	uv run python scripts/seed.py

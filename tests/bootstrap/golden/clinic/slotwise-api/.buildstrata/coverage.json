@@ -17,6 +17,7 @@
     "tests/**",
     "**/test_*.py",
     "conftest.py",
-    ".venv/**"
+    ".venv/**",
+    "scripts/seed.py"
   ]
 }

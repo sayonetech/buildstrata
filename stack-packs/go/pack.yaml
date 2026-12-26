@@ -22,6 +22,8 @@ commands:
   lint: [golangci-lint, run]
   format: [go, fmt, ./...]
   typecheck: [go, vet, ./...]
+  # F16: loads seed data; a stub until the app has models (ADR 0018)
+  seed: [go, run, ./cmd/seed]
 # The dev server takes another port from PORT.
 health:
   path: /health
@@ -33,4 +35,4 @@ coverage:
   all: ["**/*.go"]
   logic: ["internal/**/*.go"]
   # main.go only wires the app; logic goes in packages, where tests reach it
-  exclude: ["**/*_test.go", "main.go"]
+  exclude: ["**/*_test.go", "main.go", "cmd/seed/main.go"]
