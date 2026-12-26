@@ -1692,28 +1692,35 @@ class ShippedPacksTest(unittest.TestCase):
 
     def test_env_example_lists_what_the_starter_reads(self):
         """#55, D17: each pack's .env.example names the variables its starter reads, with local values only."""
+        packs = self.packs()
+        port = {name: packs[name]["health"]["port"] for name in packs}
         reads = {
-            "nestjs": "PORT=3000",
-            "nextjs": "PORT=3000",
-            "go": "PORT=",
-            "rust": "PORT=",
-            "spring-boot": "SERVER_PORT=8080",
-            "django": "DJANGO_SECRET_KEY=\n",
-            "fastapi": None,
-            "react-vite": None,
-            "rails": None,
+            "nestjs": [f"PORT={port['nestjs']}"],
+            "nextjs": [f"PORT={port['nextjs']}"],
+            "go": [f"PORT={port['go']}"],
+            "rust": [f"PORT={port['rust']}"],
+            "spring-boot": [f"SERVER_PORT={port['spring-boot']}"],
+            "rails": [f"PORT={port['rails']}", "RAILS_MAX_THREADS=3", "SECRET_KEY_BASE=", "DATABASE_URL="],
+            "django": ["DJANGO_DEBUG=true", "DJANGO_SECRET_KEY=", "DJANGO_ALLOWED_HOSTS="],
+            "fastapi": [],
+            "react-vite": [],
         }
-        for name, pack in self.packs().items():
+        self.assertEqual(set(reads), set(packs))
+        for name, pack in packs.items():
             with self.subTest(pack=name):
-                text = self.plan(pack)[".env.example"]
+                files = self.plan(pack)
+                text = files[".env.example"]
                 self.assertTrue(text.startswith("# The environment variables this app reads"))
-                if reads[name]:
-                    self.assertIn(reads[name], text)
-                else:
-                    self.assertIn("# This app reads none yet.", text)
+                self.assertIn("set -a; . ./.env; set +a", text)  # nothing loads .env by itself (the review of #69)
                 assigned = [line for line in text.splitlines() if line and not line.startswith("#")]
+                self.assertEqual(assigned, reads[name])
+                if not reads[name]:
+                    self.assertIn("# This app reads none yet.", text)
                 for line in assigned:  # names and local values only: no secret ever has a value here
                     self.assertRegex(line, r"^[A-Z][A-Z0-9_]*=(\d+|true|)$")
+                ignored = files[".gitignore"].splitlines()  # .env stays out of git, the example goes in
+                self.assertIn(".env", ignored)
+                self.assertIn("!.env.example", ignored)
                 self.assertNotIn(".env.example", self.plan(pack, D17="Plain environment variables"))
 
     def test_tool_versions_follow_the_pack_toolchain(self):
