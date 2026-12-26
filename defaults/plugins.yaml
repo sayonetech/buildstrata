@@ -448,6 +448,7 @@ items:
       upstream: https://github.com/Dankosik/golang-backend-skills
       license: MIT
       why: Dropped in ADR 0014, official skills only
+      retired: ["golang-backend-skills@dankosik-skills"]  # installed user-wide before ADR 0014; install says how to remove it
   - id: 25
     category: "Backend"
     name: "graphql-guardian"

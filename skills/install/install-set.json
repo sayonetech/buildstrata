@@ -429,7 +429,10 @@
       "when": "never",
       "kind": "none",
       "upstream": "https://github.com/Dankosik/golang-backend-skills",
-      "license": "MIT"
+      "license": "MIT",
+      "retired": [
+        "golang-backend-skills@dankosik-skills"
+      ]
     },
     {
       "id": 25,

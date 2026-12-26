@@ -151,8 +151,15 @@ class ProjectScopeTest(ScopeBase):
         self.assertEqual(r["installed"], [])
         self.assertTrue(any("gopls-lsp" in m and "make setup" in m for m in r["manual"]), r["manual"])
 
+    def manifest(self, folder, kind, path=None):
+        """The manifest generate.py writes, with the repo record the installer reads its parts from."""
+        (folder / ".buildstrata").mkdir(parents=True, exist_ok=True)
+        record = {"files": {}, "repo": {"kind": kind, "path": path or folder.name}}
+        (folder / ".buildstrata" / "manifest.json").write_text(json.dumps(record))
+
     def test_make_setup_inside_one_repo_installs_there_only(self):
-        repo = self.ws / "shop-api"  # setUp gave it .buildstrata/manifest.json
+        repo = self.ws / "shop-api"
+        self.manifest(repo, "backend")
         plan = self.plan(
             plugin_item(93, "gopls-lsp", {"backend": "D1 = Go"}),
             plugin_item(89, "svelte", {"web": "C2 = SvelteKit"}),
@@ -229,6 +236,138 @@ class ProjectScopeTest(ScopeBase):
         self.assertIn("/.claude/skills/angular-developer", (self.ws / "shop-web" / ".git" / "info" / "exclude").read_text())
 
 
+class RepoPartsTest(ScopeBase):
+    """Which parts a repo holds comes from its manifest (or the profile entry for its exact path), never its name."""
+
+    def manifest(self, folder, kind, path=None):
+        (folder / ".buildstrata").mkdir(parents=True, exist_ok=True)
+        record = {"files": {}, "repo": {"kind": kind, "path": path or folder.name}}
+        (folder / ".buildstrata" / "manifest.json").write_text(json.dumps(record))
+
+    def mixed_plan(self):
+        return self.plan(
+            plugin_item(93, "gopls-lsp", {"backend": "D1 = Go"}),
+            plugin_item(85, "kotlin", {"backend": "D1 = Kotlin", "mobile": "E2 = Native"}),
+            plugin_item(92, "xcode", {"mobile": "E2 = Native"}),
+            plugin_item(89, "svelte", {"web": "C2 = SvelteKit"}),
+        )
+
+    ANSWERS = {"D1": "Go", "E2": "Native (Swift + Kotlin)", "C2": "SvelteKit"}
+
+    def test_renamed_web_repo_in_make_setup_gets_only_web_items(self):
+        repo = self.ws / "storefront"  # was shop-web in the profile
+        (self.ws / "shop-web").rename(repo)
+        self.manifest(repo, "web", "shop-web")
+        p, r = self.run_installer(self.mixed_plan(), "--profile", str(self.profile(self.ANSWERS, where=repo)))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(r["installed"], ["svelte@claude-plugins-official [storefront]"])
+
+    def test_manifest_without_a_repo_record_gets_nothing_and_a_manual_line(self):
+        repo = self.ws / "shop-web"  # setUp's manifest is "{}": written before generate recorded the repo
+        p, r = self.run_installer(self.mixed_plan(), "--profile", str(self.profile(self.ANSWERS, where=repo)))
+        self.assertEqual(r["installed"], [])
+        self.assertTrue(any("cannot tell which part" in m for m in r["manual"]), r["manual"])
+
+    def test_manifest_kind_wins_over_the_profile_entry(self):
+        self.manifest(self.ws / "shop-api", "web")
+        plan = self.plan(plugin_item(93, "gopls-lsp", {"backend": "D1 = Go"}), plugin_item(89, "svelte", {"web": "C2 = SvelteKit"}))
+        repos = [{"name": "shop-api", "kind": "backend", "stack": "x", "path": "shop-api"}]
+        p, r = self.run_installer(plan, "--profile", str(self.profile(self.ANSWERS, repos=repos)))
+        self.assertEqual(r["installed"], ["svelte@claude-plugins-official [shop-api]"])
+
+    def test_report_names_the_repo_by_its_path(self):
+        for path in ("a/api", "b/api"):
+            (self.ws / path / ".git" / "info").mkdir(parents=True)
+            self.manifest(self.ws / path, "backend", path)
+        repos = [{"name": f"{x}-api", "kind": "backend", "stack": "x", "path": f"{x}/api"} for x in "ab"]
+        plan = self.plan(plugin_item(93, "gopls-lsp", {"backend": "D1 = Go"}))
+        p, r = self.run_installer(plan, "--profile", str(self.profile({"D1": "Go"}, repos=repos)))
+        self.assertEqual(sorted(r["installed"]), ["gopls-lsp@claude-plugins-official [a/api]", "gopls-lsp@claude-plugins-official [b/api]"])
+
+    def test_mcp_only_item_installs_when_git_is_a_link(self):
+        repo = self.ws / "shop-web"
+        out = self.tmp / "elsewhere-git"
+        shutil.move(str(repo / ".git"), str(out))
+        (repo / ".git").symlink_to(out, target_is_directory=True)
+        item = {
+            "id": 90,
+            "name": "Nuxt MCP server",
+            "when": "C2 = Vue / Nuxt",
+            "kind": "mcp",
+            "mcp": {"name": "nuxt", "transport": "http", "url": "https://nuxt.com/mcp"},
+            "project": {"web": "C2 = Vue / Nuxt"},
+        }
+        p, r = self.run_installer(self.plan(item), "--profile", str(self.profile({"C2": "Vue / Nuxt"})))
+        self.assertEqual(p.returncode, 0, (p.stderr, r))
+        self.assertEqual(r["failed"], [])
+        self.assertTrue(any("nuxt" in k for k in r["installed"]), r)
+        self.assertIn("nuxt", (self.state / "project-mcp").read_text())
+
+
+class WorktreeExcludeTest(unittest.TestCase):
+    """In a git worktree `.git` is a file; the exclude line goes where git says, in the shared git folder."""
+
+    def test_worktree_exclude(self):
+        if not shutil.which("git"):
+            self.skipTest("git is not installed")
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        main, wt = tmp / "main", tmp / "wt"
+        email = "t" + "@" + "example.invalid"
+        git = ["git", "-C", str(main), "-c", f"user.email={email}", "-c", "user.name=t"]
+        subprocess.run(["git", "init", "-q", str(main)], check=True)
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        subprocess.run([*git, "worktree", "add", "-q", str(wt)], check=True)
+        self.assertTrue((wt / ".git").is_file())
+        with mock.patch.object(install, "known_marketplaces", return_value={}):
+            inst = install.Installer({"version": 1, "items": []}, set(), dry_run=False, answers={}, plugins=set())
+        inst.exclude_from_git(wt, ["/.claude/settings.local.json"], {"name": "x"})
+        self.assertEqual(inst.report["manual"], [])
+        exclude = subprocess.run(
+            ["git", "-C", str(wt), "rev-parse", "--git-path", "info/exclude"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        self.assertIn("/.claude/settings.local.json", (wt / exclude).read_text())
+
+
+class LeftoverTest(ScopeBase):
+    """Install never removes anything; it puts the uninstall command for each leftover on the manual list."""
+
+    def test_project_item_installed_user_wide_earlier(self):
+        self.state.mkdir(exist_ok=True)
+        (self.state / "plugins").write_text("gopls-lsp@claude-plugins-official\n")
+        p, r = self.run_installer(
+            self.plan(plugin_item(93, "gopls-lsp", {"backend": "D1 = Go"})), "--profile", str(self.profile({"D1": "Go"}))
+        )
+        want = "claude plugin uninstall gopls-lsp@claude-plugins-official --scope user"
+        self.assertTrue(any(want in m for m in r["manual"]), r["manual"])
+        self.assertIn("gopls-lsp@claude-plugins-official", (self.state / "plugins").read_text())  # left in place
+
+    def test_retired_plugin(self):
+        self.state.mkdir(exist_ok=True)
+        (self.state / "plugins").write_text("golang-backend-skills@dankosik-skills\n")
+        item = {
+            "id": 24,
+            "name": "golang-backend-skills",
+            "when": "never",
+            "kind": "none",
+            "retired": ["golang-backend-skills@dankosik-skills"],
+        }
+        p, r = self.run_installer(self.plan(item), "--answers", json.dumps({"D1": "Go"}))
+        want = "claude plugin uninstall golang-backend-skills@dankosik-skills --scope user"
+        self.assertTrue(any(want in m for m in r["manual"]), r["manual"])
+
+    def test_repo_local_plugin_after_the_language_changes(self):
+        plan = self.plan(
+            plugin_item(93, "gopls-lsp", {"backend": "D1 = Go"}), plugin_item(94, "rust-analyzer-lsp", {"backend": "D1 = Rust"})
+        )
+        self.run_installer(plan, "--profile", str(self.profile({"D1": "Go"})))
+        p, r = self.run_installer(plan, "--profile", str(self.profile({"D1": "Rust"})))
+        self.assertIn("rust-analyzer-lsp@claude-plugins-official [shop-api]", r["installed"])
+        want = "claude plugin uninstall gopls-lsp@claude-plugins-official --scope local"
+        self.assertTrue(any(want in m and "shop-api" in m for m in r["manual"]), r["manual"])
+        self.assertFalse(any("rust-analyzer" in m and "uninstall" in m for m in r["manual"]), r["manual"])
+
+
 class UnsafeRepoTest(ScopeBase):
     """A profile is data: its repo paths and the repos' folders must never send a write outside the repo."""
 
@@ -303,8 +442,9 @@ class UnsafeRepoTest(ScopeBase):
             inst = install.Installer({"version": 1, "items": []}, set(), dry_run=False, answers={}, plugins=set())
         inst.scope, inst.cwd = "local", repo
         item = {"id": 88, "name": "Angular skills", "skills": {"repo": "angular/skills", "ref": "0" * 40, "paths": ["x"]}}
-        inst.exclude_from_git(repo, ["/.claude/skills/x"], item)
-        self.assertEqual((repo / ".git" / "info" / "exclude").exists(), False)
+        inst.exclude_from_git(repo, ["/.claude/skills/x"], item)  # .git is real: the exclude line is safe to write
+        self.assertIn("/.claude/skills/x", (repo / ".git" / "info" / "exclude").read_text())
+        (repo / ".git" / "info" / "exclude").unlink()
         (repo / ".git" / "info").rmdir()
         (repo / ".git" / "info").symlink_to(out, target_is_directory=True)
         inst.exclude_from_git(repo, ["/.claude/skills/x"], item)
@@ -320,7 +460,13 @@ class RealPlanTest(unittest.TestCase):
         cls.plan = json.loads(REAL_PLAN.read_text())
 
     def installer(self, answers):
-        return install.Installer(self.plan, set(), dry_run=True, answers=answers, plugins=set())
+        # No `claude` is run: the test needs none on PATH and never reads this machine's plugins.
+        with (
+            mock.patch.object(install, "known_marketplaces", return_value={}),
+            mock.patch.object(install, "plugin_rows", side_effect=AssertionError("plugin_rows must not run")),
+            mock.patch.object(install, "claude", side_effect=AssertionError("claude must not run")),
+        ):
+            return install.Installer(self.plan, set(), dry_run=True, answers=answers, plugins=set())
 
     def project_ids(self, answers):
         return {item["id"] for item, _ in self.installer(answers).selected_project()}

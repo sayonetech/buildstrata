@@ -19,7 +19,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "skills" / "bootstrap" / "scripts"))
+sys.path.append(str(ROOT / "skills" / "bootstrap" / "scripts"))
 import conditions  # noqa: E402  (the questionnaire's condition grammar, ADR 0007; the installer reads the same)
 
 SOURCE = ROOT / "defaults" / "plugins.yaml"
@@ -75,6 +75,15 @@ def when_of(item: dict) -> str:
     if low == "optional":
         return "never"  # installed only when asked for with --include
     return text
+
+
+def same_condition(a: str, b: str) -> bool:
+    """Whether two conditions have the same or-groups of and-clauses, in any order."""
+    try:
+        norm = [sorted(sorted(map(repr, g)) for g in conditions.parse(x)) for x in (a, b)]
+    except ValueError:
+        return False
+    return norm[0] == norm[1]
 
 
 def when_errors(item: dict, when: str, qids) -> list[str]:
@@ -164,6 +173,13 @@ def entry(item: dict, qids: set[str]) -> tuple[dict | None, list[str]]:
             for cond in project.values():
                 errors += when_errors(item, str(cond), qids)
             out["project"] = {k: str(v) for k, v in project.items()}
+            # install_when is what people read; the installer goes by project. They must say the same thing.
+            said = when_of({**item, "install": {k: v for k, v in spec.items() if k != "project"}})
+            if not same_condition(said, " or ".join(str(v) for v in project.values())):
+                errors.append(
+                    f"id {item['id']}: install_when ({said!r}) and install.project ({' or '.join(map(str, project.values()))!r})"
+                    " must give the same condition"
+                )
     if "requires" in spec:  # what the machine must have, or the item is skipped with a line in the report
         req = spec["requires"]
         if not isinstance(req, dict) or set(req) - set(REQUIRES_KEYS) or req.get("os") not in (None, "macos", "linux", "windows"):
@@ -175,6 +191,12 @@ def entry(item: dict, qids: set[str]) -> tuple[dict | None, list[str]]:
             errors.append(f"id {item['id']}: install.needs lists tools from {', '.join(NEEDS)}")
         else:
             out["needs"] = list(spec["needs"])
+    if "retired" in spec:  # plugin ids an earlier plan installed user-wide; the installer tells how to remove them
+        ret = spec["retired"]
+        if not (isinstance(ret, list) and ret and all(isinstance(x, str) and re.fullmatch(r"[\w.-]+@[\w.-]+", x) for x in ret)):
+            errors.append(f"id {item['id']}: install.retired lists plugin ids as name@marketplace")
+        else:
+            out["retired"] = list(ret)
     if spec.get("settings"):  # JSON settings the installer merges, e.g. a telemetry opt-out
         out["settings"] = spec["settings"]
     if spec.get("after_install"):

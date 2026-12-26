@@ -37,7 +37,7 @@
     "CODEOWNERS": "554a55e2282f922db6cfcdc95441361b5cecf6e1a040298a18ec6c3497c1c31c",
     "CONTRIBUTING.md": "bfa8474f75eff1c4a0a910c99d209b4c4ca383992f342861d013cc311c9ab399",
     "GLOSSARY.md": "9beb94f69a7fd1cd905d784013076caa18dbc8412aee0125274ebde8cc9e1c8e",
-    "Makefile": "cf862e73883b8f95ec8463b7c3d6a55578cf602e4f97c5927fca865460895e7d",
+    "Makefile": "569e88ed1a2b013a45ec93929a4c54b2291a7863e0f01d9203a499e314128925",
     "README.md": "bddf3495ee2cf928332f6974a1644c46e5e4a61dbb5a3863da078e92ae7cf803",
     "ROADMAP.md": "6f6232464cfee2fd84521d88d9e69ed7ab1f3236eb7d012c65e917cf97ceb1f6",
     "STATE.md": "92947d7716899cad8b48dae03941740c9bca30cdbe77c7f9d2cbdb513ab31e61",
@@ -63,5 +63,9 @@
     "lefthook.yml": "dfb752b568ebbf2fb346ef823ad78c53409f6c5c91e8f865e809b19c96c70d26",
     "project-profile.yaml": "c757947f6f51ea1e8f016ded885032f7adee46b3fc1c950ad71f59bb44246176",
     "renovate.json": "012d1e6c5cb03669545d99b8cf0c9ca1e80259a6e2182bca339735e003d7d3ca"
+  },
+  "repo": {
+    "kind": "mobile",
+    "path": "slotwise-mobile"
   }
 }

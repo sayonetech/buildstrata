@@ -5,7 +5,7 @@ description: Use when a developer sets up a machine for Buildstrata, wants Build
 
 # Install
 
-Install everything Buildstrata works with into the developer's own Claude Code setup: the core set for this user and every project on the machine, language and framework items only in the project's generated repos. **Ask nothing.** The person asked for an install; questions would turn a one-command setup into a form. Decide from the files, act, and report once at the end.
+Install everything Buildstrata works with into the developer's own Claude Code setup: the core set for this user and every project on the machine; language and framework plugins and MCP servers so they load only in the project's generated repos. **Ask nothing.** The person asked for an install; questions would turn a one-command setup into a form. Decide from the files, act, and report once at the end.
 
 ## Files
 
@@ -22,9 +22,10 @@ Install everything Buildstrata works with into the developer's own Claude Code s
    python3 <this skill's folder>/scripts/install.py --profile project-profile.yaml --json
    ```
 
-   - Project-only items go into the repos the profile's `repos` list (run from the workspace), or into the repo a profile copy sits in (`make setup`). Before the repos exist they go on the "Only you can do these" list: `make setup` in each repo installs them later. An item whose `requires` the machine lacks (the Xcode plugin off a Mac) is skipped with a line there too.
+   - Project-only items go into the repos the profile's `repos` list (run from the workspace), or into the repo a profile copy sits in (`make setup`). Which part a repo holds (backend, web, mobile) comes from its `.buildstrata/manifest.json` (`repo.kind`, which bootstrap's generate records) or, in the workspace, the profile entry for that exact path; never from the folder's name. A repo with neither gets no project-only items, with a line on the "Only you can do these" list, until generate runs again. Before the repos exist the items go on that list too: `make setup` in each repo installs them later. An item whose `requires` the machine lacks (the Xcode plugin off a Mac) is skipped with a line there as well.
+   - `--include <id>` on a project-only item still installs it only into the repos, and only for this run.
    - The core set (`"when": "always"`) always installs. With `--profile`, the script also installs every item whose `when` the profile's `answers` meet, a draft profile included: the tools are harmless and save time later. No profile in the folder: leave `--profile` out and only the core set installs. Never guess an answer the profile does not hold.
-   - If it says `--profile` needs PyYAML, read the profile's `answers` yourself and pass them as JSON: `--answers '{"F8": {"value": "Sentry"}}'`.
+   - If it says `--profile` needs PyYAML, run it as `uv run --no-project --with pyyaml python3 <script> --profile project-profile.yaml --json`, or install PyYAML (`python3 -m pip install --user pyyaml`) and run it again. `--answers '<json>'` installs only the user-level set: with no profile there are no repos, so every project-only item is left out. Never use `--answers` when the profile lists `repos`.
    - `--include <ids>` adds items by id. Use it only when the person names an item, for example one whose `when` is `never` (optional).
    - `--dry-run` shows what would be installed and changes nothing.
 
@@ -43,15 +44,15 @@ Install everything Buildstrata works with into the developer's own Claude Code s
 2. **Report** from the JSON (`installed`, `updated`, `skipped`, `failed` as `{item, error}`, `manual`, `would_install` on a dry run), in this order, short:
    - Installed, updated, already there, failed (the error in one line each and what to try).
    - **Only you can do these**: the `manual` list, each with its exact command or link (sign-ins, the Chrome extension, a missing tool such as npm, telemetry opt-outs). It also holds steps for items that were already installed; keep them, since the person may not have done them yet. None of these were waited on.
-   - "Restart Claude Code to load the new plugins."
+   - "Restart Claude Code to load the new plugins." For project-only items: "Open or restart Claude Code in each repo."
 
 To check a machine without changing it, use `buildstrata:doctor` instead.
 
 ## Rules
 
-- **User level, except language and framework items.** The core set and everything else goes into the user's setup (`--scope user`). Items with a `project` mapping in the plan (language and framework plugins, ADR 0014) are project-only: the script installs them with `--scope local` inside each generated repo that holds the part they serve (backend, web, mobile), so they load there and nowhere else. Claude Code records local-scope plugins in the repo's `.claude/settings.local.json` and local MCP servers in `~/.claude.json`; a pinned skill is a link in the repo's `.claude/skills/`. The script lists the settings file and the links in the repo's `.git/info/exclude`, so none of it is committed. Never write `.mcp.json`, `.claude/settings.json` or plugin lists into a repo by hand.
+- **User level, except language and framework items.** The core set and everything else goes into the user's setup (`--scope user`). Items with a `project` mapping in the plan (language and framework plugins, ADR 0014) are project-only: the script enables their plugins and MCP servers with `--scope local` inside each generated repo that holds the part they serve (backend, web, mobile), so they load there and nowhere else. Two things are still machine-wide: the marketplace is registered user-wide (`claude plugin marketplace add --scope user`; a catalogue, it loads nothing), and a CLI part (a language server) is a program installed once per machine. Claude Code records local-scope plugins in the repo's `.claude/settings.local.json` and local MCP servers in `~/.claude.json`; a pinned skill is a link in the repo's `.claude/skills/`. The script lists the settings file and the links in the repo's git exclude file (`git rev-parse --git-path info/exclude`, so worktrees and submodules work), so none of it is committed. Never write `.mcp.json`, `.claude/settings.json` or plugin lists into a repo by hand.
 - **No questions, no pauses.** A sign-in, a browser step or an admin password goes on the end list; carry on with the rest.
-- **Re-running is safe** and is how updates happen. Never uninstall or downgrade what the person already has.
+- **Re-running is safe** and is how updates happen. Never uninstall or downgrade what the person already has. The script lists leftovers on the end list with their command instead: a plugin an earlier run installed user-wide that is now project-only or retired (Flutter, Expo, NestJS, golang-backend-skills: `claude plugin uninstall <id> --scope user`), and a repo-local plugin the answers no longer call for (`claude plugin uninstall <id> --scope local`, run in that repo).
 - **Only the plan.** Do not install anything that is not in `install-set.json`, and never items with kind `none`. If the person wants something else, that is a change to `defaults/plugins.yaml`, not to this run.
 - A company policy that blocks an install is a failure in the report, not something to work around.
 
@@ -64,4 +65,5 @@ To check a machine without changing it, use `buildstrata:doctor` instead.
 | Installing every conditional item "to be safe" | Pass the profile and let the script decide; `--include` only for items the person names |
 | Adding MCP servers with the default (local) scope for a user-level item | `--scope user`; only items with `project` use `--scope local`, inside the repo |
 | Installing a language plugin user-wide "so it is ready" | It loads in every project then; leave it to the repos (`make setup`) |
+| The person asks for a language plugin user-wide | This skill does not: it would load in every project. Say so, and give them `claude plugin install <plugin>@<marketplace> --scope user` to run themselves |
 | Running the script with the default 2-minute Bash timeout | 10-minute timeout, or run it in the background |

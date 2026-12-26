@@ -108,10 +108,18 @@ class ProjectScopeRulesTest(unittest.TestCase):
         return {"id": 99, "name": "p", "install_when": "D1 = Go", "install": spec}
 
     def test_project_is_copied_and_its_conditions_become_when(self):
-        out, errs = b.entry(self.item(project={"backend": "D1 = Go", "mobile": "E2 = Native and E3 != iOS only"}), self.QIDS)
+        item = self.item(project={"backend": "D1 = Go", "mobile": "E2 = Native and E3 != iOS only"})
+        item["install_when"] = "E3 != iOS only and E2 = Native or D1 = Go"  # same condition, other order
+        out, errs = b.entry(item, self.QIDS)
         self.assertEqual(errs, [])
         self.assertEqual(out["project"], {"backend": "D1 = Go", "mobile": "E2 = Native and E3 != iOS only"})
         self.assertEqual(out["when"], "D1 = Go or E2 = Native and E3 != iOS only")
+
+    def test_install_when_must_agree_with_project(self):
+        _, errs = b.entry(self.item(project={"backend": "D1 = Go", "mobile": "E2 = Flutter"}), self.QIDS)
+        self.assertTrue(any("must give the same condition" in e for e in errs), errs)
+        _, errs = b.entry(self.item(project={"backend": "D1 = Go"}), self.QIDS)
+        self.assertEqual(errs, [])
 
     def test_unknown_part_is_rejected(self):
         _, errs = b.entry(self.item(project={"desktop": "D1 = Go"}), self.QIDS)

@@ -36,7 +36,7 @@ from pathlib import Path, PurePosixPath
 
 DEFAULT_PLAN = Path(__file__).resolve().parent.parent / "install-set.json"
 # The questionnaire's condition grammar (ADR 0007), shared so the plan and the questions read conditions alike.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "bootstrap" / "scripts"))
+sys.path.append(str(Path(__file__).resolve().parent.parent.parent / "bootstrap" / "scripts"))
 import conditions  # noqa: E402
 
 PARTS = ("backend", "web", "mobile")
@@ -97,17 +97,18 @@ def same_dir(a, b) -> bool:
 
 
 UNSAFE_PARTS = {".git", "git~1"}  # as in generate.py: `git~1` is the NTFS short name of `.git`
-# Inside a repo, the folders install.py writes through; any of them being a link could send a write elsewhere.
-# `claude plugin install --scope local` writes .claude/settings.local.json; .claude/settings.json is listed in case it reads or writes it too.
-REPO_WRITE_PATHS = (
-    ".claude",
-    ".claude/skills",
-    ".claude/settings.local.json",
-    ".claude/settings.json",
-    ".git",
-    ".git/info",
-    ".git/info/exclude",
-)
+# Inside a repo, the folders and files written through, by what writes them. Any of them being a link could send a
+# write elsewhere, so each is refused when it is one; only the paths the item's own parts write are checked.
+# `claude plugin install --scope local` writes .claude/settings.local.json; .claude/settings.json is listed in case it
+# reads or writes it too. A local MCP server is stored in the user's ~/.claude.json, so it writes nothing in the repo.
+PLUGIN_PATHS = (".claude", ".claude/settings.local.json", ".claude/settings.json")
+SKILL_PATHS = (".claude", ".claude/skills")
+GIT_PATHS = (".git", ".git/info", ".git/info/exclude")  # only items that add exclude lines (plugins, skills) write here
+
+
+def claude_paths(item: dict) -> tuple[str, ...]:
+    """The `.claude` paths a project-only item writes through in a repo; none for an MCP-only or CLI-only item."""
+    return (PLUGIN_PATHS if item.get("plugins") else ()) + (SKILL_PATHS if item.get("skills") else ())
 
 
 def repo_path_problem(path) -> str:
@@ -126,9 +127,9 @@ def repo_path_problem(path) -> str:
     return ""
 
 
-def linked_part(repo: Path) -> str:
-    """The first folder or file install.py writes through inside `repo` that is a symlink ('' when none is)."""
-    for rel in REPO_WRITE_PATHS:
+def linked_part(repo: Path, rels: tuple[str, ...]) -> str:
+    """The first of `rels` inside `repo` that is a symlink ('' when none is)."""
+    for rel in rels:
         if (repo / rel).is_symlink():
             return rel
     return ""
@@ -138,29 +139,72 @@ def inside(path: Path, root: Path) -> bool:
     return path.resolve().is_relative_to(root.resolve())
 
 
-def repo_targets(profile_path: Path | None, profile: dict, answers: dict) -> tuple[list[tuple[Path, set[str]]], list[tuple[str, str]]]:
-    """(targets, rejected). Targets are (repo folder, the parts it holds) for every generated repo this run can reach;
-    rejected are ("failed" or "manual", reason) for each repo the profile lists that is not used, so none is dropped
-    silently.
+def repo_parts(kind, answers: dict) -> set[str] | None:
+    """The parts (backend, web, mobile) a repo of this kind holds; None when the kind is not known. An `apps` repo
+    holds the backend, plus web and mobile when C1 / E1 say so; an infra repo holds none that project items serve."""
+    if kind == "apps":
+        return {"backend"} | ({"web"} if meets("C1 = Yes", answers) else set()) | ({"mobile"} if meets("E1 = Yes", answers) else set())
+    if kind in PARTS:
+        return {kind}
+    return set() if kind == "infra" else None
+
+
+def project_items(plan: dict, answers: dict, include: set[int] | None = None) -> list[tuple[dict, set[str]]]:
+    """Project-only items the answers switch on, each with the repo parts (backend, web, mobile) it serves."""
+    out = []
+    for item in plan["items"]:
+        project = item.get("project")
+        if not project or item.get("kind") in ("none", "builtin", "ci", "ours"):
+            continue
+        parts = {part for part, when in project.items() if meets(when, answers)}
+        if item.get("id") in (include or set()):
+            parts = set(project)
+        if parts:
+            out.append((item, parts))
+    return out
+
+
+def manifest_repo(folder: Path) -> dict:
+    """The `repo` record (kind, path) generate.py writes into a repo's manifest; {} when it has none or is unreadable."""
+    try:
+        data = json.loads((folder / MANIFEST).read_text())
+    except (OSError, ValueError):
+        return {}
+    rec = data.get("repo") if isinstance(data, dict) else None
+    return rec if isinstance(rec, dict) else {}
+
+
+def repo_targets(profile_path: Path | None, profile: dict, answers: dict) -> tuple[list[tuple[Path, set[str], str]], list[tuple[str, str]]]:
+    """(targets, rejected). Targets are (repo folder, the parts it holds, its label in the report: the path from the
+    workspace, so `a/api` and `b/api` stay apart) for every generated repo this run can reach;
+    rejected are ("failed" or "manual", reason) for each repo not used, so none is dropped silently.
 
     A profile beside `.buildstrata/manifest.json` is a repo's own copy (`make setup`): that repo only. Otherwise the
     profile is the workspace's, and its `repos` paths are relative to it: each must be a safe relative path, resolve
-    inside the workspace and hold `.buildstrata/manifest.json` (it was generated). A repo whose kind is not known holds
-    every part; an `apps` repo holds the backend, and the web and mobile parts when C1 / E1 say so."""
+    inside the workspace and hold `.buildstrata/manifest.json` (it was generated).
+
+    The parts a repo holds come from its manifest's `repo.kind`, which generate.py records, or else, in a workspace,
+    from the profile entry for that exact path. A folder name is never used to guess: a repo whose kind cannot be
+    told gets no parts and goes on the manual list. An `apps` repo holds the backend, plus web and mobile when C1 / E1
+    say so; an infra repo holds no part that project-only items serve."""
     if profile_path is None:
         return [], []
     here = profile_path.resolve().parent
     repos = [r for r in (profile.get("repos") or []) if isinstance(r, dict)]
 
-    def parts(repo: dict | None) -> set[str]:
-        kind = (repo or {}).get("kind")
-        if kind == "apps":
-            return {"backend"} | ({"web"} if meets("C1 = Yes", answers) else set()) | ({"mobile"} if meets("E1 = Yes", answers) else set())
-        return {kind} if kind in PARTS else ({"infra"} if kind == "infra" else set(PARTS))
+    def parts(kind) -> set[str] | None:
+        return repo_parts(kind, answers)
+
+    def unknown(folder: Path) -> tuple[str, str]:
+        return (
+            "manual",
+            f"repo {folder.name}: cannot tell which part it holds ({MANIFEST} has no `repo.kind`; run bootstrap's generate"
+            " again to record it); project-only items were not installed into it",
+        )
 
     if (here / MANIFEST).is_file():
-        mine = next((r for r in repos if Path(str(r.get("path") or r.get("name") or "")).name == here.name), None)
-        return [(here, parts(mine))], []
+        held = parts(manifest_repo(here).get("kind"))
+        return ([(here, held, here.name)], []) if held is not None else ([], [unknown(here)])
     out, rejected = [], []
     for i, r in enumerate(repos):
         rel = r.get("path") or r.get("name") or ""
@@ -179,8 +223,11 @@ def repo_targets(profile_path: Path | None, profile: dict, answers: dict) -> tup
         if not manifest.is_file() or manifest.is_symlink():
             rejected.append(("manual", f"{label}: {folder} has no {MANIFEST} (not generated yet?); run `make setup` in it once it exists"))
             continue
-        if not any(same_dir(folder, f) for f, _ in out):
-            out.append((folder, parts(r)))
+        held = parts(manifest_repo(folder).get("kind") or r.get("kind"))
+        if held is None:
+            rejected.append(unknown(folder))
+        elif not any(same_dir(folder, f) for f, _, _ in out):
+            out.append((folder, held, PurePosixPath(os.path.normpath(rel.replace("\\", "/"))).as_posix()))
     return out, rejected
 
 
@@ -234,7 +281,7 @@ class Installer:
         dry_run: bool,
         answers: dict | None = None,
         plugins: set[str] | None = None,
-        targets: list[tuple[Path, set[str]]] | None = None,
+        targets: list[tuple[Path, set[str], str]] | None = None,
         rejected: list[tuple[str, str]] | None = None,
     ):
         self.plan, self.include, self.dry_run, self.answers = plan, include, dry_run, answers or {}
@@ -266,17 +313,7 @@ class Installer:
 
     def selected_project(self) -> list[tuple[dict, set[str]]]:
         """Project-only items the answers switch on, each with the repo parts (backend, web, mobile) it serves."""
-        out = []
-        for item in self.plan["items"]:
-            project = item.get("project")
-            if not project or item.get("kind") in ("none", "builtin", "ci", "ours"):
-                continue
-            parts = {part for part, when in project.items() if meets(when, self.answers)}
-            if item.get("id") in self.include:
-                parts = set(project)
-            if parts:
-                out.append((item, parts))
-        return out
+        return project_items(self.plan, self.answers, self.include)
 
     def requirement_unmet(self, item: dict) -> str:
         """Why this machine cannot take the item (wrong system, a program missing), or ''."""
@@ -334,6 +371,48 @@ class Installer:
         for group in groups:
             if self.part_on(group):
                 self.install_plugin_group(group["marketplace"], group["plugins"])
+
+    def plugin_ids(self, item: dict, only_on: bool = False) -> list[str]:
+        """The item's plugin ids (name@marketplace); with only_on, those in groups the answers switch on."""
+        groups = item.get("plugins") or []
+        if groups and isinstance(groups[0], str):
+            groups = [{"marketplace": item["marketplace"], "plugins": groups}]
+        return [f"{n}@{g['marketplace']['name']}" for g in groups if not only_on or self.part_on(g) for n in g["plugins"]]
+
+    def report_leftovers(self) -> None:
+        """Install never removes anything. It says how to remove plugins an earlier run left behind: one now
+        project-only or retired but still installed user-wide, and a repo-local one the answers no longer call for."""
+        for item in self.plan["items"]:
+            for pid in item.get("retired") or []:
+                if pid in self.plugins:
+                    self.manual(
+                        f"{pid} was installed user-wide by an earlier run and is no longer in the plan ({item['name']});"
+                        f" remove it with `claude plugin uninstall {pid} --scope user`"
+                    )
+            if item.get("project"):
+                for pid in self.plugin_ids(item):
+                    if pid in self.plugins:
+                        self.manual(
+                            f"{pid} is installed user-wide by an earlier run, but it is project-only now (ADR 0014);"
+                            f" remove it with `claude plugin uninstall {pid} --scope user`"
+                        )
+        known = {pid for item in self.plan["items"] if item.get("project") for pid in self.plugin_ids(item)}
+        wanted = {
+            (pid, str(folder.resolve()))
+            for item, parts in self.selected_project()
+            for folder, held, _ in self.targets
+            if held & parts
+            for pid in self.plugin_ids(item, only_on=True)
+        }
+        for pid, path in self.project_plugins:
+            if pid not in known or not path:
+                continue
+            folder = next((f for f, _, _ in self.targets if same_dir(f, path)), None)
+            if folder is not None and (pid, str(folder.resolve())) not in wanted:
+                self.manual(
+                    f"{pid} is enabled in {path}, but the answers no longer call for it there;"
+                    f" remove it by running `claude plugin uninstall {pid} --scope local` in that folder"
+                )
 
     def has_a_plugin(self, item: dict) -> bool:
         """Whether any of the item's plugins is installed (an update that failed still counts as installed)."""
@@ -503,7 +582,7 @@ class Installer:
             if missing:  # check every folder before linking any, so a run never half-installs an item
                 return self.done(key, False, f"{', '.join(missing)}: SKILL.md not found upstream")
             if repo is not None:  # never write through a link out of the repo
-                link = linked_part(repo)
+                link = linked_part(repo, SKILL_PATHS)
                 if link:
                     return self.done(key, False, f"{repo / link} is a symlink; not writing through it")
                 if not inside(dest_root, repo):
@@ -538,17 +617,27 @@ class Installer:
         self.step(key, all((dest_root / n).exists() for n in names), act, upd)
 
     def exclude_from_git(self, repo: Path, patterns: list[str], item: dict) -> None:
-        """Keep machine-specific links out of commits with the repo's own `.git/info/exclude` (never committed)."""
-        exclude = repo / ".git" / "info" / "exclude"
-        link = linked_part(repo)
+        """Keep machine-specific links out of commits with the repo's own `info/exclude` (never committed). In a
+        worktree or submodule `.git` is a file, so git says where the file is (`git rev-parse --git-path`)."""
+        keep = f"keep {', '.join(patterns)} out of commits"
+        link = linked_part(repo, GIT_PATHS)
         if link:
-            self.manual(f"{item['name']}: {repo / link} is a symlink, left unchanged; keep {', '.join(patterns)} out of commits")
+            self.manual(f"{item['name']}: {repo / link} is a symlink, left unchanged; {keep}")
             return
-        if not (repo / ".git").is_dir():
-            self.manual(f"{item['name']}: {repo} is not a git repository yet; keep {', '.join(patterns)} out of commits")
-            return
-        if not inside(exclude, repo):
-            self.manual(f"{item['name']}: {exclude} resolves outside {repo}; keep {', '.join(patterns)} out of commits")
+        dot_git = repo / ".git"
+        if dot_git.is_dir():
+            exclude = dot_git / "info" / "exclude"
+            if not inside(exclude, repo):
+                self.manual(f"{item['name']}: {exclude} resolves outside {repo}; {keep}")
+                return
+        elif dot_git.is_file() and shutil.which("git"):
+            p = run(["git", "-C", str(repo), "rev-parse", "--git-path", "info/exclude"])
+            exclude = (repo / p.stdout.strip()) if p.returncode == 0 and p.stdout.strip() else None
+            if exclude is None or exclude.is_symlink() or exclude.parent.is_symlink():
+                self.manual(f"{item['name']}: cannot find the git exclude file of {repo} safely; {keep}")
+                return
+        else:
+            self.manual(f"{item['name']}: {repo} is not a git repository yet; {keep}")
             return
         try:
             have = exclude.read_text().splitlines() if exclude.exists() else []
@@ -558,7 +647,7 @@ class Installer:
                 with exclude.open("a") as f:
                     f.write(("\n" if have and have[-1] != "" else "") + "\n".join(new) + "\n")
         except OSError as e:
-            self.manual(f"{item['name']}: could not write {exclude} ({e}); keep {', '.join(patterns)} out of commits")
+            self.manual(f"{item['name']}: could not write {exclude} ({e}); {keep}")
 
     def apply_settings(self, item: dict) -> None:
         """Merge keys into a JSON settings file (e.g. a tool's telemetry opt-out); other keys are kept."""
@@ -595,6 +684,7 @@ class Installer:
         for item in self.selected():
             self.install_item(item)
         self.install_project_items()
+        self.report_leftovers()
         return self.report
 
     def install_project_items(self) -> None:
@@ -611,19 +701,19 @@ class Installer:
             if unmet:
                 self.manual(f"{item['name']}: not installed on this machine: {unmet}")
                 continue
-            repos = [(folder, held & parts) for folder, held in self.targets if held & parts]
+            repos = [(folder, label) for folder, held, label in self.targets if held & parts]
             if not repos:
                 self.manual(
                     f"{item['name']}: project-only, so it installs into the generated repos ({', '.join(sorted(parts))});"
                     " run `make setup` in each repo once they exist"
                 )
                 continue
-            for folder, _ in repos:
-                link = linked_part(folder)
+            for folder, label in repos:
+                link = linked_part(folder, claude_paths(item))
                 if link:
-                    self.done(f"{item['name']} [{folder.name}]", False, f"{folder / link} is a symlink; not writing through it")
+                    self.done(f"{item['name']} [{label}]", False, f"{folder / link} is a symlink; not writing through it")
                     continue
-                self.scope, self.cwd, self.where = "local", folder, f" [{folder.name}]"
+                self.scope, self.cwd, self.where = "local", folder, f" [{label}]"
                 try:
                     self.install_item(item, after=False)
                 finally:
