@@ -62,6 +62,8 @@ def repos_part(profile_path: Path, out: Path, root: Path, templates=None) -> dic
         return {"error": list(e.problems)}
     except (RenderError, yaml.YAMLError, OSError, ValueError) as e:
         return {"error": [str(e)]}
+    if not report.get("dry_run"):  # `unchanged` and the added/changed split exist only in a dry-run report
+        return {"error": ["generate.py did not run as a dry run"]}
     repos = []
     for r in report["repos"]:
         base = out / r["path"]

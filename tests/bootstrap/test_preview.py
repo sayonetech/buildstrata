@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import json
+import re
 import shutil
 import sys
 import tempfile
@@ -114,14 +116,39 @@ class DryRunTest(unittest.TestCase):
         self.assertTrue(report["repos"])
 
     def test_slugs_follow_the_approval_rule(self):
-        for name, slug in (
-            ("SlotWise", "slotwise"),
-            ("Café Orders 2", "cafe-orders-2"),
-            ("Øresund Straße", "oresund-strasse"),
-            ("予約", ""),
-        ):
+        # the examples are read from references/profile.md, so the written rule and the code cannot drift apart
+        doc = (ROOT / "skills/bootstrap/references/profile.md").read_text()
+        examples = re.findall(r'"([^"]+)" gives `([a-z0-9-]+)`', doc)
+        self.assertGreaterEqual(len(examples), 2, "profile.md no longer gives slug examples")
+        for name, slug in [*examples, ("Øresund Straße", "oresund-strasse"), ("予約", "")]:
             with self.subTest(name=name):
                 self.assertEqual(generate.slug_of(name), slug)
+
+    def test_a_dry_run_lists_unchanged_files_and_leaves_an_offered_copy_alone(self):
+        self.gen()
+        readme = self.ws / "slotwise-api" / "README.md"
+        readme.write_text(readme.read_text() + "\nEdited.\n")
+        self.gen()  # the real run offers README.md.buildstrata-new beside the edited file
+        offered = self.ws / "slotwise-api" / "README.md.buildstrata-new"
+        self.assertTrue(offered.exists())
+        offered_bytes = offered.read_bytes()
+        api = next(r for r in self.gen(dry_run=True)["repos"] if r["name"] == "slotwise-api")
+        self.assertNotIn("README.md", api["unchanged"])
+        self.assertIn("Makefile", api["unchanged"])
+        self.assertEqual(offered.read_bytes(), offered_bytes)
+
+    def test_preview_rejects_a_report_that_is_not_a_dry_run(self):
+        with mock.patch.object(preview, "generate", lambda *a, **k: {"repos": []}):
+            part = preview.repos_part(self.profile, self.ws, ROOT)
+        self.assertIn("error", part)
+
+    def test_preview_json(self):
+        with mock.patch.object(preview, "machine_part", lambda _p: {"would_install": [], "skipped": [], "manual": [], "failed": []}):
+            code, out = self.run_preview("--json")
+        self.assertEqual(code, 0, out)
+        data = json.loads(out)
+        self.assertEqual(set(data), {"repos", "commands", "machine"})
+        self.assertNotIn("error", data["repos"])
 
     def test_a_malformed_a1_is_reported_not_a_crash(self):
         self.make_real_draft()
