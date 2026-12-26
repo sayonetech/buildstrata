@@ -350,8 +350,10 @@ class Doctor:
     # ---- CLIs, skills, settings, sign-ins ------------------------------------------------------------------
 
     def clis(self) -> None:
+        """CLI parts are programs on the machine, so a project-only item's (a language server) is checked here too."""
         seen = set()
-        for item in self.items:
+        project_ids = {id(item) for item in self.project_items}
+        for item in self.items + self.project_items:
             c = item.get("cli")
             if not c or not self.inst.part_on(c):
                 continue
@@ -363,7 +365,12 @@ class Doctor:
             if check in seen:
                 continue
             seen.add(check)
-            fix = "/buildstrata:install" if c.get(install.os_key()) else f"install it by hand: {item.get('upstream', 'see its docs')}"
+            if not c.get(install.os_key()):
+                fix = f"install it by hand: {item.get('upstream', 'see its docs')}"
+            elif id(item) in project_ids:
+                fix = "run `make setup` in a generated repo (or /buildstrata:install from the workspace)"
+            else:
+                fix = "/buildstrata:install"
             if not shutil.which(shlex.split(check)[0]):
                 self.add(key, FIX, f"`{shlex.split(check)[0]}` is not installed", fix)
                 continue
@@ -486,7 +493,7 @@ class Doctor:
                 "project-only items",
                 UNKNOWN,
                 f"{len(self.project_items)} language or framework items install into each generated repo, not user-wide;"
-                " doctor checks the user-level set only",
+                " doctor checks the user-level set and their language servers (machine programs), not the repos",
                 "run `make setup` in a repo to install or update them there",
             )
         self.plugins()

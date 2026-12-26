@@ -147,7 +147,7 @@ class DryRunTest(unittest.TestCase):
             code, out = self.run_preview("--json")
         self.assertEqual(code, 0, out)
         data = json.loads(out)
-        self.assertEqual(set(data), {"repos", "commands", "machine"})
+        self.assertEqual(set(data), {"repos", "commands", "machine", "project"})
         self.assertNotIn("error", data["repos"])
 
     def test_a_malformed_a1_is_reported_not_a_crash(self):
@@ -217,6 +217,19 @@ class DryRunTest(unittest.TestCase):
             _, out = self.run_preview()
         self.assertIn("nothing would change", out)
         self.assertNotIn("    changed:", out)
+
+    def test_project_only_items_are_listed_per_planned_repo(self):
+        """Before approval the repos do not exist, so the installer cannot show them; the preview does (ADR 0014)."""
+        part = preview.project_part(self.profile)
+        repos = part["repos"]
+        self.assertTrue(any("pyright" in n for n in repos["slotwise-api"]), repos)
+        self.assertFalse(any("pyright" in n or "flutter" in n.lower() for n in repos["slotwise-web"]), repos)
+        self.assertTrue(any("flutter" in n.lower() for n in repos["slotwise-mobile"]), repos)
+        self.assertEqual(repos["slotwise-infra"], [])
+        with mock.patch.object(preview, "machine_part", lambda _p: {"would_install": [], "skipped": [], "manual": [], "failed": []}):
+            _, out = self.run_preview()
+        self.assertIn("Into the repos, after generation", out)
+        self.assertIn("slotwise-infra: nothing", out)
 
     def test_install_failures_and_installed_items_are_shown(self):
         machine = {"would_install": [], "skipped": ["a@b", "c@d"], "manual": [], "failed": [{"item": "x@y", "error": "wrong marketplace"}]}

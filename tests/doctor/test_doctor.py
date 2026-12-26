@@ -117,6 +117,29 @@ class DoctorTest(unittest.TestCase):
             self.assertEqual((checks[name]["status"], checks[name]["fix"]), ("Needs fixing", fix), name)
         self.assertIn("HTTP 404", checks["mcp:ctx"]["detail"])
 
+    def test_a_project_only_language_server_is_checked_on_the_machine(self):
+        gopls = {
+            "id": 93,
+            "name": "gopls-lsp",
+            "when": "D1 = Go",
+            "kind": "plugin",
+            "marketplace": MP,
+            "plugins": ["gopls-lsp"],
+            "cli": {
+                "macos": "go install golang.org/x/tools/gopls@latest",
+                "linux": "go install x",
+                "check": "definitely-not-gopls-xyz version",
+            },
+            "project": {"backend": "D1 = Go"},
+        }
+        self.write({**PLAN, "items": PLAN["items"] + [gopls]}, GOOD)
+        _, checks = self.doctor("--answers", '{"D1": {"value": "Go"}}')
+        line = checks["cli:gopls-lsp"]
+        self.assertEqual(line["status"], "Needs fixing")
+        self.assertIn("make setup", line["fix"])
+        self.assertEqual(checks["project-only items"]["status"], "Could not check")
+        self.assertIn("make setup", checks["project-only items"]["fix"])
+
     def test_an_mcp_server_that_needs_a_sign_in(self):
         self.write(PLAN, {**GOOD, "mcp": {"ctx": "! Needs authentication"}})
         _, checks = self.doctor()
