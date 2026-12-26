@@ -50,7 +50,7 @@ If it exits 2 saying PyYAML is needed, show its install line and stop. Exit 1 is
 
 1. Find the plan's phase: the feature or requirement ID in `estimate.yaml`. If it is not clear, ask.
 2. Ask the person how many hours the plan will take. Do not put a number forward; if they ask for your view, say it marked "my guess", and use only the figure they then state as theirs.
-3. Write `Estimate: <hours> h (phase <id>)` near the top of the plan, then run `plan-check --phase <id> --hours <n> --plan <plan path>`. It also counts the plans in this repo that are written but not logged yet. Splitting a plan does not make it fit: write every part first, replacing the original, then check each part. Moving part of a requirement to later is not a cut either; it is a **Change**.
+3. Write `Estimate: <hours> h (phase <id>)` near the top of the plan, then run `plan-check --phase <id> --hours <n> --plan <plan path>`. A plan that will not be built (dropped, or replaced by others) gets `Estimate: dropped (<why>)` instead, so its hours stop counting. It also counts the plans in this repo that are written but not logged yet. Splitting a plan does not make it fit: write every part first, replacing the original, then check each part. Moving part of a requirement to later is not a cut either; it is a **Change**.
 4. **Exit 3 (does not fit):** show its message and stop. Two ways on:
    - **Cut the plan:** tasks or acceptance criteria come out (cutting part of a requirement is a **Change**), and the person gives a new figure for what is left. Lowering the figure for the same work is not a cut.
    - **More hours:** the owner agrees them, for this scope too. That is a **Change**.
@@ -61,7 +61,7 @@ If it exits 2 saying PyYAML is needed, show its install line and stop. Exit 1 is
 
 1. Find the phase as in Plan check step 1.
 2. Ask whoever did the work how many hours it took, unless they already stated a figure. Do not suggest one. Never log one worked out from commits or timestamps, even when asked to "just estimate it". If they do not know yet, log nothing and add a line to `STATE.md`: `Hours not logged: <feature> (<phase id>)`. Log it when they say, and remove the line.
-3. Run `log --phase <id> --hours <n> --work "<feature>" --plan <plan path>` (leave out `--plan` when there is no plan). Log on the feature's branch before the merge, and commit the new file there, so the hours reach the main branch with the work.
+3. Run `log --phase <id> --hours <n> --work "<feature>" --plan <plan path>` (give `--plan` whenever there is a plan, so it stops counting as planned; leave it out only when there is none). Log on the feature's branch before the merge, and commit the new file there, so the hours reach the main branch with the work.
 4. Show what it prints. On a 🔴 line (the M5 limit), also tell the person to tell the PM. The warning is not yours to soften.
 5. **A wrong entry:** never edit or delete it. Ask the person for the right figure, then `log ... --corrects <file name of the wrong entry>` (it keeps the wrong entry's `--plan`) with a work line that says what it corrects. The new entry replaces the old one in the totals.
 

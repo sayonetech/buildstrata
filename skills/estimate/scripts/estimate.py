@@ -18,7 +18,8 @@ Files, in `<repo>/docs/estimation/`: `estimate.yaml` (the baseline Claude wrote 
 from the `repos` list of `project-profile.yaml` in that folder: a repo sits at `<workspace>/<path>`. The M5 limit is
 that profile's M5 answer, else the house default. In a git worktree, the siblings are found from the main checkout,
 while this worktree's own actuals are counted. Written plans are `docs/superpowers/plans/*.md` with a line
-`Estimate: <hours> h (phase <id>)`; a plan named by an actuals entry's `plan` is logged, so it is not counted twice.
+`Estimate: <hours> h (phase <id>)`; a plan named by an actuals entry's `plan` is logged, so it is not counted twice,
+and one that says `Estimate: dropped (<why>)` is not counted.
 Exit 0: done; 1: a problem the output names (a check that failed, a missing file, an unknown phase); 2: bad arguments
 or PyYAML missing; 3: the plan does not fit.
 """
@@ -38,7 +39,7 @@ from pathlib import Path
 try:
     import yaml
 except ImportError:  # the same rule as bootstrap: say how to install it, then stop
-    print("estimate.py needs PyYAML: python3 -m pip install --user pyyaml", file=sys.stderr)
+    print("PyYAML is needed: pip install pyyaml (or run with: uv run --with pyyaml python3 -I ...)", file=sys.stderr)
     sys.exit(2)
 
 PLUGIN = Path(__file__).resolve().parents[3]
@@ -164,17 +165,32 @@ def load_actuals(repo: Path) -> tuple[list[dict], list[str]]:
     return [e for e in entries if not e.get("replaced")], problems
 
 
-def logged_plans(entries: list[dict]) -> set[str]:
-    return {Path(e["plan"]).as_posix() for e in entries if isinstance(e.get("plan"), str)}
+def plan_key(repo: Path, value: str) -> str:
+    """One spelling for a plan path: relative to the repo when it is inside it (`./x`, absolute, from a worktree)."""
+    path = Path(value)
+    full = (path if path.is_absolute() else repo / path).resolve()
+    try:
+        return full.relative_to(repo.resolve()).as_posix()
+    except ValueError:
+        # outside this repo, for example the same plan in the main checkout: compare from docs/ on
+        parts = full.parts
+        return "/".join(parts[parts.index("docs") :]) if "docs" in parts else full.as_posix()
+
+
+def logged_plans(repo: Path, entries: list[dict]) -> set[str]:
+    return {plan_key(repo, e["plan"]) for e in entries if isinstance(e.get("plan"), str)}
 
 
 def open_plans(repo: Path, logged: set[str], leave_out: str | None) -> list[tuple[str, str, float]]:
-    """(plan path, phase, hours) for each written plan whose hours are not logged yet."""
+    """(plan path, phase, hours) for each written plan whose hours are not logged yet.
+
+    A plan that will not be built says `Estimate: dropped (<why>)` instead of its hours, and is not counted."""
     folder = repo / PLANS
     out = []
+    mine = plan_key(repo, leave_out) if leave_out else None
     for path in sorted(folder.glob("*.md")) if folder.is_dir() else []:
         rel = path.relative_to(repo).as_posix()
-        if rel in logged or (leave_out and Path(leave_out).as_posix() in (rel, path.name)):
+        if rel in logged or rel == mine:
             continue
         found = PLAN_ESTIMATE.search(path.read_text(encoding="utf-8", errors="replace"))
         if found:
@@ -275,7 +291,7 @@ def tally(repo: Path) -> dict:
         entries, bad = load_actuals(where)
         problems += bad
         if where == repo.resolve():
-            logged = logged_plans(entries)
+            logged = logged_plans(repo, entries)
         for e in entries:
             if e["phase"] in used:
                 used[e["phase"]] += e["hours"]
@@ -420,6 +436,11 @@ def cmd_plan_check(args) -> int:
             f"Does not fit: the plan needs {_h(args.hours)}, but {p['id']} {p['name']} has {left} ({used}). "
             "Cut the plan to fit, or ask the estimate's owner for more hours first."
         )
+        if pending:
+            print(
+                "A plan listed above that will not be built, or whose hours were logged without --plan: "
+                "replace its Estimate line with `Estimate: dropped (<why>)`, or log with --plan, and it no longer counts."
+            )
     if t["missing"]:
         print(f"This answer leaves out {', '.join(t['missing'])}: their hours are not counted, so the phase may have less left.")
     print("\n".join(footer(t)))

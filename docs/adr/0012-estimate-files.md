@@ -48,7 +48,7 @@ Everything lives in `docs/estimation/`. Bootstrap copies the workspace's folder 
 
 4. **`changes.md`** gets one dated section per change: what changed, who asked, the estimate before and after, and who agreed it. Changes are rare, need a person's review, and read best in order.
 5. **Several repos.** Each repo logs its own work. `estimate.py status` adds up the actuals of every sibling repo it finds next to this one, from the `repos` list in `project-profile.yaml`. It names the repos that are not checked out, and warns when the repos' `estimate.yaml` files differ.
-6. **The plan's hours come from the person.** Claude does not put a number forward; asked for its view, it gives one marked as its guess, and the figure in the plan is the one the person then states. The plan states its phase and its hours, and `plan-check` also counts the plans written but not logged yet (tightened after review, 2026-12-26).
+6. **The plan's hours come from the person.** Claude does not put a number forward; asked for its view, it gives one marked as its guess, and the figure in the plan is the one the person then states. The plan states its phase and its hours, and `plan-check` also counts the plans written but not logged yet, until an actuals entry names the plan or the plan says `Estimate: dropped (<why>)` (tightened after review, 2026-12-26).
 
 ## Options considered
 

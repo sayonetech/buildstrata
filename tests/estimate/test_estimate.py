@@ -188,6 +188,27 @@ class PlanCheckTest(Base):
         self.assertEqual(code, 0)
         self.assertIn("30 h left (250 h of 280 h used)", out)
 
+    def test_plan_paths_match_however_they_are_written(self):
+        repo = self.repo("api", actuals=[("phase-2", 210)])
+        plan = self.plan(repo, "a.md", "Estimate: 60 h (phase phase-2)")
+        for spelling in (str(repo / plan), f"./{plan}"):
+            with self.subTest(plan=spelling):
+                code, out, _ = self.run_cmd("plan-check", "--dir", str(repo), "--phase", "phase-2", "--hours", "60", "--plan", spelling)
+                self.assertEqual(code, 0, out)
+        self.run_cmd("log", "--dir", str(repo), "--phase", "phase-2", "--hours", "60", "--work", "a", "--plan", str(repo / plan))
+        _, out, _ = self.run_cmd("plan-check", "--dir", str(repo), "--phase", "phase-2", "--hours", "5")
+        self.assertNotIn("planned and not logged", out)
+
+    def test_a_dropped_plan_no_longer_holds_hours(self):
+        repo = self.repo("api", actuals=[("phase-2", 210)])
+        self.plan(repo, "old.md", "Estimate: 60 h (phase phase-2)")
+        code, out, _ = self.run_cmd("plan-check", "--dir", str(repo), "--phase", "phase-2", "--hours", "30")
+        self.assertEqual(code, 3)
+        self.assertIn("Estimate: dropped (<why>)", out)
+        self.plan(repo, "old.md", "Estimate: dropped (replaced by new.md)")
+        code, _, _ = self.run_cmd("plan-check", "--dir", str(repo), "--phase", "phase-2", "--hours", "30")
+        self.assertEqual(code, 0)
+
     def test_missing_siblings_are_named_in_the_answer(self):
         api = self.repo("api")
         self.profile(api, ["api", "web"])
