@@ -56,9 +56,11 @@ def run(cmd: list[str] | str, shell: bool = False, cwd: Path | None = None) -> s
 
 
 def version_tuple(text: str) -> tuple[int, ...] | None:
-    """The first dotted version in `text` (up to four parts, so 2.4.0.1 reads whole); None when there is none."""
-    found = re.search(r"\d+(?:\.\d+){1,3}", text or "")
-    return tuple(int(x) for x in found.group().split(".")) if found else None
+    """The version in `text` (up to four parts, so 2.4.0.1 reads whole); None when there is none. A `name@x.y.z`
+    token wins over the first dotted number: `npm ls -g` prints its prefix path first, which under nvm, fnm or Volta
+    holds the Node version."""
+    found = re.search(r"@v?(\d+(?:\.\d+){1,3})", text or "") or re.search(r"(\d+(?:\.\d+){1,3})", text or "")
+    return tuple(int(x) for x in found.group(1).split(".")) if found else None
 
 
 def pin_status(cli: dict, output: str) -> bool | None:

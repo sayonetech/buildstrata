@@ -76,7 +76,7 @@
     "renovate.json": "012d1e6c5cb03669545d99b8cf0c9ca1e80259a6e2182bca339735e003d7d3ca",
     "scripts/check-coverage.py": "e229b79d9950a1589db0a672d79586f34a6059aaeda1981b1b930bd4315c2218",
     "scripts/check-tools.sh": "7796b0b4b136b951b8086ff337d0c0e548c9c9696448d7dbab0a714818aff920",
-    "scripts/seed.py": "7b326948abc241617a55d3a9d646148167f42dc23421913dddb4765ec1714916",
+    "scripts/seed.py": "70829430d8c618886df040e6730572ad5607aff46d5856f781039330139322e9",
     "tests/test_health.py": "6e7ed67d753ce731ef964c0b1728283847d99a9a044f91dba8ed849c4d8fb7c5"
   },
   "repo": {
