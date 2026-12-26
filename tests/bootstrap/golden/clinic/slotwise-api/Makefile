@@ -1,6 +1,6 @@
 # slotwise: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup dev test lint format typecheck
+.PHONY: setup dev test coverage lint format typecheck
 
 setup:
 	@sh scripts/check-tools.sh
@@ -32,6 +32,11 @@ dev:
 
 test:
 	uv run pytest
+
+# Runs the tests with coverage, then fails below the target, as CI does (.buildstrata/coverage.json).
+coverage:
+	uv run pytest --cov=. --cov-report=term --cov-report=xml:coverage.xml
+	python3 -I scripts/check-coverage.py
 
 lint:
 	uv run ruff check --extend-exclude .claude

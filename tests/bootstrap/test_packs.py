@@ -56,6 +56,40 @@ class PackProblemsTest(unittest.TestCase):
     def test_fixture_is_clean(self):
         self.assertEqual(self.problems(), [])
 
+    def test_coverage_block(self):
+        """#54: optional; its run may hold globs, its report stays inside the repo, its scopes are glob lists."""
+        good = {
+            "run": ["pnpm", "exec", "vitest", "run", "--coverage.include=src/**/*.{ts,tsx}"],
+            "report": "coverage/lcov.info",
+            "format": "lcov",
+            "all": ["src/**/*.ts"],
+            "logic": ["src/**/*.service.ts"],
+            "exclude": ["src/main.ts"],
+        }
+        self.assertEqual(self.problems(lambda p: p.update(coverage=copy.deepcopy(good))), [])
+        cases = [
+            ({"run": ["sh", "-c", "pytest; rm x"]}, "unsafe argv"),
+            ({"report": "../out.xml"}, "inside the repo"),
+            ({"report": "/tmp/out.xml"}, "inside the repo"),
+            ({"format": "html"}, "format"),
+            ({"logic": []}, "logic"),
+            ({"all": "src/**"}, "all"),
+            ({"exclude": ["src/$(x)"]}, "exclude"),
+            ({"prefix": "src/main/java"}, "prefix"),
+            ({"extra": 1}, "unknown key extra"),
+        ]
+        for bad, words in cases:
+            with self.subTest(bad=bad):
+                self.assertProblem(lambda p, bad=bad: p.update(coverage={**good, **bad}), "coverage", words)
+        self.assertProblem(lambda p: p.update(coverage={k: v for k, v in good.items() if k != "report"}), "missing report")
+        # other argv stay strict: a glob is no command argument
+        self.assertProblem(lambda p: p["commands"].update(test=["uv", "run", "pytest", "tests/*"]), "unsafe argv")
+
+    def test_every_shipped_pack_measures_coverage(self):
+        for pid, pack in packs.load_packs(PACKS, stack_options()).items():
+            with self.subTest(pack=pid):
+                self.assertIn("coverage", pack, "a pack without it leaves its repos with no gate (#54)")
+
     def test_unsafe_argv_rejected(self):
         for bad in ("a;b", "a b", "$(id)", "*", "test\n", ""):
             self.assertProblem(lambda p, bad=bad: p["commands"]["test"].append(bad), "demo", "commands.test")
@@ -372,6 +406,38 @@ class RealPacksTest(unittest.TestCase):
             self.assertEqual(values.get(key), floor)
             self.assertNotIn("pack.node_version", values)
             self.assertIn(key.removeprefix("pack."), packs.VALUE_NAMES)
+
+
+class CoverageTargetsTest(unittest.TestCase):
+    """data/coverage-targets.yaml copies option text exactly and covers every percentage option (#54)."""
+
+    def test_targets_match_the_questionnaire(self):
+        data = yaml.safe_load((ROOT / "data/questionnaire.yaml").read_text())
+        options = {q["id"]: q["options"] for s in data["sections"] for q in s["questions"] if "options" in q}
+        targets = packs.load_coverage_targets()
+        self.assertEqual(set(targets["kinds"].values()), set(targets["targets"]))
+        for qid, by_option in targets["targets"].items():
+            for option, target in by_option.items():
+                with self.subTest(question=qid, option=option):
+                    self.assertIn(option, options[qid])
+                    self.assertIn(target["scope"], ("all", "logic"))
+                    self.assertTrue(0 < target["min"] <= 100)
+                    self.assertIn(str(target["min"]), option)  # the number in the text is the number enforced
+            for option in options[qid]:
+                if any(c.isdigit() for c in option):
+                    self.assertIn(option, by_option, f"{qid}: {option!r} names a percentage but sets no gate")
+
+    def test_plan_follows_the_answer_for_the_repo_kind(self):
+        pack = packs.load_packs(PACKS)["fastapi"]
+        targets = packs.load_coverage_targets()
+        answers = {"H1": {"value": "90%+"}, "H1b": {"value": "Not mandated"}}
+        plan = packs.coverage_plan(pack, "backend", answers, targets)
+        self.assertEqual((plan["question"], plan["min"], plan["scope"]), ("H1", 90, "all"))
+        self.assertIsNone(packs.coverage_plan(pack, "web", answers, targets))
+        self.assertIsNone(packs.coverage_plan(pack, "infra", answers, targets))
+        self.assertIsNone(packs.coverage_plan({k: v for k, v in pack.items() if k != "coverage"}, "backend", answers, targets))
+        self.assertTrue(packs.coverage_wanted("backend", answers, targets))
+        self.assertFalse(packs.coverage_wanted("web", answers, targets))
 
 
 if __name__ == "__main__":

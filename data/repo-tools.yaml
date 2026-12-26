@@ -9,7 +9,8 @@
 #   floor_is: set when the pack's floor is another program's version (uv installs Python), so it is not compared
 # toolchains.<toolchain name>: the tools a pack with that toolchain needs for `make setup`. The first one gets the
 #   pack's toolchain.floor; pnpm gets the pack's exact toolchain.pnpm.
-# packs.<pack id>: more tools a pack needs, with what for (they do not stop make setup).
+# packs.<pack id>: more tools a pack needs, with what for (they do not stop make setup). `if: coverage`: only in a repo
+#   with a coverage gate (data/coverage-targets.yaml).
 # answers: tools an answer calls for, with the condition (conditions.py grammar) and what for.
 # Install links are the projects' own install pages, seen 2026-12-26 (docs/research/2026-12-26-repo-tools.md).
 
@@ -57,6 +58,11 @@ tools:
     # `go install` of lefthook does not build on Go 1.27 (seen in the group 1 trial, #48), so the hint is npm.
     check: [lefthook, version]
     install: "npm install -g lefthook (or https://lefthook.dev/install)"
+  cargo-llvm-cov:
+    name: cargo-llvm-cov
+    check: [cargo, llvm-cov, --version]
+    # rust-toolchain.toml lists llvm-tools-preview when the repo has a coverage gate, so rustup installs that part
+    install: "cargo install cargo-llvm-cov@0.9.4 --locked (https://github.com/taiki-e/cargo-llvm-cov)"
   docker:
     name: Docker
     check: [docker, --version]
@@ -73,6 +79,8 @@ toolchains:
 packs:
   go:
     - {tool: golangci-lint, for: "make lint"}
+  rust:
+    - {tool: cargo-llvm-cov, for: "make coverage", if: coverage}
 
 answers:
   - {tool: lefthook, when: "I9 = Lefthook", for: setup}

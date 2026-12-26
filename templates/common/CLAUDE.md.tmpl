@@ -47,6 +47,9 @@ The whole project, across its repos (every repo carries this file):
 {{/if}}
 {{#if pack.test set}}
 - `make test`: run the tests.
+{{#if pack.coverage set}}
+- `make coverage`: run the tests with coverage; it fails below {{pack.coverage_min}}% of {{pack.coverage_scope}}, as CI does.
+{{/if}}
 {{/if}}
 {{#if pack.lint set}}
 - `make lint`: lint.
@@ -79,6 +82,9 @@ The whole project, across its repos (every repo carries this file):
 {{/if}}
 {{#if H2 set}}
 - Tests: {{H2}}.{{#if H1 set}} Backend coverage: {{H1}}.{{/if}}
+{{/if}}
+{{#if pack.coverage_logic set}}
+- Coverage: the gate measures only {{pack.coverage_scope}}, so put the logic its target names there.
 {{/if}}
 {{#if H8 set}}
 - Review: {{H8}}.

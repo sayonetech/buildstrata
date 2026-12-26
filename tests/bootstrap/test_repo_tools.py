@@ -53,6 +53,13 @@ class ToolsForTest(unittest.TestCase):
         self.assertEqual(tools["golangci-lint"]["for"], "make lint")
         self.assertNotIn("golangci-lint", repo_tools.check_script(list(tools.values())))
 
+    def test_rust_coverage_tool_only_with_a_gate(self):
+        ids = [t["id"] for t in repo_tools.tools_for([(PACKS["rust"], "")], {})]
+        self.assertNotIn("cargo-llvm-cov", ids)
+        tools = {t["id"]: t for t in repo_tools.tools_for([(PACKS["rust"], "")], {}, coverage=True)}
+        self.assertEqual(tools["cargo-llvm-cov"]["for"], "make coverage")
+        self.assertNotIn("cargo-llvm-cov", repo_tools.check_script(list(tools.values())))
+
     def test_two_parts_with_one_toolchain_list_it_once(self):
         both = [(PACKS["nextjs"], "apps/web/"), (PACKS["nestjs"], "apps/backend/")]
         ids = [t["id"] for t in repo_tools.tools_for(both, {})]

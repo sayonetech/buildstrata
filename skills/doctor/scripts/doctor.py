@@ -35,7 +35,7 @@ sys.path.append(str(PLUGIN / "skills" / "install" / "scripts"))
 import install  # noqa: E402  (the installer's plan selection and detection)
 
 OK, FIX, UNKNOWN = "OK", "Needs fixing", "Could not check"
-NEEDED_FOR = ("setup", "make lint", "containers")  # the `for` values data/repo-tools.yaml uses
+NEEDED_FOR = ("setup", "make lint", "make coverage", "containers")  # the `for` values data/repo-tools.yaml uses
 PLAIN_VERSION = re.compile(r"[0-9]+(\.[0-9]+){0,3}")  # a floor read from a repo is used only when it is this
 # A plugin's extra connector that waits for a sign-in on first use: not a problem, but worth a line (#50).
 OPTIONAL = "Optional"

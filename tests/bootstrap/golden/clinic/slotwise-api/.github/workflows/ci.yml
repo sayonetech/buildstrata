@@ -51,7 +51,7 @@ jobs:
         run: |
           uv run mypy .
   unit-tests:
-    name: Unit tests
+    name: Unit tests and coverage gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -62,9 +62,13 @@ jobs:
       - name: Install
         run: |
           uv sync --locked
-      - name: Unit tests
+      # The tests run once, writing a coverage report; the check fails below 85% (.buildstrata/coverage.json).
+      - name: Unit tests with coverage
         run: |
-          uv run pytest
+          uv run pytest --cov=. --cov-report=term --cov-report=xml:coverage.xml
+      - name: Coverage gate
+        run: |
+          python3 -I scripts/check-coverage.py
   security:
     name: Security scan
     runs-on: ubuntu-latest

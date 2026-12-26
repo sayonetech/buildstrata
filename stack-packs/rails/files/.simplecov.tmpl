@@ -1,0 +1,8 @@
+{{#if pack.coverage set}}
+# Started by `make coverage` (ruby -rsimplecov): the coverage gate reads coverage/.resultset.json (#54).
+SimpleCov.start do
+  enable_coverage :line
+  track_files "{app,lib}/**/*.rb"
+  add_filter "/test/"
+end
+{{/if}}

@@ -25,3 +25,11 @@ commands:
 health:
   path: /health
   port: 3000
+coverage:
+  run: [cargo, llvm-cov, --locked, --lcov, --output-path, lcov.info]
+  report: lcov.info
+  format: lcov
+  all: ["src/**/*.rs"]
+  logic: ["src/domain/**/*.rs", "src/services/**/*.rs"]
+  # main.rs only wires the app; logic goes in modules, where tests reach it
+  exclude: ["src/main.rs"]

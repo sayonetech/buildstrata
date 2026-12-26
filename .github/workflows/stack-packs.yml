@@ -13,6 +13,8 @@ on:
       - skills/bootstrap/scripts/stackpack.py
       - skills/bootstrap/scripts/packs.py
       - skills/bootstrap/scripts/generate.py
+      - skills/bootstrap/scripts/check_coverage.py
+      - data/coverage-targets.yaml
       - tests/stackpacks/**
       - .github/workflows/stack-packs.yml
 
@@ -60,7 +62,12 @@ jobs:
           install-only: true
       - name: Install the Rust toolchain
         if: matrix.pack == 'rust'
-        run: rustup toolchain install 1.100.1 --profile minimal -c clippy,rustfmt
+        run: rustup toolchain install 1.100.1 --profile minimal -c clippy,rustfmt,llvm-tools-preview
+      # The generated CI's coverage tool, same version and action (ADR 0015).
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        if: matrix.pack == 'rust'
+        with:
+          tool: cargo-llvm-cov@0.9.4
       # The generated security job's dependency scanner, same version and checksum (ADR 0010).
       - name: Install OSV-Scanner
         run: |

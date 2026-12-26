@@ -14,6 +14,8 @@ from pathlib import Path
 import yaml
 
 TOP_KEYS = ("id", "matches", "toolchain", "create", "commands", "health")
+OPTIONAL_TOP_KEYS = ("coverage",)
+COVERAGE_FORMATS = ("cobertura", "lcov", "jacoco", "go", "simplecov")  # what check_coverage.py reads
 TOOLCHAINS = ("python-uv", "node-pnpm", "ruby-bundler", "java-maven", "go", "rust-cargo")
 # toolchains whose first floor entry templates may read, and the value name it gets
 FLOOR_VALUES = {
@@ -37,12 +39,23 @@ VALUE_NAMES = (
     "rust_version",
     "health_path",
     "health_port",
+    # set only when the repo has a coverage gate (coverage_values)
+    "coverage",
+    "coverage_min",
+    "coverage_scope",
+    "coverage_report",
+    "coverage_logic",  # the gate measures the logic scope
+    "coverage_todo",  # an answer asks for a coverage target this repo has no gate for
 ) + COMMANDS
 DROP_ALWAYS = ("AGENTS.md", ".github/**", ".claude/**", "node_modules/**", ".venv/**")
 NAME = "{name}"  # the project name; only as a whole element of create.run
 PORT = "{port}"  # the port number; only in health.port_arg, as a whole element or part of one
 CWDS = ("parent", "project")
 SAFE = re.compile(r"[A-Za-z0-9_./:=@+,%-]+")
+# coverage.run may also hold globs (`--coverage.include=src/**/*.ts`); every argv is rendered with shlex.join, so
+# a shell never expands them.
+SAFE_GLOB = re.compile(r"[A-Za-z0-9_./:=@+,%*{}-]+")
+GLOB = re.compile(r"[A-Za-z0-9_./*{},@+-]+")
 PINNED = re.compile(r"==|@\d|_\d|^(--version|bootVersion)=\d")
 VERSION = re.compile(r"\d+(\.\d+)*")
 
@@ -74,15 +87,38 @@ def _keys(value, where: str, required: tuple, optional: tuple, out: list[str]) -
     return True
 
 
-def _argv(value, where: str, out: list[str], placeholder: bool = False) -> None:
+def _argv(value, where: str, out: list[str], placeholder: bool = False, safe: re.Pattern = SAFE) -> None:
     if not isinstance(value, list) or not value:
         out.append(f"{where}: must be a non-empty argv list")
         return
     for element in value:
         if placeholder and element == NAME:
             continue
-        if not isinstance(element, str) or not SAFE.fullmatch(element):
+        if not isinstance(element, str) or not safe.fullmatch(element):
             out.append(f"{where}: unsafe argv element {element!r}")
+
+
+def _coverage(value, where: str, out: list[str]) -> None:
+    """How the pack measures unit-test coverage (issue #54): the run that writes a report, and which files count."""
+    if not _keys(value, where, ("run", "report", "format", "all", "logic"), ("exclude", "prefix"), out):
+        return
+    if "run" in value:
+        _argv(value["run"], f"{where}.run", out, safe=SAFE_GLOB)
+    report = value.get("report")
+    if "report" in value and not (
+        isinstance(report, str) and SAFE.fullmatch(report) and not report.startswith("/") and ".." not in report.split("/")
+    ):
+        out.append(f"{where}.report: must be a path inside the repo")
+    if "format" in value and value["format"] not in COVERAGE_FORMATS:
+        out.append(f"{where}.format: must be one of {', '.join(COVERAGE_FORMATS)}")
+    if "prefix" in value and not (isinstance(value["prefix"], str) and GLOB.fullmatch(value["prefix"]) and value["prefix"].endswith("/")):
+        out.append(f"{where}.prefix: must be a folder path ending in /")
+    for key, required in (("all", True), ("logic", True), ("exclude", False)):
+        if key not in value:
+            continue
+        globs = value[key]
+        if not (isinstance(globs, list) and (globs or not required) and all(isinstance(g, str) and GLOB.fullmatch(g) for g in globs)):
+            out.append(f"{where}.{key}: must be a {'non-empty ' if required else ''}list of globs")
 
 
 def _toolchain(value, where: str, out: list[str]) -> None:
@@ -177,7 +213,7 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
     if not isinstance(pack, dict):
         return ["pack.yaml: must be a mapping"]
     who = pack.get("id") if isinstance(pack.get("id"), str) else "pack"
-    _keys(pack, who, TOP_KEYS, (), out)
+    _keys(pack, who, TOP_KEYS, OPTIONAL_TOP_KEYS, out)
     if "id" in pack and not (isinstance(pack["id"], str) and pack["id"]):
         out.append(f"{who}: id must be a non-empty string")
     if "matches" in pack:
@@ -203,6 +239,8 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
             out.append(f"{who}: health.port: must be a port number")
         if "port_arg" in health:
             _port_arg(health["port_arg"], f"{who}: health.port_arg", out)
+    if "coverage" in pack:
+        _coverage(pack["coverage"], f"{who}: coverage", out)
     return out
 
 
@@ -275,3 +313,58 @@ def pack_values(pack: dict) -> dict[str, str]:
         values["pack.pnpm_version"] = pack["toolchain"]["pnpm"]
     values.update({f"pack.{n}": command(pack, n) for n in COMMANDS if pack["commands"].get(n)})
     return values
+
+
+COVERAGE_TARGETS = Path(__file__).resolve().parents[3] / "data" / "coverage-targets.yaml"
+
+
+def load_coverage_targets(path: Path = COVERAGE_TARGETS) -> dict:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def coverage_plan(pack: dict, kind: str, answers: dict, targets: dict) -> dict | None:
+    """The repo's coverage gate, as `.buildstrata/coverage.json` holds it; None when there is none.
+
+    There is one when the answer that sets the target for a repo of this `kind` (data/coverage-targets.yaml) names a
+    percentage and the pack can measure coverage. `answers` maps question ids to answer entries."""
+    question = targets["kinds"].get(kind)
+    answer = (answers.get(question) or {}).get("value") if question else None
+    target = targets["targets"].get(question, {}).get(answer) if answer else None
+    cov = pack.get("coverage")
+    if not (target and cov):
+        return None
+    return {
+        "question": question,
+        "answer": answer,
+        "min": target["min"],
+        "scope": target["scope"],
+        "report": cov["report"],
+        "format": cov["format"],
+        "prefix": cov.get("prefix", ""),
+        "all": list(cov["all"]),
+        "logic": list(cov["logic"]),
+        "exclude": list(cov.get("exclude", [])),
+    }
+
+
+def coverage_values(pack: dict, plan: dict | None) -> dict[str, str]:
+    """The `pack.coverage*` template values for a repo whose gate is `plan` (none when it has no gate)."""
+    if not plan:
+        return {}
+    scope = plan[plan["scope"]]
+    values = {
+        "pack.coverage": shlex.join(pack["coverage"]["run"]),
+        "pack.coverage_min": f"{plan['min']:g}",
+        "pack.coverage_scope": ", ".join(f"`{g}`" for g in scope),
+        "pack.coverage_report": plan["report"],
+    }
+    if plan["scope"] == "logic":
+        values["pack.coverage_logic"] = "yes"
+    return values
+
+
+def coverage_wanted(kind: str, answers: dict, targets: dict) -> bool:
+    """True when the answer for a repo of this `kind` asks for a coverage percentage."""
+    question = targets["kinds"].get(kind)
+    answer = (answers.get(question) or {}).get("value") if question else None
+    return bool(answer and targets["targets"].get(question, {}).get(answer))

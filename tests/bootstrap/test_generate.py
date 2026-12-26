@@ -6,6 +6,7 @@ import itertools
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -707,7 +708,6 @@ class RealTemplatesTest(unittest.TestCase):
         self.run_gen()
         readme = section((self.ws / "slotwise-api" / "README.md").read_text(), "## Not generated yet")
         for needle in (
-            "coverage gate",
             "`.tool-versions`",
             "`docker-compose.yml`",
             "`.env.example`",
@@ -717,8 +717,32 @@ class RealTemplatesTest(unittest.TestCase):
         ):
             self.assertIn(needle, readme, needle)
         self.assertNotIn("seed command", (self.ws / "slotwise-infra" / "README.md").read_text(), "an infra repo has no app")
-        ci = (self.ws / "slotwise-api" / ".github/workflows/ci.yml").read_text()
-        self.assertNotIn("coverage gate", ci, "the job does not measure coverage, so its name must not promise it")
+        # #54: the FastAPI pack measures coverage, so the API repo has its gate and no TODO for it
+        self.assertNotIn("coverage gate", readme)
+        ci = yaml.safe_load((self.ws / "slotwise-api" / ".github/workflows/ci.yml").read_text())
+        self.assertEqual(ci["jobs"]["unit-tests"]["name"], "Unit tests and coverage gate")
+        gate = json.loads((self.ws / "slotwise-api" / ".buildstrata/coverage.json").read_text())
+        self.assertEqual((gate["question"], gate["min"], gate["scope"]), ("H1", 85, "logic"))
+
+    def test_coverage_gate_follows_the_answer(self):
+        """#54: a percentage makes a gate; "Not mandated" makes none, and nothing promises one."""
+        self.edit(lambda d: d["answers"]["H1"].update(value="Not mandated"))
+        self.run_gen()
+        api = self.ws / "slotwise-api"
+        self.assertFalse((api / ".buildstrata/coverage.json").exists())
+        self.assertFalse((api / "scripts/check-coverage.py").exists())
+        ci = yaml.safe_load((api / ".github/workflows/ci.yml").read_text())
+        self.assertEqual(ci["jobs"]["unit-tests"]["name"], "Unit tests")
+        self.assertNotIn("coverage", (api / "Makefile").read_text())
+        self.assertNotIn("coverage gate", (api / "README.md").read_text())
+        shutil.rmtree(api)
+        self.edit(lambda d: d["answers"]["H1"].update(value="80% line coverage"))
+        self.run_gen()
+        gate = json.loads((api / ".buildstrata/coverage.json").read_text())
+        self.assertEqual((gate["min"], gate["scope"]), (80, "all"))
+        self.assertIn("`make coverage`: run the tests with coverage; it fails below 80% of", (api / "CLAUDE.md").read_text())
+        self.assertNotIn("the gate measures only", (api / "CLAUDE.md").read_text())
+        self.assertEqual((api / "scripts/check-coverage.py").read_bytes(), (SCRIPTS / "check_coverage.py").read_bytes())
 
     def test_readme_feature_guide_names_build_feature_and_the_project_skills(self):
         self.run_gen()
@@ -1852,7 +1876,11 @@ class ShippedPacksTest(unittest.TestCase):
                     guarded = [f"Edit(./{f})" for f in make + own[name] + ["lefthook.yml"]] if option != J1_OPTIONS[0] else []
                     escape = ["Bash(dangerouslyDisableSandbox:true)"] if option == J1_OPTIONS[2] else []
                     self.assertEqual(bool(perms["allow"]), option == J1_OPTIONS[1])
-                    self.assertEqual(perms["ask"], base[:1] + escape + base[1:] + guarded)
+                    gate = [
+                        "Edit(./.buildstrata/coverage.json)",
+                        "Edit(./scripts/check-coverage.py)",
+                    ]  # the test profile asks for a coverage target
+                    self.assertEqual(perms["ask"], base[:1] + escape + gate + base[1:] + guarded)
 
     def test_auto_mode_sandbox_denies_writes_to_every_guarded_file(self):
         for name, pack in self.packs().items():
@@ -1999,10 +2027,14 @@ class ShippedPacksTest(unittest.TestCase):
                 self.assertEqual(ci["permissions"], {"contents": "read"})
                 self.assertEqual(set(ci["jobs"]), set(N2_JOBS.values()))
                 runs = {job: [s.get("run", "").strip() for s in body["steps"]] for job, body in ci["jobs"].items()}
-                for job, command in (("lint", "lint"), ("unit-tests", "test")):
-                    locked = " --locked" if pack["toolchain"]["name"] == "python-uv" else ""
+                locked = " --locked" if pack["toolchain"]["name"] == "python-uv" else ""
+                for job in ("lint", "unit-tests"):
                     self.assertIn(packs.command(pack, "install") + locked, runs[job])
-                    self.assertIn(packs.command(pack, command), runs[job])
+                self.assertIn(packs.command(pack, "lint"), runs["lint"])
+                # the test profile asks for a coverage target, so the unit tests run once, with coverage, then the gate
+                self.assertIn(shlex.join(pack["coverage"]["run"]), runs["unit-tests"])
+                self.assertIn("python3 -I scripts/check-coverage.py", runs["unit-tests"])
+                self.assertEqual(ci["jobs"]["unit-tests"]["name"], "Unit tests and coverage gate")
                 # no type check command means the build checks the types (Next.js)
                 self.assertIn(packs.command(pack, "typecheck") or packs.command(pack, "build"), runs["typecheck"])
                 self.assertIn("docker build .", runs["docker-build"])
@@ -2069,13 +2101,15 @@ class ShippedPacksTest(unittest.TestCase):
             files = self.plan(pack)
             targets = dict(re.findall(r"(?m)^([a-z][a-z0-9]*):\n\t(.+)$", files["Makefile"]))
             targets.pop("setup", None)
+            self.assertEqual(targets.pop("coverage", None), shlex.join(pack["coverage"]["run"]))  # then the check
+            targets_and_gate = {*targets, "coverage"}
             want = {n: packs.command(pack, n) for n in ("dev", "test", "lint", "format", "typecheck", "build", "e2e")}
             jobs = {j["name"]: j for j in yaml.safe_load(files["lefthook.yml"])["pre-commit"]["jobs"]}
             with self.subTest(pack=name):
                 self.assertEqual(targets, {n: c for n, c in want.items() if c})
                 self.assertIn(f"\t{packs.command(pack, 'install')}\n", files["Makefile"])
                 phony = next(line for line in files["Makefile"].splitlines() if line.startswith(".PHONY:"))
-                self.assertEqual(set(phony.split()[1:]), {"setup", *targets})
+                self.assertEqual(set(phony.split()[1:]), {"setup", *targets_and_gate})
                 for n in ("format", "lint"):
                     self.assertEqual(jobs.get(n, {}).get("run"), want[n] or None, n)
                 for var, n in (("FORMAT_CMD", "format"), ("LINT_CMD", "lint"), ("TEST_CMD", "test")):

@@ -29,3 +29,10 @@ commands:
 health:
   path: /health
   port: 3000
+coverage:
+  run: [pnpm, exec, vitest, run, --coverage.enabled, --coverage.reporter=text, --coverage.reporter=lcov, "--coverage.include=src/**/*.ts"]
+  report: coverage/lcov.info
+  format: lcov
+  all: ["src/**/*.ts"]
+  logic: ["src/**/*.service.ts"]
+  exclude: ["src/main.ts", "**/*.spec.ts", "**/*.test.ts"]

@@ -1,0 +1,27 @@
+# The coverage each answer asks the generated CI to enforce (issue #54, ADR 0015).
+# Option text is copied exactly from data/questionnaire.yaml; a test keeps the two equal.
+#
+# kinds: the question whose answer sets a repo's target, by repo kind.
+# targets.<question>.<option>: min (percent) and scope:
+#   all    the app's own code (the pack's coverage.all, less coverage.exclude)
+#   logic  where its logic lives (the pack's coverage.logic, less coverage.exclude): business logic for a
+#          backend, hooks, utils and state for a web app
+# An option with no entry ("Not mandated", "Bigger features only") sets no gate: CI runs the unit tests only.
+
+kinds:
+  backend: H1
+  web: H1b
+  mobile: H1c
+
+targets:
+  H1:
+    "60% line coverage": {min: 60, scope: all}
+    "80% line coverage": {min: 80, scope: all}
+    "85% on business logic": {min: 85, scope: logic}
+    "90%+": {min: 90, scope: all}
+  H1b:
+    "70% on hooks, utils and state logic (UI covered by component + Playwright tests)": {min: 70, scope: logic}
+    "80% line coverage": {min: 80, scope: all}
+  H1c:
+    "70% on state and services + widget tests for key screens": {min: 70, scope: logic}
+    "80% line coverage": {min: 80, scope: all}

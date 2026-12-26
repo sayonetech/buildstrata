@@ -73,7 +73,16 @@ sys.path.insert(0, str(HERE))
 import repo_tools  # noqa: E402
 import yaml  # noqa: E402
 from conditions import evaluate  # noqa: E402
-from packs import PackError, load_packs, pack_for, pack_values  # noqa: E402
+from packs import (  # noqa: E402
+    PackError,
+    coverage_plan,
+    coverage_values,
+    coverage_wanted,
+    load_coverage_targets,
+    load_packs,
+    pack_for,
+    pack_values,
+)
 from questionnaire import check_profile, confirmed_answers, load_defaults, load_questions, load_yaml_file  # noqa: E402
 from render import RenderError, render  # noqa: E402
 
@@ -83,6 +92,9 @@ STACK_QUESTION = {"backend": "D2", "web": "C2"}  # the parts a stack pack can se
 PROFILE_HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
 MANIFEST = ".buildstrata/manifest.json"
 TOOLS_JSON, CHECK_TOOLS = ".buildstrata/tools.json", "scripts/check-tools.sh"  # see repo_tools.py
+# The coverage gate (#54): the target and scope, and the check CI and `make coverage` run (check_coverage.py).
+COVERAGE_JSON, CHECK_COVERAGE = ".buildstrata/coverage.json", "scripts/check-coverage.py"
+CHECK_COVERAGE_SOURCE = Path(__file__).resolve().parent / "check_coverage.py"
 WRITTEN, HELD = "written", "held"  # what the manifest records about a template pack's starter in one part
 # one of these means the app was made already, by hand or otherwise
 APP_FILES = (
@@ -392,16 +404,26 @@ def plan_repo(
     # Root templates of an apps repo get no `pack.*`: they run from the repo root, a pack's project is in apps/<kind>/.
     # Such a repo gets only `pack.parts`, so those templates can say where each app's commands are.
     repo_values = None
+    coverage = None  # one pack, one repo: an apps repo's parts have no gate yet (the README says so)
+    targets = load_coverage_targets()
     if served and repo["kind"] != "apps":
-        repo_values = pack_values(served[0][0])
+        coverage = coverage_plan(served[0][0], repo["kind"], confirmed_answers(profile), targets)
+        repo_values = {**pack_values(served[0][0]), **coverage_values(served[0][0], coverage)}
+        if not coverage and coverage_wanted(repo["kind"], confirmed_answers(profile), targets):
+            repo_values["pack.coverage_todo"] = "yes"
     elif served:
         answers = confirmed_answers(profile)
         parts_text = (f"{p.rstrip('/')} ({answers[STACK_QUESTION[p.split('/')[1]]]['value']})" for _, p in served)
         repo_values = {"pack.parts": ", ".join(parts_text)}
+        if any(coverage_wanted(p.split("/")[1], answers, targets) for _, p in served):
+            repo_values["pack.coverage_todo"] = "yes"
     folders = [(base, prefix, templates, "", repo_values) for base, prefix in folders]
     # A pack's files are our layer too, so they share the collision check below: the same path from a pack and
     # from a template is a bug in one of the two, and neither may silently win.
-    folders += [(p.folder / "files", prefix, p.folder, f"stack-packs/{p['id']}/", pack_values(p)) for p, prefix in served]
+    own = {p["id"]: repo_values for p, _ in served[:1]} if coverage else {}  # a pack's files see the repo's gate
+    folders += [
+        (p.folder / "files", prefix, p.folder, f"stack-packs/{p['id']}/", own.get(p["id"]) or pack_values(p)) for p, prefix in served
+    ]
     held_packs = {}  # files folder -> (pack, files we already wrote), for the template packs that must not write their starter
     for p, prefix in served if repo_dir is not None else []:
         if p["create"]["kind"] != "template":
@@ -443,8 +465,14 @@ def plan_repo(
             raise GenerateError(f"{repo['name']}: a template and the agent catalog both produce {rel}")
     files.update(agent_files)
     # One list of the programs this repo needs, for `make setup` and for doctor (#48, #56).
-    tools = repo_tools.tools_for(served, confirmed_answers(profile))
-    for rel, content, mode in ((TOOLS_JSON, repo_tools.tools_json(tools), 0o644), (CHECK_TOOLS, repo_tools.check_script(tools), 0o755)):
+    tools = repo_tools.tools_for(served, confirmed_answers(profile), coverage=coverage is not None)
+    ours = [(TOOLS_JSON, repo_tools.tools_json(tools), 0o644), (CHECK_TOOLS, repo_tools.check_script(tools), 0o755)]
+    if coverage:
+        ours += [
+            (COVERAGE_JSON, json.dumps(coverage, indent=2) + "\n", 0o644),
+            (CHECK_COVERAGE, CHECK_COVERAGE_SOURCE.read_text(encoding="utf-8"), 0o755),
+        ]
+    for rel, content, mode in ours:
         if rel in files:
             raise GenerateError(f"{repo['name']}: a template produces {rel}, which generate.py writes")
         files[rel] = (content, mode)
