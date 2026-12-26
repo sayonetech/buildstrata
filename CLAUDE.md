@@ -14,6 +14,7 @@ This repo is both the plugin and its marketplace. We are building **group 1 (set
 | `defaults/house-defaults.yaml` | Every house default and starting point. **The one place another team edits** |
 | `defaults/plugins.yaml` | What the `install` skill puts on a machine, and when |
 | `agents/catalog.yaml` | Subagents generated into user projects (not this repo's agents) |
+| `examples/` | Invented sample projects (the bootstrap demo and the group 1 trial); a test keeps them equal to the bootstrap fixtures |
 | `stack-packs/`, `templates/`, `hooks/` | Generator inputs and the plugin's own hooks (build steps 2-3) |
 | `docs/workflow.md`, `docs/roadmap.md`, `docs/adr/`, `docs/research/` | How the flow works, build order, decisions, research notes |
 | `internal/` | Optional local notes, gitignored. Never referenced from public files |
