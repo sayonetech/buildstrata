@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Fake `gh` for doctor tests. Signed in when $FAKE_STATE/gh-signed-in exists. Logs every call.
+echo "gh $*" >> "$FAKE_STATE/calls.log"
+case "$*" in
+  --version) echo "gh version ${FAKE_GH_VERSION:-2.93.0} (2026-11-01)" ;;
+  "auth status --help") echo "Flags: --active --hostname --json --no-refresh" ;;
+  "auth status"*) [ -e "$FAKE_STATE/gh-signed-in" ] && { echo "Logged in to github.com account someone"; exit 0; }; echo "You are not logged into any GitHub hosts." >&2; exit 1 ;;
+  *) echo "fake-gh: not a read command: $*" >&2; exit 64 ;;
+esac

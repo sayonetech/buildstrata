@@ -8,10 +8,11 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 |---|---|---|---|
 | 0 | `architect` | Proposes the architecture from the requirements | Built; evals in `tests/architect/` |
 | 1. Setup | `install` | Installs everything for the user, no questions | Built; tests in `tests/install/`; not yet run on clean Linux / Windows |
+| 1. Setup | `doctor` | Checks the machine and says how to fix what is not ready; changes nothing ([#13](https://github.com/sayonetech/buildstrata/issues/13), ADR 0013) | Built; tests in `tests/doctor/` |
 | 1. Setup | `bootstrap` | Runs the questionnaire, then creates the repos and their Claude setup | Built (questionnaire and generation); all nine stack packs built |
 | 1. Setup | stack packs (`stack-packs/`) | A running base for each backend and web framework; format and order in ADR 0009, CI security scans and the E2E smoke in ADR 0010 | All nine built (FastAPI, NestJS, Next.js, Django, Rails, Spring Boot, React + Vite, Go, Rust) |
 | 1. Setup | `estimate` | Reads the estimate sheet and warns on overruns; files in ADR 0012 | Built |
-| 1. Setup | issues | Before the trial: security and E2E commands for every pack ([#25](https://github.com/sayonetech/buildstrata/issues/25), ADR 0010, PR #33), base images by digest ([#30](https://github.com/sayonetech/buildstrata/issues/30), ADR 0011, PR #34), `doctor` ([#13](https://github.com/sayonetech/buildstrata/issues/13)), official skills per language ([#11](https://github.com/sayonetech/buildstrata/issues/11)), preview before approval ([#15](https://github.com/sayonetech/buildstrata/issues/15)), demo mode ([#14](https://github.com/sayonetech/buildstrata/issues/14)) | In progress |
+| 1. Setup | issues | Before the trial: security and E2E commands for every pack ([#25](https://github.com/sayonetech/buildstrata/issues/25), ADR 0010, PR #33), base images by digest ([#30](https://github.com/sayonetech/buildstrata/issues/30), ADR 0011, PR #34), official skills per language ([#11](https://github.com/sayonetech/buildstrata/issues/11)), preview before approval ([#15](https://github.com/sayonetech/buildstrata/issues/15)), demo mode ([#14](https://github.com/sayonetech/buildstrata/issues/14)) | In progress |
 | 1. Setup | trial | Group 1 end to end on one sample project (invented data) | To do |
 | 2. Feature | `using-buildstrata` | Tells Claude which of our skills to run at each workflow step | To do |
 | 2. Feature | `research` | Research before design | To do |
@@ -41,7 +42,7 @@ Release, distribution and CI for Buildstrata itself are not covered by the requi
 2. ~~Versioning and release~~ — decided: release-please (ADR 0005, docs/maintainers/releasing.md).
 3. **Buildstrata's own CI** — basics done (docs/maintainers/ci.md). Still open: how skills are tested (scenario runs with `claude -p` on sample PRDs, `claude plugin eval`); installer test on clean macOS / Linux / Windows runners.
 4. **Pinning third parties** — marketplace entries by `url` + `sha`, and the generator versions pinned in each `stack-packs/<stack>/pack.yaml` (ADR 0009); who bumps them (Renovate?) and how an upstream break is caught before users see it.
-5. **Supported platforms** — minimum Claude Code version; Windows (`install.ps1` is mentioned in the plan, WSL only?); Node 22+ as a hard requirement.
+5. **Supported platforms** — minimum versions proposed in ADR 0013 (Claude Code 2.1.8, Python 3.11, git 2.31, gh 2.57.0, Node 22, in `defaults/plugins.yaml` `requirements`). Still open: Windows (`install.ps1` is mentioned in the plan, WSL only?).
 6. **Upgrades** — how an existing generated project picks up newer templates and skills ("re-run or update a project" is promised in the README requirement but not specified).
 7. **Governance** — done: GOVERNANCE.md, MAINTAINERS.md, issue forms, PR template, DCO (ADR 0004). Repository: `sayonetech/buildstrata`.
 8. **Telemetry** — none planned; say so explicitly in the README.

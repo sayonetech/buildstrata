@@ -1,6 +1,19 @@
 # What `buildstrata:install` installs on a developer's machine (user level), and when.
 # Third-party items are fetched from their own source at install time; nothing here is vendored.
 # 'install_when' uses question ids from data/questionnaire.yaml. 'phase' refers to docs/workflow.md steps.
+# An item's install.signin lists read-only sign-in checks for buildstrata:doctor (ADR 0013): `check` exits 0 when
+# signed in, `fix` is printed when it does not, `if_supported` is a flag added when the tool's help lists it,
+# `verifies: false` marks a check that cannot prove the sign-in still works, and `unverifiable` (instead of `check`)
+# says why a tool's sign-in cannot be checked read-only.
+
+# The lowest versions buildstrata:doctor accepts (ADR 0013, docs/research/2026-12-26-doctor-checks.md).
+# `when_needed`: checked only when a selected item needs the tool.
+requirements:
+  claude: {min: "2.1.8", why: "claude plugin list --json"}
+  python: {min: "3.11", why: "the oldest Python release not end-of-life"}
+  git: {min: "2.31", why: "git rev-parse --path-format"}
+  gh: {min: "2.57.0", why: "gh auth status --active", when_needed: true}
+  node: {min: "22", why: "the oldest Node.js LTS line still maintained", when_needed: true}
 items:
   - id: 1
     category: "Core (every project)"
@@ -189,6 +202,10 @@ items:
         macos: brew install gh
         windows: winget install --id GitHub.cli --source winget --accept-source-agreements --accept-package-agreements --silent
         check: gh --version
+      signin:
+      - check: gh auth status --active --hostname github.com
+        if_supported: --no-refresh
+        fix: gh auth login
       after_install:
       - gh auth login   (browser/device sign-in)
       - 'Create a GitHub personal access token and export GITHUB_PERSONAL_ACCESS_TOKEN in the shell profile (the official plugin''s .mcp.json reads
@@ -673,6 +690,11 @@ items:
         name: claude-plugins-official
       plugins:
       - azure
+      signin:
+      - check: az account show
+        fix: az login
+        verifies: false
+        note: a cached Azure account exists, but az does not check that its token is still valid
       after_install:
       - az login
       - 'Turn off Azure MCP usage data: set AZURE_MCP_COLLECT_TELEMETRY=false in your shell profile'
@@ -694,6 +716,9 @@ items:
       plugins:
       - aws-core
       - deploy-on-aws
+      signin:
+      - check: aws sts get-caller-identity
+        fix: aws sso login   (or aws configure, for access keys)
       after_install:
       - aws configure (or aws sso login) so API calls can run; docs search works without credentials
   - id: 41
@@ -799,6 +824,11 @@ items:
         macos: brew install gh
         windows: winget install --id GitHub.cli --source winget --accept-source-agreements --accept-package-agreements --silent
         check: gh --version
+        when: I5 = GitHub Issues
+      signin:
+      - check: gh auth status --active --hostname github.com
+        if_supported: --no-refresh
+        fix: gh auth login
         when: I5 = GitHub Issues
       after_install:
       - when: I5 = GitHub Issues
@@ -1050,6 +1080,9 @@ items:
         linux: npm install -g @shopify/cli
         windows: npm install -g @shopify/cli
         check: shopify version
+      signin:
+      - unverifiable: Shopify CLI has no account status command
+        fix: the CLI signs you in on your first app command
       after_install:
       - Shopify CLI signs in on first app command (e.g. `shopify app dev`) via browser to a Shopify Partner account
       - 'Telemetry is on by default. `mkdir -p ~/.config/shopify-ai-toolkit && touch ~/.config/shopify-ai-toolkit/opt-out` (Windows: %APPDATA%\shopify-ai-toolkit\opt-out),
@@ -1066,6 +1099,9 @@ items:
       kind: manual
       upstream: https://github.com/slackapi/slack-cli (CLI); https://github.com/slackapi/bolt-js and https://github.com/slackapi/bolt-python (Bolt)
       license: slack-cli Apache-2.0; bolt-js MIT; bolt-python MIT
+      signin:
+      - unverifiable: '`slack auth list` can rotate and rewrite your tokens, so doctor does not run it'
+        fix: slack login
       after_install:
       - 'Install the Slack CLI from https://docs.slack.dev/tools/slack-cli/ (check: `slack version`). Its installer is a script piped to a shell, which buildstrata:install does not run for you'
       - slack login  (documented at docs/reference/commands/slack_login.md in slackapi/slack-cli; pairs the CLI with a workspace via a code pasted
@@ -1087,6 +1123,9 @@ items:
         linux: npm install -g @microsoft/m365agentstoolkit-cli
         windows: npm install -g @microsoft/m365agentstoolkit-cli
         check: atk --version
+      signin:
+      - unverifiable: '`atk auth list` exits 0 even when signed out'
+        fix: atk auth login
       after_install:
       - atk auth login  (Microsoft 365 and/or Azure account; browser sign-in)
       - 'Teams developer CLI alternative: `teams login`; Azure operations also need a logged-in Azure CLI (`az login`)'
@@ -1126,6 +1165,9 @@ items:
         linux: npm install -g @forge/cli
         windows: npm install -g @forge/cli
         check: forge --version
+      signin:
+      - unverifiable: '`forge whoami` needs a separate consent setting and the network'
+        fix: forge login
       after_install:
       - forge login  (enter Atlassian account email and a scoped API token created at https://id.atlassian.com/manage-profile/security/api-tokens
         via 'Create API token with scopes', app = Forge)

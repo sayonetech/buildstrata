@@ -1,0 +1,547 @@
+#!/usr/bin/env python3
+"""Check that this machine is ready for Buildstrata, and say how to fix what is not (ADR 0013).
+
+Reads the install plan (skills/install/install-set.json, generated from defaults/plugins.yaml) through the
+installer's own code, so the two never disagree about what should be there. Each line is OK, Needs fixing (with a
+fix) or Could not check (with why); something that cannot be verified is never shown as OK.
+
+  doctor.py [--profile project-profile.yaml | --answers-file FILE | --answers JSON] [--include IDS] [--no-mcp] [--json]
+
+It installs, configures and signs in to nothing, and refreshes no marketplace. It runs only read commands:
+`claude plugin list --json`, `claude plugin marketplace list --json`, `claude mcp list`, each CLI's `check`, each
+sign-in `check` from the plan, `git` reads without optional locks, `--version` and `--help`. Two of them can touch
+caches: `claude mcp list` starts each server to health-check it (an `npx`/`uvx` server may download its package;
+--no-mcp skips it), and a cloud sign-in check may refresh that tool's cached credentials. Standard library only.
+
+Exit codes: 0 nothing needs fixing, 1 something does, 2 cannot run (no `claude`, unreadable plan, bad arguments).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True  # importing the installer must not write __pycache__ into the plugin folder
+HERE = Path(__file__).resolve().parent
+PLUGIN = HERE.parents[2]
+sys.path.insert(0, str(PLUGIN / "skills" / "install" / "scripts"))
+import install  # noqa: E402  (the installer's plan selection and detection)
+
+OK, FIX, UNKNOWN = "OK", "Needs fixing", "Could not check"
+TIMEOUT = 90  # a sign-in check may call its service; never cut one short (gh warns against it)
+STATUS_MARK = re.compile(r" - (?=[✔✓!✘✗⏸⊘])")  # `name: target - <status>`; the status starts with its symbol
+
+
+def run(cmd: list[str], timeout: int = TIMEOUT, cwd: Path | None = None) -> subprocess.CompletedProcess | None:
+    """Run a read-only command without a shell; None when it could not run or did not finish."""
+    exe = shutil.which(cmd[0])  # also finds Windows .cmd shims
+    if not exe:
+        return None
+    try:
+        return subprocess.run(
+            [exe, *cmd[1:]],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            env=install.CHILD_ENV,
+            cwd=cwd,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def version_of(text: str) -> tuple[int, ...] | None:
+    found = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", text or "")
+    return tuple(int(g) for g in found.groups() if g is not None) if found else None
+
+
+def parse_min(text: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in str(text).split("."))
+
+
+def redact(text: str) -> str:
+    """Drop user:password@ from URLs, so a token in a remote is never printed."""
+    return re.sub(r"(//)[^/@\s]+@", r"\1", text or "")
+
+
+def install_hint(tool: str) -> str:
+    macos = install.os_key() == "macos"
+    if tool == "pyyaml":
+        if macos and sys.executable.startswith(("/opt/homebrew", "/usr/local")):
+            return "brew install pyyaml"
+        if not macos:
+            return "sudo apt install python3-yaml (Debian/Ubuntu), or: python3 -m pip install pyyaml"
+        return "python3 -m pip install pyyaml   (or run the skills' scripts with `uv run --with pyyaml`)"
+    brew = {"python": "brew install python@3.13", "git": "brew install git", "gh": "brew install gh", "node": "brew install node"}
+    if macos and tool in brew:
+        return brew[tool]
+    return {
+        "python": "install Python 3.11 or later from your package manager or python.org",
+        "git": "install git from your package manager (for example `sudo apt install git`)",
+        "gh": "install the GitHub CLI: https://github.com/cli/cli#installation",
+        "node": "install Node.js 22 or later (an LTS line): https://nodejs.org",
+        "claude": "claude update",
+    }.get(tool, f"install {tool}")
+
+
+class Doctor:
+    def __init__(self, plan: dict, include: set[int], answers: dict, check_mcp: bool):
+        self.plan, self.check_mcp = plan, check_mcp
+        self.lines: list[dict] = []
+        self.too_old: set[str] = set()
+        self.inst = install.Installer(plan, include, dry_run=True, answers=answers)  # reads; installs nothing
+        self.items = self.inst.selected()
+        self.details: dict[str, dict] | None = None
+
+    def add(self, check: str, status: str, detail: str = "", fix: str = "") -> None:
+        line = {"check": check, "status": status}
+        if detail:
+            line["detail"] = detail
+        if fix:
+            line["fix"] = fix
+        self.lines.append(line)
+
+    # ---- prerequisites -------------------------------------------------------------------------------------
+
+    def tool_version(self, tool: str, cmd: list[str], have_text: str | None = None) -> None:
+        req = (self.plan.get("requirements") or {}).get(tool, {})
+        if have_text is None:
+            if not shutil.which(cmd[0]):
+                return self.add(tool, FIX, f"`{cmd[0]}` is not installed", install_hint(tool))
+            p = run(cmd, timeout=30)
+            have_text = (p.stdout or p.stderr) if p else ""
+        have = version_of(have_text)
+        if have is None:
+            return self.add(tool, UNKNOWN, f"could not read its version from `{' '.join(cmd)}`")
+        shown = ".".join(map(str, have))
+        if req.get("min") and have < parse_min(req["min"]):
+            self.too_old.add(tool)
+            why = f" ({req['why']})" if req.get("why") else ""
+            return self.add(tool, FIX, f"version {shown}; Buildstrata needs {req['min']} or later{why}", install_hint(tool))
+        self.add(tool, OK, f"version {shown}")
+
+    def needs(self, tool: str) -> bool:
+        """Whether a selected item needs this tool (for requirements marked when_needed)."""
+        runners = {"node": ("npx", "node", "npm"), "gh": ("gh",)}.get(tool, (tool,))
+        for item in self.items:
+            cli = item.get("cli") or {}
+            if self.inst.part_on(cli):
+                words = [str(cli.get(k, "")).split()[:1] for k in ("check", install.os_key())]
+                if any(w and w[0] in runners for w in words):
+                    return True
+            for s in item.get("signin") or []:
+                if self.inst.part_on(s) and str(s.get("check", "")).split()[:1] in ([r] for r in runners):
+                    return True
+            servers = item.get("mcp") or []
+            for m in servers if isinstance(servers, list) else [servers]:
+                if self.inst.part_on(m) and m.get("command") in runners:
+                    return True
+        return False
+
+    def prerequisites(self) -> None:
+        self.tool_version("claude", ["claude", "--version"])
+        self.tool_version("python", [sys.executable], have_text=".".join(map(str, sys.version_info[:3])))
+        p = run([sys.executable, "-I", "-c", "import yaml"], timeout=30)
+        if p is None:
+            self.add("PyYAML", UNKNOWN, "could not run Python to check")
+        elif p.returncode == 0:
+            self.add("PyYAML", OK, "importable with `python3 -I`, as the skills run it")
+        else:
+            self.add("PyYAML", FIX, "not importable with `python3 -I` (the bootstrap and estimate skills need it)", install_hint("pyyaml"))
+        self.tool_version("git", ["git", "--version"])
+        for tool, cmd in (("gh", ["gh", "--version"]), ("node", ["node", "--version"])):
+            req = (self.plan.get("requirements") or {}).get(tool, {})
+            if not req.get("when_needed") or self.needs(tool):
+                self.tool_version(tool, cmd)
+
+    # ---- plugins -------------------------------------------------------------------------------------------
+
+    def plugin_details(self) -> dict[str, dict] | None:
+        """Installed user plugins by id; None when `claude plugin list --json` did not answer."""
+        p = run(["claude", "plugin", "list", "--json"], timeout=60)
+        if p is None or p.returncode != 0:
+            return None
+        try:
+            return {r["id"]: r for r in json.loads(p.stdout or "[]") if r.get("scope", "user") == "user"}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return None
+
+    def marketplace_copy(self, name: str) -> tuple[dict, str]:
+        """(plugin name -> listed version, last refresh) from the local marketplace copy; ({}, '') when unreadable.
+        This layout is not a stated stable format (ADR 0013), so anything unexpected means 'Could not check'."""
+        try:
+            known = json.loads((Path.home() / ".claude" / "plugins" / "known_marketplaces.json").read_text())
+            entry = known[name]
+            data = json.loads((Path(entry["installLocation"]) / ".claude-plugin" / "marketplace.json").read_text())
+            listed = {x["name"]: x.get("version") for x in data.get("plugins", []) if isinstance(x, dict) and x.get("name")}
+            return listed, str(entry.get("lastUpdated", ""))[:10]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {}, ""
+
+    def selected_plugins(self):
+        for item in self.items:
+            groups = item.get("plugins") or []
+            if groups and isinstance(groups[0], str):
+                groups = [{"marketplace": item["marketplace"], "plugins": groups}]
+            for g in groups:
+                if self.inst.part_on(g):
+                    for name in g["plugins"]:
+                        yield name, g["marketplace"]
+
+    def plugins(self) -> None:
+        self.details = self.plugin_details()
+        seen = set()
+        copies: dict[str, tuple[dict, str]] = {}
+        for name, mp in self.selected_plugins():
+            key = f"{name}@{mp['name']}"
+            if key in seen:
+                continue
+            seen.add(key)
+            if self.details is None:
+                self.add(key, UNKNOWN, "`claude plugin list --json` did not answer")
+                continue
+            d = self.details.get(key)
+            wrong = self.inst.wrong_marketplace(mp)
+            if wrong:
+                self.add(
+                    key,
+                    FIX,
+                    redact(wrong),
+                    f"claude plugin marketplace remove {mp['name']} (this also removes its plugins), then /buildstrata:install",
+                )
+            elif d is None:
+                self.add(key, FIX, "not installed for this user", "/buildstrata:install")
+            elif mp["name"] not in self.inst.marketplaces:
+                self.add(key, UNKNOWN, f"installed, but where the marketplace '{mp['name']}' comes from could not be read")
+            elif d.get("errors"):
+                self.add(key, FIX, redact("; ".join(map(str, d["errors"])))[:300], "/buildstrata:install")
+            elif d.get("enabled") is False:
+                self.add(key, FIX, "installed but turned off", f"claude plugin enable {key}")
+            else:
+                if mp["name"] not in copies:
+                    copies[mp["name"]] = self.marketplace_copy(mp["name"])
+                listed, when = copies[mp["name"]]
+                have, latest = str(d.get("version", "")), listed.get(name)
+                newer = version_of(str(latest or "")) and version_of(have) and version_of(str(latest)) > version_of(have)
+                if newer:  # only a strictly newer listed version: the copy may be stale, or use another scheme
+                    self.add(
+                        key,
+                        FIX,
+                        f"version {have}; the marketplace lists {latest} (as of {when or 'its last refresh'})",
+                        "/buildstrata:install",
+                    )
+                    continue
+                self.add(key, OK, f"installed, version {have or 'unknown'}")
+                self.add(
+                    f"{key} is current",
+                    UNKNOWN,
+                    "no newer version is known here without refreshing the marketplace" + (f" (last refreshed {when})" if when else ""),
+                )
+
+    # ---- MCP servers ---------------------------------------------------------------------------------------
+
+    def mcp_status(self) -> dict[str, str] | None:
+        """Server name -> its status text; None when `claude mcp list` did not answer."""
+        # From the home folder: in a project folder the list also holds that project's own .mcp.json servers,
+        # and one with the same name as a plan server would pass for the user-level one.
+        p = run(["claude", "mcp", "list"], timeout=180, cwd=Path.home())
+        if p is None:
+            return None
+        out = {}
+        for line in p.stdout.splitlines():
+            parts = STATUS_MARK.split(line, maxsplit=1)
+            if len(parts) == 2 and ": " in parts[0]:
+                out[parts[0].split(": ", 1)[0].strip()] = parts[1].strip()
+        # its exit code is not documented: trust the status lines it printed, and fail only when there are none
+        return out if out or p.returncode == 0 else None
+
+    def judge_mcp(self, name: str, status: str | None, where: str) -> None:
+        key = f"mcp:{name}"
+        if status is None:
+            if where == "plan":
+                return self.add(key, FIX, "not configured for this user", "/buildstrata:install")
+            return self.add(key, UNKNOWN, "its plugin is installed, but `claude mcp list` does not show it")
+        s = status.lower()
+        if status.startswith(("✔", "✓")) and "connected" in s:
+            self.add(key, OK, "connected")
+        elif "needs authentication" in s:
+            self.add(key, FIX, "needs you to sign in", f"run /mcp in Claude Code, select {name} and sign in")
+        elif status.startswith(("✘", "✗")):
+            self.add(
+                key,
+                FIX,
+                redact(status.lstrip("✘✗ ").strip())[:300],
+                f"run /mcp in Claude Code and look at {name}; then /buildstrata:install",
+            )
+        elif "not checked" in s:
+            self.add(key, UNKNOWN, "not health-checked here (Claude Code starts stdio servers only in a folder you trust)")
+        elif "pending approval" in s or "disabled" in s:
+            self.add(key, FIX, status.lstrip("⏸⊘ ").strip()[:200], f"run /mcp in Claude Code and turn {name} on")
+        else:
+            self.add(key, UNKNOWN, f"status not recognised: {redact(status)[:120]}")
+
+    def mcp(self) -> None:
+        wanted = []
+        for item in self.items:
+            servers = item.get("mcp") or []
+            for m in servers if isinstance(servers, list) else [servers]:
+                if self.inst.part_on(m) and m.get("name") not in wanted:
+                    wanted.append(m["name"])
+        from_plugins = []  # servers the selected, installed plugins bring: plugin:<namespace>:<server>
+        for name, mp in self.selected_plugins():
+            d = (self.details or {}).get(f"{name}@{mp['name']}")
+            if d and d.get("enabled") is not False and isinstance(d.get("mcpServers"), dict):
+                ns = d.get("mcpServerNamespace") or name
+                from_plugins += [f"plugin:{ns}:{server}" for server in d["mcpServers"] if f"plugin:{ns}:{server}" not in from_plugins]
+        if not self.check_mcp:
+            if wanted or from_plugins:
+                self.add("MCP servers", UNKNOWN, f"{len(wanted) + len(from_plugins)} not checked (--no-mcp)")
+            return
+        status = self.mcp_status()
+        if status is None:
+            if wanted or from_plugins:
+                self.add("MCP servers", UNKNOWN, "`claude mcp list` did not answer")
+            return
+        for name in wanted:
+            self.judge_mcp(name, status.get(name), "plan")
+        for name in from_plugins:
+            self.judge_mcp(name, status.get(name), "plugin")
+
+    # ---- CLIs, skills, settings, sign-ins ------------------------------------------------------------------
+
+    def clis(self) -> None:
+        seen = set()
+        for item in self.items:
+            c = item.get("cli")
+            if not c or not self.inst.part_on(c):
+                continue
+            key = f"cli:{item['name']}"
+            check = c.get("check")
+            if not check:
+                self.add(key, UNKNOWN, "the plan gives no check command")
+                continue
+            if check in seen:
+                continue
+            seen.add(check)
+            fix = "/buildstrata:install" if c.get(install.os_key()) else f"install it by hand: {item.get('upstream', 'see its docs')}"
+            if not shutil.which(shlex.split(check)[0]):
+                self.add(key, FIX, f"`{shlex.split(check)[0]}` is not installed", fix)
+                continue
+            p = run(shlex.split(check), timeout=60)
+            if p is None:
+                self.add(key, UNKNOWN, f"`{check}` did not finish")
+            elif p.returncode == 0:
+                self.add(key, OK, f"`{check}` works")
+            else:
+                self.add(key, FIX, f"`{check}` failed", fix)
+
+    def skills(self) -> None:
+        for item in self.items:
+            s = item.get("skills")
+            if not s:
+                continue
+            checkout, dest_root, _ = install.skill_paths(s)
+            names = [Path(rel).name for rel in s["paths"]]
+            key = f"skills:{','.join(names)}"
+            missing = [n for n in names if not (dest_root / n / "SKILL.md").exists()]
+            if missing:
+                self.add(key, FIX, f"not linked into {dest_root}: {', '.join(missing)}", "/buildstrata:install")
+                continue
+            ours = all((dest_root / Path(rel).name).resolve() == (checkout / rel).resolve() for rel in s["paths"])
+            if not ours or not (checkout / ".git").exists():
+                self.add(key, UNKNOWN, "linked from your own copy, not the pinned checkout; its version is yours to manage")
+                continue
+            git = ["git", "--no-optional-locks", "-C", str(checkout)]  # reads must not rewrite .git/index
+            head = run([*git, "rev-parse", "HEAD"], timeout=30)
+            dirty = run([*git, "status", "--porcelain"], timeout=30)
+            if head is None or head.returncode != 0 or dirty is None or dirty.returncode != 0:
+                self.add(key, UNKNOWN, f"could not read the state of {checkout}")
+            elif dirty.stdout.strip():
+                self.add(
+                    key, FIX, f"{checkout} has local changes", f"remove {checkout} (or move your edits out), then /buildstrata:install"
+                )
+            elif head.stdout.strip() != s.get("ref"):
+                self.add(key, FIX, f"at {head.stdout.strip()[:12]}, but the plan pins {str(s.get('ref'))[:12]}", "/buildstrata:install")
+            else:
+                self.add(key, OK, f"at the pinned commit {s['ref'][:12]}")
+
+    def settings(self) -> None:
+        for item in self.items:
+            for entry in item.get("settings") or []:
+                path = Path(entry["path"]).expanduser()
+                key = f"settings:{entry['path']}"
+                by_hand = f"set {json.dumps(entry['json'])} in {path} yourself"
+                if path.is_symlink():
+                    self.add(key, UNKNOWN, f"{path} is a link; the installer leaves it alone", by_hand)
+                    continue
+                try:
+                    current = json.loads(path.read_text()) if path.exists() else {}
+                except (OSError, ValueError):
+                    self.add(key, UNKNOWN, f"cannot read {path} as JSON", by_hand)
+                    continue
+                if not isinstance(current, dict):
+                    self.add(key, FIX, f"{path} is not a JSON object", by_hand)
+                elif all(k in current and type(current[k]) is type(v) and current[k] == v for k, v in entry["json"].items()):
+                    self.add(key, OK, "set")
+                else:
+                    self.add(key, FIX, f"{json.dumps(entry['json'])} is not set", "/buildstrata:install")
+
+    def signins(self) -> None:
+        seen = set()
+        for item in self.items:
+            for s in item.get("signin") or []:
+                if not self.inst.part_on(s):
+                    continue
+                if s.get("unverifiable"):
+                    key = f"sign-in: {item['name']}"
+                    if key not in seen:
+                        seen.add(key)
+                        self.add(key, UNKNOWN, s["unverifiable"], s.get("fix", ""))
+                    continue
+                if s["check"] in seen:
+                    continue
+                seen.add(s["check"])
+                cmd = shlex.split(s["check"])
+                key = f"sign-in: {cmd[0]}"
+                if not shutil.which(cmd[0]):
+                    self.add(key, UNKNOWN, f"`{cmd[0]}` is not installed, so its sign-in cannot be checked")
+                    continue
+                if cmd[0] in self.too_old:
+                    self.add(key, UNKNOWN, f"`{cmd[0]}` is older than Buildstrata needs; update it first")
+                    continue
+                if s.get("if_supported"):
+                    first_flag = next((i for i, w in enumerate(cmd) if w.startswith("-")), len(cmd))
+                    helptext = run([*cmd[:first_flag], "--help"], timeout=30)  # the command's words, no flag values
+                    if helptext is None or helptext.returncode != 0:
+                        self.add(key, UNKNOWN, f"could not read `{' '.join(cmd[:first_flag])} --help`, so the check was not run")
+                        continue
+                    if s["if_supported"] in (helptext.stdout + helptext.stderr):
+                        cmd.append(s["if_supported"])
+                p = run(cmd)  # output discarded: it may name accounts or tokens
+                if p is None:
+                    self.add(key, UNKNOWN, f"`{s['check']}` did not finish")
+                elif p.returncode != 0:
+                    self.add(key, FIX, f"`{s['check']}` says you are not signed in (or you are offline)", s["fix"])
+                elif s.get("verifies") is False:
+                    self.add(key, UNKNOWN, s.get("note") or "a saved account exists, but its sign-in is not verified", s["fix"])
+                else:
+                    self.add(key, OK, s.get("note") or "signed in")
+
+    def manual(self) -> None:
+        for item in self.items:
+            if item.get("kind") == "manual":
+                steps = [
+                    st if isinstance(st, str) else st["step"]
+                    for st in item.get("after_install") or []
+                    if isinstance(st, str) or self.inst.part_on(st)
+                ]
+                self.add(item["name"], UNKNOWN, "set up by hand; doctor cannot see it", "; ".join(steps)[:400])
+
+    def run(self) -> list[dict]:
+        if install.os_key() == "windows":
+            self.add("Windows", UNKNOWN, "doctor is not tested on Windows yet (ADR 0013); some lines may be wrong")
+        self.prerequisites()
+        self.plugins()
+        self.mcp()
+        self.clis()
+        self.skills()
+        self.settings()
+        self.signins()
+        self.manual()
+        return self.lines
+
+
+def version_of_buildstrata() -> str:
+    try:
+        return json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text()).get("version", "unknown")
+    except (OSError, ValueError, AttributeError):
+        return "unknown"
+
+
+def print_human(lines: list[dict]) -> None:
+    print(f"Buildstrata {version_of_buildstrata()}")
+    current = [x for x in lines if x["status"] == UNKNOWN and x["check"].endswith(" is current")]
+    for status in (FIX, UNKNOWN):
+        rows = [x for x in lines if x["status"] == status and x not in current]
+        if status == UNKNOWN and current:
+            names = ", ".join(x["check"].removesuffix(" is current") for x in current)
+            rows.append(
+                {
+                    "check": "whether these plugins are current",
+                    "detail": f"{names}. {current[0]['detail']}",
+                    "fix": "/buildstrata:install updates them",
+                }
+            )
+        if rows:
+            print(f"\n{status} ({len(rows)}):")
+            for x in rows:
+                print(f"  - {x['check']}: {x.get('detail', '')}")
+                if x.get("fix"):
+                    print(f"    fix: {x['fix']}")
+    oks = [x for x in lines if x["status"] == OK]
+    print(f"\n{OK} ({len(oks)}): " + ", ".join(x["check"] for x in oks))
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--plan", type=Path, default=install.DEFAULT_PLAN)
+    ap.add_argument("--include", default="", help="comma-separated item ids, as for the installer")
+    ap.add_argument("--profile", type=Path, help="project-profile.yaml: also check the items its answers call for (needs PyYAML)")
+    ap.add_argument("--answers-file", type=Path, help="a JSON file holding the profile's answers (instead of --profile)")
+    ap.add_argument("--answers", help="the profile's answers as JSON (instead of --profile)")
+    ap.add_argument("--no-mcp", action="store_true", help="skip `claude mcp list`, which health-checks every server")
+    ap.add_argument("--json", action="store_true", help="print the checks as one JSON line")
+    a = ap.parse_args(argv)
+    if not shutil.which("claude"):
+        print("Claude Code's `claude` command is not on PATH. Install Claude Code first: https://code.claude.com", file=sys.stderr)
+        return 2
+    try:
+        plan = json.loads(a.plan.read_text())
+        include = {int(x) for x in a.include.split(",") if x.strip()}
+        answers = json.loads(a.answers_file.read_text() if a.answers_file else (a.answers or "{}"))
+        if not isinstance(answers, dict) or not isinstance(plan, dict):
+            raise ValueError("--answers must be a JSON object of question ids")
+    except (OSError, ValueError) as e:
+        print(f"Cannot read the install plan, --include or --answers: {e}", file=sys.stderr)
+        return 2
+    extra = []
+    if a.profile:
+        try:
+            import yaml
+        except ImportError:
+            yaml = None
+            extra.append(
+                {
+                    "check": "project extras",
+                    "status": UNKNOWN,
+                    "detail": "reading --profile needs PyYAML; only the core set was checked",
+                    "fix": "install PyYAML, or pass the profile's answers with --answers-file <json file>",
+                }
+            )
+        if yaml is not None:
+            try:
+                answers = (yaml.safe_load(a.profile.read_text()) or {}).get("answers") or {}
+            except (OSError, yaml.YAMLError, AttributeError) as e:
+                print(f"Cannot read {a.profile}: {e}", file=sys.stderr)
+                return 2
+    try:
+        lines = Doctor(plan, include, answers, check_mcp=not a.no_mcp).run() + extra
+    except (subprocess.SubprocessError, OSError, KeyError, TypeError, AttributeError) as e:
+        print(f"doctor could not finish: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+    if a.json:
+        print(json.dumps({"buildstrata": version_of_buildstrata(), "checks": lines}))
+    else:
+        print_human(lines)
+    return 1 if any(x["status"] == FIX for x in lines) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

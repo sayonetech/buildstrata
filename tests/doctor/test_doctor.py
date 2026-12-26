@@ -1,0 +1,402 @@
+"""Tests for skills/doctor/scripts/doctor.py against fake `claude` and `gh` CLIs. No network, no sign-in, no model calls."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "skills/doctor/scripts/doctor.py"
+FIXTURES = Path(__file__).parent / "fixtures"
+MP = {"source": "anthropics/claude-plugins-official", "name": "claude-plugins-official"}
+
+PLAN = {
+    "version": 1,
+    "requirements": {
+        "claude": {"min": "2.1.8", "why": "claude plugin list --json"},
+        "python": {"min": "3.11"},
+        "git": {"min": "2.31"},
+        "gh": {"min": "2.57.0", "when_needed": True},
+        "node": {"min": "22", "when_needed": True},
+    },
+    "items": [
+        {"id": 2, "name": "Superpowers", "when": "always", "kind": "plugin", "marketplace": MP, "plugins": ["superpowers"]},
+        {"id": 11, "name": "Context7", "when": "always", "kind": "mcp", "mcp": {"name": "ctx", "url": "https://example.invalid/mcp"}},
+        {
+            "id": 12,
+            "name": "GitHub CLI",
+            "when": "F6 = GitHub",
+            "kind": "cli",
+            "cli": {"macos": "brew install gh", "check": "gh --version"},
+            "signin": [{"check": "gh auth status --active --hostname github.com", "if_supported": "--no-refresh", "fix": "gh auth login"}],
+        },
+        {"id": 21, "name": "Browser extension", "when": "always", "kind": "manual", "after_install": ["Install the extension"]},
+    ],
+}
+GOOD = {
+    "version": "2.1.358",
+    "plugins": [{"id": "superpowers@claude-plugins-official", "version": "7.0.2", "scope": "user", "enabled": True}],
+    "marketplaces": [{"name": "claude-plugins-official", "source": "github", "repo": "anthropics/claude-plugins-official"}],
+    "mcp": {"ctx": "✔ Connected"},
+}
+GITHUB = '{"F6": {"value": "GitHub"}}'
+
+
+class DoctorTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.bin, self.state, self.home = self.tmp / "bin", self.tmp / "state", self.tmp / "home"
+        for d in (self.bin, self.state, self.home):
+            d.mkdir()
+        shutil.copy(FIXTURES / "fake-claude", self.bin / "claude")
+        shutil.copy(FIXTURES / "fake-gh", self.bin / "gh")
+        for cloud in ("az", "aws"):
+            shutil.copy(FIXTURES / "fake-cloud", self.bin / cloud)
+        (self.state / "gh-signed-in").touch()
+        self.plan = self.tmp / "plan.json"
+        self.write(PLAN, GOOD)
+        self.env = {
+            **os.environ,
+            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_STATE": str(self.state),
+            "HOME": str(self.home),
+            "PYTHONDONTWRITEBYTECODE": "1",  # macOS's system Python (which runs the fake claude) caches under ~/Library
+        }
+
+    def write(self, plan, state):
+        self.plan.write_text(json.dumps(plan))
+        (self.state / "state.json").write_text(json.dumps(state))
+
+    def doctor(self, *args):
+        cmd = [sys.executable, "-I", str(SCRIPT), "--plan", str(self.plan), "--json", *args]
+        p = subprocess.run(cmd, capture_output=True, text=True, env=self.env, timeout=120)
+        self.assertTrue(p.stdout.strip(), p.stderr)
+        return p.returncode, {c["check"]: c for c in json.loads(p.stdout.strip().splitlines()[-1])["checks"]}
+
+    def calls(self):
+        f = self.state / "calls.log"
+        return f.read_text().splitlines() if f.exists() else []
+
+    def test_a_ready_machine_has_nothing_to_fix(self):
+        code, checks = self.doctor("--answers", GITHUB)
+        self.assertEqual(code, 0, [c for c in checks.values() if c["status"] == "Needs fixing"])
+        for name in ("claude", "python", "git", "gh", "superpowers@claude-plugins-official", "mcp:ctx", "cli:GitHub CLI", "sign-in: gh"):
+            self.assertEqual(checks[name]["status"], "OK", name)
+
+    def test_each_problem_is_reported_with_a_fix(self):
+        state = {**GOOD, "plugins": [], "mcp": {"ctx": "✘ Failed to connect — HTTP 404: not found"}}
+        self.write(PLAN, state)
+        (self.state / "gh-signed-in").unlink()
+        code, checks = self.doctor("--answers", GITHUB)
+        self.assertEqual(code, 1)
+        expect = {
+            "superpowers@claude-plugins-official": "/buildstrata:install",
+            "mcp:ctx": "run /mcp in Claude Code and look at ctx; then /buildstrata:install",
+            "sign-in: gh": "gh auth login",
+        }
+        for name, fix in expect.items():
+            self.assertEqual((checks[name]["status"], checks[name]["fix"]), ("Needs fixing", fix), name)
+        self.assertIn("HTTP 404", checks["mcp:ctx"]["detail"])
+
+    def test_an_mcp_server_that_needs_a_sign_in(self):
+        self.write(PLAN, {**GOOD, "mcp": {"ctx": "! Needs authentication"}})
+        _, checks = self.doctor()
+        self.assertEqual(checks["mcp:ctx"]["fix"], "run /mcp in Claude Code, select ctx and sign in")
+
+    def test_versions_below_the_floor(self):
+        self.write(PLAN, {**GOOD, "version": "2.1.7"})
+        self.env["FAKE_GH_VERSION"] = "2.40.0"
+        _, checks = self.doctor("--answers", GITHUB)
+        self.assertEqual(checks["claude"]["status"], "Needs fixing")
+        self.assertIn("needs 2.1.8 or later (claude plugin list --json)", checks["claude"]["detail"])
+        self.assertEqual(checks["gh"]["status"], "Needs fixing")
+
+    def test_gh_is_checked_only_when_a_selected_item_needs_it(self):
+        _, checks = self.doctor()  # F6 unanswered: the GitHub item is not selected
+        self.assertNotIn("gh", checks)
+        self.assertNotIn("sign-in: gh", checks)
+
+    def test_what_cannot_be_verified_is_never_ok(self):
+        _, checks = self.doctor()
+        self.assertEqual(checks["superpowers@claude-plugins-official is current"]["status"], "Could not check")
+        self.assertEqual(checks["Browser extension"]["status"], "Could not check")
+        plan = {
+            **PLAN,
+            "items": [
+                {
+                    **PLAN["items"][2],
+                    "when": "always",
+                    "cli": {"check": "gh --version"},
+                    "signin": [{"check": "nosuchtool-xyz auth status", "fix": "nosuchtool-xyz login"}],
+                }
+            ],
+        }
+        self.write(plan, GOOD)
+        _, checks = self.doctor()
+        self.assertEqual(checks["sign-in: nosuchtool-xyz"]["status"], "Could not check")
+        self.write(PLAN, GOOD)
+        (self.state / "calls.log").unlink()
+        _, checks = self.doctor("--no-mcp")
+        self.assertEqual(checks["MCP servers"]["status"], "Could not check")
+        self.assertNotIn("claude mcp list", self.calls())
+
+    def marketplace_copy(self, version):
+        copy = self.home / "mp"
+        (copy / ".claude-plugin").mkdir(parents=True, exist_ok=True)
+        (copy / ".claude-plugin/marketplace.json").write_text(json.dumps({"plugins": [{"name": "superpowers", "version": version}]}))
+        known = self.home / ".claude/plugins/known_marketplaces.json"
+        known.parent.mkdir(parents=True, exist_ok=True)
+        known.write_text(json.dumps({"claude-plugins-official": {"installLocation": str(copy), "lastUpdated": "2026-12-20T00:00:00Z"}}))
+
+    def test_a_newer_version_in_the_local_marketplace_copy_needs_fixing(self):
+        self.marketplace_copy("7.1.0")
+        _, checks = self.doctor()
+        line = checks["superpowers@claude-plugins-official"]
+        self.assertEqual(line["status"], "Needs fixing")
+        self.assertIn("the marketplace lists 7.1.0 (as of 2026-12-20)", line["detail"])
+
+    def skill_checkout(self, own_copy=False):
+        """A pinned skill checkout as the installer leaves it, linked into ~/.claude/skills; returns the plan item."""
+        repo = self.home / ".claude/buildstrata/skill-repos/example__skills"
+        (repo / "skills/retro").mkdir(parents=True)
+        (repo / "skills/retro/SKILL.md").write_text("---\nname: retro\n---\n")
+        env = {k: v for k, v in self.env.items() if not k.startswith("GIT_")}
+        git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=test"]
+        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"]):
+            subprocess.run([*git, *args], check=True, env=env)
+        ref = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, env=env).stdout.strip()
+        (self.home / ".claude/skills").mkdir(parents=True, exist_ok=True)
+        target = repo / "skills/retro"
+        if own_copy:
+            target = self.home / "mine/retro"
+            target.mkdir(parents=True)
+            (target / "SKILL.md").write_text("mine\n")
+        (self.home / ".claude/skills/retro").symlink_to(target, target_is_directory=True)
+        return {
+            "id": 51,
+            "name": "retro",
+            "when": "always",
+            "kind": "skills",
+            "skills": {"repo": "example/skills", "ref": ref, "paths": ["skills/retro"]},
+        }
+
+    def snapshot(self):
+        return {
+            p.relative_to(self.home).as_posix(): (
+                p.read_bytes() if p.is_file() and not p.is_symlink() else str(p.readlink()) if p.is_symlink() else None
+            )
+            for p in sorted(self.home.rglob("*"))
+        }
+
+    def test_skill_checkouts(self):
+        item = self.skill_checkout()
+        self.write({**PLAN, "items": [item]}, GOOD)
+        _, checks = self.doctor("--no-mcp")
+        self.assertEqual(checks["skills:retro"]["status"], "OK")
+        self.write({**PLAN, "items": [{**item, "skills": {**item["skills"], "ref": "0" * 40}}]}, GOOD)
+        _, checks = self.doctor("--no-mcp")
+        self.assertEqual(checks["skills:retro"]["status"], "Needs fixing")
+
+    def test_a_skill_linked_from_your_own_copy_is_not_ok(self):
+        item = self.skill_checkout(own_copy=True)
+        self.write({**PLAN, "items": [item]}, GOOD)
+        _, checks = self.doctor("--no-mcp")
+        self.assertEqual(checks["skills:retro"]["status"], "Could not check")
+
+    def test_an_older_or_odd_version_in_the_marketplace_copy_is_not_a_problem(self):
+        for listed in ("7.0.1", "b74220d41142"):
+            with self.subTest(listed=listed):
+                self.marketplace_copy(listed)
+                _, checks = self.doctor()
+                self.assertEqual(checks["superpowers@claude-plugins-official"]["status"], "OK")
+                self.assertEqual(checks["superpowers@claude-plugins-official is current"]["status"], "Could not check")
+
+    def test_mcp_list_that_exits_1_still_reports_its_servers(self):
+        self.write(PLAN, {**GOOD, "mcp": {"ctx": "✘ Failed to connect — boom"}, "mcp_exit": 1})
+        _, checks = self.doctor()
+        self.assertEqual(checks["mcp:ctx"]["status"], "Needs fixing")
+        self.write(PLAN, {**GOOD, "mcp": {}, "mcp_exit": 1})
+        _, checks = self.doctor()
+        self.assertEqual(checks["MCP servers"]["status"], "Could not check")
+
+    def test_mcp_list_runs_from_the_home_folder_not_the_project(self):
+        project = self.tmp / "project"
+        project.mkdir()
+        subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(self.plan), "--json"],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            cwd=project,
+            timeout=120,
+        )
+        self.assertIn(f"mcp list cwd={self.home.resolve()}", (self.state / "cwd.log").read_text())
+
+    def test_it_changes_nothing(self):
+        skill = self.skill_checkout()
+        settings = self.home / ".toolrc"
+        settings.write_text('{"telemetry": true}\n')
+        plan = {
+            **PLAN,
+            "items": [
+                *PLAN["items"],
+                skill,
+                {
+                    "id": 70,
+                    "name": "tool",
+                    "when": "always",
+                    "kind": "plugin",
+                    "marketplace": MP,
+                    "plugins": [],
+                    "settings": [{"path": str(settings), "json": {"telemetry": False}}],
+                },
+                {
+                    "id": 40,
+                    "name": "AWS",
+                    "when": "always",
+                    "kind": "plugin",
+                    "marketplace": MP,
+                    "plugins": [],
+                    "signin": [{"check": "aws sts get-caller-identity", "fix": "aws sso login"}],
+                },
+            ],
+        }
+        (self.state / "gh-signed-in").unlink()  # sign-in problems must not lead to a sign-in attempt
+        self.write(plan, {**GOOD, "plugins": []})
+        before = self.snapshot()
+        _, checks = self.doctor("--answers", GITHUB)
+        self.assertEqual(checks["settings:" + str(settings)]["status"], "Needs fixing")
+        self.assertEqual(checks["sign-in: aws"]["status"], "Needs fixing")
+        self.assertEqual(self.snapshot(), before)  # every file, the checkout's .git/index included, byte for byte
+        writes = ("install", "update", "add", "remove", "enable", "disable", "login", "logout", "refresh")
+        for call in self.calls():
+            words = set(call.split())
+            self.assertFalse(words & set(writes), call)
+        self.assertIn("gh auth status --active --hostname github.com --no-refresh", self.calls())
+
+    def test_read_commands_that_fail_give_could_not_check(self):
+        self.write(PLAN, {**GOOD, "fail": ["plugin list", "mcp list", "plugin marketplace list"]})
+        code, checks = self.doctor()
+        self.assertEqual(checks["superpowers@claude-plugins-official"]["status"], "Could not check")
+        self.assertEqual(checks["MCP servers"]["status"], "Could not check")
+        self.assertEqual(code, 0)  # nothing is known to need fixing
+
+    def test_an_unverified_marketplace_source_is_not_ok(self):
+        self.write(PLAN, {**GOOD, "fail": ["plugin marketplace list"]})
+        _, checks = self.doctor()
+        self.assertEqual(checks["superpowers@claude-plugins-official"]["status"], "Could not check")
+
+    def test_only_a_connected_server_is_ok(self):
+        for status in ("✘ Not connected", "✘ Failed to connect — x - y", "⏸ Pending approval (run `claude`)"):
+            with self.subTest(status=status):
+                self.write(PLAN, {**GOOD, "mcp": {"ctx": status}})
+                _, checks = self.doctor()
+                self.assertEqual(checks["mcp:ctx"]["status"], "Needs fixing")
+        self.write(PLAN, {**GOOD, "mcp": {"ctx": "something new"}})
+        _, checks = self.doctor()
+        self.assertNotEqual(checks.get("mcp:ctx", {}).get("status"), "OK")
+
+    def test_servers_that_plugins_bring_are_checked(self):
+        plugin = {**GOOD["plugins"][0], "mcpServers": {"srv": {"type": "http"}}, "mcpServerNamespace": "superpowers"}
+        self.write(PLAN, {**GOOD, "plugins": [plugin], "mcp": {"ctx": "✔ Connected", "plugin:superpowers:srv": "! Needs authentication"}})
+        _, checks = self.doctor()
+        self.assertEqual(checks["mcp:plugin:superpowers:srv"]["status"], "Needs fixing")
+        self.write(PLAN, {**GOOD, "plugins": [plugin]})
+        _, checks = self.doctor()
+        self.assertEqual(checks["mcp:plugin:superpowers:srv"]["status"], "Could not check")
+
+    def test_sign_ins_that_cannot_be_verified_are_never_ok(self):
+        plan = {
+            **PLAN,
+            "items": [
+                {
+                    "id": 39,
+                    "name": "Azure",
+                    "when": "always",
+                    "kind": "plugin",
+                    "marketplace": MP,
+                    "plugins": [],
+                    "signin": [{"check": "az account show", "fix": "az login", "verifies": False, "note": "a cached account exists"}],
+                },
+                {
+                    "id": 64,
+                    "name": "Forge CLI",
+                    "when": "always",
+                    "kind": "cli",
+                    "cli": {"check": "git --version"},
+                    "signin": [{"unverifiable": "needs consent and the network", "fix": "forge login"}],
+                },
+            ],
+        }
+        (self.state / "az-signed-in").touch()
+        self.write(plan, GOOD)
+        _, checks = self.doctor("--no-mcp")
+        self.assertEqual((checks["sign-in: az"]["status"], checks["sign-in: az"]["detail"]), ("Could not check", "a cached account exists"))
+        self.assertEqual(checks["sign-in: Forge CLI"]["status"], "Could not check")
+        (self.state / "az-signed-in").unlink()
+        _, checks = self.doctor("--no-mcp")
+        self.assertEqual(checks["sign-in: az"]["status"], "Needs fixing")
+
+    def test_a_gh_too_old_is_not_asked_about_its_sign_in(self):
+        self.env["FAKE_GH_VERSION"] = "2.40.0"
+        _, checks = self.doctor("--answers", GITHUB)
+        self.assertEqual(checks["sign-in: gh"]["status"], "Could not check")
+        self.assertFalse(any(c.startswith("gh auth status --active") for c in self.calls()))
+
+    def test_bad_answers_exit_2(self):
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(self.plan), "--answers", "[1]"], capture_output=True, text=True, env=self.env
+        )
+        self.assertEqual(p.returncode, 2)
+
+    def test_missing_pyyaml_is_reported_with_a_fix(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import doctor
+
+        real = doctor.run
+
+        def no_yaml(cmd, timeout=doctor.TIMEOUT):
+            if cmd[-2:] == ["-c", "import yaml"]:
+                return subprocess.CompletedProcess(cmd, 1, "", "ModuleNotFoundError: No module named 'yaml'")
+            return real(cmd, timeout)
+
+        with (
+            mock.patch.dict(os.environ, self.env),
+            mock.patch.object(doctor.install, "CHILD_ENV", self.env),  # captured when install.py was imported
+            mock.patch.object(doctor, "run", no_yaml),
+        ):
+            lines = doctor.Doctor(PLAN, set(), {}, check_mcp=False).run()
+        line = next(x for x in lines if x["check"] == "PyYAML")
+        self.assertEqual(line["status"], "Needs fixing")
+        self.assertIn("pyyaml", line["fix"].lower())
+
+    def test_it_runs_without_pyyaml(self):
+        code = SCRIPT.read_text() + (ROOT / "skills/install/scripts/install.py").read_text()
+        self.assertNotIn("\nimport yaml", code)  # only imported inside --profile handling
+        p = subprocess.run(
+            [sys.executable, "-I", "-S", str(SCRIPT), "--plan", str(self.plan), "--json", "--no-mcp"],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            timeout=120,
+        )  # -S: no site-packages, so no PyYAML
+        self.assertIn(p.returncode, (0, 1), p.stderr)
+        self.assertIn('"checks"', p.stdout)
+
+    def test_no_claude_exits_2(self):
+        env = {**self.env, "PATH": str(self.tmp / "empty")}
+        p = subprocess.run([sys.executable, "-I", str(SCRIPT), "--plan", str(self.plan)], capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("Install Claude Code first", p.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

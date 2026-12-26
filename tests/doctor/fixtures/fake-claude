@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Fake `claude` CLI for doctor tests: answers only read commands, from $FAKE_STATE/state.json; logs every call."""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+state_dir = Path(os.environ["FAKE_STATE"])
+state = json.loads((state_dir / "state.json").read_text())
+with (state_dir / "calls.log").open("a") as f:
+    f.write("claude " + " ".join(sys.argv[1:]) + "\n")
+args = sys.argv[1:]
+if any(" ".join(args).startswith(f) for f in state.get("fail", [])):
+    print("fake-claude: failing on purpose", file=sys.stderr)
+    sys.exit(1)
+if args == ["--version"]:
+    print(f"{state.get('version', '2.1.358')} (Claude Code)")
+elif args[:3] == ["plugin", "list", "--json"]:
+    print(json.dumps(state.get("plugins", [])))
+elif args[:4] == ["plugin", "marketplace", "list", "--json"]:
+    print(json.dumps(state.get("marketplaces", [])))
+elif args[:2] == ["mcp", "list"]:
+    with (state_dir / "cwd.log").open("a") as f:
+        f.write(f"mcp list cwd={os.getcwd()}\n")
+    print("Checking MCP server health…\n")
+    for name, status in state.get("mcp", {}).items():
+        print(f"{name}: https://example.invalid/mcp (HTTP) - {status}")
+    sys.exit(state.get("mcp_exit", 0))
+else:
+    print(f"fake-claude: not a read command: {' '.join(args)}", file=sys.stderr)
+    sys.exit(64)

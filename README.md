@@ -36,6 +36,14 @@ Then, once per machine (coming in 0.2):
 
 This installs the plugins and tools Buildstrata works with into your own Claude Code setup (user level, so they work in every project). It asks no questions, skips whatever is already installed, and ends with a short list of the sign-ins only you can do. Run it again any time to update.
 
+### Check a machine
+
+```text
+/buildstrata:doctor
+```
+
+When something does not work, this says what is missing, signed out or too old, and the command that fixes each: plugins, skills, MCP servers that fail to connect, the `gh` and AWS sign-ins, and the versions of Claude Code, Python, PyYAML and git (gh and Node when a tool needs them). It installs, configures and signs in to nothing. What it cannot verify, such as an Azure token or whether a plugin is the newest version, is shown as "Could not check", never as OK.
+
 ### Updating
 
 ```text

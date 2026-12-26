@@ -114,6 +114,13 @@ def os_key() -> str:
     return {"Darwin": "macos", "Windows": "windows"}.get(platform.system(), "linux")
 
 
+def skill_paths(s: dict) -> tuple[Path, Path, str]:
+    """(where the pinned repo is checked out, the folder skills are linked into, the checkout's folder name)."""
+    dirname = re.sub(r"[^A-Za-z0-9._-]+", "__", s["repo"]).strip("_.")
+    checkout = Path.home() / ".claude" / "buildstrata" / "skill-repos" / (dirname or "_")
+    return checkout, Path.home() / ".claude" / "skills", dirname
+
+
 def short(text: str) -> str:
     text = (text or "").strip().splitlines()
     return text[-1][:300] if text else ""
@@ -289,10 +296,8 @@ class Installer:
 
     def install_skills(self, item: dict) -> None:
         s = item["skills"]
-        dest_root = Path.home() / ".claude" / "skills"
         key = "skills:" + ",".join(Path(rel).name for rel in s["paths"]) + f" ({s['repo']})"
-        dirname = re.sub(r"[^A-Za-z0-9._-]+", "__", s["repo"]).strip("_.")
-        checkout = Path.home() / ".claude" / "buildstrata" / "skill-repos" / (dirname or "_")
+        checkout, dest_root, dirname = skill_paths(s)
 
         def fetch() -> str:
             """Check out exactly the pinned commit; returns an error, or '' when HEAD is the pin."""
