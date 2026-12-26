@@ -1690,6 +1690,32 @@ class ShippedPacksTest(unittest.TestCase):
         files, _ = generate.plan_repo(repo, data, ROOT / "templates", "", packs=self.packs())
         return {rel: content for rel, (content, _) in files.items()}
 
+    def test_env_example_lists_what_the_starter_reads(self):
+        """#55, D17: each pack's .env.example names the variables its starter reads, with local values only."""
+        reads = {
+            "nestjs": "PORT=3000",
+            "nextjs": "PORT=3000",
+            "go": "PORT=",
+            "rust": "PORT=",
+            "spring-boot": "SERVER_PORT=8080",
+            "django": "DJANGO_SECRET_KEY=\n",
+            "fastapi": None,
+            "react-vite": None,
+            "rails": None,
+        }
+        for name, pack in self.packs().items():
+            with self.subTest(pack=name):
+                text = self.plan(pack)[".env.example"]
+                self.assertTrue(text.startswith("# The environment variables this app reads"))
+                if reads[name]:
+                    self.assertIn(reads[name], text)
+                else:
+                    self.assertIn("# This app reads none yet.", text)
+                assigned = [line for line in text.splitlines() if line and not line.startswith("#")]
+                for line in assigned:  # names and local values only: no secret ever has a value here
+                    self.assertRegex(line, r"^[A-Z][A-Z0-9_]*=(\d+|true|)$")
+                self.assertNotIn(".env.example", self.plan(pack, D17="Plain environment variables"))
+
     def test_tool_versions_follow_the_pack_toolchain(self):
         """#55, I11: mise reads prefixes, so every stack gets a file; asdf reads only exact versions."""
         for name, pack in self.packs().items():
