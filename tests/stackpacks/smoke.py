@@ -24,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import http.client
+import json
 import os
 import shlex
 import signal
@@ -41,7 +42,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import yaml  # noqa: E402
 from generate import STACK_QUESTION, load_stack_packs  # noqa: E402
-from packs import command  # noqa: E402
+from packs import command, load_coverage_targets  # noqa: E402
 from questionnaire import answer_fits, load_questions, offered_options  # noqa: E402
 
 STEP_TIMEOUT = 600  # below the workflow job's timeout, so a hung step is named here
@@ -211,6 +212,7 @@ def check_commands(pack: dict, repo: Path, env: dict) -> None:
     locked = ["--locked"] if pack["toolchain"]["name"] == "python-uv" else []
     run("install", [*commands["install"], *locked], repo, env)
     run("test", commands["test"], repo, env)
+    check_coverage(pack, repo, env)
     if command(pack, "lint"):
         run("lint", commands["lint"], repo, env)
     if command(pack, "format"):
@@ -225,6 +227,22 @@ def check_commands(pack: dict, repo: Path, env: dict) -> None:
         deps = ["--with-deps"] if sys.platform.startswith("linux") and env.get("GITHUB_ACTIONS") else []
         run("e2e-browser", ["pnpm", "exec", "playwright", "install", *deps, "--only-shell", "chromium"], repo, env)
         run("e2e", commands["e2e"], repo, env)
+
+
+def check_coverage(pack: dict, repo: Path, env: dict) -> None:
+    """The coverage gate (#54) as CI runs it, then the whole app against the highest target any answer can set:
+    a freshly generated repo must pass whatever the team chose."""
+    if not pack.get("coverage"):
+        return
+    if not (repo / ".buildstrata" / "coverage.json").is_file():
+        raise Failed("the pack measures coverage, but the repo has no .buildstrata/coverage.json (the test profile asks for a target)")
+    gate = [sys.executable, "-I", "scripts/check-coverage.py"]
+    run("coverage", pack["coverage"]["run"], repo, env)
+    run("coverage-gate", gate, repo, env)
+    targets = load_coverage_targets()
+    kind = json.loads((repo / ".buildstrata" / "coverage.json").read_text(encoding="utf-8"))["question"]
+    highest = max(t["min"] for t in targets["targets"][kind].values() if t["scope"] == "all")
+    run("coverage-gate-all", [*gate, "--scope", "all", "--min", str(highest)], repo, env)
 
 
 def scan(pack: dict, repo: Path, env: dict) -> None:

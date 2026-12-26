@@ -4,6 +4,10 @@
     "allow": ["Bash(make test)", "Bash(make lint)"],
     "ask": [
       "Bash(git push *)",
+      "Edit(./.buildstrata/coverage.json)",
+      "Edit(./scripts/check-coverage.py)",
+      "Edit(./.coveragerc)",
+      "Edit(./.coveragerc.toml)",
       "Edit(./.claude/hooks/**)",
       "Edit(./.claude/settings*.json)",
       "Edit(./GNUmakefile)",

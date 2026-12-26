@@ -1,6 +1,6 @@
 # slotwise: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup dev test lint build e2e
+.PHONY: setup dev test coverage lint build e2e
 
 setup:
 	@sh scripts/check-tools.sh
@@ -32,6 +32,11 @@ dev:
 
 test:
 	pnpm exec vitest run
+
+# Runs the tests with coverage, then fails below the target, as CI does (.buildstrata/coverage.json).
+coverage:
+	pnpm exec vitest run --coverage.enabled --coverage.reporter=text --coverage.reporter=lcov '--coverage.include={app,components,hooks,lib,utils,store}/**/*.{ts,tsx}'
+	python3 -I scripts/check-coverage.py
 
 lint:
 	pnpm run lint

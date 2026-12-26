@@ -29,3 +29,11 @@ commands:
 health:
   path: /health
   port: 3000
+coverage:
+  run: [pnpm, exec, vitest, run, --coverage.enabled, --coverage.reporter=text, --coverage.reporter=lcov, "--coverage.include=src/**/*.ts"]
+  report: coverage/lcov.info
+  format: lcov
+  all: ["src/**/*.ts"]
+  logic: ["src/**/*.service.ts"]
+  # main.ts and *.module.ts only wire the app; no unit test loads them
+  exclude: ["src/main.ts", "src/**/*.module.ts", "**/*.spec.ts", "**/*.test.ts"]

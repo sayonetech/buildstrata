@@ -19,3 +19,5 @@ dist/
 htmlcov/
 
 .DS_Store
+# Coverage report (make coverage)
+coverage.xml
