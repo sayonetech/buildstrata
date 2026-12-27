@@ -63,7 +63,7 @@ sections:
         type: "text"
         ask_when: "Always"
         ask_if: "always"
-        drives: "Team size (I7); later, the roles for the capacity check and the roadmap. Never names or hours (ADR 0022)"
+        drives: "Team size (I7); later, the roles for the capacity check and the roadmap"
         prefill: "Partly"
   - id: "A"
     title: "Project basics"

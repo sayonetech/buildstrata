@@ -21,3 +21,4 @@ R8 becomes "Team on the project (roles, and how many of each)", pre-filled from 
 
 - Profiles hold roles and counts, no names. A later step that needs owners or reviewers (the roadmap, H8) asks for them when it is built.
 - Existing profiles with names stay valid: R8 is free text.
+- Free text can still hold names if someone types them. The question's wording and the bootstrap rule in `skills/bootstrap/references/profile.md` are the only guard; nothing strips names.
