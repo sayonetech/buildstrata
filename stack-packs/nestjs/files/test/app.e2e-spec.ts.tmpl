@@ -1,11 +1,16 @@
 // Adapted from @nestjs/schematics, Copyright (c) 2018-2022 nestjs (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+// End-to-end: the whole app as main.ts builds it (`pnpm run test:e2e`). /readyz needs the database and services
+// from .env running, so only the liveness probe is checked here.
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
+import { CONFIG, type Config } from './../src/config/config.js';
+import { configureApp } from './../src/setup.js';
 
-describe('AppController (e2e)', () => {
+describe('the app (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeEach(async () => {
@@ -13,7 +18,9 @@ describe('AppController (e2e)', () => {
       imports: [AppModule],
     }).compile();
 
-    app = moduleFixture.createNestApplication();
+    const nest = moduleFixture.createNestApplication<NestExpressApplication>();
+    configureApp(nest, nest.get<Config>(CONFIG));
+    app = nest;
     await app.init();
   });
 

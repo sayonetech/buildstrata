@@ -24,7 +24,7 @@ The whole project, across its repos (every repo carries this file):
 - `make setup`: first-time setup of this repo (tools, git hooks, Buildstrata plugins).
 - `make dev`: run the app.
 - `make test`: run the tests.
-- `make coverage`: run the tests with coverage; it fails below 85% of `services/**/*.py`, `domain/**/*.py`, as CI does.
+- `make coverage`: run the tests with coverage; it fails below 85% of `**/services.py`, `**/services/**/*.py`, `**/domain/**/*.py`, as CI does.
 - `make lint`: lint.
 - `make format`: format the code.
 - `make typecheck`: check types.
@@ -34,12 +34,13 @@ The whole project, across its repos (every repo carries this file):
 
 - Features take the full flow in README.md, "How we build a feature". Bug fixes and small changes (one module, under about a day) take the lite track: short brainstorm, short plan, tests, verification.
 - Tests: TDD for core/business logic only. Backend coverage: 85% on business logic.
-- Coverage: the gate measures only `services/**/*.py`, `domain/**/*.py`, so put the logic its target names there.
+- Coverage: the gate measures only `**/services.py`, `**/services/**/*.py`, `**/domain/**/*.py`, so put the logic its target names there.
 - Review: Claude review + 1 human approval.
 - Tracker: GitHub Issues. Put the requirement ID in every issue and PR.
 - AI tools and client data: None of the client's production data; secrets always blocked.
 - Definition of done: Acceptance criteria pass, tests added, docs + CHANGELOG updated, browser check passed, issue linked.
 - Rule for changed requirements: Stop and ask for a revised estimate before planning the changed work. Log the change in `docs/estimation/changes.md`.
+- Migrations: expand, then contract. A release never removes or renames what the release before it reads; drop it in a later release. Rollback redeploys the previous image and never runs a down-migration.
 - `project-profile.yaml` records the answers this repo was generated from. Do not edit the copy here; change the workspace copy and re-run bootstrap.
 
 ## Where things live

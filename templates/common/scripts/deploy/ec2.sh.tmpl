@@ -1,0 +1,78 @@
+{{#if pack.deploy_target = ec2}}
+#!/usr/bin/env bash
+# One deploy step on the {{project.slug}} instances of an environment, through SSM Run Command (deploy.yml, rollback.yml):
+#
+#   scripts/deploy/ec2.sh release    pull the images tagged $TAG and restart the stack (docker compose up -d)
+{{#if pack.deploy_migrate set}}
+#   scripts/deploy/ec2.sh migrate    run the migration in the $TAG image, before the release
+{{/if}}
+#
+# Needs REGISTRY (the ECR registry), TAG (an image tag: the commit SHA), ENVIRONMENT, and AWS credentials. The
+# instances carry the tags App={{project.slug}} and Environment=<environment>, run the SSM agent, pull from ECR with their
+# own role, and hold /opt/{{project.slug}}/docker-compose.yml, whose images read ${REGISTRY} and ${IMAGE_TAG} (docs/deploy.md).
+set -euo pipefail
+
+action="${1:?usage: scripts/deploy/ec2.sh release|migrate}"
+: "${REGISTRY:?}" "${TAG:?}" "${ENVIRONMENT:?}"
+case "$TAG" in "" | *[!A-Za-z0-9._-]*) echo "not an image tag: $TAG" >&2; exit 2 ;; esac
+case "$REGISTRY" in "" | *[!A-Za-z0-9.:/_-]*) echo "not a registry: $REGISTRY" >&2; exit 2 ;; esac
+region="${AWS_REGION:-${AWS_DEFAULT_REGION:?set AWS_REGION}}"
+dir=/opt/{{project.slug}}
+
+# The script the instances run, as root, in $dir.
+header="set -eu
+cd $dir
+aws ecr get-login-password --region $region | docker login --username AWS --password-stdin $REGISTRY"
+case "$action" in
+  release)
+    # release.env.previous keeps the release before, for a rollback by hand (docs/runbooks/rollback.md).
+    script="$header
+if [ -f release.env ]; then cp release.env release.env.previous; fi
+printf 'REGISTRY=%s\nIMAGE_TAG=%s\n' '$REGISTRY' '$TAG' > release.env
+docker compose --env-file release.env pull
+docker compose --env-file release.env up -d --remove-orphans"
+    ;;
+{{#if pack.deploy_migrate set}}
+  migrate)
+    script="$header
+printf 'REGISTRY=%s\nIMAGE_TAG=%s\n' '$REGISTRY' '$TAG' > release.next.env
+docker compose --env-file release.next.env pull {{pack.deploy_migrate_app}}
+docker compose --env-file release.next.env run --rm --no-deps {{pack.deploy_migrate_app}} {{pack.deploy_migrate}}"
+    ;;
+{{/if}}
+  *)
+    echo "unknown step: $action" >&2
+    exit 2
+    ;;
+esac
+
+params=$(jq -n --arg script "$script" '{commands: [$script]}')
+id=$(aws ssm send-command \
+  --document-name AWS-RunShellScript \
+  --targets "Key=tag:App,Values={{project.slug}}" "Key=tag:Environment,Values=$ENVIRONMENT" \
+  --parameters "$params" \
+  --timeout-seconds 1800 \
+  --comment "{{project.slug}} $action $TAG" \
+  --query Command.CommandId --output text)
+echo "SSM command $id: $action $TAG on App={{project.slug}}, Environment=$ENVIRONMENT"
+
+statuses=""
+for attempt in $(seq 1 360); do
+  sleep 5
+  statuses=$(aws ssm list-command-invocations --command-id "$id" --query 'CommandInvocations[].Status' --output text)
+  if [ -z "$statuses" ] && [ "$attempt" -ge 12 ]; then
+    echo "::error::No instance with the tags App={{project.slug}} and Environment=$ENVIRONMENT took the command (docs/deploy.md)."
+    exit 1
+  fi
+  case "$statuses" in "" | *Pending* | *InProgress* | *Delayed*) continue ;; esac
+  break
+done
+aws ssm list-command-invocations --command-id "$id" --details \
+  --query 'CommandInvocations[].[InstanceId,Status,CommandPlugins[0].Output]' --output text
+for status in $statuses; do
+  if [ "$status" != Success ]; then
+    echo "::error::$action did not succeed on every instance ($statuses)."
+    exit 1
+  fi
+done
+{{/if}}

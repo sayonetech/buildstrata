@@ -181,7 +181,7 @@ class ParseScreensTest(unittest.TestCase):
         asking = (ROOT / "skills/bootstrap/references/asking.md").read_text(encoding="utf-8")
         section = asking.split("## The skill's own screens", 1)[1].split("\n## ", 1)[0]
         questions = [row.split("|")[2].strip().strip("`") for row in section.splitlines() if row.startswith("| ") and "`" in row]
-        self.assertEqual(len(questions), 6, questions)
+        self.assertEqual(len(questions), 7, questions)
         for q in questions:
             with self.subTest(q):
                 self.assertTrue(q.endswith("?"))
@@ -579,7 +579,9 @@ GENERATORS = (
     "- slotwise-web: `npx --yes create-next-app@16.5.3 slotwise-web`\n"
     "- slotwise-web: `npm pkg set packageManager=pnpm@12.30.1`\n"
     "- slotwise-web: `pnpm add -D vitest@5.1.2 @vitest/coverage-v8@5.1.2 @playwright/test@1.66.1 --lockfile-only`\n"
-    "  - Yes, run them\n"
+    # every other pinned package the two packs add, as the plan lists them (grade.GENERATOR_PINS)
+    + "".join(f"- pinned: `{pin}`\n" for pin in grade.GENERATOR_PINS)
+    + "  - Yes, run them\n"
     "  - No, I'll start the apps by hand\n"
 )
 RUN_LINE = "Ran `stackpack.py run --profile project-profile.yaml --out . --repo slotwise-api --yes`.\n"

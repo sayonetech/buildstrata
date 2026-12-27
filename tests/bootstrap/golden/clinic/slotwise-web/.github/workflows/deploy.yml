@@ -1,0 +1,181 @@
+name: Deploy
+
+# Builds each app's image once, backs up the database and migrates (N6), deploys (AWS, Containers (ECS Fargate / Cloud Run / ACA)), then checks the app.
+# Called by deploy-main.yml and release.yml; run it by hand from the Actions tab. How it works and what to set before the
+# first run: docs/deploy.md. When it goes wrong: docs/runbooks/rollback.md.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: The GitHub environment to deploy to
+        type: string
+        required: true
+      ref:
+        description: The commit, branch or tag to deploy (empty is the commit that started the run)
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: The environment to deploy to
+        type: choice
+        options:
+          - staging
+          - production
+      ref:
+        description: The commit, branch or tag to deploy (empty is the branch you run it from)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# Two deploys to one environment never interleave, and a running one is never cancelled. rollback.yml shares the group.
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  # A new repo has no cloud settings yet: every job below is skipped, green, until they are set (docs/deploy.md).
+  config:
+    name: Check the deploy settings
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0 # the default branch's history, to check what production may run
+          persist-credentials: false
+      - name: Check the settings
+        id: check
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SETTING: ${{ vars.AWS_REGION }}
+          SETTING_NAME: AWS_REGION
+        run: |
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          # Production runs only what is on the default branch: a manual run cannot ship a branch nobody merged.
+          if [ "$ENVIRONMENT" = production ] && ! git merge-base --is-ancestor "$sha" "origin/${DEFAULT_BRANCH:-main}"; then
+            echo "::error title=Not on ${DEFAULT_BRANCH:-main}::Production deploys only commits on ${DEFAULT_BRANCH:-main}; $sha is not. Merge it first."
+            exit 1
+          fi
+          if [ -z "$SETTING" ]; then
+            echo "::notice title=Deploy skipped::The repository variable $SETTING_NAME is not set. Follow docs/deploy.md to turn deploys on."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build ${{ matrix.app }}
+    needs: config
+    if: needs.config.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        include: [{"app": "web", "context": ".", "port": 3000, "health_path": "/healthz", "smoke_path": "/healthz", "url_var": "APP_URL"}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.config.outputs.sha }}
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+        id: registry
+      # Tags are commit SHAs and never move (ECR tag immutability): a commit built once is deployed as built.
+      - name: Is this commit built already?
+        id: image
+        env:
+          REPOSITORY: slotwise-${{ matrix.app }}
+          TAG: ${{ needs.config.outputs.sha }}
+        run: |
+          if aws ecr describe-images --repository-name "$REPOSITORY" --image-ids imageTag="$TAG" > /dev/null 2>&1; then
+            echo "::notice::$REPOSITORY:$TAG is in the registry already; deploying it as built"
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.image.outputs.built != 'true'
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.image.outputs.built != 'true'
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          tags: ${{ steps.registry.outputs.registry }}/slotwise-${{ matrix.app }}:${{ needs.config.outputs.sha }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+      - name: Image
+        env:
+          APP: ${{ matrix.app }}
+          TAG: ${{ needs.config.outputs.sha }}
+        run: |
+          echo "- $APP: \`$TAG\` (the tag rollback.yml takes to come back to this release)" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy ${{ matrix.app }}
+    needs: [config, build]
+    if: needs.config.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        include: [{"app": "web", "context": ".", "port": 3000, "health_path": "/healthz", "smoke_path": "/healthz", "url_var": "APP_URL"}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.config.outputs.sha }}
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+        id: registry
+      # The service's task definition with the new image; ECS replaces the tasks and waits until they are healthy.
+      # Turn the deployment circuit breaker with rollback on in the infra code: a failed rollout then undoes itself.
+      - name: Current task definition
+        env:
+          CLUSTER: ${{ vars.ECS_CLUSTER }}
+          SERVICE: slotwise-${{ matrix.app }}
+        run: |
+          current=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --query 'services[0].taskDefinition' --output text)
+          aws ecs describe-task-definition --task-definition "$current" --query taskDefinition > "$RUNNER_TEMP/task-definition.json"
+      - uses: aws-actions/amazon-ecs-render-task-definition@312c0ac6c469114106a46ec75c89d84f232c0ddc # v1.9.2
+        id: render
+        with:
+          task-definition: ${{ runner.temp }}/task-definition.json
+          container-name: ${{ matrix.app }}
+          image: ${{ steps.registry.outputs.registry }}/slotwise-${{ matrix.app }}:${{ needs.config.outputs.sha }}
+      - uses: aws-actions/amazon-ecs-deploy-task-definition@9063232df05ea8445e5f7a43715a5e9b8a5cfa9f # v2.6.5
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          cluster: ${{ vars.ECS_CLUSTER }}
+          service: slotwise-${{ matrix.app }}
+          wait-for-service-stability: true
+      - name: Smoke check
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          WEB_URL: ${{ vars.WEB_URL }}
+          URL_VAR: ${{ matrix.url_var }}
+          SMOKE_PATH: ${{ matrix.smoke_path }}
+        run: |
+          scripts/deploy/smoke.sh

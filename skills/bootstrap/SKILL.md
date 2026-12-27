@@ -39,7 +39,7 @@ A workspace whose `project-profile.yaml` starts with `# Buildstrata demo` is a d
 3. Do Step 1.1, 1.2 and 1.5 (a new demo is a draft), then run the loop. The estimate is already in place (`docs/estimation/estimate.yaml`), so Step 2's gate passes without the Intake. Skip Step 3: the pre-fills are already written; add none. The engine asks what the demo left open (A3 is a PRD pre-fill, shown with its quote; then B2, C2 and the web questions that follow C2) and may ask more after a choice; ask them as on any run. The prepared answers are the demo's: say once that they were prepared, and never add to them or change them yourself.
 4. Steps 6 to 8 as on any run. Before the summary, say that under "You:" only the questions asked in this demo, and what the person changed, are theirs; the rest were prepared. Before the preview, say its generators and machine parts are what a real run would do; the demo does neither, even if asked. At approval, count as the person's only the answers they gave. The person approves or not, as always.
 5. Step 9: generate, fill the prose slots, make the first commit (local). Do not offer or run the project generators (Step 9's "Start the apps"). Skip Step 10 (install) and the GitHub offer.
-6. This message replaces Step 11: the repos made and what to look at first (each repo's `CLAUDE.md`, `.claude/`, `docs/adr/`, the README's "Start the app"); that the README's `make setup` installs tools on this machine and is not part of the demo; and that a real project starts in an empty folder with `/buildstrata:bootstrap`.
+6. This message replaces Step 11: the repos made and what to look at first (each repo's `CLAUDE.md`, `.claude/`, `docs/adr/`, the README's "Start the app"); that the README's `./setup` (Windows: `.\setup.cmd`) and `make setup` install tools on this machine and is not part of the demo; and that a real project starts in an empty folder with `/buildstrata:bootstrap`.
 
 ## The loop
 
@@ -110,7 +110,7 @@ Ask the approval question with the exact text and options `references/asking.md`
 
 ## Step 9: Generate
 
-Follow `references/generation.md` (Step 9): run `generate.py`, fill only the prose slots it reports, start the apps from their stack packs (its "Start the apps": show the commands and ask before running any), make the first commit `chore: bootstrap from buildstrata` where there is none, and on a re-run say what to do with kept, new and stale files.
+Follow `references/generation.md` (Step 9): run `generate.py`, fill only the prose slots it reports, offer to install the missing programs before the generators (only after a yes to `Install the missing programs now?`), start the apps from their stack packs (its "Start the apps": show the commands and ask before running any), make the first commit `chore: bootstrap from buildstrata` where there is none, and on a re-run say what to do with kept, new and stale files.
 
 ## Step 10: Install
 
@@ -133,7 +133,7 @@ One message: the repos, what was left by hand, keep the workspace, the first fea
 - **At most 4 questions per screen**, also when a hand-over batches more (B8 and B9 on one screen, B12 on its own, as `buildstrata:architect` lays them out; a follow-up gets a screen of its own).
 - **Write the profile after every screen**, so a stopped run resumes where it was.
 - **Questions only in the main conversation**; without buttons, follow the fallback in `references/asking.md`.
-- **Nothing before approval**: no repo, no install. After it, nothing remote without the person's yes, and no generator without a yes to `Run these generators now?`, asked after the commands are shown. The preview is not the yes for anything: Step 9 shows the generator commands again, with the environment-variable warning, and asks.
+- **Nothing before approval**: no repo, no install. After it, nothing remote without the person's yes, no generator without a yes to `Run these generators now?`, asked after the commands are shown, and no program installed without a yes to `Install the missing programs now?`. The preview is not the yes for anything: Step 9 shows the generator commands again, with the environment-variable warning, and asks.
 - **Generated text**: edit only the prose slots generate.py reports, never invent a slot; write `TODO:` where the sources say nothing.
 - **On a re-run**: never delete a stale or `.buildstrata-new` file, and never commit in a repo that already has commits, even when asked during the run; report them with what to do and give the commands, and the person commits.
 - **GitHub repos**: created only after "Yes, create private repos and push", never because the person said "set it all up".

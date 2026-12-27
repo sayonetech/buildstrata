@@ -1,0 +1,34 @@
+# One root module for every environment (layout A1, ADR 0025): env/<env>.tfvars sets what differs.
+# bootstrap/ made each environment's resource group and the apps' identity in it, and the shared registry; this root
+# only reads them, so its apply identity needs rights on its own resource group only.
+locals {
+  name    = "${var.project}-${var.environment}"
+  is_prod = var.environment == "production"
+}
+
+{{#if pack.tf_db set or pack.tf_secrets set}}
+data "azurerm_client_config" "current" {}
+{{/if}}
+
+data "azurerm_resource_group" "env" {
+  name = "${local.name}-rg"
+}
+
+data "azurerm_user_assigned_identity" "app" {
+  name                = "${local.name}-app"
+  resource_group_name = data.azurerm_resource_group.env.name
+}
+
+# production runs from its own registry (bootstrap/): no other environment's deploy can push to it
+data "azurerm_container_registry" "images" {
+  name                = local.is_prod ? "${var.registry_name}prod" : var.registry_name
+  resource_group_name = "${var.project}-shared-rg"
+}
+
+resource "azurerm_log_analytics_workspace" "logs" {
+  name                = "${local.name}-logs"
+  location            = var.region
+  resource_group_name = data.azurerm_resource_group.env.name
+  sku                 = "PerGB2018"
+  retention_in_days   = 30
+}

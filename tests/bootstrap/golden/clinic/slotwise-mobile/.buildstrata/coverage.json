@@ -1,0 +1,20 @@
+{
+  "question": "H1c",
+  "answer": "80% line coverage",
+  "min": 80,
+  "scope": "all",
+  "report": "coverage/lcov.info",
+  "format": "lcov",
+  "prefix": "",
+  "all": [
+    "lib/**/*.dart"
+  ],
+  "logic": [
+    "lib/src/{api,services,state,data}/**/*.dart"
+  ],
+  "exclude": [
+    "lib/main.dart",
+    "**/*.g.dart",
+    "**/*.freezed.dart"
+  ]
+}

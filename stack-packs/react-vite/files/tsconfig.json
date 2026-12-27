@@ -1,0 +1,14 @@
+// Adapted from create-vite, Copyright (c) 2019-present, VoidZero Inc. and Vite contributors (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" }
+  ],
+  // For editors and shadcn's CLI, which read this file; the build reads tsconfig.app.json.
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  }
+}

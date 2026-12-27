@@ -1,0 +1,86 @@
+# A Shopify app (A12 includes "Shopify app") from Shopify's React Router app template, which P10's first two options
+# name. Pins from the npm registry and GitHub on 2026-12-27; commands from real runs
+# (docs/research/2026-12-27-native-mobile-pack.md, "Shopify app pack").
+id: shopify-app
+# The web part's stack, whatever C2 says: with A12 = Shopify app and P10 = a Shopify CLI template, the embedded
+# admin is this app (packs.pack_for picks a pack with `when` before the pack of the option).
+matches:
+  - "Angular"
+  - "Next.js (React)"
+  - "React + Vite SPA"
+  - "Server-rendered by the backend (templates + HTMX / Hotwire)"
+  - "SvelteKit"
+  - "Vue / Nuxt"
+when: "A12 = Shopify app and P10 = Shopify CLI"
+toolchain:
+  name: node-pnpm
+  # The first entry is also the Node version generated CI installs; the template asks for ^22.20.0 || >=24.5.0.
+  floor: [22.22.3, 24.15.0]
+  pnpm: "12.30.1"
+  check: [node, --version]
+create:
+  kind: generator
+  run:
+    # `shopify app init` (@shopify/create-app 5.2.9) needs a Partner login to run without a terminal
+    # (--organization-id or --client-id), so the template is fetched at a pinned commit instead, as init does.
+    - [npx, --yes, giget@3.3.2, "https://codeload.github.com/Shopify/shopify-app-template-react-router/tar.gz/df65c99bdf385f3e091da6a01bc5b2c79997ff4e", "{name}"]
+  after:
+    # npm reads the template's `workspaces` object as invalid; pnpm-workspace.yaml lists extensions/ instead
+    - [npm, pkg, delete, workspaces]
+    - [npm, pkg, set, packageManager=pnpm@12.30.1]
+    # the template's files as Prettier writes them, so the format check starts clean
+    - [npx, --yes, prettier@3.10.3, --write, app]
+    - [pnpm, add, -D, --save-exact, vitest@5.1.2, "@vitest/coverage-v8@5.1.2", "@shopify/cli@5.2.9", prettier@3.10.3, --lockfile-only]
+  # The template's agent and CI files, its README and changelog, its npm Dockerfile, and the init-time template
+  # (the pack writes shopify.web.toml). .npmrc goes: pnpm reads its settings from pnpm-workspace.yaml.
+  drop:
+    - AGENTS.md
+    - CLAUDE.md
+    - README.md
+    - CHANGELOG.md
+    - Dockerfile
+    - .dockerignore
+    - .npmrc
+    - shopify.web.toml.liquid
+    - ".github/**"
+    - ".claude/**"
+    - ".cursor/**"
+    - ".gemini/**"
+    - "node_modules/**"
+    - ".venv/**"
+commands:
+  install: [pnpm, install]
+  # The server alone with .env; `pnpm exec shopify app dev` runs it inside a development store (docs/stack-conventions.md).
+  dev: [pnpm, exec, react-router, dev, --host, 127.0.0.1]
+  build: [pnpm, exec, react-router, build]
+  test: [pnpm, exec, vitest, run]
+  lint: [pnpm, exec, eslint, --ignore-path, .gitignore, .]
+  format: [pnpm, exec, prettier, --write, app, tests, vite.config.ts, vitest.config.ts]
+  # react-router typegen, then tsc --noEmit (the template's script)
+  typecheck: [pnpm, run, typecheck]
+  migrate: [pnpm, exec, prisma, migrate, deploy]
+health:
+  path: /healthz
+  # Vite's port; the server also reads PORT, as `shopify app dev` sets it
+  port: 3000
+  port_arg: [--port, "{port}"]
+coverage:
+  run: [pnpm, exec, vitest, run, --coverage.enabled, --coverage.reporter=text, --coverage.reporter=lcov, "--coverage.include=app/**/*.{ts,tsx}"]
+  report: coverage/lcov.info
+  format: lcov
+  all: ["app/**/*.{ts,tsx}"]
+  # the webhooks (compliance included) and the health routes
+  logic: ["app/routes/webhooks.*.tsx", "app/routes/healthz.ts", "app/routes/readyz.ts"]
+  # The template's admin pages, login and landing page are UI, shown inside Shopify's admin (end-to-end tests,
+  # not unit tests, cover them); db.server.ts only creates the Prisma client the tests replace.
+  exclude:
+    - "**/*.d.ts"
+    - app/root.tsx
+    - app/entry.server.tsx
+    - app/routes.ts
+    - app/db.server.ts
+    - app/routes/app.tsx
+    - "app/routes/app.*.tsx"
+    - "app/routes/auth.*"
+    - "app/routes/auth.*/**"
+    - "app/routes/_index/**"

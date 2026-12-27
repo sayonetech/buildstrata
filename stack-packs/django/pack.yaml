@@ -15,28 +15,64 @@ create:
   after:
     # --python 3.12: without it uv writes the machine's own Python as the lowest the app accepts.
     - [uv, init, --bare, --python, "3.12"]
-    - [uv, add, --no-sync, django==6.1.4, gunicorn==27.0.1]
-    - [uv, add, --dev, --no-sync, pytest==9.2.0, pytest-django==4.14.0, pytest-cov==7.1.0, ruff==0.17.8, mypy==2.5.0, django-stubs==6.1.3]
+    - [uv, add, --no-sync, django==6.1.4, gunicorn==27.0.1, djangorestframework==3.18.3, drf-spectacular==0.30.0, django-environ==0.14.0, django-cors-headers==4.9.0, whitenoise==6.12.0, python-json-logger==4.2.0, sentry-sdk==3.1.0]
+    - [uv, add, --dev, --no-sync, pytest==9.2.0, pytest-django==4.14.0, pytest-cov==7.1.0, factory-boy==3.3.3, ruff==0.17.8, mypy==2.5.0, django-stubs==6.1.4, djangorestframework-stubs==3.18.2, django-debug-toolbar==9.0.0]
     # The generated code is not ruff-formatted.
     - [uvx, ruff@0.17.8, format, --no-cache]
-  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "__pycache__/**", db.sqlite3]
+  # Optional dependencies, from the answers. config/settings/base.py reads each one's settings from the environment.
+  extras:
+    # the database driver D3 names; DATABASE_URL picks the database (unset: SQLite)
+    - when: D3 = PostgreSQL
+      run: [[uv, add, --no-sync, psycopg==3.3.11, psycopg-binary==3.3.11]]
+    - when: D3 = MySQL
+      run: [[uv, add, --no-sync, mysqlclient==2.3.2]]
+    # D8 Celery: the worker and its schedule (Celery's own beat; django-celery-beat does not support Django 6.1 yet)
+    - when: D8 = Celery
+      run: [[uv, add, --no-sync, celery==5.7.0], [uv, add, --dev, --no-sync, flower==2.2.0]]
+    # a shared cache (and Celery's broker client) when D5 is Redis or Celery runs
+    - when: D5 = Redis or D8 = Celery
+      run: [[uv, add, --no-sync, django-redis==7.0.0, redis==8.2.1]]
+    # D10 S3: uploads through django-storages
+    - when: D10 = S3
+      run: [[uv, add, --no-sync, django-storages==1.14.6, boto3==1.45.8]]
+  # config/settings.py: ours is the config/settings/ package (base, local, test, production).
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "__pycache__/**", db.sqlite3, config/settings.py]
 commands:
   install: [uv, sync]
-  # config/settings.py is off debug unless asked: development names config/settings_dev.py (so do pytest.ini and mypy.ini).
-  dev: [uv, run, python, manage.py, runserver, --settings=config.settings_dev]
+  # manage.py names config.settings, a package that refuses to run alone: every command names its settings module.
+  # Development is config.settings.local (debug on, reads .env); pytest.ini and mypy.ini name config.settings.test.
+  dev: [uv, run, python, manage.py, runserver, --settings=config.settings.local]
   test: [uv, run, pytest]
   # --extend-exclude keeps ruff off our .claude/ hooks and the coverage check we generate (both guarded files), and
   # keeps its own default excludes.
   lint: [uv, run, ruff, check, --extend-exclude, ".claude,scripts/check-coverage.py"]
   format: [uv, run, ruff, format, --extend-exclude, ".claude,scripts/check-coverage.py"]
   typecheck: [uv, run, mypy, .]
-  migrate: [uv, run, python, manage.py, migrate, --settings=config.settings_dev]
+  migrate: [uv, run, python, manage.py, migrate, --settings=config.settings.local]
+  # a new migration from model changes, and a Python shell with the app loaded
+  migration: [uv, run, python, manage.py, makemigrations, --settings=config.settings.local]
+  shell: [uv, run, python, manage.py, shell, --settings=config.settings.local]
   # F16: loads seed data; a stub until the app has models (ADR 0018)
   seed: [uv, run, python, scripts/seed.py]
+# The dev container in docker-compose.yml (F11, ADR 0023): `install`, `migrate`, then `dev`, with this folder mounted
+# at /app and the virtualenv in a volume. Development settings: debug on, .env read, local use only.
+compose:
+  image: "ghcr.io/astral-sh/uv:0.14-python3.12-trixie-slim@sha256:fd279291e8bc9a27f105c097ecb4827625ef874b142a214bad13304dbeaaab91"
+  cache: [/app/.venv]
+  env: {DJANGO_SETTINGS_MODULE: config.settings.local}
+  migrate: [uv, run, python, manage.py, migrate]
+  dev: [uv, run, python, manage.py, runserver, "0.0.0.0:8000"]
+  healthcheck: [/app/.venv/bin/python, scripts/healthcheck.py]
+  # Celery's own beat reads CELERY_BEAT_SCHEDULE (config/settings/base.py); run exactly one beat.
+  workers:
+    - {name: worker, when: "D8 = Celery + Beat", command: [uv, run, celery, -A, config, worker, -l, info]}
+    - {name: beat, when: "D8 = Celery + Beat", command: [uv, run, celery, -A, config, beat, -l, info]}
+    - {name: flower, when: "D8 = Celery + Beat", command: [uv, run, celery, -A, config, flower, --port=5555, --address=0.0.0.0], port: 5555}
 health:
-  path: /health/
+  # /readyz also checks the database, the cache and the migrations (apps/common/views.py)
+  path: /healthz
   port: 8000
-  # runserver does not read PORT.
+  # runserver reads PORT through settings.PORT; an address on the command line still wins.
   port_arg: ["127.0.0.1:{port}"]
 coverage:
   run: [uv, run, pytest, --cov=., --cov-report=term, --cov-report=xml:coverage.xml]
@@ -44,5 +80,5 @@ coverage:
   format: cobertura
   all: ["**/*.py"]
   logic: ["**/services.py", "**/services/**/*.py"]
-  # entry points a test never runs, and generated migrations
-  exclude: ["tests/**", "**/tests/**", "**/test_*.py", "conftest.py", ".venv/**", "manage.py", "config/wsgi.py", "config/asgi.py", "**/migrations/**", "scripts/seed.py"]
+  # entry points a test never runs, generated migrations, and the settings (configuration, read once at startup)
+  exclude: ["tests/**", "**/tests/**", "**/test_*.py", "conftest.py", ".venv/**", "manage.py", "config/wsgi.py", "config/asgi.py", "**/migrations/**", "scripts/seed.py", "scripts/healthcheck.py", "config/settings/**"]

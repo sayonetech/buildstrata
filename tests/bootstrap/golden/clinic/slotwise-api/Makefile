@@ -1,12 +1,15 @@
 # slotwise: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup dev test coverage lint format typecheck seed
+.DEFAULT_GOAL := help
+# Where `make setup` installs programs (scripts/check-tools.sh), after your own PATH: a shell started before the
+# install does not have them yet. Open a new terminal, or add these to your shell's PATH, to use them outside make.
+export PATH := $(PATH):$(HOME)/.local/bin:$(HOME)/.cargo/bin:$(HOME)/.local/share/mise/shims:$(HOME)/.local/share/pnpm:$(HOME)/Library/pnpm
+.PHONY: setup help install migration shell dev test coverage lint format typecheck seed migrate up services down rebuild ps logs reset
 
-setup:
-	@sh scripts/check-tools.sh
-	@echo "Setting up slotwise"
-	uv sync
-	lefthook install
+setup: ## Install the tools, the dependencies, the git hooks and the Claude Code plugins
+	@# ./setup (Windows: .\setup.cmd) installs mise and the tools in mise.toml, then runs mise.toml's setup task:
+	@# the dependencies, .env from .env.example, the git hooks, then scripts/check-tools.sh.
+	@sh ./setup
 	@# The shape of `claude plugin list --json` (a list of objects with `id` and `installPath`) was checked on Claude Code 2.1.333.
 	@# The plugins reference does not document it, so if it changes the lookup finds nothing and the fallback below prints the install commands.
 	@path=$$(claude plugin list --json 2>/dev/null | python3 -c 'import json,sys; print(next((p["installPath"] for p in json.load(sys.stdin) if p.get("id") == "buildstrata@buildstrata" and p.get("installPath")), ""))' 2>/dev/null); \
@@ -22,31 +25,70 @@ setup:
 			$$run "$$path/skills/install/scripts/install.py" --profile project-profile.yaml || echo "The Buildstrata install reported problems (see above). Setup carries on."; \
 		fi; \
 	else \
-		echo "Buildstrata is not installed. In Claude Code, run these two commands, then restart it:"; \
+		echo "Buildstrata is not installed. In Claude Code, run these three commands (no restart needed):"; \
 		echo "  /plugin marketplace add sayonetech/buildstrata"; \
 		echo "  /plugin install buildstrata@buildstrata"; \
+		echo "  /reload-plugins"; \
 	fi
 
-dev:
-	uv run fastapi dev
+help: ## List the commands
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-test:
+install: ## Install the dependencies
+	uv sync
+
+dev: ## Run the app
+	uv run fastapi dev --entrypoint app.main:app
+
+test: ## Run the tests
 	uv run pytest
 
 # Runs the tests with coverage, then fails below the target, as CI does (.buildstrata/coverage.json).
-coverage:
+coverage: ## Run the tests with coverage and fail below the target
 	uv run pytest --cov=. --cov-report=term --cov-report=xml:coverage.xml
 	python3 -I scripts/check-coverage.py
 
-lint:
+lint: ## Lint the code
 	uv run ruff check --extend-exclude .claude,scripts/check-coverage.py
 
-format:
+format: ## Format the code
 	uv run ruff format --extend-exclude .claude,scripts/check-coverage.py
 
-typecheck:
+typecheck: ## Type-check the code
 	uv run mypy .
 
+migrate: ## Apply the database migrations
+	uv run alembic upgrade head
+
+migration: ## Create a migration from model changes
+	uv run alembic revision --autogenerate
+
+shell: ## Open a shell with the app loaded
+	uv run python -i scripts/shell.py
+
 # Loads seed data for local and staging (F16). Safe to run twice; staging gets no real personal data.
-seed:
+seed: ## Load the seed data (safe to run twice)
 	uv run python scripts/seed.py
+
+# ---- Run the whole project: `make up` ----
+up: ## Start everything in Docker (services, then each app with live reload); Ctrl-C stops it
+	docker compose up --build
+
+services: ## Start only db cache mailpit in Docker, for apps you run with make dev
+	docker compose up -d --wait db cache mailpit
+
+down: ## Stop the containers (their data is kept)
+	docker compose down
+
+rebuild: ## Rebuild the containers from scratch and start them in the background
+	docker compose down
+	docker compose up -d --build --wait
+
+ps: ## Show the containers and whether they are healthy
+	docker compose ps
+
+logs: ## Follow the containers' logs
+	docker compose logs -f
+
+reset: ## Stop the containers and delete their data (database, caches), then start clean
+	docker compose down -v

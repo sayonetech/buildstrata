@@ -18,8 +18,9 @@ COPY --from=build /rails /rails
 
 RUN useradd --system --create-home --uid 10001 rails && mkdir -p log tmp storage && chown -R rails log tmp storage
 USER rails
-# The image needs SECRET_KEY_BASE and DATABASE_URL at run time: never bake them in.
+# The image needs SECRET_KEY_BASE and DATABASE_URL at run time: never bake them in. PORT changes the port.
+ENV PORT={{pack.health_port}}
 EXPOSE {{pack.health_port}}
-HEALTHCHECK CMD ["ruby", "-rnet/http", "-e", "exit Net::HTTP.get_response(URI('http://127.0.0.1:{{pack.health_port}}{{pack.health_path}}')).is_a?(Net::HTTPSuccess)"]
-CMD ["./bin/rails", "server", "-b", "0.0.0.0", "-p", "{{pack.health_port}}"]
+HEALTHCHECK CMD ["ruby", "-rnet/http", "-e", "exit Net::HTTP.get_response(URI(\"http://127.0.0.1:#{ENV.fetch('PORT')}{{pack.health_path}}\")).is_a?(Net::HTTPSuccess)"]
+CMD ["./bin/rails", "server", "-b", "0.0.0.0"]
 {{/if}}

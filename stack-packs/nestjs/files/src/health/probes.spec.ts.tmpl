@@ -1,0 +1,50 @@
+import { loadConfig } from '../config/config.js';
+import { notConfigured, Probes } from './probes.js';
+
+describe('Probes', () => {
+  it('fails a check whose setting is missing', async () => {
+    await expect(notConfigured('DATABASE_URL')()).rejects.toThrow(
+      'DATABASE_URL is not set',
+    );
+  });
+{{#if D3 = PostgreSQL or D3 = MySQL or D5 = Redis}}
+
+  it('checks only what is configured, and reports a missing setting', async () => {
+    const probes = new Probes(loadConfig({}));
+    for (const check of Object.values(probes.checks)) {
+      await expect(check()).rejects.toThrow('is not set');
+    }
+    await probes.onApplicationShutdown();
+  });
+
+  it('fails a check when the service does not answer', async () => {
+    // Port 9 (discard) is closed on a test machine: the connection is refused at once.
+    const probes = new Probes(
+      loadConfig({
+{{#if D3 = PostgreSQL}}
+        DATABASE_URL: 'postgres://user:pass@127.0.0.1:9/db',
+{{/if}}
+{{#if D3 = MySQL}}
+        DATABASE_URL: 'mysql://user:pass@127.0.0.1:9/db',
+{{/if}}
+{{#if D5 = Redis}}
+        REDIS_URL: 'redis://127.0.0.1:9/0',
+{{/if}}
+      }),
+    );
+    const names = Object.keys(probes.checks);
+    expect(names.length).toBeGreaterThan(0);
+    for (const check of Object.values(probes.checks)) {
+      await expect(check()).rejects.toThrow();
+    }
+    await probes.onApplicationShutdown();
+  });
+{{else}}
+
+  it('has nothing to check', async () => {
+    const probes = new Probes();
+    expect(probes.checks).toEqual({});
+    await probes.onApplicationShutdown();
+  });
+{{/if}}
+});

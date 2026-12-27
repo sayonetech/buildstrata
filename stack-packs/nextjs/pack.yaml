@@ -1,4 +1,5 @@
-# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md.
+# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md and
+# docs/research/2026-12-27-web-and-mobile-setup.md (C4, C5). Pins seen on npm 2026-12-27.
 id: nextjs
 matches: ["Next.js (React)", "Next.js (full-stack)"]
 toolchain:
@@ -15,19 +16,41 @@ create:
     - [npx, --yes, create-next-app@16.5.3, "{name}", --ts, --eslint, --app, --tailwind, --no-src-dir, --no-react-compiler, --cache-components, --use-pnpm, --no-agents-md, --disable-git, --skip-install, --yes, --no-agent-feedback]
   after:
     - [npm, pkg, set, packageManager=pnpm@12.30.1]
-    - [pnpm, add, -D, vitest@5.1.2, "@vitest/coverage-v8@5.1.2", "@playwright/test@1.66.1", --lockfile-only]
-  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", ".next/**"]
-# No formatter. No typecheck: `next build` checks types.
+    - [pnpm, add, --save-dev, --save-exact, vitest@5.1.2, "@vitest/coverage-v8@5.1.2", "@playwright/test@1.66.1", prettier@3.10.3, eslint-config-prettier@10.2.0, jsdom@31.3.0, "@testing-library/react@16.3.3", "@testing-library/dom@10.4.2", --lockfile-only]
+  extras:
+    - when: C5 = TanStack Query
+      run:
+        - [pnpm, add, --save-exact, "@tanstack/react-query@5.108.11", zustand@5.1.1, --lockfile-only]
+        - [pnpm, add, --save-dev, --save-exact, "@tanstack/eslint-plugin-query@5.108.11", --lockfile-only]
+    # shadcn's CLI copies the component code from its registry and installs what it needs, so it runs on an
+    # installed app; then its `^` ranges are pinned exactly and its files formatted like the rest.
+    - when: C4 = shadcn/ui
+      run:
+        - [pnpm, install]
+        - [npx, --yes, shadcn@4.24.1, init, --template, next, --base, radix, --preset, nova, --no-monorepo, --yes]
+        - [pnpm, add, --save-exact, class-variance-authority@0.7.1, cn@0.5.2, lucide-react@1.96.0, radix-ui@1.10.1, shadcn@4.24.1, tw-animate-css@1.5.0]
+        - [pnpm, exec, prettier, --write, components, lib/utils.ts, app/globals.css]
+  # next-env.d.ts is written by `next dev` / `next build` and ignored by git; a copy made before them points at
+  # route types that do not exist yet, and the type check fails.
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", ".next/**", next-env.d.ts]
 commands:
   install: [pnpm, install]
   dev: [pnpm, run, dev]
   build: [pnpm, run, build]
   test: [pnpm, exec, vitest, run]
   lint: [pnpm, run, lint]
+  # Folders and files listed one by one: the repo's Markdown and YAML belong to other tools.
+  format: [pnpm, exec, prettier, --write, --no-error-on-unmatched-pattern, app, components, lib, hooks, store, tests, e2e, next.config.ts, playwright.config.ts, vitest.config.mts, eslint.config.mjs]
+  typecheck: [pnpm, exec, tsc, --noEmit]
   # The smoke test in e2e/ against the production build (playwright.config.ts starts it).
   e2e: [pnpm, exec, playwright, test]
+compose:
+  image: "node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202"
+  prepare: [[npm, install, --global, pnpm@12.30.1]]
+  cache: [/app/node_modules, /app/.next, /root/.local/share/pnpm]
+  dev: [pnpm, run, dev, --hostname, 0.0.0.0, --port, "3000"]
 health:
-  path: /api/health
+  path: /healthz
   port: 3000
 coverage:
   run: [pnpm, exec, vitest, run, --coverage.enabled, --coverage.reporter=text, --coverage.reporter=lcov, "--coverage.include={app,components,hooks,lib,utils,store}/**/*.{ts,tsx}"]
@@ -35,5 +58,5 @@ coverage:
   format: lcov
   all: ["{app,components,hooks,lib,utils,store}/**/*.{ts,tsx}"]
   logic: ["{hooks,lib,utils,store}/**/*.{ts,tsx}"]
-  # layouts and pages are covered by the end-to-end tests (H1b)
-  exclude: ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}", "app/**/layout.tsx", "app/**/page.tsx"]
+  # layouts and pages are covered by the end-to-end tests (H1b); components/ui/ and lib/utils.ts are shadcn's
+  exclude: ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}", "app/**/layout.tsx", "app/**/page.tsx", "components/ui/**", "lib/utils.ts"]

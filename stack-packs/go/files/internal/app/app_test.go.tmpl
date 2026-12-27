@@ -1,0 +1,121 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"app/internal/config"
+	"app/internal/logging"
+)
+
+func quiet() *slog.Logger { return logging.New(io.Discard, slog.LevelInfo, false) }
+
+func call(h http.Handler, path string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	return rec
+}
+
+func TestEveryAnswerHasTheRequestIDAndSecurityHeaders(t *testing.T) {
+	h, closeAll, err := New(context.Background(), config.Config{Env: "production"}, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAll()
+	for _, path := range []string{"{{pack.health_path}}", "/readyz", "/api/v1/nowhere"} {
+		rec := call(h, path)
+		if rec.Header().Get("X-Request-ID") == "" || rec.Header().Get("Strict-Transport-Security") == "" {
+			t.Errorf("%s: headers %v", path, rec.Header())
+		}
+	}
+	if rec := call(h, "/api/v1/docs"); rec.Code != 404 {
+		t.Errorf("docs are off in production: got %d", rec.Code)
+	}
+}
+
+func TestReadyzChecksTheDatabase(t *testing.T) {
+	cfg := config.Config{Env: "development", DatabaseURL: "postgres://u:p@127.0.0.1:1/app?connect_timeout=1"}
+	h, closeAll, err := New(context.Background(), cfg, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAll()
+	if rec := call(h, "/readyz"); rec.Code != 503 || !strings.Contains(rec.Body.String(), `"database":"error"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestDatabaseURLProblems(t *testing.T) {
+	var out bytes.Buffer
+	h, closeAll, err := New(context.Background(), config.Config{DatabaseURL: "mysql://u:p@db:3306/app"}, logging.New(&out, slog.LevelInfo, false))
+	if err != nil || !strings.Contains(out.String(), "scheme=mysql") {
+		t.Fatalf("err %v, log %q", err, out.String())
+	}
+	closeAll()
+	if rec := call(h, "/readyz"); rec.Code != 200 {
+		t.Fatalf("an unchecked database leaves /readyz up: %d", rec.Code)
+	}
+	if _, _, err := New(context.Background(), config.Config{DatabaseURL: "postgres://u:p@db:5432/app?sslmode=bogus"}, quiet()); err == nil {
+		t.Fatal("want an error for a bad URL")
+	}
+}
+
+func TestServeAnswersThenStops(t *testing.T) {
+	// Every address, as Serve listens: a second Serve on this port must fail.
+	listener, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	h, _, _ := New(context.Background(), config.Config{}, quiet())
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, quiet(), listener, h) }()
+
+	if err := Healthcheck(context.Background(), port); err != nil {
+		t.Fatalf("healthcheck with the server up: %v", err)
+	}
+	// Bounded: if the port were free, Serve would stop soon instead of hanging the test.
+	soon, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := Serve(soon, quiet(), port, h); err == nil {
+		t.Fatal("want an error: the port is taken")
+	}
+	stop()
+	if err := <-done; err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+	if err := Healthcheck(context.Background(), port); err == nil {
+		t.Fatal("healthcheck with the server down: want an error")
+	}
+}
+
+func TestServeReturnsWhenTheListenerFails(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = listener.Close()
+	if err := serve(context.Background(), quiet(), listener, http.NotFoundHandler()); err == nil {
+		t.Fatal("want an error")
+	}
+}
+
+func TestHealthcheckWantsA200(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+	if err := Healthcheck(context.Background(), port); err == nil || err.Error() != "status 503" {
+		t.Fatalf("err = %v", err)
+	}
+}

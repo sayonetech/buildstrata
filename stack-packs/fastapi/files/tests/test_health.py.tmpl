@@ -1,9 +1,68 @@
+import httpx
+import pytest
+{{#if D5 = Redis or D8 = Celery}}
+import redis
+{{/if}}
+from alembic import command
 from fastapi.testclient import TestClient
 
-from main import app
+from app import health
+from app.main import app
+from tests.conftest import alembic_config
 
 
-def test_health() -> None:
-    response = TestClient(app).get("{{pack.health_path}}")
+def test_healthz(client: TestClient) -> None:
+    response = client.get("{{pack.health_path}}")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+async def test_healthz_async() -> None:
+    """The same probe through httpx's async client, for tests that await (pytest-asyncio)."""
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("{{pack.health_path}}")
+    assert response.status_code == 200
+
+
+def test_readyz(client: TestClient) -> None:
+    response = client.get("/readyz")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["checks"]["database"] == "ok"
+    assert body["checks"]["migrations"] == "ok"
+
+
+def test_readyz_pending_migrations(client: TestClient) -> None:
+    command.downgrade(alembic_config(), "base")
+    try:
+        response = client.get("/readyz")
+    finally:
+        command.upgrade(alembic_config(), "head")
+    assert response.status_code == 503
+    assert response.json()["checks"]["migrations"] == "pending"
+
+
+def test_readyz_failed_check(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken() -> str:
+        raise ConnectionError("database down")
+
+    monkeypatch.setitem(health.CHECKS, "database", broken)
+    response = client.get("/readyz")
+    assert response.status_code == 503
+    body = response.json()
+    assert body["status"] == "unavailable"
+    assert body["checks"]["database"] == "error"
+{{#if D5 = Redis or D8 = Celery}}
+
+
+def test_cache_not_configured() -> None:
+    assert health._cache() == "not configured"
+
+
+def test_cache_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(health.get_settings(), "redis_url", "redis://127.0.0.1:1/0")
+    with pytest.raises(redis.exceptions.ConnectionError):
+        health._cache()
+{{/if}}

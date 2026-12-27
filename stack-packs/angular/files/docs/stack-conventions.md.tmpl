@@ -1,0 +1,50 @@
+# Stack conventions
+
+Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: install dependencies.
+- `{{pack.dev}}`: run the app with hot reload on port {{pack.health_port}}.
+- `{{pack.test}}`: unit and component tests (Vitest through the Angular CLI, with TestBed).
+- `{{pack.lint}}`: lint (ESLint with typescript-eslint and angular-eslint, templates included).
+- `{{pack.format}}`: format (Prettier, `.prettierrc`).
+- `{{pack.typecheck}}`: type check the TypeScript and the component templates (the Angular compiler).
+- `{{pack.build}}`: production build, into `dist/app/browser/` (static files; the Docker image serves them with
+  nginx).
+- `{{pack.e2e}}`: end-to-end smoke test (Playwright) against the dev server.
+
+## Settings
+
+- `src/environments/environment.ts` holds the settings the app is built with, such as `apiUrl`, the backend's
+  address (`http://localhost:8000`). Angular builds them into the bundle, so every value reaches the browser: never
+  put a secret there.
+- For another environment add a file such as `environment.production.ts` and a `fileReplacements` entry for that
+  configuration in `angular.json`. The value is fixed when the app is built, so build one image per environment.
+
+## Layout
+
+- `src/app/app.ts` and `app.html`: the root component (the page says "Get started"); `app.routes.ts` lists the
+  routes, `app.config.ts` the providers.
+- `src/app/core/api.ts`: the one way to call the backend: `inject(Api).get<T>(path)` (also `post`, `put`,
+  `delete`). It uses HttpClient and turns an error response into `ApiError` with the backend's problem+json body.
+- Components are standalone. Keep shared services and helpers in `src/app/core/`.
+- `*.spec.ts` next to the code: unit and component tests. `e2e/`: Playwright tests.
+{{#if C4 = Tailwind only}}
+- Tailwind CSS: `src/styles.css` imports it; the Angular build runs it through PostCSS (`.postcssrc.json`).
+{{/if}}
+
+## Health check
+
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}`: the file `public/healthz` in
+development, and an nginx rule in the Docker image (`nginx.conf`), which listens on the same port.
+
+## Rules
+
+- Run `{{pack.format}}`, `{{pack.lint}}` and `{{pack.typecheck}}` before a pull request.
+- Call the backend only through `Api` (`src/app/core/api.ts`).
+- In templates, bind values with property bindings such as `[textContent]`.
+- Add a dependency with `pnpm add --save-exact` and commit `pnpm-lock.yaml`. A dependency that needs its install
+  script is listed in `pnpm-workspace.yaml` (`allowBuilds`).

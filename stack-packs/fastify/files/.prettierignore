@@ -1,0 +1,3 @@
+# Prettier also skips what .gitignore lists.
+pnpm-lock.yaml
+openapi.json

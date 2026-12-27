@@ -1,0 +1,16 @@
+{{#if D8 = Celery}}
+"""Celery tasks of this app. config.settings.base CELERY_BEAT_SCHEDULE runs `heartbeat` every five minutes."""
+
+import logging
+
+from celery import shared_task
+
+logger = logging.getLogger(__name__)
+
+
+@shared_task
+def heartbeat() -> str:
+    """An example scheduled task: it logs one line, so the worker and the schedule are seen working."""
+    logger.info("heartbeat")
+    return "ok"
+{{/if}}

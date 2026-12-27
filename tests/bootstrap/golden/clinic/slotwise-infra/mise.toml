@@ -1,0 +1,22 @@
+# slotwise: the tools this repo pins and its commands, the same on every system.
+# Set up: ./setup (macOS, Linux, WSL) or .\setup.cmd (Windows). Then run a command with bin/mise run <name>
+# (Windows: bin\mise run <name>), or make <name> where make is installed: both run the same commands.
+# bin/mise downloads this mise version once, checked against its SHA-256; nothing changes your shell.
+min_version = "2026.12.19"
+
+[tools]
+"lefthook" = "2.3.3"
+"terraform" = "1.17.3"
+"tflint" = "0.66.0"
+"trivy" = "0.77.0"
+
+[tasks.setup]
+description = "Install the dependencies, create .env, install the git hooks, then check the programs"
+run = [
+  "lefthook install",
+  "sh scripts/check-tools.sh",
+]
+run_windows = [
+  "lefthook install",
+  "echo Set up. Docker, Xcode, the Android SDK licences and sign-ins are yours to do: see README.md, Run it locally.",
+]

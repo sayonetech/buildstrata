@@ -1,0 +1,48 @@
+{{#if pack.deploy_target set}}
+{{#if N4 = Merge to main deploys prod or N4 = Merge to main deploys staging and F4 includes staging}}
+name: Deploy main
+
+# N4: {{N4}}.
+{{#if N2 includes Lint or N2 includes Type check or N2 includes Unit tests or N2 includes Integration or N2 includes Security scan or N2 includes Docker image or N2 includes Migration check}}
+# Runs after CI passes on a push to main, and deploys the commit CI checked.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+{{else}}
+# Runs on every push to main (there is no CI workflow to wait for: N2 asks for no checks).
+on:
+  push:
+    branches: [main]
+{{/if}}
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+{{#if N2 includes Lint or N2 includes Type check or N2 includes Unit tests or N2 includes Integration or N2 includes Security scan or N2 includes Docker image or N2 includes Migration check}}
+    # Only a green CI run of a push to this repo's main deploys; a pull request's CI run never does.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+{{/if}}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+{{#if N4 = Merge to main deploys prod}}
+      environment: production
+{{else}}
+      environment: staging
+{{/if}}
+{{#if N2 includes Lint or N2 includes Type check or N2 includes Unit tests or N2 includes Integration or N2 includes Security scan or N2 includes Docker image or N2 includes Migration check}}
+      ref: ${{ github.event.workflow_run.head_sha }}
+{{else}}
+      ref: ${{ github.sha }}
+{{/if}}
+{{/if}}
+{{/if}}

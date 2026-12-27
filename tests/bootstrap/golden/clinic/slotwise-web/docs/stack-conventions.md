@@ -7,23 +7,41 @@ Paths are relative to this project's folder.
 Run them in this folder.
 
 - `pnpm install`: install dependencies.
-- `pnpm run dev`: run the app.
-- `pnpm exec vitest run`: tests.
-- `pnpm run lint`: lint.
+- `pnpm run dev`: run the app with live reload on port 3000.
+- `pnpm exec vitest run`: unit tests (Vitest).
+- `pnpm run lint`: lint (ESLint).
+- `pnpm exec prettier --write --no-error-on-unmatched-pattern app components lib hooks store tests e2e next.config.ts playwright.config.ts vitest.config.mts eslint.config.mjs`: format (Prettier).
+- `pnpm exec tsc --noEmit`: type check.
 - `pnpm run build`: production build.
+- `pnpm exec playwright test`: end-to-end smoke test (Playwright) against the production build.
+
+## Settings
+
+- `NEXT_PUBLIC_API_URL`: the backend's address, `http://localhost:8000` when unset. Next.js writes every
+  `NEXT_PUBLIC_*` value into the browser bundle at build time: never put a secret in one.
+- Next.js reads `.env` itself in development. Tests do not read it.
 
 ## Layout
 
-- `app/`: routes (App Router). `app/api/<name>/route.ts` is an API route.
-- `tests/*.test.ts`: Vitest tests (`pnpm exec vitest run`).
-- `next.config.ts`: keep `output: "standalone"`, which the Docker image needs, and the `turbopack` rules, which load Tailwind.
+- `app/`: routes (App Router). `app/<name>/route.ts` is a route handler; `app/healthz/route.ts` is the health check.
+- `lib/api.ts`: the one way to call the backend: `api<T>(path, init)`. It sends and reads JSON and throws
+  `ApiError` with the backend's problem+json body on an error.
+- `app/providers.tsx`, `lib/query-client.ts`: TanStack Query. Fetch server data with `useQuery` around `api()`;
+  keep client-only state in a Zustand store under `store/`, made per request through context when a server
+  component needs it.
+- `components/ui/`: shadcn/ui components, copied in by its CLI (`pnpm dlx shadcn@4.24.1 add <component>`). They are
+  this project's code now; edit them freely. `components.json` tells the CLI where things go.
+- `tests/*.test.ts(x)`: Vitest tests. A component test starts with `// @vitest-environment jsdom`.
+- `e2e/`: Playwright tests.
+- `next.config.ts`: keep `output: "standalone"`, which the Docker image needs, and the `turbopack` rules, which load
+  Tailwind.
 
 ## Health check
 
-`GET /api/health` on port 3000 returns `{"status": "ok"}`. Docker calls it; change both together.
+`GET /healthz` on port 3000 returns `{"status": "ok"}`. Docker calls it; change both together.
 
 ## Rules
 
-- There is no separate type check: `pnpm run build` checks types, so run it before a pull request.
-- There is no formatter; `pnpm run lint` runs ESLint.
-- Add a dependency with `pnpm add` and commit `pnpm-lock.yaml`.
+- Run `pnpm exec prettier --write --no-error-on-unmatched-pattern app components lib hooks store tests e2e next.config.ts playwright.config.ts vitest.config.mts eslint.config.mjs`, `pnpm run lint` and `pnpm exec tsc --noEmit` before a pull request.
+- Call the backend only through `lib/api.ts`.
+- Add a dependency with `pnpm add --save-exact` and commit `pnpm-lock.yaml`.

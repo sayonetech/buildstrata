@@ -6,7 +6,18 @@ Appointment booking for a chain of 12 small clinics: patients book on a web port
 
 ## Getting started
 
-Run `make setup` once after cloning. It first checks that the programs this repo needs are installed, and stops with how to get any that are missing (`.buildstrata/tools.json` lists them). Then it installs this repo's dependencies and git hooks, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the two commands that install them and carries on.
+Set the repo up once after cloning, with the command for your system:
+
+```
+macOS, Linux, WSL:  ./setup        (or make setup)
+Windows:            .\setup.cmd    (PowerShell or Command Prompt)
+```
+
+It installs mise into your home folder (a pinned version, checked against its SHA-256; no admin rights, nothing in your shell's files), then the tools pinned in `mise.toml`, this repo's dependencies, `.env` from `.env.example` when there is none, the git hooks, and checks the programs (`.buildstrata/tools.json` lists them). What only you can install, such as Docker, it names with the command or link. `make setup` then also installs the Claude Code plugins the workflow uses; if Claude Code or Buildstrata is missing, it prints the commands that install them. Safe to run again.
+
+Every command in this README also runs without make: `bin/mise run test` (Windows: `bin\mise run test`), and `bin/mise tasks` lists them.
+
+Before the first pull request, put the real owner in `CODEOWNERS` (it names a placeholder): Buildstrata does not know your GitHub users or teams.
 
 ## How we build a feature
 
@@ -31,6 +42,57 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 - `docs/estimation/`: the estimate and the log of changes to it.
 - `docs/superpowers/`: specs, plans, research and verification notes for each feature.
 - `project-profile.yaml`: the answers this repo was generated from.
+
+## Infrastructure (Terraform, AWS)
+
+This repo holds the infrastructure as code (F1 Terraform): one root module for every environment (dev staging production), with what differs in `env/<env>.tfvars` and where each state lives in `env/<env>.s3.tfbackend`. Every environment runs the same code, and each has its own state and its own CI role.
+
+What it creates in ap-south-1 (F9 India):
+
+- a VPC over two availability zones (public, private and database subnets);
+- an ECR repository with immutable tags, for the app image;
+- F3 Containers (ECS Fargate / Cloud Run / ACA): a load balancer and one ECS Fargate service (`compute-ecs-fargate.tf`);
+- D3 PostgreSQL: one RDS instance reachable only from the app; RDS keeps the password in Secrets Manager (`database.tf`);
+- K4: 7 days of backups with point-in-time restore. `docs/runbooks/restore.md` has the restore steps;
+- F7 AWS Secrets Manager: one empty secret per name in `app_secret_names`; a person sets each value, so none is in git or in the state (`secrets.tf`);
+- F14: logs kept 30 days (`logging.tf`);
+- F15: a monthly budget with alerts at 80% and 100% (`budget.tf`);
+- `bootstrap/`: the state bucket and the identities GitHub Actions signs in with (OIDC, no stored keys).
+
+### First day
+
+1. Install Terraform 1.17.3 and TFLint 0.66.0 (`make setup` checks them); with mise, `mise install` reads `.tool-versions`.
+2. Once per account, an admin runs the bootstrap: `./bootstrap/README.md`.
+3. `make plan ENV=dev`, read the plan, then `make apply ENV=dev`. The app's container answers /healthz on port 8000.
+
+### Commands
+
+`ENV` picks the environment (dev by default); `TF=tofu` runs the other engine. `make help` lists them all.
+
+| Command | What it does |
+|---|---|
+| `make plan ENV=staging` | Plans staging's changes into `staging.tfplan` |
+| `make apply ENV=staging` | Applies that plan file, nothing else |
+| `make check` | Format, validate, TFLint and Trivy, as CI does |
+| `make lock` | Refreshes `.terraform.lock.hcl` for Linux and Mac after a provider change |
+| `make destroy ENV=dev` | Destroys an environment; it refuses production |
+
+CI (`.github/workflows/infra.yml`) checks every pull request without credentials, plans the non-prod environments on a pull request once the bootstrap's variables are set (prod only after the merge, behind its environment's rules, because a pull request runs its own code), applies dev staging on a merge to main and prod on a `v*` tag, behind the `prod` environment's protection rules.
+
+Terraform is under the Business Source License 1.1: building and running your own or a client's product is allowed; offering Terraform itself as a competing hosted service is not. The code here is plain HCL, so OpenTofu (MPL-2.0) is a drop-in choice: run with `TF=tofu`.
+
+### Not generated yet
+
+- TODO: the app reads `DATABASE_URL`; build it from the database settings the compute file passes, or read those directly.
+- TODO: list the app's secrets in `app_secret_names` (one per secret in the app's `.env.example`), then set each value by hand.
+- TODO: DNS and the certificate (A16, `dns.tf`): set `domain_name` once the domain is owned, and uncomment the resources.
+- TODO: uptime checks and alerts on /healthz (K3): the monitoring ADR (F8) picks the tool.
+- TODO: the budget amount in each `env/<env>.tfvars` (from the estimate) and the alert emails; no budget exists while `budget_alert_emails` is empty.
+- TODO: the apply roles in `bootstrap/` allow only the services this starter uses; widen them per service as you add resources (never AdministratorAccess). One AWS account per environment (AWS Organizations) isolates them further.
+
+## Pull request review
+
+Claude reviews every ready pull request (`.github/workflows/claude-review.yml`). Turn it on once: install the Claude GitHub App (`/install-github-app` in Claude Code) and add the repository secret `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`. Until then the review is skipped. It is not a required check: pull requests from forks get no review.
 
 ## Licence
 

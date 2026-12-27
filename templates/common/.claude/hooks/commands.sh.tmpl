@@ -6,8 +6,7 @@
 # From the {{pack.id}} stack pack. The Makefile has the same commands.
 {{else}}
 {{#if pack.parts set}}
-# This repo holds {{pack.parts}}: repo-level commands are not set for a repo with several apps.
-# Each app's commands and conventions are under apps/<kind>/ (see its docs/stack-conventions.md).
+# This repo holds {{pack.parts}}: the Makefile runs each command in every app that has it.
 {{else}}
 # TODO: set these when the stack is chosen (the stack pack names the formatter, linter and test runner).
 {{/if}}
@@ -15,16 +14,28 @@
 {{#if pack.format set}}
 FORMAT_CMD="{{pack.format}}"
 {{else}}
+{{#if pack.apps_format set}}
+FORMAT_CMD="make format"
+{{else}}
 FORMAT_CMD=""
+{{/if}}
 {{/if}}
 {{#if pack.lint set}}
 LINT_CMD="{{pack.lint}}"
 {{else}}
+{{#if pack.apps_lint set}}
+LINT_CMD="make lint"
+{{else}}
 LINT_CMD=""
+{{/if}}
 {{/if}}
 {{#if pack.test set}}
 TEST_CMD="{{pack.test}}"
 {{else}}
+{{#if pack.apps_test set}}
+TEST_CMD="make test"
+{{else}}
 TEST_CMD=""
+{{/if}}
 {{/if}}
 {{/if}}

@@ -1,0 +1,68 @@
+# Versions from the npm registry on 2026-12-27; commands from real runs (docs/research/2026-12-27-web-and-mobile-setup.md, item 7).
+# A mobile app is not a server: no health route, no dev container. `pnpm exec expo start` serves the bundle to a device.
+id: expo
+matches: ["React Native (Expo)"]
+toolchain:
+  name: node-pnpm
+  # The first entry is also the Node version generated CI installs.
+  floor: [22.22.3, 24.15.0]
+  # The one pnpm version: CI installs it, and create.after writes it to package.json as packageManager.
+  pnpm: "12.30.1"
+  check: [node, --version]
+create:
+  kind: generator
+  run:
+    # create-expo-app also runs `git init` and commits; the .git folder is never copied.
+    - [npx, --yes, create-expo-app@5.0.0, "{name}", --template, default, --no-install, --no-agents-md]
+  after:
+    - [npm, pkg, set, packageManager=pnpm@12.30.1]
+    # eslint 9: eslint-config-expo's plugins (import, react) do not accept eslint 10 yet.
+    - [pnpm, add, -D, jest-expo@58.0.18, jest@30.5.2, "@types/jest@30.0.0", "@testing-library/react-native@14.1.1", eslint@9.39.5, eslint-config-expo@58.0.4, prettier@3.10.3, eslint-config-prettier@10.2.0, --lockfile-only]
+  # The template's example screens and components go (what its `reset-project` script does); the pack writes
+  # its own src/app. Expo's LICENSE goes too: the project's licence is the team's.
+  drop:
+    - AGENTS.md
+    - CLAUDE.md
+    - README.md
+    - LICENSE
+    - ".git/**"
+    - ".github/**"
+    - ".claude/**"
+    - ".vscode/**"
+    - "node_modules/**"
+    - ".venv/**"
+    - "scripts/reset-project.js"
+    - "src/app/explore.tsx"
+    - "src/components/**"
+    - "src/constants/**"
+    - "src/hooks/**"
+    - "src/global.css"
+    - "assets/images/tabIcons/**"
+    - "assets/images/expo-badge.png"
+    - "assets/images/expo-badge-white.png"
+    - "assets/images/expo-logo.png"
+    - "assets/images/logo-glow.png"
+    - "assets/images/react-logo*.png"
+    - "assets/images/tutorial-web.png"
+commands:
+  install: [pnpm, install]
+  # Metro and the Expo dev server; open the app in Expo Go, an emulator or a development build.
+  dev: [pnpm, exec, expo, start]
+  # The JavaScript bundles for both platforms, into dist/: catches what only the bundler sees. The native
+  # projects come from `pnpm exec expo prebuild` (it also rewrites package.json scripts, so it is not the build).
+  build: [pnpm, exec, expo, export, --platform, android, --platform, ios]
+  test: [pnpm, exec, jest]
+  lint: [pnpm, exec, expo, lint]
+  # The config is named so a .prettierrc in a subfolder cannot change what the hooks write (the settings guard it too).
+  format: [pnpm, exec, prettier, --write, --config, .prettierrc.json, --no-editorconfig, src, app.config.ts, eslint.config.js, jest.config.js]
+  typecheck: [pnpm, exec, tsc, --noEmit]
+coverage:
+  # collectCoverageFrom and the lcov reporter are in jest.config.js
+  run: [pnpm, exec, jest, --coverage]
+  report: coverage/lcov.info
+  format: lcov
+  all: ["src/**/*.{ts,tsx}"]
+  # H1c "state and services"
+  logic: ["src/{lib,services,store,hooks}/**/*.{ts,tsx}"]
+  # the root layout only mounts the router's stack
+  exclude: ["**/*.test.{ts,tsx}", "**/*.d.ts", "src/app/_layout.tsx"]

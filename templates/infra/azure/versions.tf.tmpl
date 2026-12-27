@@ -1,0 +1,14 @@
+# Pinned by Buildstrata (data/infra.yaml); `make {{#if pack.tf_monorepo set}}tf-{{/if}}lock` refreshes .terraform.lock.hcl after a change here.
+terraform {
+  required_version = "{{pack.tf_required}}"
+
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "{{pack.tf_p_azurerm}}"
+    }
+  }
+
+  # Partial configuration: env/<env>.azurerm.tfbackend fills it in (make {{#if pack.tf_monorepo set}}tf-{{/if}}init ENV=<env>).
+  backend "azurerm" {}
+}

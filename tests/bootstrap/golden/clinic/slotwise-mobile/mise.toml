@@ -1,0 +1,48 @@
+# slotwise: the tools this repo pins and its commands, the same on every system.
+# Set up: ./setup (macOS, Linux, WSL) or .\setup.cmd (Windows). Then run a command with bin/mise run <name>
+# (Windows: bin\mise run <name>), or make <name> where make is installed: both run the same commands.
+# bin/mise downloads this mise version once, checked against its SHA-256; nothing changes your shell.
+min_version = "2026.12.19"
+
+[tools]
+"flutter" = "3.50.4-stable"
+"lefthook" = "2.3.3"
+
+[tasks.setup]
+description = "Install the dependencies, create .env, install the git hooks, then check the programs"
+run = [
+  "if [ -f pubspec.yaml ]; then (flutter pub get); else echo 'No pubspec.yaml yet, so no dependencies to install: README.md, Run it locally'; fi",
+  "[ -f .env ] || [ ! -f .env.example ] || { cp .env.example .env && echo 'Created .env from .env.example'; }",
+  "lefthook install",
+  "sh scripts/check-tools.sh",
+]
+run_windows = [
+  "if exist \"pubspec.yaml\" (flutter pub get)",
+  "if not exist \".env\" if exist \".env.example\" copy \".env.example\" \".env\"",
+  "lefthook install",
+  "echo Set up. Docker, Xcode, the Android SDK licences and sign-ins are yours to do: see README.md, Run it locally.",
+]
+
+[tasks.install]
+description = "Install the dependencies"
+run = "flutter pub get"
+
+[tasks.dev]
+description = "Run the app"
+run = "flutter run --dart-define-from-file=.env"
+
+[tasks.test]
+description = "Run the tests"
+run = "flutter test"
+
+[tasks.lint]
+description = "Lint the code"
+run = "flutter analyze"
+
+[tasks.format]
+description = "Format the code"
+run = "dart format lib test"
+
+[tasks.typecheck]
+description = "Type-check the code"
+run = "flutter analyze"

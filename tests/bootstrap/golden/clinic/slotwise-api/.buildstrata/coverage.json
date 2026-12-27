@@ -10,14 +10,16 @@
     "**/*.py"
   ],
   "logic": [
-    "services/**/*.py",
-    "domain/**/*.py"
+    "**/services.py",
+    "**/services/**/*.py",
+    "**/domain/**/*.py"
   ],
   "exclude": [
     "tests/**",
     "**/test_*.py",
     "conftest.py",
     ".venv/**",
-    "scripts/seed.py"
+    "migrations/**",
+    "scripts/**"
   ]
 }

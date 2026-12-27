@@ -1,0 +1,67 @@
+# Stack conventions
+
+Two native apps that call the same backend: `android/`, Kotlin with Jetpack Compose (Gradle), and `ios/`, Swift with SwiftUI (Xcode, project from XcodeGen). Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder. `sh scripts/native.sh <task>` runs the task for `android/` and then `ios/`, each when its folder is there.
+
+- `{{pack.install}}`: fetches `android/gradle/wrapper/gradle-wrapper.jar` once (Gradle 9.9.4, checked against its published checksum; commit it), downloads Gradle and the Android dependencies, resolves the Swift package and, with Xcode, writes `ios/App.xcodeproj`.
+- `{{pack.dev}}`: installs the debug build on the running Android emulator or device (`./gradlew installDebug`), and on macOS opens the Xcode project: pick a simulator and press Run.
+- `{{pack.test}}`: `./gradlew testDebugUnitTest` (JUnit, in `android/app/src/test/`) and `swift test` in `ios/AppCore` (Swift Testing). Neither needs an emulator or a simulator.
+- `sh scripts/native.sh coverage`: the same tests; JaCoCo measures the Android app (`android/app/build/reports/coverage/test/debug/report.xml`), which is what the coverage gate reads. The Swift code's coverage is not measured.
+- `{{pack.lint}}`: ktlint (Android Studio style, `android/.editorconfig`) and Android Lint (`lintDebug`); `swift format lint --strict` with `ios/.swift-format` (swift-format comes with Swift 6).
+- `{{pack.format}}`: `./gradlew ktlintFormat` and `swift format --in-place`.
+- `{{pack.typecheck}}`: compiles the Kotlin (app and tests) and builds the Swift package with its tests.
+- `{{pack.build}}`: `./gradlew assembleRelease` (unsigned) and, with Xcode, `xcodebuild` for the iOS simulator. Without Xcode only `ios/AppCore` is built: the SwiftUI app needs Xcode on macOS.
+
+## Layout
+
+- `android/`: one Gradle module, `app`. Versions in `android/gradle/libs.versions.toml`, all exact. AGP 9 compiles Kotlin itself (no Kotlin Android plugin).
+  - `app/src/main/java/com/example/app/MainActivity.kt` starts the app; `HomeScreen.kt` is the first screen.
+  - `Config.kt`: where the backend is. `api/ApiClient.kt`: `ApiClient` calls it and throws `ApiException` with the backend's problem document (RFC 9457) on an error status. Tests pass their own `Transport` instead of the network.
+- `ios/`: `project.yml` describes the Xcode project; `xcodegen generate` writes `App.xcodeproj` and `App/Info.plist`, which are not committed (change `project.yml`, never the generated project).
+  - `App/`: the SwiftUI app (`App.swift`, `HomeView.swift`).
+  - `AppCore/`: a Swift package with what is not UI: `Config.swift`, `APIClient.swift` (same shape as the Android client), and its tests. Put logic here so it is tested without a simulator.
+- `scripts/native.sh`: the tasks above.
+
+## Settings and the backend
+
+`API_URL` in `.env` (copy `.env.example`) is the backend for `dev` and `build`. Empty, each platform uses the address that reaches this computer from its emulator: `http://10.0.2.2:8000` on Android (`app/build.gradle.kts`, `BuildConfig.API_URL`), `http://localhost:8000` on the iOS simulator (`project.yml`, the `API_URL` build setting, read from Info.plist). A phone needs this computer's address on the local network. The value is built into the app and can be read from it: never put a secret in it. Tests do not read `.env`.
+
+Plain `http://` is allowed only where it is needed: Android debug builds (`app/src/debug/AndroidManifest.xml`) and, on iOS, local addresses (`NSAllowsLocalNetworking`). Production uses `https://`.
+
+## Rules
+
+- Add an Android library to `gradle/libs.versions.toml` with an exact version, then to `app/build.gradle.kts`. Add a Swift package to `ios/project.yml` (`packages:`) or `ios/AppCore/Package.swift`, pinned with `exact:`.
+- Keep the two API clients alike: same paths, same error handling.
+- Run `{{pack.format}}`, `{{pack.lint}}` and `{{pack.test}}` before a pull request.
+- Open `ios/` in Xcode only through the generated project; Android Studio opens `android/`.
+
+## Not built yet (TODO)
+
+- TODO: set your own store id. Both apps use `com.example.app`: change `applicationId` and `namespace` in `android/app/build.gradle.kts` (and the `com.example.app` package folders), `PRODUCT_BUNDLE_IDENTIFIER` and `bundleIdPrefix` in `ios/project.yml`, and the name people see (`app_name` in `android/app/src/main/res/values/strings.xml`, `CFBundleDisplayName` in `ios/project.yml`).
+{{#if E3 != iOS + Android}}
+- TODO: both apps were created; this project wants {{E3}}, so delete the other platform's folder (`scripts/native.sh` skips a missing one).
+{{/if}}
+- TODO: CI runs on Linux, so it builds and tests `ios/AppCore` but not the SwiftUI app. Add a macOS job with `xcodegen generate` and `xcodebuild test` when the app target has code worth testing there.
+- TODO: release builds are unsigned. Set the Android upload key (`android/key.properties`, never committed) and iOS signing (a team in `project.yml`, or Fastlane `match`).
+{{#if E12 set}}
+- TODO: build and release automation ({{E12}}) is not generated.
+{{/if}}
+{{#if E8 != Single build}}
+- TODO: build flavours ({{E8}}) are not generated: add Android product flavours and Xcode configurations or schemes in `project.yml`.
+{{/if}}
+{{#if E6 != None}}
+- TODO: push notifications ({{E6}}) are not set up.
+{{/if}}
+{{#if E5 != None}}
+- TODO: offline support ({{E5}}) is not built.
+{{/if}}
+{{#if E7 set}}
+- TODO: state management ({{E7}}) is not set up; each screen loads its own state (`produceState`, SwiftUI `.task`).
+{{/if}}
+{{#if E10 != None}}
+- TODO: deep links ({{E10}}) and navigation (Navigation Compose, `NavigationStack`) are not set up.
+{{/if}}
+- TODO: UI tests on a device (Compose UI tests, XCUITest) are not generated.

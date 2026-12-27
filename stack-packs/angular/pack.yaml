@@ -1,0 +1,65 @@
+# Versions and commands come from real runs: docs/research/2026-12-27-node-web-packs.md (pins seen on npm 2026-12-27).
+id: angular
+matches: ["Angular"]
+toolchain:
+  name: node-pnpm
+  # The first entry is also the Node version generated CI installs.
+  floor: [22.22.3, 24.15.0]
+  # The one pnpm version: CI installs it, and create.after writes it to package.json as packageManager.
+  pnpm: "12.30.1"
+  check: [node, --version]
+create:
+  kind: generator
+  run:
+    # The official CLI. The Angular project is always named `app` (so the build lands in dist/app/browser and the
+    # coverage report in coverage/app/), in the repo's folder. Standalone components, no zone.js, no server
+    # rendering (the image serves the built files with nginx), Vitest for unit tests.
+    - [npx, --yes, "@angular/cli@22.3.2", new, app, --directory, "{name}", --skip-git, --skip-install, --package-manager, pnpm, --style, css, --ssr, "false", --routing, "true", --zoneless, "true", --test-runner, vitest, --ai-config, none, --defaults, --interactive, "false"]
+  after:
+    - [npm, pkg, set, packageManager=pnpm@12.30.1]
+    # No usage analytics prompt or upload from the Angular CLI.
+    - [npx, --yes, "@angular/cli@22.3.2", config, cli.analytics, "false"]
+    - [pnpm, add, --save-exact, "@angular/common@22.3.4", "@angular/compiler@22.3.4", "@angular/core@22.3.4", "@angular/forms@22.3.4", "@angular/platform-browser@22.3.4", "@angular/router@22.3.4", rxjs@7.8.2, tslib@2.9.1, --lockfile-only]
+    # Angular 22's compiler needs TypeScript 6.0.
+    - [pnpm, add, --save-dev, --save-exact, "@angular/build@22.3.2", "@angular/cli@22.3.2", "@angular/compiler-cli@22.3.4", typescript@6.0.3, vitest@5.1.2, "@vitest/coverage-v8@5.1.2", jsdom@31.3.0, prettier@3.10.3, "@playwright/test@1.66.1", eslint@10.17.0, "@eslint/js@10.0.1", typescript-eslint@8.77.0, angular-eslint@22.9.0, --lockfile-only]
+    # The two generated files the pack keeps that are not in the CLI's own Prettier style.
+    - [npx, --yes, prettier@3.10.3, --write, src/index.html, src/main.ts]
+  extras:
+    - when: C4 = Tailwind only
+      run:
+        # The Angular build runs PostCSS when .postcssrc.json is there (this pack writes it).
+        - [pnpm, add, --save-dev, --save-exact, tailwindcss@4.3.5, "@tailwindcss/postcss@4.3.5", --lockfile-only]
+  # The starter's sample page styles and the generated README; src/app/app.html and app.ts come from this pack.
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", ".angular/**", "dist/**", src/app/app.css]
+commands:
+  install: [pnpm, install]
+  # 127.0.0.1: without --host, the dev server may listen on ::1 only.
+  dev: [pnpm, exec, ng, serve, --host, 127.0.0.1]
+  build: [pnpm, exec, ng, build]
+  test: [pnpm, exec, ng, test, --watch=false]
+  lint: [pnpm, exec, eslint, .]
+  # Folders and files listed one by one: the repo's Markdown and YAML belong to other tools.
+  format: [pnpm, exec, prettier, --write, src, e2e, playwright.config.ts, eslint.config.mjs]
+  # The Angular compiler checks the TypeScript and the templates; `ng test` checks the specs.
+  typecheck: [pnpm, exec, ngc, -p, tsconfig.app.json, --noEmit]
+  # The smoke test in e2e/ against the dev server (playwright.config.ts starts it).
+  e2e: [pnpm, exec, playwright, test]
+compose:
+  image: "node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202"
+  prepare: [[npm, install, --global, pnpm@12.30.1]]
+  cache: [/app/node_modules, /app/.angular, /root/.local/share/pnpm]
+  dev: [pnpm, exec, ng, serve, --host, 0.0.0.0, --port, "4200"]
+  env:
+    NG_CLI_ANALYTICS: "false"
+health:
+  path: /healthz
+  port: 4200
+  port_arg: [--port, "{port}"]
+coverage:
+  run: [pnpm, exec, ng, test, --watch=false, --coverage, --coverage-reporters=text, --coverage-reporters=lcov, "--coverage-include=src/**/*.ts"]
+  report: coverage/app/lcov.info
+  format: lcov
+  all: ["src/**/*.ts"]
+  logic: ["src/app/core/**/*.ts"]
+  # main.ts only starts the app; environments/ holds settings
+  exclude: ["**/*.spec.ts", "**/*.d.ts", "src/main.ts", "src/environments/**"]

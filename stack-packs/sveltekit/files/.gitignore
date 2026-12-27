@@ -1,0 +1,20 @@
+# Secrets: never commit them. .env.example holds names only.
+.env
+.env.*
+!.env.example
+
+node_modules
+coverage
+
+# SvelteKit and the Node adapter
+/.svelte-kit
+/build
+vite.config.ts.timestamp-*
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+
+.DS_Store

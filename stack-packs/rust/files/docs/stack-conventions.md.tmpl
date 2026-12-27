@@ -7,36 +7,69 @@ Paths are relative to this project's folder. Rust is needed, installed with rust
 Run them in this folder.
 
 - `{{pack.install}}`: download dependencies.
-- `{{pack.dev}}`: start the app on port {{pack.health_port}} (`PORT` changes it).
+- `{{pack.dev}}`: start the app on port {{pack.health_port}} (`PORT` changes it). `make up` runs it in Docker with live reload ([bacon](https://github.com/Canop/bacon), `bacon.toml`); for live reload on your machine, `cargo install --locked bacon@3.27.0`, then `bacon serve` (`bacon` alone re-checks on every save).
 - `{{pack.test}}`: tests.
 - `{{pack.lint}}`: clippy, with warnings as errors.
-- `{{pack.format}}`: format.
+- `{{pack.format}}`: format with rustfmt.
 - `{{pack.typecheck}}`: check without building.
 - `{{pack.build}}`: release build.
+- `cargo run --bin openapi > openapi.yaml`: write the OpenAPI document after an API change (a test fails while the committed file is stale).
+- Coverage: `cargo install --locked cargo-llvm-cov@0.9.4` once, then `make coverage`.
 
 These commands need `Cargo.toml` and a committed `Cargo.lock` (they pass `--locked`), plus the `clippy` and `rustfmt` components. No `Cargo.lock` yet: run `cargo generate-lockfile` and commit it.
 
-This page describes the starter. If your app was here before Buildstrata, it kept its own code and got no starter, `Cargo.toml`, `Cargo.lock` or `rust-toolchain.toml`: check the commands and the sections below against your app, and the Dockerfile too if Buildstrata added one.
+This page describes the starter. If your app was here before Buildstrata, it kept its own code and got no starter, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `bacon.toml` or `openapi.yaml`: check the commands and the sections below against your app, and the Dockerfile too if Buildstrata added one.
 
 ## Toolchain
 
-`rust-toolchain.toml` pins Rust {{pack.rust_version}} with `clippy` and `rustfmt`, so a new lint does not break the build by itself; rustup installs it on the first `cargo` command. The Dockerfile does not copy that file: its image tag pins the toolchain there. When you raise the version, change `rust-toolchain.toml`, the image tag, `rust-version` in `Cargo.toml` and the CI workflow together.
+`rust-toolchain.toml` pins Rust {{pack.rust_version}} with `clippy` and `rustfmt`, so a new lint does not break the build by itself; rustup installs it on the first `cargo` command. The Dockerfile does not copy that file: its image tag pins the toolchain there. When you raise the version, change `rust-toolchain.toml`, the image tags (Dockerfile, and the dev container's in `docker-compose.yml`), `rust-version` in `Cargo.toml` and the CI workflow together.
 
 ## Layout
 
-- `src/main.rs`: the server, its routes and the shutdown.
-- The tests are at the end of `src/main.rs`. The first one calls `GET {{pack.health_path}}` on the router in-process (`oneshot`) and checks status 200 and the body.
+- `src/main.rs`: reads the settings, sets up logging and Sentry, and starts the server; nothing else, so it is left out of coverage. The app itself is the library (`src/lib.rs`), where the tests reach it.
+- `src/config.rs`: every environment variable the app reads, checked at startup (D17). A bad value stops the app with a message naming it.
+- `src/app.rs`: wires the app (database, probes, routes, middleware) and runs the server with a graceful shutdown.
+- `src/api/`: the API. `routes.rs` lists the operations of `/api/v1`; `mod.rs` builds the OpenAPI document and serves it.
+- `src/problem.rs`: the error format. `src/middleware.rs`: request id, access log, security headers, CORS, panic recovery.
+- `src/telemetry.rs`: the logger. `src/health.rs`: the probes and the PostgreSQL pool.
+- `src/bin/openapi.rs`: prints the OpenAPI document. `src/bin/seed.rs`: seed data (`make seed`), when the project has one.
+- Tests sit at the end of each file (`#[cfg(test)]`) and call the router in-process (`oneshot`).
 - `Cargo.toml`: the package is named `app`. Dependency versions are exact; `Cargo.lock` is committed.
+
+## Settings
+
+Read from the environment by `src/config.rs` (and nowhere else). In development (`APP_ENV` unset or `development`) the app also reads this folder's `.env`, copied from `.env.example`; the real environment wins over it, and tests never read it.
+
+- `APP_ENV`: `development`, `test`, `staging` or `production`. Unset means production: no API docs, and HSTS on.
+- `PORT` (default {{pack.health_port}}), `LOG_LEVEL` (`trace`, `debug`, `info`, `warn`, `error`, or a filter such as `info,sqlx=warn`; default `info`), `LOG_FORMAT` (`json` for JSON lines).
+- `DATABASE_URL`: PostgreSQL (`postgres://...`). The pool (sqlx) connects on first use; `/readyz` checks it. Handlers reach it as `State(state): State<AppState>`, `state.db`. Another database needs its own sqlx feature and pool in `src/health.rs` and `src/app.rs`.
+- `CORS_ORIGINS`: the browser origins allowed to call the API, comma-separated; empty, same origin only.
+- `API_DOCS_ENABLED`: `true` serves the schema and docs on a server too.
+- `SENTRY_DSN`, `SENTRY_ENVIRONMENT`: errors and panics go to Sentry only when the DSN is set, without user data.
+
+## API
+
+- [axum](https://github.com/tokio-rs/axum) 0.8, with [utoipa](https://github.com/juhaku/utoipa) writing the OpenAPI 3.1 document from the code: a handler with a `#[utoipa::path]` attribute, added in `src/api/routes.rs` with `routes!` (an example is at the top of that file), is served under `/api/v1` and described in the document. Types in requests and answers derive `serde` and `utoipa::ToSchema`.
+- The OpenAPI document is served at `/api/v1/schema` (YAML; `?format=json` for JSON), and a Scalar reference page at `/api/v1/docs` (utoipa-scalar), both only when the docs are on. The page loads Scalar pinned with its hash (`src/api/docs.html`); change both together. `openapi.yaml` is the committed copy that clients and reviewers read.
+- Errors are RFC 9457 problem details (`application/problem+json`) with `code` and `request_id` (`src/problem.rs`): return `Err(Problem::new(StatusCode::NOT_FOUND, "No booking 42."))`. Take a JSON body with `JsonBody<T>`, not `axum::Json`: bad input then answers 400, 415 or 422 (code `invalid`, with an `errors` list) in the same form. Unknown routes answer 404 and wrong methods 405, as problems too. List each `code` your API returns in the docs.
+- Every answer has security headers (`src/middleware.rs`): `Content-Security-Policy: default-src 'none'`, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and HSTS outside development. A panic in a handler answers 500 and is logged.
+- Not in the starter: rate limiting (tower_governor works as a layer in `src/app.rs`) and authentication.
+
+## Logging
+
+`tracing`, one line per event on stdout: text, or JSON with `LOG_FORMAT=json`, at `LOG_LEVEL`. One line per request (method, path without the query string, status, duration); the probes log at debug level. Every line logged while a request is handled carries its `request_id` (in a JSON line, under `span`): `X-Request-ID`, kept from the caller when it is 1 to 255 letters, digits, `_`, `-` or `@`, else a new UUID, and sent back in the response. `tracing` masks nothing by itself: log ids, not personal data, and wrap a value that must appear in `Redacted(...)` (`src/telemetry.rs`), which prints `[REDACTED]`.
 
 ## Health check
 
-`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status":"ok"}`. `app healthcheck` calls it and exits 0 on a 200; Docker uses it, because the image has no shell or curl.
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status":"ok"}` while the process answers. `GET /readyz` also checks the database when `DATABASE_URL` is set, and answers 503 with each check's status when one fails: use it to decide when to send traffic. `app healthcheck` calls `{{pack.health_path}}` and exits 0 on a 200; the Docker image uses it, because it has no shell or curl.
 
 ## Shutdown
 
-On Ctrl-C or SIGTERM the server finishes open requests. After 8 seconds it exits with code 1, before `docker stop` would kill it.
+On Ctrl-C or SIGTERM the server stops taking requests and finishes the open ones. After 8 seconds it stops anyway, before `docker stop` would kill it.
 
 ## Rules
 
-- A new endpoint gets a test.
+- A new endpoint gets a test, and `openapi.yaml` is regenerated.
+- Log ids, not personal data.
+- Settings come from the environment: a new variable goes in `src/config.rs` with a safe default, and in `.env.example`.
 - Keep secrets in environment variables.

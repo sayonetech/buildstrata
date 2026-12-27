@@ -26,7 +26,9 @@ The whole project, across its repos (every repo carries this file):
 - `make test`: run the tests.
 - `make coverage`: run the tests with coverage; it fails below 70% of `{hooks,lib,utils,store}/**/*.{ts,tsx}`, as CI does.
 - `make lint`: lint.
-- `make build`: build for production. The build also checks types.
+- `make format`: format the code.
+- `make typecheck`: check types.
+- `make build`: build for production.
 - Every command people need (run, test, lint, build) goes into the `Makefile` and into this list. Claude can only run what is written down.
 
 ## How we work
@@ -39,6 +41,7 @@ The whole project, across its repos (every repo carries this file):
 - AI tools and client data: None of the client's production data; secrets always blocked.
 - Definition of done: Acceptance criteria pass, tests added, docs + CHANGELOG updated, browser check passed, issue linked.
 - Rule for changed requirements: Stop and ask for a revised estimate before planning the changed work. Log the change in `docs/estimation/changes.md`.
+- Migrations: expand, then contract. A release never removes or renames what the release before it reads; drop it in a later release. Rollback redeploys the previous image and never runs a down-migration.
 - `project-profile.yaml` records the answers this repo was generated from. Do not edit the copy here; change the workspace copy and re-run bootstrap.
 
 ## Where things live

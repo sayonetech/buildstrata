@@ -1,0 +1,12 @@
+# pnpm runs no dependency's install script unless it is listed here (true runs it, false skips it quietly).
+allowBuilds:
+  # Prisma's engines and its client, generated from prisma/schema.prisma
+  "@prisma/client": true
+  "@prisma/engines": true
+  prisma: true
+  # Vite's bundler binary
+  esbuild: true
+  # file watcher of the Shopify CLI; it ships prebuilt binaries, the script only builds one from source
+  "@parcel/watcher": false
+# No dependency of a dependency from a git URL or a tarball.
+blockExoticSubdeps: true

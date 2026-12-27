@@ -1,0 +1,22 @@
+package com.example.app
+
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+import org.springframework.context.annotation.Import
+{{/if}}
+import org.springframework.test.context.ActiveProfiles
+
+/**
+ * The whole app with the test profile and MockMvc{{#if D3 = PostgreSQL or D3 = MySQL}}, on a database in Docker{{/if}}. Every class with
+ * the same annotations shares one started app, so give a test other settings only when it needs them.
+ */
+@Target(AnnotationTarget.CLASS)
+@Retention(AnnotationRetention.RUNTIME)
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+@Import(TestcontainersConfiguration::class)
+{{/if}}
+annotation class AppTest

@@ -1,0 +1,44 @@
+output "state_storage_account" {
+  description = "Put this in env/*.tfbackend in place of CHANGE_ME."
+  value       = azurerm_storage_account.state.name
+}
+
+output "tenant_id" {
+  description = "GitHub repo variable AZURE_TENANT_ID."
+  value       = data.azurerm_client_config.current.tenant_id
+}
+
+output "registry_name" {
+  description = "The shared registry the deploy workflows build into (AZURE_ACR_NAME), and registry_name in the root if you changed it."
+  value       = azurerm_container_registry.images.name
+}
+
+output "production_registry_name" {
+  description = "Production's own registry (empty when there is no production): the production deploy imports into it by digest."
+  value       = contains(var.environments, "production") ? azurerm_container_registry.production[0].name : ""
+}
+
+output "pr_plan_client_ids" {
+  description = "GitHub repo variable AZURE_PLAN_CLIENT_IDS: this JSON, as it is."
+  value       = jsonencode({ for env in local.pr_plannable : env => azurerm_user_assigned_identity.ci["plan-${env}"].client_id })
+}
+
+output "production_plan_client_id" {
+  description = "GitHub production environment variable AZURE_PLAN_CLIENT_ID (empty when there is no production)."
+  value       = contains(var.environments, "production") ? azurerm_user_assigned_identity.ci["plan-production"].client_id : ""
+}
+
+output "apply_client_ids" {
+  description = "GitHub environment variable AZURE_APPLY_CLIENT_ID, one per environment."
+  value       = { for env in var.environments : env => azurerm_user_assigned_identity.ci["apply-${env}"].client_id }
+}
+
+output "deploy_client_ids" {
+  description = "GitHub environment variable AZURE_CLIENT_ID of the app repos' deploy workflows, one per environment."
+  value       = { for env in var.environments : env => azurerm_user_assigned_identity.ci["deploy-${env}"].client_id }
+}
+
+output "resource_groups" {
+  description = "GitHub environment variable AZURE_RESOURCE_GROUP of the deploy workflows, one per environment."
+  value       = { for env in var.environments : env => azurerm_resource_group.env[env].name }
+}

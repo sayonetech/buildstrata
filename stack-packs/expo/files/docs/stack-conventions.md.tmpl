@@ -1,0 +1,79 @@
+# Stack conventions
+
+React Native with Expo (SDK 58) and Expo Router. Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: install dependencies.
+- `{{pack.dev}}`: start Metro and the Expo dev server; press `i` (iOS simulator), `a` (Android emulator) or scan the QR code with Expo Go. Saving a file reloads the app (Fast Refresh).
+- `{{pack.test}}`: Jest tests (`jest-expo`) with React Native Testing Library.
+- `{{pack.lint}}`: ESLint with `eslint-config-expo`.
+- `{{pack.format}}`: Prettier.
+- `{{pack.typecheck}}`: TypeScript.
+- `{{pack.build}}`: the JavaScript bundles for Android and iOS, into `dist/`; it fails on what only the bundler sees.
+- `pnpm exec expo prebuild --no-install`: the native projects `android/` and `ios/`, made from `app.json` and `app.config.ts`. They are not committed; make them again after changing either file. It also points the `android` and `ios` scripts in `package.json` at `expo run:*`.
+
+## Layout
+
+- `src/app/`: screens; each file is a route (Expo Router). Never put tests or helpers here: every file becomes a screen.
+- `src/lib/config.ts`: where the backend is. `src/lib/api.ts`: `apiFetch` calls it and throws `ApiError` with the backend's problem document (RFC 9457) on an error status.
+- `src/__tests__/` and `src/**/*.test.ts(x)`: tests. `jest.config.js` maps the `@/` alias to `src/`.
+- `app.json`: the app's settings. `app.config.ts`: what differs per build (`APP_ID`, the store id).
+{{#if E12 = Fastlane + GitHub Actions}}
+- `fastlane/`: the store upload lanes (E12). See "Release" below.
+{{/if}}
+
+## Settings and the backend
+
+Expo reads `.env` when it starts (copy `.env.example`). Only `EXPO_PUBLIC_*` variables reach the app, and they are built into the bundle anyone can unpack: never put a secret in one. Tests do not read `.env`.
+
+`EXPO_PUBLIC_API_URL` is the backend, `http://localhost:8000` by default, which the iOS simulator reaches. The Android emulator reaches this computer at `http://10.0.2.2:8000`; a phone needs this computer's address on the local network. Change `.env`, then restart `{{pack.dev}}`.
+
+## Rules
+
+- Add a library with `pnpm exec expo install <name>`: it picks the version that fits this Expo SDK. Commit `pnpm-lock.yaml`.
+- Run `{{pack.format}}`, `{{pack.lint}}`, `{{pack.typecheck}}` and `{{pack.test}}` before a pull request.
+{{#if E12 = Fastlane + GitHub Actions}}
+
+## Release (Fastlane)
+
+`fastlane/Fastfile` has `ios beta` (TestFlight), `ios release` (App Store Connect, not submitted for review), `android beta` (Play internal track) and `android release` (Play production, as a draft). Run them from this folder after `pnpm exec expo prebuild --no-install`:
+
+```sh
+BUNDLE_GEMFILE=fastlane/Gemfile bundle install
+BUNDLE_GEMFILE=fastlane/Gemfile bundle exec fastlane ios beta
+```
+
+They read the store credentials from the environment, never from a file in the repo: `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_CONTENT` (an App Store Connect API key), `PLAY_JSON_KEY` (a Google Play service account key, as JSON) and `APP_ID`.
+{{/if}}
+
+## Not built yet (TODO)
+
+- TODO: set your own `APP_ID` (reverse domain, such as `com.yourcompany.app`) in `app.config.ts` before the first store build.
+{{#if E12 = Fastlane + GitHub Actions}}
+- TODO: store credentials. Create the App Store Connect API key and the Play service account, keep them in the CI secret store, and set up iOS code signing (`match`, see the comment in `fastlane/Fastfile`). The CI job that runs the lanes on a tag is not generated.
+{{/if}}
+{{#if E12 != Fastlane + GitHub Actions}}
+- TODO: build and release automation ({{E12}}) is not generated. EAS Build (`eas-cli`) is the Expo service for it and needs an Expo account.
+{{/if}}
+{{#if E8 != Single build}}
+- TODO: build flavours ({{E8}}) are not generated. Read `APP_VARIANT` in `app.config.ts` to change `APP_ID`, the name and the icon per build.
+{{/if}}
+{{#if E6 != None}}
+- TODO: push notifications ({{E6}}) are not set up.
+{{/if}}
+{{#if E5 != None}}
+- TODO: offline support ({{E5}}) is not built.
+{{/if}}
+{{#if E7 set}}
+- TODO: state management ({{E7}}) is not set up.
+{{/if}}
+{{#if E10 != None}}
+- TODO: deep links ({{E10}}): `scheme` in `app.json` gives the custom URL scheme; universal links and app links need `associatedDomains`, `intentFilters` and the files on the website.
+{{/if}}
+{{#if E11 = Expo Updates (React Native)}}
+- TODO: over-the-air updates: add `expo-updates` with `pnpm exec expo install expo-updates`.
+{{/if}}
+- TODO: end-to-end tests on a device or emulator (such as Maestro) are not generated.

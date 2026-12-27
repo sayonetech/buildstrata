@@ -1,0 +1,41 @@
+# Native iOS (Swift, SwiftUI) and Android (Kotlin, Jetpack Compose) apps, from our own starter: neither platform has a
+# generator that runs without its IDE. Versions from Google Maven, Maven Central, the Gradle plugin portal, Gradle's
+# version service and GitHub releases on 2026-12-27; commands from real runs
+# (docs/research/2026-12-27-native-mobile-pack.md). A mobile app is not a server: no health route, no dev container.
+id: native-mobile
+matches: ["Native (Swift + Kotlin)"]
+toolchain:
+  name: native-mobile
+  # The JDK that runs Gradle 9 and AGP 9 (17 or later). The Android SDK, Swift and Xcode are named by `make setup`
+  # (data/repo-tools.yaml) and checked by scripts/native.sh.
+  floor: ["17"]
+  check: [java, -version]
+# Our own starter, in files/: nothing runs at generation. The Gradle wrapper jar is fetched (checksum checked) by
+# `install`, and ios/App.xcodeproj is written by XcodeGen from ios/project.yml, so no binary or opaque project is
+# committed by the pack.
+create:
+  kind: template
+# scripts/native.sh runs each task for android/ and then ios/ (each when its folder is there).
+commands:
+  install: [sh, scripts/native.sh, install]
+  # installs the debug build on a running Android emulator; on macOS also opens the Xcode project
+  dev: [sh, scripts/native.sh, dev]
+  build: [sh, scripts/native.sh, build]
+  test: [sh, scripts/native.sh, test]
+  # ktlint and Android Lint; swift format lint
+  lint: [sh, scripts/native.sh, lint]
+  format: [sh, scripts/native.sh, format]
+  # compiles the Kotlin and the Swift package
+  typecheck: [sh, scripts/native.sh, typecheck]
+coverage:
+  # The Android app's unit tests, measured by JaCoCo (AGP's createDebugUnitTestCoverageReport); the same run tests
+  # ios/AppCore, which the gate does not measure (one report per repo).
+  run: [sh, scripts/native.sh, coverage]
+  report: android/app/build/reports/coverage/test/debug/report.xml
+  format: jacoco
+  prefix: android/app/src/main/java/
+  all: ["android/app/src/main/java/**/*.kt"]
+  # H1c "state and services": the API client and the settings
+  logic: ["android/app/src/main/java/**/api/**/*.kt", "android/app/src/main/java/**/Config.kt"]
+  # the activity and the Compose screen are UI
+  exclude: ["android/app/src/main/java/**/MainActivity.kt", "android/app/src/main/java/**/HomeScreen.kt"]

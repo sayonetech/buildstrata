@@ -71,9 +71,13 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import env_example  # noqa: E402
+import infra  # noqa: E402
 import repo_tools  # noqa: E402
+import run_local  # noqa: E402
+import setup_files  # noqa: E402
 import yaml  # noqa: E402
 from conditions import evaluate  # noqa: E402
+from deploy import deploy_values  # noqa: E402
 from packs import (  # noqa: E402
     PackError,
     coverage_plan,
@@ -89,10 +93,32 @@ from render import RenderError, render  # noqa: E402
 
 DEFAULT_ROOT = HERE.parents[2]
 KINDS = ("backend", "web", "mobile", "infra")
-STACK_QUESTION = {"backend": "D2", "web": "C2"}  # the parts a stack pack can serve, and who names an apps repo's stack
+STACK_QUESTION = {"backend": "D2", "web": "C2", "mobile": "E2"}  # the parts a stack pack can serve, and who names an apps repo's stack
 PROFILE_HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
 MANIFEST = ".buildstrata/manifest.json"
+REQUIREMENTS_DEST = "docs/requirements/"
+APPS_GITIGNORE = """# The root of a repo with several apps; each app's own .gitignore is in apps/<kind>/.
+.DS_Store
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+node_modules/
+.venv/
+__pycache__/
+coverage/
+*.log
+"""
+COMPOSE_FILE = "docker-compose.yml"  # run_local.py, ADR 0023
 TOOLS_JSON, CHECK_TOOLS = ".buildstrata/tools.json", "scripts/check-tools.sh"  # see repo_tools.py
+
+
+def _uses_mise(profile: dict) -> bool:
+    """I11 chose mise: `make setup` installs the programs through mise (the repo's .tool-versions)."""
+    return str((confirmed_answers(profile).get("I11") or {}).get("value") or "").startswith("mise")
+
+
 # The coverage gate (#54): the target and scope, and the check CI and `make coverage` run (check_coverage.py).
 COVERAGE_JSON, CHECK_COVERAGE = ".buildstrata/coverage.json", "scripts/check-coverage.py"
 CHECK_COVERAGE_SOURCE = Path(__file__).resolve().parent / "check_coverage.py"
@@ -108,6 +134,8 @@ APP_FILES = (
     "build.gradle.kts",
     "go.mod",
     "Cargo.toml",
+    "pubspec.yaml",
+    "composer.json",
 )
 SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
@@ -310,14 +338,15 @@ def parts_of(repo: dict, profile: dict) -> list[tuple[str, str]]:
 
 def packs_of(repo: dict, profile: dict, packs: dict) -> list[tuple[dict, str]]:
     """(pack, destination prefix) for each part of this repo whose stack has a pack."""
-    answers = confirmed_answers(profile) if repo["kind"] == "apps" else {}
+    answers = confirmed_answers(profile)
     found = []
     for kind, prefix in parts_of(repo, profile):
         if kind not in STACK_QUESTION:
             continue
         # an apps repo's `stack` is one line for all parts, so each part's stack is the answer that chose it
         stack = (answers.get(STACK_QUESTION[kind]) or {}).get("value") if repo["kind"] == "apps" else repo.get("stack")
-        if pack := pack_for(stack, packs):
+        # the answers also pick between packs of one stack (a pack's `when`, such as D1 = Kotlin)
+        if pack := pack_for(stack, packs, answers):
             found.append((pack, prefix))
     return found
 
@@ -418,6 +447,23 @@ def plan_repo(
         repo_values = {"pack.parts": ", ".join(parts_text)}
         if any(coverage_wanted(p.split("/")[1], answers, targets) for _, p in served):
             repo_values["pack.coverage_todo"] = "yes"
+    answers_ = confirmed_answers(profile)
+    services = run_local.services_for(answers_, run_local.load_services())
+    # a mobile app (a pack without `health`) is not a server: a repo of only mobile apps gets no Compose file
+    compose = any("health" in p for p, _ in served) and run_local.wants_compose(answers_)
+    if served:
+        local = {"pack.run_steps": run_local.run_steps(repo, parts, served, answers_, services, bool(compose))}
+        if repo["kind"] == "apps":
+            local["pack.apps_phony"], local["pack.apps_setup"], local["pack.apps_make"] = run_local.apps_make(served, answers_)
+            local["pack.apps_seed"] = "yes" if any(p["commands"].get("seed") for p, _ in served) else ""
+            local.update(apps_ci_values(served, profile, templates, answers_))
+        local["pack.compose_phony"], local["pack.compose_make"] = run_local.compose_make(answers_, services, served, bool(compose))
+        repo_values = {**(repo_values or {}), **{k: v for k, v in local.items() if v}}
+    if deploy := deploy_values(repo, served, answers_):  # ADR 0026: deploy, rollback and release workflows
+        repo_values = {**(repo_values or {}), **deploy}
+    infra_files, infra_values, infra_tools = infra_starter(repo, profile, templates, packs or {})
+    if infra_values:
+        repo_values = {**(repo_values or {}), **infra_values}
     folders = [(base, prefix, templates, "", repo_values) for base, prefix in folders]
     # A pack's files are our layer too, so they share the collision check below: the same path from a pack and
     # from a template is a bug in one of the two, and neither may silently win.
@@ -461,14 +507,29 @@ def plan_repo(
         else:  # fixed modes, never the checkout's: a script (shebang) is executable, the rest is not
             files[rel] = (normalize(out), 0o755 if out.startswith("#!") else 0o644)
     add_answer_blocks(files, repo, served, profile, packs or {})
+    for rel in infra_files:
+        if rel in files:
+            raise GenerateError(f"{repo['name']}: a template and the infrastructure starter both produce {rel}")
+    files.update(infra_files)
+    if repo["kind"] == "apps" and ".gitignore" not in files:
+        files[".gitignore"] = (APPS_GITIGNORE, 0o644)  # the root of several apps; each app has its own as well
+    if compose:
+        if COMPOSE_FILE in files:
+            raise GenerateError(f"{repo['name']}: a template and the Compose generator both produce {COMPOSE_FILE}")
+        slug = str((profile.get("project") or {}).get("slug") or "app")
+        files[COMPOSE_FILE] = (run_local.compose_file(repo, served, answers_, slug, services), 0o644)
     agent_files, agent_skipped = agents
     for rel in agent_files:
         if rel in files:
             raise GenerateError(f"{repo['name']}: a template and the agent catalog both produce {rel}")
     files.update(agent_files)
     # One list of the programs this repo needs, for `make setup` and for doctor (#48, #56).
-    tools = repo_tools.tools_for(served, confirmed_answers(profile), coverage=coverage is not None)
-    ours = [(TOOLS_JSON, repo_tools.tools_json(tools), 0o644), (CHECK_TOOLS, repo_tools.check_script(tools), 0o755)]
+    tools = repo_tools.tools_for(served, {**confirmed_answers(profile), **infra_tools}, coverage=coverage is not None)
+    check = repo_tools.check_script(tools, mise=_uses_mise(profile))
+    ours = [(TOOLS_JSON, repo_tools.tools_json(tools), 0o644), (CHECK_TOOLS, check, 0o755)]
+    # One setup command on every system, in every repo: ./setup or .\setup.cmd (ADR 0027, #84); `make setup` runs it.
+    slug = str((profile.get("project") or {}).get("slug") or "app")
+    ours += setup_files.files(slug, served, confirmed_answers(profile), tools)
     if coverage:
         ours += [
             (COVERAGE_JSON, json.dumps(coverage, indent=2) + "\n", 0o644),
@@ -482,15 +543,72 @@ def plan_repo(
     return files, skipped + held + agent_skipped
 
 
+def infra_starter(repo: dict, profile: dict, templates: Path, packs: dict) -> tuple[dict, dict, dict]:
+    """The Terraform / OpenTofu starter of a repo that holds the infrastructure (infra.py, ADR 0025): its files,
+    the `pack.*` values the shared templates see (Makefile targets, README section), and the values the tool list
+    is evaluated with. Nothing when the templates folder has no `infra/` (a test's) or the repo holds no infra.
+    The apps it runs are the ones the deploy workflows deploy (deploy.py): each backend and web part of the
+    project's repos, with its pack's port and health path."""
+    if not (templates / "infra").is_dir():
+        return {}, {}, {}
+    apps = {}
+    for other in profile.get("repos") or []:
+        for pack, prefix in packs_of(other, profile, packs) if isinstance(other, dict) else []:
+            kind = prefix.split("/")[1] if prefix else other.get("kind")
+            if kind in ("backend", "web"):
+                health = pack.get("health") or {}
+                apps.setdefault(kind, {"port": int(health.get("port") or 8000), "health_path": health.get("path") or "/"})
+    try:
+        return infra.plan(repo, profile, templates, apps=apps)
+    except (OSError, KeyError) as e:
+        raise GenerateError(f"{repo['name']}: the infrastructure starter: {e}") from e
+
+
+def tool_answers(repo: dict, profile: dict, root: Path, packs: dict) -> dict:
+    """The values a repo's program list (repo_tools.tools_for) is worked out with: the confirmed answers, plus the
+    infrastructure starter's (the Terraform engine and whether this repo holds it). generate, install and doctor
+    all call this, so they list the same programs."""
+    _, _, infra_tools = infra_starter(repo, profile, root / "templates", packs)
+    return {**confirmed_answers(profile), **infra_tools}
+
+
+CI_APP_SETUP = "partials/ci-app-setup.yml.tmpl"  # one app's toolchain and install steps in CI, for an apps repo
+
+
+def apps_ci_values(served: list[tuple[dict, str]], profile: dict, templates: Path, answers: dict) -> dict[str, str]:
+    """An apps repo's CI: the setup steps of every app (one toolchain each), and which repo-wide make targets exist,
+    so ci.yml and e2e.yml run the same `make` targets as a developer."""
+    if not (templates / CI_APP_SETUP).is_file():  # a templates folder without it (a test's) gets no CI steps
+        return {}
+    text = (templates / CI_APP_SETUP).read_text(encoding="utf-8")
+    steps = [
+        render(text, profile, name=CI_APP_SETUP, pack_values={**pack_values(p), "pack.dir": prefix.rstrip("/")}).rstrip("\n")
+        for p, prefix in served
+    ]
+    out = {"pack.apps_ci_setup": "\n".join(s for s in steps if s)}
+    for target in ("lint", "format", "typecheck", "build", "test", "e2e"):
+        out[f"pack.apps_{target}"] = "yes" if any(p["commands"].get(target) for p, _ in served) else ""
+    web = [(p, prefix) for p, prefix in served if prefix == "apps/web/"]
+    if web and web[0][0]["commands"].get("e2e"):
+        p, prefix = web[0]
+        out["pack.apps_e2e_setup"] = render(
+            text, profile, name=CI_APP_SETUP, pack_values={**pack_values(p), "pack.dir": prefix.rstrip("/")}
+        ).rstrip("\n")
+        out["pack.apps_e2e_dir"] = prefix.rstrip("/")
+    if str((answers.get("F11") or {}).get("value") or "").startswith("Dockerfile per app"):
+        out["pack.apps_docker"] = "\n".join(f"          docker build {prefix.rstrip('/')}" for _, prefix in served)
+    return out
+
+
 def add_answer_blocks(files: dict, repo: dict, served: list[tuple[dict, str]], profile: dict, packs: dict) -> None:
     """Adds, to each pack's `.env.example` in `files`, the variables the answers imply (env_example.py, ADR 0016)."""
     answers = confirmed_answers(profile)
     slug = str((profile.get("project") or {}).get("slug") or "app")
     fields = {"slug": slug, "db": env_example.db_name(slug)}
     value = lambda qid: (answers.get(qid) or {}).get("value")  # noqa: E731
-    if (api := pack_for(value("D2"), packs)) is not None:
+    if (api := pack_for(value("D2"), packs, answers)) is not None:
         fields["api_port"] = str(api["health"]["port"])
-    if value("C1") == "Yes" and (web := pack_for(value("C2"), packs)) is not None:
+    if value("C1") == "Yes" and (web := pack_for(value("C2"), packs, answers)) is not None:
         fields["web_port"] = str(web["health"]["port"])
     groups = None
     for pack, prefix in served:
@@ -591,7 +709,8 @@ def _write(path: Path, data, mode: int) -> None:
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data.encode("utf-8") if isinstance(data, str) else data)
-            os.fchmod(f.fileno(), mode)
+            if hasattr(os, "fchmod"):  # Windows has no fchmod, and no executable bit to keep
+                os.fchmod(f.fileno(), mode)
         os.replace(name, path)
     except BaseException:
         Path(name).unlink(missing_ok=True)
@@ -612,6 +731,9 @@ def requirement_files(
         if inside.parts and inside.parts[0] in leave_out:
             continue
         rel = dest + inside.as_posix()
+        if dest == REQUIREMENTS_DEST and inside.parts and inside.parts[0] != "source":
+            # the documents the project started from: in a repo they are kept apart, in docs/requirements/source/
+            rel = REQUIREMENTS_DEST + "source/" + inside.as_posix()
         if src.is_symlink():
             skipped.append(rel)
         elif src.is_file():
@@ -823,6 +945,9 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None, dry_run: bool
     if ws_problems:
         raise GenerateError(ws_problems)
     adrs, adr_skipped = adr_files(adr_dir)
+    # the architect's write-up (buildstrata:architect), which the stack ADR points to
+    arch = [("docs/" + f.name, f) for f in sorted((workspace / "docs").glob("architecture*.md")) if f.is_file() and not f.is_symlink()]
+    adrs = adrs + arch
     # Render everything first, so a bad template stops the run before any repo is touched.
     agents = plan_agents(profile, templates.parent / "agents" / "catalog.yaml")
     packs = load_stack_packs(root)

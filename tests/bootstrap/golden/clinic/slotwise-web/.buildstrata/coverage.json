@@ -16,6 +16,8 @@
     "**/*.test.{ts,tsx}",
     "**/*.spec.{ts,tsx}",
     "app/**/layout.tsx",
-    "app/**/page.tsx"
+    "app/**/page.tsx",
+    "components/ui/**",
+    "lib/utils.ts"
   ]
 }

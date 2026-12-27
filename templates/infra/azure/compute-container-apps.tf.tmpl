@@ -1,0 +1,98 @@
+# F3 = {{F3|esc}}: per app, a Container App <project>-<app> in this environment's resource group, the name the deploy
+# workflow (deploy.yml in the app repos) updates. The deploy sets the image of each release, so Terraform ignores
+# later image changes; app_image_tag only sets the first one, and until then a placeholder answers.
+resource "azurerm_container_app_environment" "apps" {
+  name                       = "${local.name}-apps"
+  location                   = var.region
+  resource_group_name        = data.azurerm_resource_group.env.name
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.logs.id
+}
+
+resource "azurerm_container_app" "app" {
+  for_each = var.apps
+
+  name                         = "${var.project}-${each.key}"
+  container_app_environment_id = azurerm_container_app_environment.apps.id
+  resource_group_name          = data.azurerm_resource_group.env.name
+  revision_mode                = "Single"
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [data.azurerm_user_assigned_identity.app.id]
+  }
+
+  registry {
+    server   = data.azurerm_container_registry.images.login_server
+    identity = data.azurerm_user_assigned_identity.app.id
+  }
+{{#if pack.tf_secrets set}}
+
+  dynamic "secret" {
+    for_each = toset(var.app_secret_names)
+    content {
+      name                = lower(replace(secret.value, "_", "-"))
+      key_vault_secret_id = "${azurerm_key_vault.app.vault_uri}secrets/${secret.value}"
+      identity            = data.azurerm_user_assigned_identity.app.id
+    }
+  }
+{{/if}}
+
+  ingress {
+    external_enabled = true
+    target_port      = var.app_image_tag == "" ? 80 : each.value.port
+
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+
+  template {
+    min_replicas = local.is_prod ? 1 : 0
+    max_replicas = local.is_prod ? 4 : 2
+
+    container {
+      name   = each.key
+      image  = var.app_image_tag == "" ? "mcr.microsoft.com/k8se/quickstart:latest" : "${data.azurerm_container_registry.images.login_server}/${var.project}-${each.key}:${var.app_image_tag}"
+      cpu    = 0.5
+      memory = "1Gi"
+
+      liveness_probe {
+        transport = "HTTP"
+        port      = var.app_image_tag == "" ? 80 : each.value.port
+        path      = var.app_image_tag == "" ? "/" : each.value.health_path
+      }
+{{#if pack.tf_db set}}
+
+      # The apps sign in to the database with their Entra ID identity (no password): its client id is the user.
+      env {
+        name  = "DB_HOST"
+        value = azurerm_postgresql_flexible_server.db.fqdn
+      }
+      env {
+        name  = "DB_NAME"
+        value = azurerm_postgresql_flexible_server_database.app.name
+      }
+      env {
+        name  = "AZURE_CLIENT_ID"
+        value = data.azurerm_user_assigned_identity.app.client_id
+      }
+{{/if}}
+{{#if pack.tf_secrets set}}
+
+      dynamic "env" {
+        for_each = toset(var.app_secret_names)
+        content {
+          name        = env.value
+          secret_name = lower(replace(env.value, "_", "-"))
+        }
+      }
+{{/if}}
+    }
+  }
+
+  lifecycle {
+    # the deploy workflow owns the image after the first apply
+    ignore_changes = [template[0].container[0].image, ingress[0].target_port, template[0].container[0].liveness_probe]
+  }
+}

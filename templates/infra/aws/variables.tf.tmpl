@@ -1,0 +1,125 @@
+variable "project" {
+  description = "Short name used in every resource name."
+  type        = string
+  default     = "{{project.slug}}"
+}
+
+variable "environment" {
+  description = "Which environment this state is (F4). Set in env/<env>.tfvars."
+  type        = string
+
+  validation {
+    condition     = contains([{{pack.tf_env_list}}], var.environment)
+    error_message = "environment must be one of: {{pack.tf_envs}}."
+  }
+}
+
+variable "iam_permissions_boundary_arn" {
+  description = "The boundary every IAM role here carries. Empty: the one bootstrap/ made for this environment."
+  type        = string
+  default     = ""
+}
+
+variable "region" {
+  description = "Primary region (F9 {{F9|esc}})."
+  type        = string
+  default     = "{{pack.tf_region}}"
+}
+
+{{#if pack.tf_dr set}}
+variable "backup_region" {
+  description = "Region for the copy of the backups (K4); in the same country as region."
+  type        = string
+  default     = "{{pack.tf_backup_region}}"
+}
+
+{{/if}}
+{{#if pack.tf_compute != eks}}
+variable "apps" {
+  description = "The apps the deploy workflows deploy (deploy.yml in the app repos), by name: the port each listens on and its health check."
+  type = map(object({
+    port        = number
+    health_path = string
+  }))
+  default = {
+{{pack.tf_apps_hcl}}
+  }
+}
+{{/if}}
+{{#if pack.tf_compute != eks}}
+
+variable "app_image_tag" {
+  description = "The image tag the first apply starts (a git SHA the deploy workflow pushed). After that the deploy workflow sets it."
+  type        = string
+  default     = ""
+}
+{{/if}}
+{{#if pack.tf_compute = ec2-caddy}}
+
+variable "instance_type" {
+  description = "EC2 instance type (Graviton)."
+  type        = string
+  default     = "t4g.small"
+}
+{{/if}}
+{{#if pack.tf_db set}}
+
+variable "db_engine_version" {
+  description = "Database engine version (D3 {{D3|esc}})."
+  type        = string
+  default     = "{{pack.tf_db_version}}"
+}
+
+variable "db_instance_class" {
+  description = "RDS instance class."
+  type        = string
+  default     = "db.t4g.micro"
+}
+{{/if}}
+{{#if pack.tf_db set}}
+
+variable "backup_retention_days" {
+  description = "Days of automated backups and point-in-time restore (K4)."
+  type        = number
+  default     = {{pack.tf_backup_days}}
+}
+{{/if}}
+{{#if pack.tf_logs set}}
+
+variable "log_retention_days" {
+  description = "Days the logs are kept (F14)."
+  type        = number
+  default     = 30
+}
+{{/if}}
+{{#if pack.tf_budget set}}
+
+variable "monthly_budget_usd" {
+  description = "Monthly cost budget in USD (F15); alerts at 80% and 100%."
+  type        = number
+}
+
+variable "budget_alert_emails" {
+  description = "Who gets the budget alerts. No budget is created while this is empty."
+  type        = list(string)
+  default     = []
+}
+{{/if}}
+{{#if pack.tf_secrets set}}
+
+variable "app_secret_names" {
+  description = "One secret per name, created empty; a person sets each value (never in git or state)."
+  type        = list(string)
+  # TODO: one entry per secret in the app's .env.example (API keys, signing keys).
+  default = ["APP_SECRET_KEY"]
+}
+{{/if}}
+
+{{#if pack.tf_compute != ec2-caddy}}
+# tflint-ignore: terraform_unused_declarations # read once dns.tf is set up (A16)
+{{/if}}
+variable "domain_name" {
+  description = "The app's domain (A16). Empty: no DNS or certificate yet (dns.tf)."
+  type        = string
+  default     = ""
+}

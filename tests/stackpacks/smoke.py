@@ -41,8 +41,9 @@ FIXTURE = ROOT / "tests" / "bootstrap" / "fixtures" / "profile-approved.yaml"
 sys.path.insert(0, str(SCRIPTS))
 
 import yaml  # noqa: E402
+from conditions import evaluate, parse  # noqa: E402
 from generate import STACK_QUESTION, load_stack_packs  # noqa: E402
-from packs import command, load_coverage_targets  # noqa: E402
+from packs import command, load_coverage_targets, pack_for  # noqa: E402
 from questionnaire import answer_fits, load_questions, offered_options  # noqa: E402
 
 STEP_TIMEOUT = 600  # below the workflow job's timeout, so a hung step is named here
@@ -54,6 +55,16 @@ HEALTHY_TIMEOUT = 90  # Docker runs the first HEALTHCHECK one interval (30 s by 
 DOCKER_STOP_LIMIT = 10
 # The versions the generated security job pins (templates/common/.github/workflows/ci.yml.tmpl); a test keeps them equal.
 GOVULNCHECK = "golang.org/x/vuln/cmd/govulncheck@v1.11.0"
+# Settings an app needs to start that a person gets from a vendor account: stand-ins for the health step. The Shopify
+# app's keys come from the Shopify CLI or `shopify app env pull` (.env), which need a Partner login.
+APP_ENV = {
+    "shopify-app": {
+        "SHOPIFY_API_KEY": "smoke-api-key",
+        "SHOPIFY_API_SECRET": "smoke-api-secret",
+        "SHOPIFY_APP_URL": "http://localhost:3000",
+        "SCOPES": "write_products",
+    },
+}
 
 
 class Failed(Exception):
@@ -186,7 +197,7 @@ def profile_for(pack: dict) -> dict:
     """The approved test profile, cut to one repo whose stack is the pack's."""
     stack = pack["matches"][0]
     options = {q["id"]: q.get("options", []) for q in load_questions(ROOT / "data" / "questionnaire.yaml")}
-    kind = next(k for k in ("backend", "web") if stack in options[STACK_QUESTION[k]])
+    kind = next(k for k in ("backend", "web", "mobile") if stack in options[STACK_QUESTION[k]])
     profile = copy.deepcopy(yaml.safe_load(FIXTURE.read_text(encoding="utf-8")))
     qs = load_questions(ROOT / "data" / "questionnaire.yaml")
     by_id = {q["id"]: q for q in qs}
@@ -195,13 +206,23 @@ def profile_for(pack: dict) -> dict:
     cond = (by_id[STACK_QUESTION[kind]].get("option_if") or {}).get(stack, "")
     if cond.startswith("D1 = "):
         answers["D1"] = {"value": cond[len("D1 = ") :].split(" or ")[0], "source": "user"}
+    # A pack that shares its stack with another is picked by its `when` (packs.pack_for): answer its first alternative.
+    for qid, op, value in parse(pack["when"])[0] if "when" in pack else []:
+        if op == "=":
+            multi = by_id[qid].get("type") == "multi"  # A12 = Shopify app: a multi-choice answer is a list
+            answers[qid] = {"value": [value] if multi else value, "source": "user"}
     answers[STACK_QUESTION[kind]] = {"value": stack, "source": "user"}
-    # Answers that no longer fit the new language (an ORM, a test tool): take the first option that does.
+    # Answers that no longer fit the new language (an ORM, a test tool): take the first option that does. Questions
+    # the new answers open (P1 once A12 includes Shopify app) get their first option too.
     for q in qs:
-        if q["id"] in answers and not answer_fits(q, answers[q["id"]], answers, by_id):
-            answers[q["id"]] = {"value": offered_options(q, answers, by_id)[0], "source": "user"}
+        asked = q["id"] not in answers and q.get("options") and evaluate(q.get("ask_if", "always"), answers)
+        if asked or (q["id"] in answers and not answer_fits(q, answers[q["id"]], answers, by_id)):
+            first = offered_options(q, answers, by_id)[0]
+            answers[q["id"]] = {"value": [first] if q.get("type") == "multi" else first, "source": "user"}
     name = f"smoke-{pack['id']}"
     profile["repos"] = [{"name": name, "kind": kind, "stack": stack, "path": name}]
+    if pack_for(stack, load_stack_packs(ROOT), answers)["id"] != pack["id"]:
+        raise SystemExit(f"smoke: the test profile does not pick the {pack['id']} pack")
     return profile
 
 
@@ -269,10 +290,10 @@ def sast_command(repo: Path) -> list[str]:
 
 @contextlib.contextmanager
 def database(pack: dict, work: Path, env: dict):
-    """The environment the app runs in: for Rails, with DATABASE_URL set to a Postgres container that lives as long
-    as this block."""
-    if pack["id"] != "rails":
-        yield env
+    """The environment the app runs in: for Rails and Spring Boot (Java or Kotlin), pointed at a Postgres container
+    that lives as long as this block (Spring's own tests use Testcontainers; its health step needs a database)."""
+    if pack["id"] not in ("rails", "spring-boot", "spring-boot-kotlin"):
+        yield {**env, **APP_ENV.get(pack["id"], {})}
         return
     name = f"smoke-postgres-{os.getpid()}"
     port = free_port()
@@ -302,7 +323,13 @@ def database(pack: dict, work: Path, env: dict):
             if time.monotonic() > deadline:
                 raise Failed(f"Postgres was not ready within {DB_TIMEOUT} seconds")
             time.sleep(0.5)
-        yield {**env, "DATABASE_URL": f"postgres://postgres:postgres@127.0.0.1:{port}/postgres"}
+        yield {
+            **env,
+            "DATABASE_URL": f"postgres://postgres:postgres@127.0.0.1:{port}/postgres",
+            "SPRING_DATASOURCE_URL": f"jdbc:postgresql://127.0.0.1:{port}/postgres",
+            "SPRING_DATASOURCE_USERNAME": "postgres",
+            "SPRING_DATASOURCE_PASSWORD": "postgres",
+        }
     finally:
         subprocess.run(["docker", "stop", name], env=env, capture_output=True, timeout=DB_TIMEOUT, check=False)
 
@@ -375,7 +402,8 @@ def smoke(pack: dict, work: Path, docker_build: bool = False, security: bool = F
             scan(pack, repo, app_env)
         if not command(pack, "dev"):
             raise Failed("the pack sets no dev command")
-        check_health(pack, repo, app_env)
+        if pack.get("health"):  # a mobile app is not a server: its dev command needs a device
+            check_health(pack, repo, app_env)
 
 
 def main(argv: list[str]) -> int:

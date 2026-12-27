@@ -1,0 +1,18 @@
+{{#if pack.tf_logs set}}
+{{#if pack.tf_compute = ec2-caddy}}
+# F14 = CloudWatch Logs ({{F14|esc}}): the server's log group, kept var.log_retention_days days.
+# TODO: send the containers' output here (Docker's awslogs driver in the user data).
+resource "aws_cloudwatch_log_group" "app" {
+  name              = "/${var.project}/${var.environment}/app"
+  retention_in_days = var.log_retention_days
+}
+{{/if}}
+{{#if pack.tf_compute = eks}}
+# F14 = CloudWatch Logs ({{F14|esc}}): the cluster's application log group, kept var.log_retention_days days.
+# TODO: ship the pods' logs here (Fluent Bit or the CloudWatch Observability add-on).
+resource "aws_cloudwatch_log_group" "app" {
+  name              = "/${var.project}/${var.environment}/app"
+  retention_in_days = var.log_retention_days
+}
+{{/if}}
+{{/if}}

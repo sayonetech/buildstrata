@@ -1,0 +1,5 @@
+# ktlint reads its settings here (https://pinterest.github.io/ktlint/latest/rules/configuration-ktlint/).
+[*.{kt,kts}]
+ktlint_code_style = android_studio
+# Jetpack Compose names composable functions like classes.
+ktlint_function_naming_ignore_when_annotated_with = Composable

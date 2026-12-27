@@ -14,8 +14,10 @@ repos:
       - id: end-of-file-fixer
       - id: mixed-line-ending
         args: [--fix=lf]
+        exclude: \.cmd$  # Windows batch files keep CRLF, as the generated .gitattributes says
       - id: check-yaml
       - id: check-json
+        exclude: (^|/)tsconfig[^/]*\.json$  # TypeScript reads JSON with comments
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=500]
@@ -27,12 +29,15 @@ repos:
     rev: 580f4ecf88124e8226fb96231fe92f115d14b339  # frozen: v0.17.8
     hooks:
       - id: ruff-check
+        args: [--no-cache]  # a cache inside stack-packs/*/files would be read as a template
       - id: ruff-format
+        args: [--no-cache]  # a cache inside stack-packs/*/files would be read as a template
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: 8dc88d495a00d8777322d609d3bbeb32fe16bfda  # frozen: v0.12.0.1
     hooks:
       - id: shellcheck
+        exclude: (^|/)bin/mise$  # the launcher mise generates (scripts/pin-mise-launcher.sh), kept byte for byte
 
   - repo: local
     hooks:

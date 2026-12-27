@@ -1,4 +1,4 @@
-# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md.
+# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md. Pins checked on PyPI 2026-12-27.
 id: fastapi
 matches: ["FastAPI"]
 toolchain:
@@ -12,21 +12,61 @@ create:
     # UV_NO_SYNC stops the generator installing a .venv.
     - [env, UV_NO_SYNC=1, uvx, fastapi-new==0.0.10, "{name}"]
   after:
-    - [uv, add, --dev, --no-sync, pytest==9.2.0, pytest-cov==7.1.0, ruff==0.17.8, mypy==2.5.0, httpx==0.29.0]
-  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "__pycache__/**"]
+    # settings (pydantic-settings), the database and its migrations (SQLAlchemy 2, Alembic), the API reference page
+    # (Scalar), rate limits (slowapi), JSON logs and Sentry (only when SENTRY_DSN is set)
+    - [uv, add, --no-sync, pydantic-settings==2.16.4, sqlalchemy==2.1.10, alembic==1.20.1, scalar-fastapi==1.15.0, slowapi==0.1.10, python-json-logger==4.2.0, sentry-sdk==3.1.0]
+    - [uv, add, --dev, --no-sync, pytest==9.2.0, pytest-cov==7.1.0, pytest-asyncio==1.5.0, httpx==0.29.0, factory-boy==3.3.3, ruff==0.17.8, mypy==2.5.0, pre-commit==4.7.0, bandit==1.9.4]
+  # Optional dependencies, from the answers. app/settings.py reads each one's settings from the environment.
+  extras:
+    # the database driver D3 names; DATABASE_URL picks the database (unset: a local SQLite file)
+    - when: D3 = PostgreSQL
+      run: [[uv, add, --no-sync, psycopg==3.3.11, psycopg-binary==3.3.11]]
+    # PyMySQL needs cryptography for MySQL 8's default sign-in (caching_sha2_password)
+    - when: D3 = MySQL
+      run: [[uv, add, --no-sync, pymysql==1.2.4, cryptography==51.0.1]]
+    # D8 Celery: the worker and its schedule (Celery's own beat), app/worker.py
+    - when: D8 = Celery
+      run: [[uv, add, --no-sync, celery==5.7.0], [uv, add, --dev, --no-sync, flower==2.2.0]]
+    # the cache check of /readyz and Celery's broker client, when D5 is Redis or Celery runs
+    - when: D5 = Redis or D8 = Celery
+      run: [[uv, add, --no-sync, redis==8.2.1]]
+  # main.py: ours is the app/ package (app/main.py).
+  drop: [AGENTS.md, CLAUDE.md, README.md, main.py, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "__pycache__/**"]
 commands:
   install: [uv, sync]
-  dev: [uv, run, fastapi, dev]
+  # The app is app.main:app; the dev server reloads on every change. It listens on PORT (default 8000).
+  dev: [uv, run, fastapi, dev, --entrypoint, app.main:app]
   test: [uv, run, pytest]
   # --extend-exclude keeps ruff off our .claude/ hooks and the coverage check we generate (both guarded files), and
   # keeps its own default excludes.
   lint: [uv, run, ruff, check, --extend-exclude, ".claude,scripts/check-coverage.py"]
   format: [uv, run, ruff, format, --extend-exclude, ".claude,scripts/check-coverage.py"]
   typecheck: [uv, run, mypy, .]
+  migrate: [uv, run, alembic, upgrade, head]
+  # a new migration from model changes (alembic/versions/), and a Python shell with the app loaded
+  migration: [uv, run, alembic, revision, --autogenerate]
+  shell: [uv, run, python, -i, scripts/shell.py]
   # F16: loads seed data; a stub until the app has models (ADR 0018)
   seed: [uv, run, python, scripts/seed.py]
+# The dev container of docker-compose.yml (ADR 0023): uv's image with Python 3.13 runs `uv sync`, the migrations,
+# then the dev server with reload on the mounted source. The virtualenv lives in a volume, apart from the source.
+compose:
+  image: "ghcr.io/astral-sh/uv:0.14-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6"
+  cache: [/app/.venv]
+  migrate: [uv, run, alembic, upgrade, head]
+  dev: [uv, run, fastapi, dev, --host, 0.0.0.0, --port, "8000", --entrypoint, app.main:app]
+  # the volume is another file system than uv's cache, so uv copies instead of linking
+  env: {APP_ENV: development, UV_LINK_MODE: copy}
+  # exits 0 once /healthz answers inside the container (the workers start after it)
+  healthcheck: [/app/.venv/bin/python, scripts/healthcheck.py]
+  # D8: the Celery worker, Celery's own beat (one only) and the Flower dashboard on http://localhost:5555
+  workers:
+    - {name: worker, when: "D8 = Celery + Beat", command: [uv, run, celery, -A, app.worker, worker, -l, info]}
+    - {name: beat, when: "D8 = Celery + Beat", command: [uv, run, celery, -A, app.worker, beat, -l, info]}
+    - {name: flower, when: "D8 = Celery + Beat", command: [uv, run, celery, -A, app.worker, flower, --port=5555, --address=0.0.0.0], port: 5555}
 health:
-  path: /health
+  # /readyz also checks the database, the cache and the migrations (app/health.py)
+  path: /healthz
   port: 8000
   port_arg: [--port, "{port}"]
 coverage:
@@ -34,5 +74,6 @@ coverage:
   report: coverage.xml
   format: cobertura
   all: ["**/*.py"]
-  logic: ["services/**/*.py", "domain/**/*.py"]
-  exclude: ["tests/**", "**/test_*.py", "conftest.py", ".venv/**", "scripts/seed.py"]
+  logic: ["**/services.py", "**/services/**/*.py", "**/domain/**/*.py"]
+  # entry points a test never runs (scripts, the migration runner) and generated migrations
+  exclude: ["tests/**", "**/test_*.py", "conftest.py", ".venv/**", "migrations/**", "scripts/**"]

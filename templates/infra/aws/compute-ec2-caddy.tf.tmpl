@@ -1,0 +1,102 @@
+# F3 = VMs with Docker (EC2 + Caddy): one Graviton server runs the app and Caddy in Docker. Caddy gets the HTTPS
+# certificate by itself once var.domain_name points at the server's address. No SSH and no key pair: open a shell
+# with AWS Systems Manager Session Manager (`aws ssm start-session --target <instance id>`).
+# The deploy workflow (deploy.yml in the app repos) finds the server by its tags App=<project> and
+# Environment=<env> (default_tags) and runs `docker compose` in /opt/<project> through SSM Run Command: it writes
+# release.env (REGISTRY, IMAGE_TAG) beside docker-compose.yml and restarts the stack. This file only sets that up.
+locals {
+  # the app Caddy serves without a domain, and on the bare domain when there is no web app
+  main_app = contains(keys(var.apps), "backend") ? "backend" : keys(var.apps)[0]
+  registry = split("/", values(data.aws_ecr_repository.app)[0].repository_url)[0]
+  caddyfile = var.domain_name == "" ? ":80 {\n\treverse_proxy ${local.main_app}:${var.apps[local.main_app].port}\n}\n" : join("", [
+    for app, cfg in var.apps : "${app == "web" || length(var.apps) == 1 ? var.domain_name : "${app == "backend" ? "api" : app}.${var.domain_name}"} {\n\treverse_proxy ${app}:${cfg.port}\n}\n"
+  ])
+{{#if pack.tf_secrets set}}
+  # the secrets the server reads into the apps' environment at boot, by name
+  app_secrets = { for name, secret in aws_secretsmanager_secret.app : name => secret.arn }
+{{/if}}
+  # the database and other services let this security group in
+  app_security_group_ids = [module.server.security_group_id]
+}
+
+# the server pulls images and reaches third-party APIs over the internet; nothing comes in but 80 and 443
+#trivy:ignore:AVD-AWS-0104
+module "server" {
+  source  = "terraform-aws-modules/ec2-instance/aws"
+  version = "{{pack.tf_m_ec2_instance}}"
+
+  name              = local.name
+  instance_type     = var.instance_type
+  ami_ssm_parameter = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
+  subnet_id         = module.network.public_subnets[0]
+  create_eip        = true
+
+  # IMDSv2 only; two hops so the containers can use the server's role.
+  metadata_options = {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
+
+  root_block_device = {
+    encrypted = true
+    type      = "gp3"
+    size      = 30
+  }
+
+  create_iam_instance_profile   = true
+  iam_role_name                 = "${local.name}-server" # the apply role may only make IAM names under <project>-<env>-
+  iam_role_description          = "${local.name} server: Session Manager and pulling the app images"
+  iam_role_permissions_boundary = local.permissions_boundary
+  iam_role_policies = {
+    ssm = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+    ecr = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly"
+  }
+
+  security_group_vpc_id = module.network.vpc_id
+  security_group_ingress_rules = {
+    #trivy:ignore:AVD-AWS-0107 the public web server: Caddy answers HTTP (redirect) and HTTPS from anywhere
+    http = { from_port = 80, to_port = 80, ip_protocol = "tcp", cidr_ipv4 = "0.0.0.0/0", description = "HTTP, redirected to HTTPS" }
+    #trivy:ignore:AVD-AWS-0107 the public web server
+    https = { from_port = 443, to_port = 443, ip_protocol = "tcp", cidr_ipv4 = "0.0.0.0/0", description = "HTTPS" }
+  }
+  security_group_egress_rules = {
+    #trivy:ignore:AVD-AWS-0104 the server pulls images, OS updates and certificates from the internet
+    all = { ip_protocol = "-1", cidr_ipv4 = "0.0.0.0/0", description = "Image pulls, updates, ACME" }
+  }
+
+  user_data_replace_on_change = true
+  user_data = templatefile("${path.module}/templates/ec2-user-data.sh.tftpl", {
+    project   = var.project
+    region    = var.region
+    registry  = local.registry
+    apps      = var.apps
+    image_tag = var.app_image_tag
+    caddyfile = local.caddyfile
+    caddy     = "{{pack.tf_caddy}}"
+    compose   = "{{pack.tf_compose}}"
+{{#if pack.tf_secrets set}}
+    secrets   = local.app_secrets
+{{else}}
+    secrets   = {}
+{{/if}}
+  })
+}
+{{#if pack.tf_secrets set}}
+
+# The server reads the app's secrets{{#if pack.tf_db set}} and the database password{{/if}} at boot.
+resource "aws_iam_role_policy" "server_secrets" {
+  name = "read-app-secrets"
+  role = module.server.iam_role_name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["secretsmanager:GetSecretValue"]
+      Resource = concat(values(local.app_secrets){{#if pack.tf_db set}}, [module.db.db_instance_master_user_secret_arn]{{/if}})
+    }]
+  })
+}
+{{/if}}
+
+# TODO: the health checks are not watched yet: the monitoring ADR (F8, K3) chooses the uptime checks.

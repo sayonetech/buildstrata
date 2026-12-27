@@ -7,41 +7,69 @@ Paths are relative to this project's folder.
 Run them in this folder.
 
 - `{{pack.install}}`: install dependencies.
-- `{{pack.dev}}`: run the app (development, DEBUG on).
+- `{{pack.dev}}`: run the app (development settings, DEBUG on) on port 8000, or `PORT`.
 - `{{pack.test}}`: tests.
-- `{{pack.lint}}`: lint.
+- `{{pack.lint}}`: lint (Ruff, with its security rules).
 - `{{pack.format}}`: format.
-- `{{pack.typecheck}}`: type check.
-- `{{pack.migrate}}`: apply database migrations (development). Make new ones with `uv run python manage.py makemigrations --settings=config.settings_dev`.
+- `{{pack.typecheck}}`: type check (mypy with django-stubs and djangorestframework-stubs).
+- `{{pack.migrate}}`: apply database migrations (development). Make new ones with `{{pack.migration}}`.
+- `uv run python manage.py create_dev_admin --settings=config.settings.local`: an admin user from `DEV_ADMIN_EMAIL` and `DEV_ADMIN_PASSWORD` (development only).
+{{#if D8 = Celery}}
+- `DJANGO_SETTINGS_MODULE=config.settings.local uv run celery -A config worker -l info`: the Celery worker (needs Redis: `REDIS_URL`).
+- `DJANGO_SETTINGS_MODULE=config.settings.local uv run celery -A config beat -l info`: the schedule (`CELERY_BEAT_SCHEDULE` in `config/settings/base.py`). Run exactly one beat.
+- `DJANGO_SETTINGS_MODULE=config.settings.local uv run celery -A config flower --port=5555`: Flower, the task dashboard, on http://127.0.0.1:5555 (local only). With Docker Compose, `make up` starts the worker, beat and Flower as their own services once the app is healthy.
+{{/if}}
 
-`config/settings.py` is off debug unless `DJANGO_DEBUG` is `true`, and then it requires `DJANGO_SECRET_KEY`. Development uses `config/settings_dev.py`, which turns debug on: the commands above, `pytest.ini` and `mypy.ini` name it. Add `--settings=config.settings_dev` to any other `manage.py` command you run while developing.
+## Settings
 
-## Starting by hand
+`config/settings/` holds one module per place the app runs, each starting with `from .base import *`:
 
-If there is no `manage.py`, the generator was not run, and `startproject config .` would refuse to overwrite the files already in `config/`: make an empty folder outside this one, run `uvx --from django==6.1.4 django-admin startproject config <that folder>`, copy only its `manage.py` here, then run `uv init --bare --python 3.12`, `uv add django==6.1.4 gunicorn` and `uv add --dev pytest pytest-django ruff mypy django-stubs`.
+- `base.py`: everything shared, read from the environment with django-environ. Never named directly.
+- `local.py`: development. Loads this folder's `.env` (copied from `.env.example`), DEBUG on, Django Debug Toolbar when installed, the API docs on.
+- `test.py`: pytest (`pytest.ini`) and mypy (`mypy.ini`). Never reads `.env`, so your own values cannot change a test. `DATABASE_URL` from the environment still counts (CI's database).
+- `production.py`: servers, the WSGI / ASGI entry points and the Docker image. Stops at startup when `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `DATABASE_URL` or `SMTP_HOST` is missing. HTTPS redirect, HSTS, secure cookies and Django's own Content Security Policy.
+
+`manage.py` names `config.settings`, which refuses to run on its own: pass `--settings=config.settings.local` to every command you run while developing (the commands above do), or set `DJANGO_SETTINGS_MODULE`.
 
 ## Layout
 
-- `config/`: settings, URLs and the WSGI / ASGI entry points. Add your own apps beside it with `uv run python manage.py startapp <name>` and list them in `INSTALLED_APPS`.
-- `tests/test_*.py`: pytest tests with pytest-django; `pytest.ini` names the settings (`config.settings_dev`).
-- `pyproject.toml` and `uv.lock`: dependencies. Add one with `uv add <name>` (`--dev` for tools) and commit both.
-- The database is SQLite (`db.sqlite3`) until you change `DATABASES` in `config/settings.py`.
+- `config/`: settings, URLs and the WSGI / ASGI entry points{{#if D8 = Celery}}, and the Celery app (`celery.py`){{/if}}.
+- `apps/<name>/`: the project's apps. Make one with `mkdir apps/<name> && uv run python manage.py startapp <name> apps/<name> --settings=config.settings.local`, set `name = "apps.<name>"` in its `apps.py`, and list it in `INSTALLED_APPS`.
+- `apps/common/`: the probes, the request id, the API error format and the API docs page.
+- `apps/accounts/`: the user model (`AUTH_USER_MODEL = "accounts.User"`), empty until you add fields. It existed before the first migration, so changing it later is an ordinary migration.
+- `apps/<name>/tests/test_*.py`: pytest tests with pytest-django.
+- `pyproject.toml` and `uv.lock`: dependencies. Add one with `uv add <name>==<version>` (`--dev` for tools) and commit both.
+- The database comes from `DATABASE_URL` (`postgres://`, `mysql://` or `sqlite:///`); unset, a local SQLite file (`db.sqlite3`). Mail goes to `SMTP_HOST`:`SMTP_PORT` (Mailpit locally) when `SMTP_HOST` is set, otherwise to the console.{{#if D5 = Redis or D8 = Celery}} The cache is Redis (`REDIS_URL`), else the memory of each process.{{/if}}{{#if D10 = S3}} Uploads go to the S3 bucket `S3_BUCKET` through django-storages, else to disk. boto3 reads the keys and, locally, `AWS_ENDPOINT_URL_S3` (SeaweedFS) itself.{{/if}}
+
+## API
+
+- Django REST framework under `/api/v1/` (no trailing slash on routes). Add an app's routes to `api_v1` in `config/urls.py`. Views are closed by default (`IsAuthenticated`); a public view sets its own `permission_classes`.
+- OpenAPI 3.1 from drf-spectacular at `/api/v1/schema` (`?format=json` for JSON), and a Scalar reference page at `/api/v1/docs`. Both are on in development and tests, and off on a server unless `API_DOCS_ENABLED=true`. The page loads Scalar pinned with its hash (`apps/common/templates/common/api_docs.html`); change both together.
+- Errors are RFC 9457 problem details (`application/problem+json`) with `code` and `request_id` (`apps/common/exceptions.py`). Raise DRF's exceptions; list each `code` your API returns in the docs.
+- Rate limits: DRF's anonymous and user throttles, `THROTTLE_ANON_RATE` and `THROTTLE_USER_RATE` (default `100/minute` and `1000/minute`), counted in the cache.
+- CORS: `CORS_ORIGINS`, comma-separated; empty, same origin only.
+
+## Logging
+
+One line per record on stdout; `LOG_FORMAT=json` gives JSON, `LOG_LEVEL` the level (default `info`). Every line has the request id (`X-Request-ID`, kept from the caller when valid, else a new UUID, and sent back in the response). Log ids, not personal data. Errors go to Sentry only when `SENTRY_DSN` is set.
 
 ## Health check
 
-`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}` (the trailing slash is part of the path). `tests/test_health.py` checks it, and Docker calls it; change them together.
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}` while the process answers. `GET /readyz` also checks the database, the cache and that every migration is applied, and answers 503 with each check's status when one fails: use it to decide when to send traffic. `apps/common/tests/test_health.py` checks both, and the Dockerfile calls `{{pack.health_path}}`; change them together.
 
 ## Before you deploy
 
 Set these in the server's environment, never in the code or the image:
 
-- `DJANGO_SECRET_KEY`: a long random value, such as the output of `uv run python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"`. The app does not start without it.
-- `DJANGO_ALLOWED_HOSTS`: the host names you serve, comma-separated (also the one your load balancer's health check sends).
-- `DJANGO_DEBUG`: leave it unset. It is off unless it is `true`.
+- `DJANGO_SECRET_KEY`: a long random value, such as the output of `uv run python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"`.
+- `DJANGO_ALLOWED_HOSTS`: the host names you serve, comma-separated.
+- `DATABASE_URL`: the database server. The image runs as a user that cannot write to `/app`, so SQLite there is read-only.
+- `SMTP_HOST` (and `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_USE_TLS`): the mail server.
 
-Then, on the server, run `uv run python manage.py migrate` and `uv run python manage.py check --deploy` (never with `config.settings_dev` there) and read what the check says about HTTPS and cookies. Use a database server: the image of the `Dockerfile` runs as a user that cannot write to `/app`, so SQLite is read-only there and `migrate` fails. gunicorn does not serve static files (the admin has no styles) until you add `STATIC_ROOT`, `collectstatic` and something to serve them.
+The load balancer must send `X-Forwarded-Proto: https`: plain HTTP is redirected, except `/healthz` and `/readyz`. Then run `migrate`, and `check --deploy`, with `--settings=config.settings.production`. The image serves static files itself (WhiteNoise, collected at build time) with gunicorn on `PORT`.
 
 ## Rules
 
-- Type hints on every function: `{{pack.typecheck}}` runs mypy with django-stubs.
-- A new endpoint gets a test with `django.test.Client`, as in `tests/test_health.py`.
+- Type hints on every function: `{{pack.typecheck}}` runs mypy.
+- A new endpoint gets a test with `django.test.Client`, as in `apps/common/tests/`.
+- Settings come from the environment: a new variable goes in `config/settings/base.py` with a safe default, and in `.env.example`.

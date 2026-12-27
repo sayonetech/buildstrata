@@ -1,0 +1,57 @@
+# slotwise: the tools this repo pins and its commands, the same on every system.
+# Set up: ./setup (macOS, Linux, WSL) or .\setup.cmd (Windows). Then run a command with bin/mise run <name>
+# (Windows: bin\mise run <name>), or make <name> where make is installed: both run the same commands.
+# bin/mise downloads this mise version once, checked against its SHA-256; nothing changes your shell.
+min_version = "2026.12.19"
+
+[tools]
+"node" = "24.24.0"
+"pnpm" = "12.30.1"
+"lefthook" = "2.3.3"
+
+[tasks.setup]
+description = "Install the dependencies, create .env, install the git hooks, then check the programs"
+run = [
+  "if [ -f package.json ]; then (pnpm install); else echo 'No package.json yet, so no dependencies to install: README.md, Run it locally'; fi",
+  "[ -f .env ] || [ ! -f .env.example ] || { cp .env.example .env && echo 'Created .env from .env.example'; }",
+  "lefthook install",
+  "sh scripts/check-tools.sh",
+]
+run_windows = [
+  "if exist \"package.json\" (pnpm install)",
+  "if not exist \".env\" if exist \".env.example\" copy \".env.example\" \".env\"",
+  "lefthook install",
+  "echo Set up. Docker, Xcode, the Android SDK licences and sign-ins are yours to do: see README.md, Run it locally.",
+]
+
+[tasks.install]
+description = "Install the dependencies"
+run = "pnpm install"
+
+[tasks.dev]
+description = "Run the app"
+run = "pnpm run dev"
+
+[tasks.test]
+description = "Run the tests"
+run = "pnpm exec vitest run"
+
+[tasks.lint]
+description = "Lint the code"
+run = "pnpm run lint"
+
+[tasks.format]
+description = "Format the code"
+run = "pnpm exec prettier --write --no-error-on-unmatched-pattern app components lib hooks store tests e2e next.config.ts playwright.config.ts vitest.config.mts eslint.config.mjs"
+
+[tasks.typecheck]
+description = "Type-check the code"
+run = "pnpm exec tsc --noEmit"
+
+[tasks.build]
+description = "Build for production"
+run = "pnpm run build"
+
+[tasks.e2e]
+description = "Run the end-to-end tests"
+run = "pnpm exec playwright test"

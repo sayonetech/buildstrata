@@ -1,97 +1,69 @@
-// Package main serves GET {{pack.health_path}}. "app healthcheck" checks a running server.
+// Command app is the API server. "app healthcheck" checks a running server (the container HEALTHCHECK).
+//
+// main only reads the settings and starts things; the app itself is in internal/, where tests reach it.
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"log"
-	"net"
-	"net/http"
+	"io/fs"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/getsentry/sentry-go"
+	"github.com/joho/godotenv"
+
+	"app/internal/app"
+	"app/internal/config"
+	"app/internal/logging"
 )
 
-const defaultPort = "{{pack.health_port}}"
-
-func port() string {
-	if p := os.Getenv("PORT"); p != "" {
-		return p
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
-	return defaultPort
 }
 
-func newHandler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET {{pack.health_path}}", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if _, err := io.WriteString(w, `{"status":"ok"}`); err != nil {
-			log.Printf("health: %v", err)
+func run() error {
+	// Development reads this folder's .env (copied from .env.example); it never overrides the real environment.
+	// A server sets APP_ENV and its variables itself, and the image has no .env.
+	if env := os.Getenv("APP_ENV"); env == "" || env == "development" {
+		if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf(".env: %w", err)
 		}
-	})
-	return mux
-}
-
-// healthcheck is the container HEALTHCHECK: the runtime image has no shell or curl.
-func healthcheck(port string) error {
-	client := http.Client{Timeout: 3 * time.Second}
-	res, err := client.Get("http://" + net.JoinHostPort("127.0.0.1", port) + "{{pack.health_path}}")
+	}
+	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return err
 	}
-	if err := res.Body.Close(); err != nil {
-		return err
-	}
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("status %d", res.StatusCode)
-	}
-	return nil
-}
 
-func serve(ctx context.Context, port string) error {
-	srv := &http.Server{
-		Addr:              ":" + port,
-		Handler:           newHandler(),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-	done := make(chan error, 1)
-	go func() { done <- srv.ListenAndServe() }()
-
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-	}
-
-	// Stay under the 10 seconds "docker stop" waits before it kills.
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return err
-	}
-	if err := <-done; !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	return nil
-}
-
-func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
-		if err := healthcheck(port()); err != nil {
-			log.Fatal(err)
+		return app.Healthcheck(context.Background(), cfg.Port)
+	}
+
+	logger := logging.New(os.Stdout, cfg.LogLevel, cfg.LogJSON)
+	slog.SetDefault(logger)
+
+	if cfg.SentryDSN != "" {
+		// SendDefaultPII off: no user data (IP addresses, cookies, headers) goes to Sentry.
+		if err := sentry.Init(sentry.ClientOptions{Dsn: cfg.SentryDSN, Environment: cfg.SentryEnvironment}); err != nil {
+			return fmt.Errorf("SENTRY_DSN: %w", err)
 		}
-		return
+		defer sentry.Flush(2 * time.Second)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	log.Printf("listening on port %s", port())
-	if err := serve(ctx, port()); err != nil {
-		stop()
-		log.Fatal(err)
+	h, closeAll, err := app.New(ctx, cfg, logger)
+	if err != nil {
+		return err
 	}
+	defer closeAll()
+	return app.Serve(ctx, logger, cfg.Port, h)
 }

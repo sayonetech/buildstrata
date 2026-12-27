@@ -1,0 +1,27 @@
+{{#if D8 = Laravel queues}}
+<?php
+
+namespace App\Jobs;
+
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * An example job (D8, Laravel queues): `Heartbeat::dispatch()` queues it, `php artisan queue:work` runs it (the worker
+ * service of docker-compose.yml). Jobs may run twice after a crash: write them so a second run does no harm.
+ * Jobs run inline during tests (QUEUE_CONNECTION=sync in phpunit.xml).
+ * https://laravel.com/docs/queues
+ */
+class Heartbeat implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 3;
+
+    public function handle(): void
+    {
+        Log::info('heartbeat');
+    }
+}
+{{/if}}

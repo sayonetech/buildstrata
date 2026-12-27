@@ -1,0 +1,13 @@
+<?php
+
+{{#if D8 = Laravel queues}}
+use App\Jobs\Heartbeat;
+{{/if}}
+use Illuminate\Support\Facades\Schedule;
+
+// Scheduled tasks: `php artisan schedule:work` runs them in development (the scheduler service of
+// docker-compose.yml with D8 Laravel queues); on a server, `php artisan schedule:run` once a minute.
+Schedule::command('model:prune')->daily();
+{{#if D8 = Laravel queues}}
+Schedule::job(new Heartbeat)->hourly()->onOneServer();
+{{/if}}

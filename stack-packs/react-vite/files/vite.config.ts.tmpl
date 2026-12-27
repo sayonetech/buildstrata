@@ -1,0 +1,44 @@
+// Adapted from create-vite, Copyright (c) 2019-present, VoidZero Inc. and Vite contributors (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+import type { ServerResponse } from 'node:http'
+import { resolve } from 'node:path'
+{{#if C4 = shadcn/ui or C4 = Tailwind only}}
+import tailwindcss from '@tailwindcss/vite'
+{{/if}}
+import react from '@vitejs/plugin-react'
+import { type Connect, defineConfig, type Plugin } from 'vite'
+
+/** GET {{pack.health_path}} answers {"status":"ok"} in `vite` and `vite preview`, as nginx.conf does in the image. */
+function healthz(): Plugin {
+  const answer = (
+    req: Connect.IncomingMessage,
+    res: ServerResponse,
+    next: Connect.NextFunction,
+  ) => {
+    if (req.url?.split('?')[0] !== '{{pack.health_path}}') {
+      next()
+      return
+    }
+    res.setHeader('Content-Type', 'application/json')
+    res.end('{"status":"ok"}')
+  }
+  return {
+    name: 'healthz',
+    configureServer: (server) => {
+      server.middlewares.use(answer)
+    },
+    configurePreviewServer: (server) => {
+      server.middlewares.use(answer)
+    },
+  }
+}
+
+// https://vite.dev/config/
+export default defineConfig({
+{{#if C4 = shadcn/ui or C4 = Tailwind only}}
+  plugins: [react(), tailwindcss(), healthz()],
+{{else}}
+  plugins: [react(), healthz()],
+{{/if}}
+  // `@/` is src/, here and in tsconfig.json + tsconfig.app.json (`paths`).
+  resolve: { alias: { '@': resolve(import.meta.dirname, './src') } },
+})

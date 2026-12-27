@@ -3,6 +3,18 @@
 Seed code must be safe to run twice: insert only what is missing.
 """
 
+import os
+import sys
+from pathlib import Path
+
+# Run as `uv run python scripts/seed.py` from the app folder: the project is one level up.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.local")
+
+import django
+
+django.setup()
+
 
 def main() -> None:
     print("No seed data yet: add seed code here once the app has models.")

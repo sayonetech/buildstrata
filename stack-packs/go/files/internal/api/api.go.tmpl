@@ -1,0 +1,94 @@
+// Package api is the HTTP surface: the probes, and version 1 of the API under /api/v1 (Huma: OpenAPI 3.1 from the
+// code, request validation, RFC 9457 errors), with its schema and reference page.
+package api
+
+import (
+	_ "embed"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
+
+	"app/internal/health"
+)
+
+// Prefix is where version 1 of the API lives. A breaking change goes in a new version beside it.
+const Prefix = "/api/v1"
+
+// Options is what the routes need from the app.
+type Options struct {
+	Logger *slog.Logger
+	// Ready are the /readyz checks, by name.
+	Ready map[string]health.Check
+	// Docs serves the schema and the reference page.
+	Docs bool
+}
+
+// newAPI is the Huma API on mux: OpenAPI 3.1, without Huma's own docs and schema routes (ours are below, under
+// Prefix) and without the `$schema` links Huma adds to responses by default.
+func newAPI(mux *http.ServeMux) huma.API {
+	config := huma.DefaultConfig("{{project.slug}} API", "1.0.0")
+	config.OpenAPIPath, config.DocsPath, config.SchemasPath = "", "", ""
+	config.CreateHooks = nil
+	config.Transformers = []huma.Transformer{fillProblem}
+	api := humago.New(mux, config)
+	register(huma.NewGroup(api, Prefix))
+	return api
+}
+
+// OpenAPI is the API's document, as /api/v1/schema serves it (cmd/openapi writes it to openapi.yaml).
+func OpenAPI() *huma.OpenAPI {
+	return newAPI(http.NewServeMux()).OpenAPI()
+}
+
+// Routes is every route of the app.
+func Routes(opts Options) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET {{pack.health_path}}", health.Live)
+	mux.Handle("GET /readyz", health.Ready(opts.Logger, opts.Ready))
+	api := newAPI(mux)
+	if opts.Docs {
+		mux.HandleFunc("GET "+Prefix+"/schema", schema(api.OpenAPI()))
+		mux.HandleFunc("GET "+Prefix+"/docs", docs)
+	}
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		WriteProblem(w, r, http.StatusNotFound, "No such route.")
+	})
+	return mux
+}
+
+// schema serves the OpenAPI document: YAML, or JSON with ?format=json.
+func schema(doc *huma.OpenAPI) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body []byte
+		var err error
+		if r.URL.Query().Get("format") == "json" {
+			w.Header().Set("Content-Type", "application/json")
+			body, err = json.Marshal(doc)
+		} else {
+			w.Header().Set("Content-Type", "application/yaml")
+			body, err = doc.YAML()
+		}
+		if err != nil {
+			WriteProblem(w, r, http.StatusInternalServerError, "The schema could not be built.")
+			return
+		}
+		// JSON the handler encoded, served as application/json, not HTML
+		_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
+	}
+}
+
+//go:embed docs.html
+var docsPage []byte
+
+// docs serves the API reference page (Scalar, pinned with its hash in docs.html) over the schema.
+func docs(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; "+
+		"style-src 'self' 'unsafe-inline' https://fonts.scalar.com; font-src 'self' https://fonts.scalar.com; "+
+		"img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// a constant page built into the binary: no input reaches it
+	_, _ = w.Write(docsPage) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
+}

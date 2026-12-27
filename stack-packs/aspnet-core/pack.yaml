@@ -1,0 +1,89 @@
+# Versions and commands come from real runs: docs/research/2026-12-27-aspnet-laravel-packs.md. Pins checked on NuGet
+# and the .NET release index 2026-12-27.
+id: aspnet-core
+matches: ["ASP.NET Core"]
+toolchain:
+  name: dotnet
+  # .NET 10 (LTS, SDK 10.0.405): global.json asks for that SDK band or a later feature band of 10.0.
+  floor: ["10.0"]
+  check: [dotnet, --version]
+create:
+  kind: generator
+  # The solution (Api.slnx), src/Api and tests/Api.Tests have fixed names, whatever the repo is called.
+  cwd: project
+  run:
+    # The ASP.NET Core templates pinned to 10.0.16, installed into a template store inside the temp folder (never the
+    # machine's own): --force because SDK 10.0.405 already bundles that version.
+    - [dotnet, new, install, Microsoft.DotNet.Web.ProjectTemplates.10.0@10.0.16, --force, --debug:custom-hive, .templates]
+  after:
+    - [dotnet, new, webapi, --debug:custom-hive, .templates, --name, Api, --output, src/Api, --framework, net10.0, --no-restore]
+    # the API reference page (Scalar), EF Core with SQLite (the database when DATABASE_URL is unset) and its design
+    # tools (dotnet-ef), and Sentry (only when SENTRY_DSN is set). Microsoft.AspNetCore.OpenApi comes with the template.
+    - [dotnet, add, src/Api/Api.csproj, package, Scalar.AspNetCore, --version, 3.6.0, --no-restore]
+    - [dotnet, add, src/Api/Api.csproj, package, Microsoft.EntityFrameworkCore.Sqlite, --version, 10.0.16, --no-restore]
+    - [dotnet, add, src/Api/Api.csproj, package, Microsoft.EntityFrameworkCore.Design, --version, 10.0.16, --no-restore]
+    - [dotnet, add, src/Api/Api.csproj, package, Sentry.AspNetCore, --version, 7.1.0, --no-restore]
+  # Optional dependencies, from the answers. src/Api/Infrastructure reads each one's settings from the environment.
+  extras:
+    # the EF Core provider D3 names; DATABASE_URL picks the database (unset: a local SQLite file)
+    - when: D3 = PostgreSQL
+      run: [[dotnet, add, src/Api/Api.csproj, package, Npgsql.EntityFrameworkCore.PostgreSQL, --version, 10.0.4, --no-restore]]
+    # Oracle's provider: the MIT-licensed Pomelo provider has no EF Core 10 release yet
+    - when: D3 = MySQL
+      run: [[dotnet, add, src/Api/Api.csproj, package, MySql.EntityFrameworkCore, --version, 10.0.12, --no-restore]]
+    - when: D3 = SQL Server
+      run: [[dotnet, add, src/Api/Api.csproj, package, Microsoft.EntityFrameworkCore.SqlServer, --version, 10.0.16, --no-restore]]
+    # D5 Redis: the shared cache (IDistributedCache) and the cache check of /readyz
+    - when: D5 = Redis
+      run: [[dotnet, add, src/Api/Api.csproj, package, Microsoft.Extensions.Caching.StackExchangeRedis, --version, 10.0.16, --no-restore]]
+    # D8 Hangfire: jobs and the schedule, run inside the app; stored in the database, or in memory without one
+    - when: D8 = Hangfire
+      run:
+        - [dotnet, add, src/Api/Api.csproj, package, Hangfire.AspNetCore, --version, 1.8.25, --no-restore]
+        - [dotnet, add, src/Api/Api.csproj, package, Hangfire.InMemory, --version, 1.0.0, --no-restore]
+    - when: D8 = Hangfire and D3 = PostgreSQL
+      run: [[dotnet, add, src/Api/Api.csproj, package, Hangfire.PostgreSql, --version, 1.21.1, --no-restore]]
+    - when: D8 = Hangfire and D3 = SQL Server
+      run: [[dotnet, add, src/Api/Api.csproj, package, Hangfire.SqlServer, --version, 1.8.25, --no-restore]]
+  # the template store, and the template's sample request file (WeatherForecast, which ours does not serve)
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", ".templates/**", "**/bin/**", "**/obj/**", src/Api/Api.http]
+commands:
+  install: [dotnet, restore]
+  # dotnet watch rebuilds and restarts (or hot-reloads) on every change; the app listens on PORT (default 8000).
+  dev: [dotnet, watch, --project, src/Api, --non-interactive, run]
+  build: [dotnet, publish, src/Api/Api.csproj, --configuration, Release, --output, publish]
+  test: [dotnet, test]
+  lint: [dotnet, format, --verify-no-changes]
+  format: [dotnet, format]
+  # the compiler and the analyzers (AnalysisLevel latest-recommended) with every warning an error
+  typecheck: [dotnet, build, --no-restore, -warnaserror]
+  # Program.cs: `migrate` applies the migrations, `seed` loads seed data, and exits
+  migrate: [dotnet, run, --project, src/Api, --, migrate]
+  # a new migration from model changes (src/Api/Migrations/): dotnet-ef run through dnx, pinned, no install
+  migration: [dnx, dotnet-ef@10.0.16, --yes, --, migrations, add, --project, src/Api]
+  # F16: loads seed data; a stub until the app has models (ADR 0018)
+  seed: [dotnet, run, --project, src/Api, --, seed]
+# The dev container of docker-compose.yml (ADR 0023): the .NET SDK image runs restore, the migrations, then dotnet
+# watch on the mounted source. Build output and the NuGet cache live in volumes, apart from the source.
+compose:
+  image: "mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60"
+  cache: [/app/src/Api/bin, /app/src/Api/obj, /app/tests/Api.Tests/bin, /app/tests/Api.Tests/obj, /root/.nuget/packages]
+  migrate: [dotnet, run, --project, src/Api, --, migrate]
+  # inside a container the app listens on 0.0.0.0 (Program.cs); polling sees changes made on the host
+  dev: [dotnet, watch, --project, src/Api, --non-interactive, run]
+  env: {ASPNETCORE_ENVIRONMENT: Development, DOTNET_USE_POLLING_FILE_WATCHER: "true", DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1"}
+  # exits 0 once /healthz answers inside the container
+  healthcheck: [curl, -fsS, -o, /dev/null, "http://127.0.0.1:8000/healthz"]
+health:
+  # /readyz also checks the database, the migrations and the cache (src/Api/Infrastructure/Health.cs)
+  path: /healthz
+  port: 8000
+coverage:
+  # Microsoft.Testing.Extensions.CodeCoverage writes Cobertura; --results-directory puts it at the repo root
+  run: [dotnet, test, --coverage, --coverage-output-format, cobertura, --coverage-output, coverage.xml, --results-directory, .]
+  report: coverage.xml
+  format: cobertura
+  all: ["src/**/*.cs"]
+  logic: ["src/**/Services/**/*.cs", "src/**/Domain/**/*.cs"]
+  # the entry point (its `migrate`/`healthcheck` branches run outside tests), migrations and generated code
+  exclude: ["tests/**", "src/Api/Program.cs", "src/Api/Migrations/**", "src/Api/obj/**", "**/bin/**", "**/obj/**"]

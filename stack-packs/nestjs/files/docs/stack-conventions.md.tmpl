@@ -7,24 +7,51 @@ Paths are relative to this project's folder.
 Run them in this folder.
 
 - `{{pack.install}}`: install dependencies.
-- `{{pack.dev}}`: run the app.
-- `{{pack.test}}`: tests.
-- `{{pack.lint}}`: lint.
-- `{{pack.format}}`: format.
+- `{{pack.dev}}`: run the app on port 8000 (or `PORT`), rebuilt and restarted on every save. `pnpm run start:debug` also opens the Node inspector on port 9229.
+- `{{pack.test}}`: unit tests (Vitest). `pnpm run test:e2e`: the end-to-end tests in `test/`, which CI does not run.
+- `{{pack.lint}}`: lint (oxlint, with type information).
+- `{{pack.format}}`: format (Prettier).
 - `{{pack.typecheck}}`: type check.
-- `{{pack.build}}`: production build.
+- `{{pack.build}}`: production build, into `dist/`.
+- `pnpm run build && node dist/export-openapi.js`: write `openapi.json` from the code (see API).
+
+## Settings
+
+`src/config/config.ts` reads every setting from the environment once, at startup, and stops the app with the full list of wrong values. Inject them with `@Inject(CONFIG) config: Config`. In development `src/env.ts` loads this folder's `.env` (copied from `.env.example`); values already in the environment win. The tests never read `.env`: `vitest.config.ts` sets their own values. The Docker image runs with `NODE_ENV=production`.
 
 ## Layout
 
-- `src/`: modules, controllers and services. `src/main.ts` starts the app; `PORT` sets the port.
-- `src/**/*.spec.ts`: unit tests, beside the code (`{{pack.test}}`). `test/*.e2e-spec.ts`: end-to-end tests (`pnpm run test:e2e`), which `{{pack.test}}` and CI do not run.
+- `src/main.ts` starts the app; `src/setup.ts` holds what the app and the tests share (routes, docs, headers, CORS).
+- `src/app.module.ts`: add each feature module to `imports`. A feature is its own folder under `src/` with its module, controller and service (`pnpm exec nest generate resource <name>`).
+- `src/health/`: the probes. `src/common/`: the request id and the API error format.
+- `src/**/*.spec.ts`: unit tests beside the code. `test/*.e2e-spec.ts`: end-to-end tests.
 - The project is an ES module: relative imports end in `.js`.
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+- The database comes from `DATABASE_URL`. No ORM is wired yet: add the one D4 names before the first model.
+{{/if}}
+{{#if D5 = Redis}}
+- Redis comes from `REDIS_URL`.
+{{/if}}
+
+## API
+
+- Routes live under `/api/v1/` (no trailing slash): a controller's path is added after it (`@Controller('bookings')` serves `/api/v1/bookings`). A breaking change gets `@Version('2')`.
+- OpenAPI 3.1 from the controllers and their `@nestjs/swagger` decorators, at `/api/v1/schema`, and a Scalar reference page at `/api/v1/docs`. Both are on in development and tests and off in production unless `API_DOCS_ENABLED=true`. The page loads Scalar from its CDN at a pinned version (`src/setup.ts`).
+- `openapi.json` is the document clients read. Once it is committed, `src/openapi.spec.ts` fails until it matches the code again: regenerate it with the command above.
+- Errors are RFC 9457 problem details (`application/problem+json`) with `code` and `request_id` (`src/common/problem.filter.ts`). Throw Nest's exceptions; give your own code with `{ message, code }`, and list each code your API returns in the docs.
+- Rate limits: `RATE_LIMIT_PER_MINUTE` per client (default 100), in memory; the probes are not limited. Several instances need a shared store (`@nestjs/throttler` storage in Redis). Behind a load balancer set Express's `trust proxy`, or every request looks like the same client.
+- Security headers: Nest's built-in `useSecurityHeaders()` (helmet's defaults, a strict Content-Security-Policy, HSTS).
+- CORS: `CORS_ORIGINS`, comma-separated; empty, same origin only.
+
+## Logging
+
+pino, one line per request and per log call: `LOG_FORMAT=json` gives JSON, anything else readable text (production always logs JSON); `LOG_LEVEL` sets the level (default `info`). Every line has the request id (`X-Request-Id`, kept from the caller when valid, else a new UUID, and sent back in the response). Keys in `REDACTED` (`src/logger.ts`) are masked: log ids, not personal data. Use `new Logger(MyService.name)` from `@nestjs/common` in your code.{{#if F8 = Sentry or L1 = Sentry or L2 = Sentry}} Errors go to Sentry only when `SENTRY_DSN` is set (`src/instrument.ts`); no user data is sent.{{/if}}
 
 ## Health check
 
-`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}`. Docker calls it; change both together.
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}` while the process answers. `GET /readyz` also checks every backing service (`src/health/probes.ts`) and answers 503 with each check's status when one fails: use it to decide when to send traffic. Docker calls `{{pack.health_path}}`; change both together.
 
 ## Rules
 
-- A new feature is its own module under `src/`, with its controller and service.
-- Add a dependency with `pnpm add` and commit `pnpm-lock.yaml`.
+- A new endpoint gets a test with supertest, as in `src/app.spec.ts`.
+- Add a dependency with `pnpm add --save-exact <name>@<version>` and commit `pnpm-lock.yaml`. A dependency that needs its install script is listed in `pnpm-workspace.yaml` (`allowBuilds`).

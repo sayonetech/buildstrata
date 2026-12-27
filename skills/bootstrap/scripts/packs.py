@@ -12,11 +12,25 @@ import shlex
 from pathlib import Path
 
 import yaml
+from conditions import evaluate, parse
 
-TOP_KEYS = ("id", "matches", "toolchain", "create", "commands", "health")
-OPTIONAL_TOP_KEYS = ("coverage",)
+# `health` is left out only by a mobile app pack (E2): a mobile app is not a server.
+TOP_KEYS = ("id", "matches", "toolchain", "create", "commands")
+OPTIONAL_TOP_KEYS = ("health", "coverage", "compose", "when")
+ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 COVERAGE_FORMATS = ("cobertura", "lcov", "jacoco", "go", "simplecov")  # what check_coverage.py reads
-TOOLCHAINS = ("python-uv", "node-pnpm", "ruby-bundler", "java-maven", "go", "rust-cargo")
+TOOLCHAINS = (
+    "python-uv",
+    "node-pnpm",
+    "ruby-bundler",
+    "java-maven",
+    "go",
+    "rust-cargo",
+    "flutter",
+    "php-composer",
+    "dotnet",
+    "native-mobile",
+)
 # toolchains whose first floor entry templates may read, and the value name it gets
 FLOOR_VALUES = {
     "python-uv": "python_version",
@@ -25,9 +39,12 @@ FLOOR_VALUES = {
     "java-maven": "java_version",
     "go": "go_version",
     "rust-cargo": "rust_version",
+    "flutter": "flutter_version",
+    "php-composer": "php_version",
+    "dotnet": "dotnet_version",
 }
 KINDS = ("generator", "template", "none")
-COMMANDS = ("install", "dev", "build", "test", "lint", "format", "typecheck", "migrate", "seed", "e2e")
+COMMANDS = ("install", "dev", "build", "test", "lint", "format", "typecheck", "migrate", "migration", "seed", "shell", "e2e")
 # The `pack.<name>` values templates may use (see pack_values).
 VALUE_NAMES = (
     "id",
@@ -39,6 +56,9 @@ VALUE_NAMES = (
     "java_version",
     "go_version",
     "rust_version",
+    "flutter_version",
+    "php_version",
+    "dotnet_version",
     "health_path",
     "health_port",
     # set only when the repo has a coverage gate (coverage_values)
@@ -141,8 +161,39 @@ def _toolchain(value, where: str, out: list[str]) -> None:
         _argv(value["check"], f"{where}.check", out)
 
 
-def _create(value, where: str, out: list[str]) -> None:
-    if not _keys(value, where, ("kind",), ("run", "after", "drop", "cwd", "starter"), out):
+def _extras(value, where: str, generator: bool, out: list[str]) -> None:
+    """`create.extras`: commands run after `after` only when the answers match `when` (an expression of
+    conditions.py, over the answers and pack.id), such as the database driver D3 asks for."""
+    if not generator:
+        out.append(f"{where}: only a generator pack runs commands")
+        return
+    if not isinstance(value, list) or not value:
+        out.append(f"{where}: must be a non-empty list of {{when, run}}")
+        return
+    for i, item in enumerate(value):
+        at = f"{where}[{i}]"
+        if not _keys(item, at, ("when", "run"), (), out) or not {"when", "run"} <= item.keys():
+            continue
+        try:
+            evaluate(item["when"], {})
+        except ValueError as e:
+            out.append(f"{at}.when: {e}")
+        argvs = item["run"]
+        if not isinstance(argvs, list) or not argvs or not all(isinstance(a, list) for a in argvs):
+            out.append(f"{at}.run: must be a non-empty list of argv lists")
+            continue
+        for j, argv in enumerate(argvs):
+            _argv(argv, f"{at}.run[{j}]", out, placeholder=False)
+
+
+def extra_commands(pack: dict, answers: dict) -> list[list[str]]:
+    """The `create.extras` commands whose `when` the answers (question id -> answer entry) meet, in order."""
+    values = {**answers, "pack.id": pack["id"]}
+    return [argv for item in pack["create"].get("extras", []) if evaluate(item["when"], values) for argv in item["run"]]
+
+
+def _create(value, where: str, out: list[str], pinned_by_toolchain: bool = False) -> None:
+    if not _keys(value, where, ("kind",), ("run", "after", "extras", "drop", "cwd", "starter"), out):
         return
     kind = value.get("kind")
     if kind not in KINDS:
@@ -168,6 +219,8 @@ def _create(value, where: str, out: list[str]) -> None:
             out.append(f"{where}.cwd: only a generator pack runs commands")
         elif value["cwd"] not in CWDS:
             out.append(f"{where}.cwd: must be one of {', '.join(CWDS)}")
+    if "extras" in value:
+        _extras(value["extras"], f"{where}.extras", generator, out)
     for key in ("run", "after"):
         if key not in value:
             continue
@@ -179,8 +232,26 @@ def _create(value, where: str, out: list[str]) -> None:
         else:
             for i, argv in enumerate(argvs):
                 _argv(argv, f"{where}.{key}[{i}]", out, placeholder=key == "run")
-                if key == "run" and not any(isinstance(e, str) and PINNED.search(e) for e in argv):
+                # a Flutter generator is the SDK itself (`flutter create`): toolchain.floor pins it
+                if key == "run" and not pinned_by_toolchain and not any(isinstance(e, str) and PINNED.search(e) for e in argv):
                     out.append(f"{where}.run[{i}]: must pin a version (==1.0, @1.0, _1.0, --version=1.0 or bootVersion=1.0)")
+
+
+def _when(value, where: str, out: list[str]) -> None:
+    """`when`: the answers that pick this pack over the pack without `when` that serves the same option (pack_for),
+    such as D1 = Kotlin for a Kotlin Spring Boot pack. An expression of conditions.py over question ids only: the
+    pack is not chosen yet, so there is no `pack.<name>` to read."""
+    if not (isinstance(value, str) and value.strip()):
+        out.append(f"{where}: must be a condition such as 'D1 = Kotlin'")
+        return
+    try:
+        groups = parse(value)
+    except ValueError as e:
+        out.append(f"{where}: {e}")
+        return
+    if value.strip() in ("always", "never"):
+        out.append(f"{where}: must name an answer; leave it out to serve the option whatever the answers")
+    out += [f"{where}: {q} is a pack value; name a question id" for g in groups for q, _, _ in g if q.startswith("pack.")]
 
 
 def _port_arg(value, where: str, out: list[str]) -> None:
@@ -209,7 +280,7 @@ def _package_manager(pack: dict, who: str, out: list[str]) -> None:
 def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
     """Every reason `pack` is invalid; [] when it is fine.
 
-    `options` are the option texts `matches` may name (D2 and C2); None skips that check.
+    `options` are the option texts `matches` may name (D2, C2 and E2); None skips that check.
     """
     out: list[str] = []
     if not isinstance(pack, dict):
@@ -223,11 +294,14 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
         if not (isinstance(matches, list) and matches and all(isinstance(m, str) for m in matches)):
             out.append(f"{who}: matches must be a non-empty list of option texts")
         elif options is not None:
-            out += [f"{who}: matches {m!r} is not a D2 or C2 option" for m in matches if m not in options]
+            out += [f"{who}: matches {m!r} is not a D2, C2 or E2 option" for m in matches if m not in options]
+    if "when" in pack:
+        _when(pack["when"], f"{who}: when", out)
     if "toolchain" in pack:
         _toolchain(pack["toolchain"], f"{who}: toolchain", out)
     if "create" in pack:
-        _create(pack["create"], f"{who}: create", out)
+        toolchain = pack.get("toolchain")
+        _create(pack["create"], f"{who}: create", out, isinstance(toolchain, dict) and toolchain.get("name") == "flutter")
     _package_manager(pack, who, out)
     if "commands" in pack and _keys(pack["commands"], f"{who}: commands", (), COMMANDS, out):
         for name, argv in pack["commands"].items():
@@ -243,7 +317,75 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
             _port_arg(health["port_arg"], f"{who}: health.port_arg", out)
     if "coverage" in pack:
         _coverage(pack["coverage"], f"{who}: coverage", out)
+    if "compose" in pack:
+        _compose(pack["compose"], f"{who}: compose", out)
     return out
+
+
+IMAGE = re.compile(r"[a-z0-9][a-z0-9./_-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}")
+CACHE_PATH = re.compile(r"/[A-Za-z0-9._/-]+")
+
+
+def _compose(value, where: str, out: list[str]) -> None:
+    """`compose`: how the app runs in the generated docker-compose.yml during development (ADR 0023).
+
+    - `image`: the toolchain image the dev container runs, pinned by digest (scripts/pin-base-images.py).
+    - `cache`: paths inside the container kept in named volumes (dependencies, build output), so the bind-mounted
+      source never mixes with the container's packages.
+    - `dev`: the dev server, listening on 0.0.0.0 inside the container; it runs after the pack's `install` and
+      `migrate`, so `make up` alone gives a migrated app with live reload.
+    - `migrate`: the command that applies migrations, run in the container.
+    - `prepare`: commands run first, for a tool the image lacks (pnpm in a node image, air in a Go image).
+    - `env`: set on top of the app's .env (local use only: never secrets).
+    - `healthcheck`: a command run in the container that exits 0 once the app answers (on /healthz).
+    - `workers`: other processes of the same app (a job worker, a scheduler, a job dashboard), each
+      `{name, when, command, port?}`, started when the answers meet `when` (conditions.py). They run in the dev
+      container image on the same source after the app is healthy, so its install is done; they need `healthcheck`."""
+    if not _keys(value, where, (), ("env", "migrate", "image", "cache", "dev", "prepare", "healthcheck", "workers"), out):
+        return
+    if "healthcheck" in value:
+        _argv(value["healthcheck"], f"{where}.healthcheck", out)
+    workers = value.get("workers", [])
+    if workers and not ("image" in value and "healthcheck" in value):
+        out.append(f"{where}.workers: need image and healthcheck")
+    if not isinstance(workers, list):
+        out.append(f"{where}.workers: must be a list of {{name, when, command, port?}}")
+        workers = []
+    for i, w in enumerate(workers):
+        at = f"{where}.workers[{i}]"
+        if not _keys(w, at, ("name", "when", "command"), ("port",), out):
+            continue
+        if not (isinstance(w["name"], str) and re.fullmatch(r"[a-z][a-z0-9-]*", w["name"])):
+            out.append(f"{at}.name: lower-case letters, digits and -")
+        try:
+            evaluate(w["when"], {})
+        except Exception as e:  # noqa: BLE001 (any parse error is a pack error)
+            out.append(f"{at}.when: {e}")
+        _argv(w["command"], f"{at}.command", out)
+        if "port" in w and not (isinstance(w["port"], int) and 1024 <= w["port"] <= 65535):
+            out.append(f"{at}.port: a number from 1024 to 65535")
+    prepare = value.get("prepare", [])
+    if not isinstance(prepare, list):
+        out.append(f"{where}.prepare: must be a list of commands")
+    else:
+        for i, argv in enumerate(prepare):
+            _argv(argv, f"{where}.prepare[{i}]", out)
+    if "image" in value and not (isinstance(value["image"], str) and IMAGE.fullmatch(value["image"])):
+        out.append(f"{where}.image: must be name:tag@sha256:<digest>")
+    cache = value.get("cache", [])
+    if not isinstance(cache, list) or not all(isinstance(c, str) and CACHE_PATH.fullmatch(c) for c in cache):
+        out.append(f"{where}.cache: must be a list of absolute paths")
+    if "dev" in value:
+        _argv(value["dev"], f"{where}.dev", out)
+    if ("dev" in value) != ("image" in value):
+        out.append(f"{where}: dev and image go together")
+    env = value.get("env", {})
+    if not isinstance(env, dict) or not all(
+        isinstance(k, str) and ENV_NAME.fullmatch(k) and isinstance(v, str) and SAFE.fullmatch(v) for k, v in env.items()
+    ):
+        out.append(f"{where}.env: must map variable names to plain values")
+    if "migrate" in value:
+        _argv(value["migrate"], f"{where}.migrate", out)
 
 
 def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:
@@ -275,19 +417,28 @@ def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:
         problems += [f"{where}: {p}" for p in own]
         if own:
             continue
-        for match in pack["matches"]:
+        # One pack without `when` per option; packs with `when` may serve it too (pack_for tries them first).
+        for match in pack["matches"] if "when" not in pack else []:
             if match in served:
                 problems.append(f"{where}: {match!r} is already served by {served[match]}")
             served[match] = folder.name
         found[folder.name] = Pack(pack, folder)
+    for name, pack in found.items():
+        if "when" in pack and not any(m in served for m in pack["matches"]):
+            problems.append(f"{name}/pack.yaml: when: no pack without `when` serves {', '.join(map(repr, pack['matches']))}")
     if problems:
         raise PackError(problems)
     return found
 
 
-def pack_for(stack: str, packs: dict) -> dict | None:
-    """The pack whose `matches` holds `stack`, the exact option text; None when there is none."""
-    return next((p for p in packs.values() if stack in p["matches"]), None)
+def pack_for(stack: str, packs: dict, answers: dict | None = None) -> dict | None:
+    """The pack for `stack`, the exact option text; None when no pack's `matches` holds it.
+
+    Among the packs that hold it, the first (by id) whose `when` the answers (question id -> answer entry) meet wins;
+    else the one without `when`. Without answers, only that one can win."""
+    serving = [p for _, p in sorted(packs.items()) if stack in p["matches"]]
+    picked = [p for p in serving if "when" in p and evaluate(p["when"], answers or {})]
+    return next(iter(picked or [p for p in serving if "when" not in p]), None)
 
 
 def command(pack: dict, name: str) -> str:
@@ -305,9 +456,10 @@ def pack_values(pack: dict) -> dict[str, str]:
     values = {
         "pack.id": pack["id"],
         "pack.toolchain": pack["toolchain"]["name"],
-        "pack.health_path": pack["health"]["path"],
-        "pack.health_port": str(pack["health"]["port"]),
     }
+    if "health" in pack:
+        values["pack.health_path"] = pack["health"]["path"]
+        values["pack.health_port"] = str(pack["health"]["port"])
     toolchain = pack["toolchain"]["name"]
     if toolchain in FLOOR_VALUES:
         values[f"pack.{FLOOR_VALUES[toolchain]}"] = pack["toolchain"]["floor"][0]

@@ -1,0 +1,64 @@
+# slotwise: the tools this repo pins and its commands, the same on every system.
+# Set up: ./setup (macOS, Linux, WSL) or .\setup.cmd (Windows). Then run a command with bin/mise run <name>
+# (Windows: bin\mise run <name>), or make <name> where make is installed: both run the same commands.
+# bin/mise downloads this mise version once, checked against its SHA-256; nothing changes your shell.
+min_version = "2026.12.19"
+
+[tools]
+"uv" = "0.14.0"
+"lefthook" = "2.3.3"
+
+[tasks.setup]
+description = "Install the dependencies, create .env, install the git hooks, then check the programs"
+run = [
+  "if [ -f pyproject.toml ]; then (uv sync); else echo 'No pyproject.toml yet, so no dependencies to install: README.md, Run it locally'; fi",
+  "[ -f .env ] || [ ! -f .env.example ] || { cp .env.example .env && echo 'Created .env from .env.example'; }",
+  "lefthook install",
+  "sh scripts/check-tools.sh",
+]
+run_windows = [
+  "if exist \"pyproject.toml\" (uv sync)",
+  "if not exist \".env\" if exist \".env.example\" copy \".env.example\" \".env\"",
+  "lefthook install",
+  "echo Set up. Docker, Xcode, the Android SDK licences and sign-ins are yours to do: see README.md, Run it locally.",
+]
+
+[tasks.install]
+description = "Install the dependencies"
+run = "uv sync"
+
+[tasks.dev]
+description = "Run the app"
+run = "uv run fastapi dev --entrypoint app.main:app"
+
+[tasks.test]
+description = "Run the tests"
+run = "uv run pytest"
+
+[tasks.lint]
+description = "Lint the code"
+run = "uv run ruff check --extend-exclude .claude,scripts/check-coverage.py"
+
+[tasks.format]
+description = "Format the code"
+run = "uv run ruff format --extend-exclude .claude,scripts/check-coverage.py"
+
+[tasks.typecheck]
+description = "Type-check the code"
+run = "uv run mypy ."
+
+[tasks.migrate]
+description = "Apply the database migrations"
+run = "uv run alembic upgrade head"
+
+[tasks.migration]
+description = "Create a migration from model changes"
+run = "uv run alembic revision --autogenerate"
+
+[tasks.seed]
+description = "Load the seed data (safe to run twice)"
+run = "uv run python scripts/seed.py"
+
+[tasks.shell]
+description = "Open a shell with the app loaded"
+run = "uv run python -i scripts/shell.py"

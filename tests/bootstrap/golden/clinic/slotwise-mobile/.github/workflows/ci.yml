@@ -24,12 +24,21 @@ jobs:
       - name: Claude and generator JSON files parse
         run: |
           git ls-files -z '.claude/*.json' '.buildstrata/*.json' | xargs -0 -r -n1 python3 -m json.tool > /dev/null
-      - name: Format and lint
-        env:
-          MESSAGE: "set this up: no stack pack for Flutter yet"
+      # The Flutter SDK at the pack's pinned tag (the release tags are on the official repo).
+      - name: Install Flutter
         run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1
+          git clone --depth 1 --branch "3.50.4" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Install
+        run: |
+          flutter pub get
+      - name: Lint
+        run: |
+          flutter analyze
+      - name: Format check
+        run: |
+          dart format lib test
+          git diff --exit-code
   typecheck:
     name: Type check
     runs-on: ubuntu-latest
@@ -38,26 +47,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set this up
-        env:
-          MESSAGE: "set this up: no stack pack for Flutter yet"
+      # The Flutter SDK at the pack's pinned tag (the release tags are on the official repo).
+      - name: Install Flutter
         run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1
+          git clone --depth 1 --branch "3.50.4" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Install
+        run: |
+          flutter pub get
+      - name: Type check
+        run: |
+          flutter analyze
   unit-tests:
-    name: Unit tests
+    name: Unit tests and coverage gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set this up
-        env:
-          MESSAGE: "set this up: no stack pack for Flutter yet"
+      # The Flutter SDK at the pack's pinned tag (the release tags are on the official repo).
+      - name: Install Flutter
         run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1
+          git clone --depth 1 --branch "3.50.4" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Install
+        run: |
+          flutter pub get
+      # The tests run once, writing a coverage report; the check fails below 80% (.buildstrata/coverage.json).
+      - name: Unit tests with coverage
+        run: |
+          flutter test --coverage
+      - name: Coverage gate
+        run: |
+          python3 -I scripts/check-coverage.py
   security:
     name: Security scan
     runs-on: ubuntu-latest

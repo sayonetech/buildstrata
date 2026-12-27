@@ -1,0 +1,99 @@
+// The app's settings, read once from the environment and checked at startup: a wrong value stops the app with
+// every problem listed, instead of failing later. A new setting goes here, with a safe default, and in .env.example.
+
+export const CONFIG = Symbol('CONFIG');
+
+export type LogFormat = 'json' | 'text';
+
+export interface Config {
+  /** APP_ENV: development, test, staging or production. */
+  env: string;
+  port: number;
+  logLevel: string;
+  logFormat: LogFormat;
+  /** CORS_ORIGINS, comma-separated; empty means same origin only. */
+  corsOrigins: string[];
+  /** The OpenAPI document and the API reference page; on unless the app runs in production. */
+  apiDocsEnabled: boolean;
+  /** Requests per minute per client, for every route but the probes. */
+  rateLimit: number;
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+  databaseUrl?: string;
+{{/if}}
+{{#if D5 = Redis}}
+  redisUrl?: string;
+{{/if}}
+}
+
+const LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'];
+
+function flag(value: string | undefined, fallback: boolean): boolean {
+  if (value === undefined || value === '') return fallback;
+  return ['1', 'true', 'yes', 'on'].includes(value.toLowerCase());
+}
+
+function integer(
+  name: string,
+  value: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+  problems: string[],
+): number {
+  if (value === undefined || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) {
+    problems.push(
+      `${name} must be a whole number from ${min} to ${max}, not "${value}"`,
+    );
+  }
+  return n;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const problems: string[] = [];
+  const appEnv =
+    env.APP_ENV ||
+    (env.NODE_ENV === 'production' ? 'production' : 'development');
+  const production = appEnv === 'production';
+  const logLevel = (env.LOG_LEVEL || 'info').toLowerCase();
+  if (!LEVELS.includes(logLevel)) {
+    problems.push(
+      `LOG_LEVEL must be one of ${LEVELS.join(', ')}, not "${logLevel}"`,
+    );
+  }
+  const config: Config = {
+    env: appEnv,
+    port: integer('PORT', env.PORT, 8000, 1, 65535, problems),
+    logLevel,
+    logFormat: env.LOG_FORMAT === 'json' ? 'json' : 'text',
+    corsOrigins: (env.CORS_ORIGINS ?? '')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+    apiDocsEnabled: flag(env.API_DOCS_ENABLED, !production),
+    rateLimit: integer(
+      'RATE_LIMIT_PER_MINUTE',
+      env.RATE_LIMIT_PER_MINUTE,
+      100,
+      1,
+      1_000_000,
+      problems,
+    ),
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+    databaseUrl: env.DATABASE_URL || undefined,
+{{/if}}
+{{#if D5 = Redis}}
+    redisUrl: env.REDIS_URL || undefined,
+{{/if}}
+  };
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+  if (production && !config.databaseUrl) {
+    problems.push('DATABASE_URL is required in production');
+  }
+{{/if}}
+  if (problems.length > 0) {
+    throw new Error(`Invalid configuration:\n- ${problems.join('\n- ')}`);
+  }
+  return config;
+}

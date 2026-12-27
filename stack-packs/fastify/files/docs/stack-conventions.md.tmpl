@@ -1,0 +1,57 @@
+# Stack conventions
+
+Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: install dependencies.
+- `{{pack.dev}}`: run the app on port 8000 (or `PORT`), restarted on every save. Node runs the TypeScript files as they are (it strips the types). `node --inspect --watch src/server.ts` also opens the Node inspector on port 9229.
+- `{{pack.test}}`: unit tests (Vitest), which call the app in memory with `app.inject()`.
+- `{{pack.lint}}`: lint (oxlint).
+- `{{pack.format}}`: format (Prettier).
+- `{{pack.typecheck}}`: type check (TypeScript).
+- `{{pack.build}}`: production build, into `dist/` (the Docker image runs `node dist/server.js`).
+- `node src/export-openapi.ts`: write `openapi.json` from the code (see API).
+
+## Settings
+
+`src/config.ts` reads every setting from the environment once, at startup, and stops the app with the full list of wrong values. Pass the `Config` it returns to what needs it. In development `src/env.ts` loads this folder's `.env` (copied from `.env.example`); values already in the environment win. The tests never read `.env`: `vitest.config.ts` sets their own values. The Docker image runs with `NODE_ENV=production`.
+
+## Layout
+
+- `src/server.ts` starts the app and stops it cleanly on SIGTERM; `src/app.ts` builds it (`buildApp(config)`), for the server and the tests alike.
+- `src/routes/v1.ts`: version 1 of the API. A feature gets its own file in `src/routes/` (its routes and their schemas), registered in `v1.ts`; its logic goes in a `*.service.ts` file beside it, which the tests call directly.
+- `src/health/`: the probes. `src/problem.ts`: the API error format. `src/request-id.ts`: the request id.
+- `src/**/*.test.ts`: tests beside the code.
+- The project is an ES module run by Node as TypeScript: relative imports end in `.ts` (the build rewrites them to `.js`), and only syntax Node can erase is allowed (no `enum`, no parameter properties).
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+- The database comes from `DATABASE_URL`. No ORM is wired yet: add the one D4 names before the first model.
+{{/if}}
+{{#if D5 = Redis}}
+- Redis comes from `REDIS_URL`.
+{{/if}}
+
+## API
+
+- Routes live under `/api/v1/` (no trailing slash): a route in `src/routes/v1.ts` at `/bookings` serves `/api/v1/bookings`. A breaking change gets a `v2.ts` registered at `/api/v2`.
+- Every route declares its request and response schemas with TypeBox (`Type.Object(...)`): Fastify validates requests and shapes responses with them, and `@fastify/swagger` builds the OpenAPI 3.1 document from them, served at `/api/v1/schema`, with a Scalar reference page at `/api/v1/docs` (which sends the browser on to `/api/v1/docs/`). Both are on in development and tests and off in production unless `API_DOCS_ENABLED=true`.
+- `openapi.json` is the document clients read. Once it is committed, `src/openapi.test.ts` fails until it matches the code again: regenerate it with the command above.
+- Errors are RFC 9457 problem details (`application/problem+json`) with `code` and `request_id` (`src/problem.ts`). Throw `new HttpProblem(409, 'That slot is taken.', 'booking_taken')` for your own; a request that fails its schema gets 400 with `code: "invalid"`. List each code your API returns in the docs.
+- Rate limits: `RATE_LIMIT_PER_MINUTE` per client (default 100), in memory; the probes are not limited. Several instances need a shared store (`@fastify/rate-limit` takes a Redis client). Behind a load balancer set `TRUST_PROXY=true`, or every request looks like the same client.
+- Security headers: `@fastify/helmet` (a strict Content-Security-Policy, HSTS, nosniff) on the API routes.
+- CORS: `CORS_ORIGINS`, comma-separated; empty, same origin only.
+
+## Logging
+
+Fastify's logger (pino), one line per request and per log call: `LOG_FORMAT=json` gives JSON, anything else readable text (production always logs JSON); `LOG_LEVEL` sets the level (default `info`). Every request line has the `request_id` (`X-Request-Id`, kept from the caller when valid, else a new UUID, and sent back in the response). Keys in `REDACTED` (`src/logger.ts`) are masked: log ids, not personal data. In a route use `request.log`; elsewhere `app.log`.{{#if F8 = Sentry or L1 = Sentry or L2 = Sentry}} Errors go to Sentry only when `SENTRY_DSN` is set (`src/instrument.ts`); no user data is sent.{{/if}}
+
+## Health check
+
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}` while the process answers. `GET /readyz` also checks every backing service (`src/health/probes.ts`) and answers 503 with each check's status when one fails: use it to decide when to send traffic. Docker calls `{{pack.health_path}}`; change both together.
+
+## Rules
+
+- A new endpoint gets a test with `app.inject()`, as in `src/app.test.ts`.
+- Add a dependency with `pnpm add --save-exact <name>@<version>` and commit `pnpm-lock.yaml`. A dependency that needs its install script is listed in `pnpm-workspace.yaml` (`allowBuilds`).

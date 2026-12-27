@@ -1,0 +1,35 @@
+# What the generated deploy workflows need to know that a stack pack does not say (skills/bootstrap/scripts/deploy.py,
+# ADR 0026, docs/research/2026-12-27-deploy-and-review.md).
+
+# The one-off migration (N6) run in the NEW release image before traffic moves, by stack pack id. It is not the
+# pack's `commands.migrate`: that one runs on a developer's machine (uv, local settings), and the release image has
+# no uv and production settings (see each pack's Dockerfile.tmpl). A pack with `commands.migrate` and no entry here
+# gets a "set this up" migration step, so no deploy pretends to migrate.
+migrate:
+  django: [/app/.venv/bin/python, manage.py, migrate, --noinput]
+  fastapi: [/app/.venv/bin/alembic, upgrade, head]
+  rails: [./bin/rails, "db:migrate"]
+  # the release image runs the jar: the migrate profile starts without a web server, Flyway migrates, it exits
+  spring-boot: [java, -jar, app.jar, --spring.profiles.active=migrate]
+  spring-boot-kotlin: [java, -jar, app.jar, --spring.profiles.active=migrate]
+  aspnet-core: [dotnet, /app/Api.dll, migrate]
+  laravel: [php, artisan, migrate, --force]
+  # the image migrates on start too; this runs it before traffic moves
+  shopify-app: [node_modules/.bin/prisma, migrate, deploy]
+
+# D3 answers whose database AWS RDS runs, so the migration job can take an RDS snapshot first (N6 "after a backup").
+rds: [PostgreSQL, MySQL, SQL Server]
+
+# F2 x F3 -> the deploy target. An F2 not listed here (Vercel / Netlify, DigitalOcean, On-prem) gets no deploy
+# workflow, only a TODO in docs/deploy.md. An F3 not listed under its cloud gets "todo": the image is built and
+# pushed, and the deploy job says "set this up".
+targets:
+  AWS:
+    Containers: ecs
+    VMs with Docker: ec2
+    PaaS: express # App Runner is closed to new customers; AWS points to ECS Express Mode
+  GCP:
+    Containers: cloudrun
+    PaaS: cloudrun
+  Azure:
+    Containers: aca

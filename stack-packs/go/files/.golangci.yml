@@ -1,1 +1,31 @@
+# golangci-lint v2 settings: `golangci-lint run` lints, `golangci-lint fmt` formats with gofumpt (a stricter gofmt).
+# The version is pinned in CI and in docs/stack-conventions.md.
 version: "2"
+linters:
+  # standard: errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - nilerr
+    - noctx
+    - sloglint
+  settings:
+    sloglint:
+      # slog.InfoContext(ctx, ...) inside a request, so the line carries the request id
+      context: scope
+  exclusions:
+    presets: [std-error-handling]
+    rules:
+      # tests may use fixed values and ignore errors of their own helpers
+      - path: _test\.go
+        linters: [gosec, noctx]
+formatters:
+  enable:
+    - gofumpt
+  settings:
+    gofumpt:
+      # the module is named `app`, without a dot: without this, gofumpt takes its packages for the standard library
+      module-path: app

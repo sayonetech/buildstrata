@@ -29,8 +29,10 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import conditions  # noqa: E402
 import generate  # noqa: E402
 import packs  # noqa: E402
+from questionnaire import load_questions  # noqa: E402
 from render import RenderError  # noqa: E402
 from stacks import fit_backend  # noqa: E402
 
@@ -566,14 +568,17 @@ class RealTemplatesTest(unittest.TestCase):
                     self.assertNotIn(self._tmp.name, got[rel].decode())
 
     def test_stack_without_pack_unchanged(self):
-        def express(d):
-            d["repos"][0]["stack"] = "Express / Fastify"
-            fit_backend(d["answers"], "Express / Fastify")
+        server_rendered = "Server-rendered by the backend (templates + HTMX / Hotwire)"  # every backend option has a pack
 
-        self.edit(express)
+        def no_pack(d):
+            d["repos"][1]["stack"] = server_rendered
+            d["answers"]["C2"]["value"] = server_rendered
+            d["answers"]["C4"]["value"] = "Tailwind only"  # shadcn/ui fits React only (#45)
+
+        self.edit(no_pack)
         self.run_gen()
         for rel in (".claude/hooks/commands.sh", ".github/workflows/ci.yml"):
-            got = (self.ws / "slotwise-api" / rel).read_bytes()
+            got = (self.ws / "slotwise-web" / rel).read_bytes()
             want = NO_PACK_GOLDEN / Path(rel).name
             if os.environ.get("UPDATE_GOLDEN"):
                 want.parent.mkdir(parents=True, exist_ok=True)
@@ -707,8 +712,8 @@ class RealTemplatesTest(unittest.TestCase):
         # #54, #55: the fixture asks for these, and nothing makes them yet; the README must not let a team assume it.
         self.run_gen()
         readme = section((self.ws / "slotwise-api" / "README.md").read_text(), "## Not generated yet")
+        self.assertTrue((self.ws / "slotwise-api" / "docker-compose.yml").is_file(), "#80: Compose is generated now")
         for needle in (
-            "`docker-compose.yml`",
             "`.env.example`",
             "`make seed` (F16)",
             "licence check",
@@ -768,7 +773,8 @@ class RealTemplatesTest(unittest.TestCase):
         self.run_gen()
         readme = (self.ws / "slotwise-infra" / "README.md").read_text()
         self.assertNotIn("allowlist", readme)
-        self.assertNotIn("Not generated yet", readme, "nothing else is missing for this profile")
+        # the Terraform section lists its own TODOs (### Not generated yet); the repo-level list stays away
+        self.assertNotIn("\n## Not generated yet", readme, "nothing else is missing for this profile")
 
     def test_thin_and_full_claude_md(self):
         self.run_gen()
@@ -1066,7 +1072,7 @@ class PackFilesTest(unittest.TestCase):
         self.assertIn("apps/backend/main.py", files)
         self.assertNotIn("Dockerfile", files)
         self.assertNotIn("apps/mobile/Dockerfile", files)
-        self.assertIn('TEST_CMD=""', files[".claude/hooks/commands.sh"])
+        self.assertIn('TEST_CMD="make test"', files[".claude/hooks/commands.sh"])  # the Makefile runs it in every app
         # a pack's own files always see that pack's values, whatever the rest of the repo gets
         self.assertIn("# test: uv run pytest\n# lint: uv run ruff check\n", files["apps/backend/Dockerfile"])
         self.assertIn("# test: pnpm exec vitest run\n", files["apps/web/Dockerfile"])
@@ -1077,7 +1083,8 @@ class PackFilesTest(unittest.TestCase):
         # root commands run from the repo root, the pack's project lives in apps/backend/
         only = {"fastapi": self.packs["fastapi"]}
         files = self.plan(self.apps(), packs=only)
-        self.assertIn('TEST_CMD=""', files[".claude/hooks/commands.sh"])
+        self.assertIn('TEST_CMD="make test"', files[".claude/hooks/commands.sh"])
+        self.assertIn("backend-test:\n\tcd apps/backend && uv run pytest\n", files["Makefile"])
         self.assertIn("# test: uv run pytest\n", files["apps/backend/Dockerfile"])
         self.assertEqual(self.plan(self.apps(), self.probe_templates(), only)["probe.txt"], "none\n")
 
@@ -1156,7 +1163,7 @@ class TemplatePackTest(unittest.TestCase):
 
     def test_shipped_go_and_rust_packs_hold_back_only_their_starter(self):
         cases = {
-            "Gin / Echo / chi": ("go.mod", ("main.go", "main_test.go", ".golangci.yml")),
+            "Gin / Echo / chi": ("go.mod", ("main.go", "internal/api/api_test.go", ".golangci.yml")),
             "Axum": ("Cargo.toml", ("Cargo.lock", "rust-toolchain.toml", "src/main.rs")),
         }
         for stack, (mine, starter) in cases.items():
@@ -1318,7 +1325,7 @@ class GeneratePacksTest(unittest.TestCase):
 
     def test_batch_3_pack_files_render(self):
         starters = {
-            "Gin / Echo / chi": ("go.mod", "main.go", "main_test.go", ".golangci.yml"),
+            "Gin / Echo / chi": ("go.mod", "main.go", "internal/api/api.go", "internal/api/api_test.go", ".golangci.yml"),
             "Axum": ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "src/main.rs"),
         }
         repo = self.ws / "slotwise-api"
@@ -1344,7 +1351,7 @@ class GeneratePacksTest(unittest.TestCase):
                     self.assertIn("FROM rust:1.100.1-slim", text["Dockerfile"])
                 else:
                     doc = text["docs/stack-conventions.md"]
-                    for word in ("Gin", "Echo", "chi", "recorded as an ADR", ".golangci.yml"):
+                    for word in ("Gin", "Echo", "chi", "an ADR", ".golangci.yml"):
                         self.assertRegex(doc, rf"(?<!\w){re.escape(word)}(?!\w)")
 
     def test_a_bad_pack_is_a_generate_error_before_any_write(self):
@@ -1416,12 +1423,14 @@ class CiTemplatesTest(unittest.TestCase):
                 uses = [line.split("uses:")[1].strip() for line in f.read_text().splitlines() if "uses:" in line]
                 for u in uses:
                     with self.subTest(repo=repo, file=f.name, uses=u):
-                        self.assertRegex(u, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
+                        # a reusable workflow of this repo (deploy.yml, ADR 0026) is the one unpinned `uses:`
+                        if not u.startswith("./.github/workflows/"):
+                            self.assertRegex(u, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
                 self.assertEqual(yaml.safe_load(f.read_text())["permissions"], {"contents": "read"})
 
     def test_jobs_that_need_a_stack_fail_with_the_stack_from_the_profile(self):
         self.run_gen()
-        for repo, stack in (("slotwise-mobile", "Flutter"), ("slotwise-infra", "Terraform")):
+        for repo, stack in (("slotwise-infra", "Terraform"),):
             ci = self.wf("ci.yml", repo)
             for job, body in ci["jobs"].items():
                 placeholders = [s for s in body["steps"] if s.get("env", {}).get("MESSAGE") == stack_message(stack)]
@@ -1432,6 +1441,14 @@ class CiTemplatesTest(unittest.TestCase):
                         continue
                     self.assertIn("exit 1", placeholders[0]["run"])
                     self.assertIn(stack_message(stack), (self.ws / repo / WORKFLOWS / "ci.yml").read_text())
+        # the Flutter pack serves the mobile repo: its jobs install the pinned SDK and run its commands
+        runs = {job: [s.get("run", "") for s in body["steps"]] for job, body in self.wf("ci.yml", "slotwise-mobile")["jobs"].items()}
+        for job in ("lint", "typecheck", "unit-tests"):
+            with self.subTest(repo="slotwise-mobile", job=job):
+                self.assertNotIn("exit 1", "".join(runs[job]))
+                self.assertTrue(any("github.com/flutter/flutter.git" in r for r in runs[job]))
+        self.assertIn("flutter analyze\n", runs["lint"])
+        self.assertIn("flutter test --coverage\n", runs["unit-tests"])
 
     def test_stack_text_cannot_reach_a_shell_line_or_break_the_yaml(self):
         nasty = 'Evil "q" \\ $(touch pwned) `id` \u2603 #x'
@@ -1569,7 +1586,7 @@ class CiTemplatesTest(unittest.TestCase):
         self.assertEqual(list(jobs), ["format", "lint", "secret-scan"])
         self.assertEqual(jobs["secret-scan"]["run"], "python3 -I .claude/hooks/block-secrets.py -- {staged_files}")
         self.assertEqual(cfg["min_version"], "1.10.0")
-        self.assertIn("lefthook install", (self.ws / "slotwise-api/Makefile").read_text())
+        self.assertIn("lefthook install", (self.ws / "slotwise-api/mise.toml").read_text())  # ./setup runs it
 
     def test_lefthook_config_validates_and_blocks_a_staged_secret(self):
         if shutil.which("lefthook") is None:
@@ -1654,17 +1671,26 @@ class CiTemplatesTest(unittest.TestCase):
 
 PACK_REPOS = {"slotwise-api": "fastapi", "slotwise-web": "nextjs"}
 HEALTH_FILES = {  # pack -> the generated files that must name its health path
-    "fastapi": ("main.py", "tests/test_health.py"),
-    "nestjs": ("src/app.controller.ts", "test/app.e2e-spec.ts"),
-    "nextjs": ("tests/health.test.ts",),  # the route's path is its folder, checked below
-    "django": ("config/urls.py", "tests/test_health.py"),
+    "fastapi": ("app/health.py", "tests/test_health.py"),
+    "nestjs": ("test/app.e2e-spec.ts",),  # src/health/ serves it; the Dockerfile check covers the path
+    "nextjs": ("tests/healthz.test.ts",),  # the route's path is its folder, checked below
+    "django": ("apps/common/urls.py", "apps/common/tests/test_health.py"),
     "rails": ("test/integration/health_test.rb",),
     "spring-boot": (),  # the actuator serves it; the Dockerfile and README checks cover the path
+    "spring-boot-kotlin": (),
     "react-vite": (),  # the page itself
-    "go": ("main.go", "main_test.go"),
-    "rust": ("src/main.rs",),
+    "go": ("internal/api/api.go", "internal/api/api_test.go"),
+    "rust": ("src/app.rs",),
+    "fastify": ("src/health/routes.ts", "src/app.test.ts"),
+    "sveltekit": ("e2e/smoke.spec.ts",),  # the route's path is its folder, checked below
+    "nuxt": ("e2e/smoke.spec.ts",),  # the route's path is its file name, checked below
+    "angular": ("e2e/smoke.spec.ts",),  # public/healthz in development, nginx.conf in the image
+    "aspnet-core": ("src/Api/Program.cs", "tests/Api.Tests/HealthTests.cs"),
+    "laravel": ("routes/api.php", "tests/Feature/HealthTest.php"),
+    "shopify-app": (),  # the route's path is its file name, checked below
 }
-WEB_PACKS = ("nextjs", "react-vite")
+WEB_PACKS = ("nextjs", "react-vite", "sveltekit", "nuxt", "angular")
+MOBILE_PACKS = ("expo", "flutter", "native-mobile")  # no health endpoint, no Dockerfile: they run on a device
 ANSWERS_MARK = "# ---- From your answers ----"
 
 
@@ -1683,10 +1709,17 @@ class ShippedPacksTest(unittest.TestCase):
         """{relpath: content} for a repo of `pack`'s first stack, with every N2 job asked for."""
         data = yaml.safe_load((FIXTURES / "profile-approved.yaml").read_text())
         data["answers"]["N2"]["value"] = list(N2_JOBS) + [E2E_OPTION]
+        # A pack that shares its stack with another is picked by its `when` (packs.pack_for): answer its first
+        # alternative (A12 = Shopify app: a multi-choice answer is a list).
+        questions = {q["id"]: q for q in load_questions(ROOT / "data" / "questionnaire.yaml")}
+        for qid, op, value in conditions.parse(pack["when"])[0] if "when" in pack else []:
+            if op == "=":  # `=` means the answer starts with the value: take the option it names
+                option = next(o for o in questions[qid].get("options", []) if o.lower().startswith(value.lower()))
+                answers.setdefault(qid, [option] if questions[qid].get("type") == "multi" else option)
         for qid, value in answers.items():
             data["answers"].setdefault(qid, dict(data["answers"]["D3"]))["value"] = value  # D3 gives an answer's shape
         stack = pack["matches"][0]
-        kind = "web" if pack["id"] in WEB_PACKS else "backend"
+        kind = "web" if pack["id"] in (*WEB_PACKS, "shopify-app") else "mobile" if pack["id"] in MOBILE_PACKS else "backend"
         repo = {"name": "slotwise-x", "kind": kind, "stack": stack, "path": "slotwise-x"}
         files, _ = generate.plan_repo(repo, data, ROOT / "templates", "", packs=self.packs())
         return {rel: content for rel, (content, _) in files.items()}
@@ -1694,42 +1727,78 @@ class ShippedPacksTest(unittest.TestCase):
     def test_env_example_lists_what_the_starter_reads(self):
         """#55, D17: each pack's .env.example names the variables its starter reads, with local values only."""
         packs = self.packs()
-        port = {name: packs[name]["health"]["port"] for name in packs}
+        port = {name: packs[name]["health"]["port"] for name in packs if "health" in packs[name]}
         reads = {
             "nestjs": [f"PORT={port['nestjs']}"],
             "nextjs": [f"PORT={port['nextjs']}"],
             "go": [f"PORT={port['go']}"],
             "rust": [f"PORT={port['rust']}"],
-            "spring-boot": [f"SERVER_PORT={port['spring-boot']}"],
-            "rails": [f"PORT={port['rails']}", "RAILS_MAX_THREADS=3", "SECRET_KEY_BASE=", "DATABASE_URL="],
-            "django": ["DJANGO_DEBUG=true", "DJANGO_SECRET_KEY=", "DJANGO_ALLOWED_HOSTS="],
-            "fastapi": [],
+            "spring-boot": [f"PORT={port['spring-boot']}", "API_DOCS_ENABLED=true"],
+            "rails": [f"PORT={port['rails']}", "RAILS_MAX_THREADS=3", "API_DOCS_ENABLED=true", "SECRET_KEY_BASE="],
+            "django": [
+                f"PORT={port['django']}",
+                "DJANGO_SECRET_KEY=",
+                "DJANGO_ALLOWED_HOSTS=",
+                "API_DOCS_ENABLED=",
+                "DEV_ADMIN_EMAIL=",
+                "DEV_ADMIN_PASSWORD=",
+                "AWS_STORAGE_BUCKET_NAME=",  # the test profile answers D10 = S3
+                "AWS_S3_ENDPOINT_URL=",
+            ],
+            "fastapi": [f"PORT={port['fastapi']}", "RATE_LIMIT=100/minute", "RATE_LIMIT_STORAGE_URL=memory://", "API_DOCS_ENABLED="],
             "react-vite": [],
+            "fastify": [f"PORT={port['fastify']}"],
+            "aspnet-core": [f"PORT={port['aspnet-core']}"],
+            "laravel": [
+                "APP_NAME=App",
+                "APP_ENV=local",
+                "APP_KEY=",  # php artisan key:generate
+                "APP_DEBUG=true",
+                f"PORT={port['laravel']}",
+                "CACHE_STORE=file",
+                "QUEUE_CONNECTION=database",
+                "API_DOCS_ENABLED=false",
+                "RATE_LIMIT_PER_MINUTE=120",
+            ],
+            "spring-boot-kotlin": [f"PORT={port['spring-boot-kotlin']}", "API_DOCS_ENABLED=true"],
+            "sveltekit": [],
+            "nuxt": [],
+            "angular": [],
+            "expo": ["EXPO_PUBLIC_API_URL=http://localhost:8000"],  # Expo inlines EXPO_PUBLIC_* into the bundle
+            "flutter": ["API_URL=http://localhost:8000"],  # flutter run --dart-define-from-file=.env
+            "native-mobile": ["API_URL="],  # empty: the emulator's and the simulator's own address of the computer
+            "shopify-app": ["SHOPIFY_API_KEY=", "SHOPIFY_API_SECRET=", "SHOPIFY_APP_URL=", "SCOPES=", f"PORT={port['shopify-app']}"],
         }
         self.assertEqual(set(reads), set(packs))
         for name, pack in packs.items():
             with self.subTest(pack=name):
                 files = self.plan(pack)
                 text = files[".env.example"]
-                self.assertTrue(text.startswith("# The environment variables this app reads"))
-                self.assertIn("set -a; . ./.env; set +a", text)  # nothing loads .env by itself (the review of #69)
+                if name not in MOBILE_PACKS:  # Expo and Flutter read .env themselves
+                    self.assertTrue(text.startswith("# The environment variables this app reads"))
+                    self.assertIn("set -a; . ./.env; set +a", text)  # nothing loads .env by itself (the review of #69)
                 starter = text.partition(ANSWERS_MARK)[0]  # the answers' block below it has its own tests
                 assigned = [line for line in starter.splitlines() if line and not line.startswith("#")]
                 self.assertEqual(assigned, reads[name])
                 if not reads[name]:
                     self.assertIn("# This app reads none yet.", text)
+                secret = re.compile(r"(KEY|SECRET|TOKEN|PASSWORD|DSN)(_BASE)?=")
                 for line in assigned:  # names and local values only: no secret ever has a value here
-                    self.assertRegex(line, r"^[A-Z][A-Z0-9_]*=(\d+|true|)$")
+                    # a number, a word (true, info, file...), a rate, an in-memory store or a localhost URL
+                    self.assertRegex(line, r"^[A-Z][A-Z0-9_]*=(\d+|[A-Za-z][A-Za-z0-9_-]*|\d+/[a-z]+|memory://|http://localhost:\d+|)$")
+                    if secret.search(line):
+                        self.assertTrue(line.endswith("="), f"{line}: a secret is left empty here")
                 ignored = files[".gitignore"].splitlines()  # .env stays out of git, the example goes in
                 self.assertIn(".env", ignored)
                 self.assertIn("!.env.example", ignored)
-                self.assertNotIn(".env.example", self.plan(pack, D17="Plain environment variables"))
+                if name not in MOBILE_PACKS:  # a phone app's dev command reads .env however the backend is configured
+                    self.assertNotIn(".env.example", self.plan(pack, D17="Plain environment variables"))
 
     def test_env_example_adds_what_the_answers_imply(self):
         """#55, D17, ADR 0016: under the starter's lines, the variables the answers imply, server side for a backend,
         with the bundler's prefix for a browser part, local values only."""
         packs = self.packs()
-        port = {name: str(packs[name]["health"]["port"]) for name in packs}
+        port = {name: str(packs[name]["health"]["port"]) for name in packs if "health" in packs[name]}
         rich = dict(
             D3="PostgreSQL",
             D7="Clerk",
@@ -1742,6 +1811,12 @@ class ShippedPacksTest(unittest.TestCase):
         for name, pack in packs.items():
             with self.subTest(pack=name):
                 text = self.plan(pack, **rich)[".env.example"]
+                if name in MOBILE_PACKS:  # data/env-vars.yaml has server and browser groups only
+                    self.assertNotIn(ANSWERS_MARK, text)
+                    continue
+                if name in ("shopify-app", "angular"):  # a web part with no build-time env prefix: no group applies yet
+                    self.assertNotIn(ANSWERS_MARK, text)
+                    continue
                 self.assertIn(ANSWERS_MARK, text)
                 names = [line.partition("=")[0] for line in text.splitlines() if line and not line.startswith("#")]
                 self.assertEqual(len(names), len(set(names)), "a name is written twice")
@@ -1755,7 +1830,7 @@ class ShippedPacksTest(unittest.TestCase):
                     if "://" in value and "@" in value:  # credentials in a URL only for a local service
                         self.assertRegex(value, r"@localhost[:/]")
                 if name in WEB_PACKS:  # a web part: browser names only, with the bundler's prefix
-                    prefix = {"nextjs": "NEXT_PUBLIC_", "react-vite": "VITE_"}[name]
+                    prefix = {"nextjs": "NEXT_PUBLIC_", "react-vite": "VITE_", "sveltekit": "PUBLIC_", "nuxt": "NUXT_PUBLIC_"}[name]
                     answers = text.partition(ANSWERS_MARK)[2]
                     self.assertIn(f"{prefix}API_URL=http://localhost:{port['fastapi']}\n", answers)
                     self.assertIn(f"{prefix}CLERK_PUBLISHABLE_KEY=\n", answers)
@@ -1770,7 +1845,7 @@ class ShippedPacksTest(unittest.TestCase):
                     self.assertIn("LOG_FORMAT=json\n", text)
                     self.assertIn(f"CORS_ORIGINS=http://localhost:{port['nextjs']}\n", text)
                     self.assertNotIn("NEXT_PUBLIC_", text)
-                    if name == "spring-boot":  # Spring reads no DATABASE_URL
+                    if name.startswith("spring-boot"):  # Spring (Java or Kotlin) reads no DATABASE_URL
                         self.assertIn("SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/slotwise\n", text)
                         self.assertNotIn("DATABASE_URL=", text.replace("SPRING_DATASOURCE_URL=", ""))
                     elif name == "rails":  # the starter's production-only DATABASE_URL stays the one line
@@ -1800,7 +1875,9 @@ class ShippedPacksTest(unittest.TestCase):
     def test_env_example_answers_block_is_absent_when_nothing_applies(self):
         """A web part whose answers name no browser service still gets the API URL; with D17 plain, no file at all."""
         pack = self.packs()["react-vite"]
-        text = self.plan(pack, D7="The framework's own auth (sessions or JWT)", L2="None", L4="None")[".env.example"]
+        # Sentry in L1 (mobile crashes) or F8 (monitoring) also puts its DSN in the browser: name none
+        answers = {"D7": "The framework's own auth (sessions or JWT)", "L2": "None", "L4": "None", "L1": "None", "F8": "Datadog"}
+        text = self.plan(pack, **answers)[".env.example"]
         answers = text.partition(ANSWERS_MARK)[2]
         self.assertEqual(
             [line for line in answers.splitlines() if line and not line.startswith("#")],
@@ -1817,21 +1894,35 @@ class ShippedPacksTest(unittest.TestCase):
             "nestjs": "src/seed.ts",
             "nextjs": None,  # a web part more often than a full-stack app: the README says what to add
             "rails": None,  # `rails new` writes db/seeds.rb
-            "spring-boot": None,  # its Java package comes from Spring Initializr: the README says what to add
+            "spring-boot": None,  # its `seed` profile runs Seeder on db/seed.sql (SeederTest covers it)
             "react-vite": None,  # a web app with no database
+            "fastify": "src/seed.ts",
+            "sveltekit": None,  # web apps with no database
+            "nuxt": None,
+            "angular": None,
+            "expo": None,  # a mobile app: its data comes from the backend
+            "flutter": None,
+            "native-mobile": None,
+            "shopify-app": None,  # its data is the shop's, through the Admin API; Prisma keeps only sessions
+            "laravel": "database/seeders/DatabaseSeeder.php",
+            "aspnet-core": "src/Api/Infrastructure/Seed.cs",  # SeedTests.cs runs it, so coverage counts it
+            "spring-boot-kotlin": None,  # like spring-boot
         }
+        covered = {"aspnet-core"}  # stubs a test runs, so they count toward coverage
         self.assertEqual(set(stubs), set(self.packs()))
         for name, pack in self.packs().items():
             with self.subTest(pack=name):
                 files = self.plan(pack)
                 seed = packs.command(pack, "seed")
-                self.assertEqual(f"\nseed:\n\t{seed}\n" in files["Makefile"], bool(seed))
+                self.assertEqual(f"\nseed: ## Load the seed data (safe to run twice)\n\t{seed}\n" in files["Makefile"], bool(seed))
                 if stubs[name]:
                     self.assertIn("No seed data yet", files[stubs[name]])
-                    self.assertIn(stubs[name], pack["coverage"].get("exclude", []))  # never counted at 0%
+                    if name not in covered:  # never counted at 0%
+                        excluded = pack["coverage"].get("exclude", [])
+                        self.assertTrue(any(fnmatch.fnmatch(stubs[name], glob) for glob in excluded), excluded)
                 todo = section(files["README.md"], "## Not generated yet")
                 self.assertIn("`make seed` (F16)" if seed else "seed command for local and staging data (F16)", todo)
-                self.assertEqual("CommandLineRunner" in todo, name == "spring-boot")
+                self.assertNotIn("CommandLineRunner", todo)  # the Spring packs ship a seed profile (Seeder), so no TODO for one
                 other = self.plan(pack, F16="Copy production into staging")
                 self.assertNotIn("\nseed:", other["Makefile"])
                 if stubs[name]:
@@ -1845,11 +1936,18 @@ class ShippedPacksTest(unittest.TestCase):
                 "node-pnpm": f"nodejs {floor}\npnpm {pack['toolchain'].get('pnpm')}\n",
                 "go": f"golang {floor}\n",
                 "rust-cargo": f"rust {floor}\n",
+                "flutter": f"flutter {floor}-stable\n",  # the asdf-flutter and mise names of a release
             }
-            prefix = {"python-uv": f"python {floor}\n", "ruby-bundler": f"ruby {floor}\n", "java-maven": f"java temurin-{floor}\n"}
+            prefix = {
+                "python-uv": f"python {floor}\n",
+                "ruby-bundler": f"ruby {floor}\n",
+                "java-maven": f"java temurin-{floor}\n",
+                "dotnet": f"dotnet {floor}\n",
+            }
             toolchain = pack["toolchain"]["name"]
             with self.subTest(pack=name, I11="mise"):
-                self.assertEqual(self.plan(pack).get(".tool-versions"), exact.get(toolchain) or prefix[toolchain])
+                # native-mobile: no version manager installs the Android SDK, Xcode or Swift (data/repo-tools.yaml)
+                self.assertEqual(self.plan(pack).get(".tool-versions"), exact.get(toolchain) or prefix.get(toolchain))
                 self.assertNotIn(".tool-versions` (I11)", self.plan(pack)["README.md"])
             with self.subTest(pack=name, I11="asdf"):
                 files = self.plan(pack, I11="asdf")
@@ -1896,6 +1994,8 @@ class ShippedPacksTest(unittest.TestCase):
         stage = re.compile(r"^FROM\s+(\S+)(\s+AS\s+(\S+))?\s*$", re.I)
         copy_from = re.compile(r"^COPY\s+--from=(\S+)", re.I)
         for name in self.packs():
+            if name in MOBILE_PACKS:
+                continue
             text = (ROOT / "stack-packs" / name / "files/Dockerfile.tmpl").read_text()
             stages = set()  # Docker compares stage names without case
             for line in text.splitlines():
@@ -1924,6 +2024,8 @@ class ShippedPacksTest(unittest.TestCase):
         # the automerge covers only the images the packs ship
         shipped = set()
         for name in self.packs():
+            if name in MOBILE_PACKS:
+                continue
             text = (ROOT / "stack-packs" / name / "files/Dockerfile.tmpl").read_text()
             shipped |= set(re.findall(r"^(?:FROM\s+|COPY\s+--from=)([^\s:@]+):", text, re.M))
         names = rule["matchPackageNames"]
@@ -1974,9 +2076,11 @@ class ShippedPacksTest(unittest.TestCase):
         for name in ("nextjs", "react-vite"):
             files = self.plan(self.packs()[name])
             with self.subTest(pack=name):
-                self.assertIn("testDir: './e2e'", files["playwright.config.ts"])
-                self.assertIn("getByRole('heading', { level: 1 })", files["e2e/smoke.spec.ts"])
-                self.assertIn("'e2e/**'", files["vitest.config.ts"])
+                q = '"' if name == "nextjs" else "'"  # each pack keeps its generator's quote style
+                self.assertIn(f"testDir: {q}./e2e{q}", files["playwright.config.ts"])
+                self.assertIn(f"getByRole({q}heading{q}, {{ level: 1 }})", files["e2e/smoke.spec.ts"])
+                vitest = "vitest.config.mts" if name == "nextjs" else "vitest.config.ts"
+                self.assertIn(f"{q}e2e/**{q}", files[vitest])
                 self.assertIn("/test-results/", files[".gitignore"].splitlines())
                 self.assertIn("@playwright/test@1.66.1", [a for argv in self.packs()[name]["create"]["after"] for a in argv])
 
@@ -2007,6 +2111,7 @@ class ShippedPacksTest(unittest.TestCase):
         oxlint = [".oxlintrc.*", "oxlint.config.*", "**/.oxlintrc.*", "**/oxlint.config.*"]
         node = ["package.json", "**/package.json", ".npmrc", "pnpm-workspace.yaml", ".pnpmfile.*", ".prettierrc*", "prettier.config.*"]
         js = ["eslint.config.*", "vite.config.*", "vitest.config.*", "vitest.workspace.*"]
+        nested_prettier = ["**/.prettierrc*", "**/prettier.config.*"]
         own = {
             "fastapi": [
                 "pyproject.toml",
@@ -2022,9 +2127,14 @@ class ShippedPacksTest(unittest.TestCase):
                 "mypy.ini",
                 ".mypy.ini",
             ],
-            "nestjs": node + ["**/.prettierrc*", "**/prettier.config.*"] + js + oxlint,  # its format runs Prettier
-            "nextjs": node + js,
-            "react-vite": node + js + oxlint,
+            # their format runs Prettier, which reads the nearest config: nested ones are guarded too
+            "nestjs": node + nested_prettier + js + oxlint,
+            "nextjs": node + nested_prettier + js,
+            "react-vite": node + nested_prettier + js + oxlint,
+            "fastify": node + nested_prettier + js + oxlint,
+            "sveltekit": node + nested_prettier + js + oxlint + ["svelte.config.*"],
+            "nuxt": node + nested_prettier + js + oxlint + ["nuxt.config.*"],
+            "angular": node + nested_prettier + js + oxlint + ["angular.json"],
             "rails": [
                 "Gemfile",
                 "Rakefile",
@@ -2037,13 +2147,41 @@ class ShippedPacksTest(unittest.TestCase):
                 "bin/**",
             ],
             "spring-boot": ["pom.xml", "mvnw", "mvnw.cmd", ".mvn/**"],
+            "aspnet-core": [
+                "global.json",
+                "Directory.Build.props",
+                "Directory.Packages.props",
+                "**/*.csproj",
+                "*.slnx",
+                "**/.editorconfig",
+                "**/packages.lock.json",
+                "nuget.config",
+            ],
+            "laravel": [
+                "composer.json",
+                "composer.lock",
+                "phpstan.neon",
+                "phpstan.neon.dist",
+                "pint.json",
+                "phpunit.xml",
+                "phpunit.xml.dist",
+            ],
         }
+        own["spring-boot-kotlin"] = own["spring-boot"]  # the same Maven build (`pack.id = spring-boot` matches it)
         own["django"] = own["fastapi"]
         own["go"] = ["go.mod", "go.work", ".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"]
         own["go"] += ["**/go.mod", "**/.golangci.*"]  # go and golangci-lint read the nearest one
         rust = ["Cargo.toml", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml"]
         rust += [".cargo/config.toml", ".cargo/config", ".cargo/**", "rust-toolchain.toml", "rust-toolchain"]
         own["rust"] = rust + ["build.rs", "**/build.rs", "**/Cargo.toml"]  # cargo runs build scripts when the hooks lint and test
+        prettier = [".prettierrc*", "prettier.config.*", "**/.prettierrc*", "**/prettier.config.*"]
+        own["expo"] = node[:5] + prettier + ["eslint.config.*", "jest.config.*", "babel.config.*", "tsconfig.json"]
+        own["flutter"] = ["pubspec.yaml", "analysis_options.yaml", "**/pubspec.yaml", "**/analysis_options.yaml"]
+        own["native-mobile"] = ["scripts/native.sh", "android/gradlew", "android/gradle.properties", "android/gradle/**"]
+        own["native-mobile"] += ["**/*.gradle.kts", "ios/AppCore/Package.swift", "ios/project.yml"]  # Gradle and SwiftPM run them
+        own["shopify-app"] = (
+            node + prettier[2:] + ["eslint.config.*", ".eslintrc*"] + js[1:] + ["shopify.web.toml"]
+        )  # `shopify app dev` runs its commands
         for name, pack in self.packs().items():
             for option in J1_OPTIONS:
                 with self.subTest(pack=name, J1=option):
@@ -2095,10 +2233,17 @@ class ShippedPacksTest(unittest.TestCase):
         self.assertLessEqual({"Edit(./**/.prettierrc*)", "Edit(./**/prettier.config.*)"}, set(settings["permissions"]["ask"]))
         self.assertEqual(pack["commands"]["format"][-3:], ["--config", ".prettierrc", "--no-editorconfig"])
 
-    def test_only_nestjs_formats_with_a_node_tool(self):
-        # The nested Prettier guards are written for nestjs only: a node pack that gains a formatter needs them too.
+    def test_every_node_formatter_guards_nested_prettier_configs(self):
+        # Prettier reads the nearest config, and a JS one runs code when the hooks format outside the sandbox.
         node_formatters = {n for n, p in self.packs().items() if p["commands"].get("format", [""])[0] in ("pnpm", "npx", "npm")}
-        self.assertEqual(node_formatters, {"nestjs"})
+        self.assertEqual(
+            node_formatters, {"nestjs", "nextjs", "react-vite", "fastify", "sveltekit", "nuxt", "angular", "expo", "shopify-app"}
+        )
+        for name in sorted(node_formatters):
+            settings = json.loads(self.plan(self.packs()[name], J1=J1_OPTIONS[2])[SETTINGS])
+            with self.subTest(pack=name):
+                self.assertIn("Edit(./**/prettier.config.*)", settings["permissions"]["ask"])
+                self.assertIn("./**/prettier.config.js", settings["sandbox"]["filesystem"]["denyWrite"])
 
     def test_auto_mode_sandbox_spells_out_every_nested_go_guard(self):
         deny = json.loads(self.plan(self.packs()["go"], J1=J1_OPTIONS[2])[SETTINGS])["sandbox"]["filesystem"]["denyWrite"]
@@ -2112,17 +2257,35 @@ class ShippedPacksTest(unittest.TestCase):
         self.assertIn("config/**/*.key", files[".dockerignore"].splitlines())
         self.assertLessEqual({"/config/*.key", "/config/credentials/*.key"}, set(files[".gitignore"].splitlines()))
 
-    def test_django_debug_is_off_unless_dev_and_test_ask_for_it(self):
+    def test_django_settings_pick_their_module_and_only_development_reads_env(self):
         pack = self.packs()["django"]
         files = self.plan(pack)
-        self.assertIn('os.environ.get("DJANGO_DEBUG", "false")', files["config/settings.py"])
-        self.assertIn('os.environ.setdefault("DJANGO_DEBUG", "true")', files["config/settings_dev.py"])
-        self.assertIn("DJANGO_SETTINGS_MODULE = config.settings_dev\n", files["pytest.ini"])
-        self.assertIn("django_settings_module = config.settings_dev\n", files["mypy.ini"])
-        for name in ("dev", "migrate"):  # manage.py alone uses config.settings, which is off debug
-            self.assertIn("--settings=config.settings_dev", pack["commands"][name], name)
-        for rel in ("config/wsgi.py", "config/asgi.py"):
-            self.assertIn('os.environ.setdefault("DJANGO_DEBUG", "false")', files[rel])
+        self.assertIn("DJANGO_SETTINGS_MODULE = config.settings.test\n", files["pytest.ini"])
+        self.assertIn("django_settings_module = config.settings.test\n", files["mypy.ini"])
+        for name in ("dev", "migrate", "migration", "shell"):  # manage.py alone names config.settings, which refuses
+            self.assertIn("--settings=config.settings.local", pack["commands"][name], name)
+        self.assertIn("raise ImproperlyConfigured(", files["config/settings/__init__.py"])
+        self.assertIn("read_env", files["config/settings/local.py"])
+        for rel in ("config/settings/base.py", "config/settings/test.py", "config/settings/production.py"):
+            self.assertNotIn("read_env", files[rel], rel)  # tests and servers never read .env
+        self.assertIn('SECRET_KEY = env("DJANGO_SECRET_KEY")\n', files["config/settings/production.py"])
+        for rel in ("config/wsgi.py", "config/asgi.py", "config/celery.py"):
+            self.assertIn('os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.production")', files[rel])
+        self.assertIn("config/settings/**", pack["coverage"]["exclude"])
+
+    def test_django_optional_parts_follow_the_answers(self):
+        pack = self.packs()["django"]
+        full = self.plan(pack)  # the test profile: D5 Redis / Valkey, D8 Celery + Beat, D10 S3
+        self.assertIn("django_redis.cache.RedisCache", full["config/settings/base.py"])
+        self.assertIn("storages.backends.s3.S3Storage", full["config/settings/base.py"])
+        self.assertIn("CELERY_BEAT_SCHEDULE", full["config/settings/base.py"])
+        for rel in ("config/celery.py", "config/__init__.py", "apps/common/tasks.py", "apps/common/tests/test_tasks.py"):
+            self.assertIn(rel, full)
+        bare = self.plan(pack, D5="None", D8="None", D10="None")
+        for rel in ("config/celery.py", "config/__init__.py", "apps/common/tasks.py", "apps/common/tests/test_tasks.py"):
+            self.assertNotIn(rel, bare)  # config/__init__.py then comes from startproject
+        for text in ("django_redis", "storages", "CELERY_"):
+            self.assertNotIn(text, bare["config/settings/base.py"])
 
     def test_rails_tests_that_the_locked_gems_run_on_the_ci_ruby(self):
         pack = self.packs()["rails"]
@@ -2165,38 +2328,58 @@ class ShippedPacksTest(unittest.TestCase):
 
     def test_apps_repo_with_packs_points_to_each_app(self):
         repo = self.apps_repo()
-        parts = "apps/backend (FastAPI), apps/web (Next.js (React))"
-        for rel in (
-            "README.md",
-            ".claude/skills/project-conventions/SKILL.md",
-            ".claude/hooks/commands.sh",
-            ".github/workflows/ci.yml",
-            ".github/workflows/e2e.yml",
-        ):
+        parts = "apps/backend (FastAPI), apps/web (Next.js (React)), apps/mobile (Flutter)"
+        for rel in ("README.md", ".claude/skills/project-conventions/SKILL.md", ".claude/hooks/commands.sh"):
             text = (repo / rel).read_text()
             with self.subTest(file=rel):
                 self.assertIn(parts, text)
-                self.assertIn("repo-level commands are not set for a repo with several apps", text)
-                self.assertIn("docs/stack-conventions.md", text)
-                if rel == "README.md":
-                    self.assertIn("(`pyproject.toml`, `package.json`, `Gemfile`, `pom.xml`, `go.mod` or `Cargo.toml`)", text)
-                for false_claim in ("no stack pack", "a stack pack adds"):
+                for false_claim in ("no stack pack", "a stack pack adds", "repo-level commands are not set"):
                     self.assertNotIn(false_claim, text)
-        self.assertIn('TEST_CMD=""', (repo / ".claude/hooks/commands.sh").read_text())
-        self.assertNotIn("make test", (repo / "Makefile").read_text())
-        yaml.safe_load((repo / ".github/workflows/ci.yml").read_text())
+        self.assertIn("docs/stack-conventions.md", (repo / "README.md").read_text())
+        # #80: the root runs every app, so CI, the hooks and the Makefile run real commands
+        commands = (repo / ".claude/hooks/commands.sh").read_text()
+        for var, target in (("FORMAT_CMD", "format"), ("LINT_CMD", "lint"), ("TEST_CMD", "test")):
+            self.assertIn(f'{var}="make {target}"', commands)
+        makefile = (repo / "Makefile").read_text()
+        self.assertIn("test: backend-test web-test mobile-test ## Run every app's tests\n", makefile)
+        self.assertIn("backend-test:\n\tcd apps/backend && uv run pytest\n", makefile)
+        self.assertIn("\t$(MAKE) -j2 --no-print-directory backend-dev web-dev\n", makefile)  # mobile-dev needs a device: alone
+        self.assertIn("mobile-dev:\n\tcd apps/mobile && flutter run --dart-define-from-file=.env\n", makefile)
+        self.assertNotIn("Buildstrata has no stack pack for it yet", (repo / "README.md").read_text())
+        self.assertIn(
+            "if [ -f apps/backend/pyproject.toml ]; then", (repo / "mise.toml").read_text()
+        )  # ./setup skips an app not created yet
+        ci = yaml.safe_load((repo / ".github/workflows/ci.yml").read_text())
+        runs = {job: [step.get("run", "") for step in v["steps"]] for job, v in ci["jobs"].items()}
+        self.assertIn("make test\n", runs["unit-tests"])
+        self.assertIn("make lint\n", runs["lint"])
+        self.assertIn("uv sync --locked\n", runs["unit-tests"])
+        self.assertNotIn("exit 1", "".join(runs["unit-tests"] + runs["lint"] + runs["typecheck"]))
+        e2e = (repo / ".github/workflows/e2e.yml").read_text()
+        self.assertIn("make e2e", e2e)
+        self.assertNotIn("exit 1", e2e)
         settings = json.loads((repo / SETTINGS).read_text())["permissions"]
         self.assertEqual((settings["allow"], len(settings["ask"])), ([], 3))
         for app, command in (("backend", "uv run pytest"), ("web", "pnpm exec vitest run")):
             doc = (repo / "apps" / app / "docs/stack-conventions.md").read_text()
             self.assertIn(f"`{command}`", doc)
-            self.assertNotIn("make ", doc, "an apps repo has no Makefile targets")
 
-    def test_apps_repo_without_packs_keeps_the_old_text(self):
-        repo = self.apps_repo(D2="Express / Fastify", C2="Angular", C4="Tailwind only")  # shadcn/ui fits React only (#45)
-        self.assertIn("no stack pack sets them yet", (repo / ".claude/skills/project-conventions/SKILL.md").read_text())
-        self.assertIn("set this up: no stack pack for", (repo / ".github/workflows/ci.yml").read_text())
-        self.assertNotIn("several apps", (repo / "README.md").read_text())
+    def test_apps_repo_with_unpacked_parts_says_what_to_create(self):
+        # Every backend option has a pack now, so an apps repo always has one; its other parts may have none.
+        repo = self.apps_repo(
+            D2="Express / Fastify",
+            C2="Server-rendered by the backend (templates + HTMX / Hotwire)",
+            C4="Tailwind only",  # shadcn/ui fits React only (#45)
+            E2="PWA only",
+            E11="None (store releases only)",
+        )
+        readme = (repo / "README.md").read_text()
+        self.assertIn("the mobile app (PWA only) is not generated", readme)
+        self.assertIn("`apps/mobile` (PWA only): Buildstrata does not generate this stack yet", readme)
+        self.assertIn(
+            "repo-level commands are not set for a repo with several apps (apps/backend (Express / Fastify))",
+            (repo / ".github/workflows/ci.yml").read_text(),
+        )
 
     def test_ci_yaml_parses_for_each_pack(self):
         for name, pack in self.packs().items():
@@ -2256,6 +2439,9 @@ class ShippedPacksTest(unittest.TestCase):
 
     def test_health_path_matches_pack(self):
         for name, pack in self.packs().items():
+            if name in MOBILE_PACKS:
+                self.assertNotIn("health", pack)
+                continue
             files, path = self.plan(pack), pack["health"]["path"]
             for rel in HEALTH_FILES[name]:
                 with self.subTest(pack=name, file=rel):
@@ -2263,25 +2449,42 @@ class ShippedPacksTest(unittest.TestCase):
                         "fastapi": f'"{path}"',
                         "nestjs": f"'{path}'",
                         "nextjs": f'"../app{path}/route"',
-                        "django": f'"{path}"' if rel.startswith("tests/") else f'"{path.lstrip("/")}"',
+                        "django": f'"{path}"' if "/tests/" in rel else f'"{path.lstrip("/")}"',
                         "rails": f'"{path}"',
-                        "go": f'"GET {path}"' if rel == "main.go" else f'"{path}"',
+                        "go": f'"GET {path}"' if rel.endswith("api.go") else f'"{path}"',
                         "rust": f'"{path}"',
+                        "fastify": f"'{path}'",
+                        "sveltekit": f"'{path}'",
+                        "nuxt": f"'{path}'",
+                        "angular": f"'{path}'",
+                        "aspnet-core": f'"{path}"',
+                        "laravel": f"'{path}'",
                     }
                     self.assertIn(quoted[name], files[rel])
             with self.subTest(pack=name, file="Dockerfile"):
-                self.assertIn(f"{pack['health']['port']}{path}", files["Dockerfile"])
+                port, docker = pack["health"]["port"], files["Dockerfile"]
+                check = next(line for line in docker.splitlines() if line.startswith("HEALTHCHECK"))
+                # the image names the port and path, or its check reaches the path on PORT, which defaults to the port
+                self.assertTrue(f"{port}{path}" in docker or (f"ENV PORT={port}\n" in docker and path in check), check)
                 self.assertIn(f"EXPOSE {pack['health']['port']}\n", files["Dockerfile"])
         self.assertIn("app" + self.packs()["nextjs"]["health"]["path"] + "/route.ts", self.plan(self.packs()["nextjs"]))
+        shopify = self.packs()["shopify-app"]  # React Router's flat routes: app/routes/healthz.ts serves /healthz
+        self.assertIn("app/routes" + shopify["health"]["path"] + ".ts", self.plan(shopify))
 
     def test_shell_values_quoted(self):
         for name, pack in self.packs().items():
             files = self.plan(pack)
-            targets = dict(re.findall(r"(?m)^([a-z][a-z0-9]*):\n\t(.+)$", files["Makefile"]))
+            targets = dict(re.findall(r"(?m)^([a-z][a-z0-9]*):(?: ## .*)?\n\t(.+)$", files["Makefile"]))
             targets.pop("setup", None)
+            compose = {
+                n: targets.pop(n) for n in ("services", "up", "down", "ps", "logs", "reset", "rebuild", "help") if n in targets
+            }  # docker-compose.yml (F10/F11), help
             self.assertEqual(targets.pop("coverage", None), shlex.join(pack["coverage"]["run"]))  # then the check
-            targets_and_gate = {*targets, "coverage"}
-            want = {n: packs.command(pack, n) for n in ("dev", "test", "lint", "format", "typecheck", "build", "e2e", "seed")}
+            targets_and_gate = {*targets, "coverage", *compose}
+            want = {
+                n: packs.command(pack, n)
+                for n in ("install", "dev", "test", "lint", "format", "typecheck", "build", "e2e", "seed", "migrate", "migration", "shell")
+            }
             jobs = {j["name"]: j for j in yaml.safe_load(files["lefthook.yml"])["pre-commit"]["jobs"]}
             with self.subTest(pack=name):
                 self.assertEqual(targets, {n: c for n, c in want.items() if c})
@@ -2299,7 +2502,7 @@ class ShippedPacksTest(unittest.TestCase):
             for option in options:
                 with self.subTest(pack=name, option=option):
                     files = self.plan(pack, F11=option)
-                    want = option == options[0]
+                    want = option == options[0] and name not in MOBILE_PACKS  # an app on a phone has no image
                     self.assertEqual("Dockerfile" in files, want)
                     self.assertEqual(".dockerignore" in files, want)
                     if want:
@@ -2318,9 +2521,20 @@ class ShippedPacksTest(unittest.TestCase):
             "django": {".venv/", "__pycache__/", ".mypy_cache/", "db.sqlite3"},
             "rails": {"/.bundle", "/log/*", "/tmp/*", "/config/*.key"},
             "spring-boot": {"target/", "HELP.md"},
+            "spring-boot-kotlin": {"target/", "HELP.md"},
             "react-vite": {"node_modules", "dist", "*.local"},
+            "fastify": {"node_modules/", "dist/", "coverage/"},
+            "sveltekit": {"node_modules", "coverage", "/.svelte-kit", "/build"},
+            "nuxt": {"node_modules", "coverage", ".nuxt", ".output"},
+            "angular": {"/node_modules", "/dist", "/coverage", "/.angular/cache"},
             "go": {"/app"},
             "rust": {"/target"},
+            "expo": {"node_modules/", ".expo/", "dist/", "coverage/", "*.jks", "*.p8", "*.p12", "*.mobileprovision"},
+            "flutter": {".dart_tool/", "/build/", "/coverage/", "*.jks", "*.p8", "*.p12", "*.mobileprovision"},
+            "aspnet-core": {"bin/", "obj/", "publish/", "TestResults/", "local.db"},
+            "laravel": {"/vendor/", "/storage/*.key", "/public/storage", "/auth.json"},
+            "native-mobile": {".gradle/", "build/", "local.properties", "ios/App.xcodeproj/", ".build/", "*.jks", "*.p8", "*.p12"},
+            "shopify-app": {"node_modules", "/build", "/coverage", "/prisma/dev.sqlite", ".shopify/*"},
         }
         for name, pack in self.packs().items():
             with self.subTest(pack=name):
@@ -2337,7 +2551,10 @@ class ShippedPacksTest(unittest.TestCase):
                 self.assertNotIn("no stack pack sets them", skill)
                 for doc in ("CLAUDE.md", "README.md"):
                     self.assertIn("make test", files[doc])
-                self.assertIn(f"{pack['health']['port']}{pack['health']['path']}", files["README.md"])
+                if name in MOBILE_PACKS:  # the README says where the app runs and how it reaches the backend
+                    self.assertIn("http://10.0.2.2:8000", files["README.md"])
+                else:
+                    self.assertIn(f"{pack['health']['port']}{pack['health']['path']}", files["README.md"])
 
     def test_batch_2_ci_sets_up_the_toolchain_and_needs_no_hand_edits(self):
         n2 = yaml.safe_load((ROOT / "defaults" / "house-defaults.yaml").read_text())["b11"]["N2"]
@@ -2399,13 +2616,15 @@ class ShippedPacksTest(unittest.TestCase):
         found = {}
         for rel in (
             "templates/common/.github/workflows/ci.yml.tmpl",
-            "stack-packs/go/files/docs/stack-conventions.md.tmpl",
             ".github/workflows/stack-packs.yml",
-            "templates/common/Makefile.tmpl",
-            "templates/common/.claude/hooks/lint.sh.tmpl",
+            "data/repo-tools.yaml",  # what make setup and the install skill run
         ):
             text = (ROOT / rel).read_text()
-            pins = re.findall(r"install\.sh \| sh -s -- .*?(v\d+\.\d+\.\d+)", text)
+            if rel == "data/repo-tools.yaml":
+                text = re.split(r"\n  [a-z][a-z0-9-]*:\n", text.split("\n  golangci-lint:\n", 1)[1], maxsplit=1)[0]
+                found[rel] = {f"v{v}" for v in re.findall(r"v?(\d+\.\d+\.\d+)", text)}
+                continue
+            pins = re.findall(r"install\.sh(?: \| sh -s --)? .*?(v\d+\.\d+\.\d+)", text)
             pins += re.findall(r"golangci-lint-action@[^\n]*\n(?:[^\n]*\n){0,3}?\s+version: (v\d+\.\d+\.\d+)", text)
             found[rel] = set(pins)
         self.assertEqual(found, {rel: {"v2.16.0"} for rel in found})
@@ -2415,7 +2634,8 @@ class ShippedPacksTest(unittest.TestCase):
         tools = self.ws / "tools"
         shutil.rmtree(tools, ignore_errors=True)
         tools.mkdir()
-        for name in ("bash", "sh", "dirname", "cat"):
+        # grep, awk, head: check-tools.sh's version check; uname, sed, rm: its install offer
+        for name in ("bash", "sh", "dirname", "cat", "grep", "awk", "head", "uname", "sed", "rm", "mktemp"):
             (tools / name).symlink_to(shutil.which(name))
         (tools / "python3").symlink_to(sys.executable)
         for name, body in stubs.items():
@@ -2432,14 +2652,16 @@ class ShippedPacksTest(unittest.TestCase):
             (repo / rel).write_text(content)
         return repo
 
-    @unittest.skipUnless(shutil.which("make"), "make is not installed")
     def test_go_setup_stops_with_the_install_line_when_golangci_lint_is_missing(self):
         repo = self._write_go_repo()
-        argv = ([shutil.which("make"), "setup"], repo)
-        done = self._run_generated(argv, go="exit 0", claude="exit 1", lefthook="exit 0")
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn('curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0', done.stdout)
-        done = self._run_generated(argv, go="exit 0", claude="exit 1", lefthook="exit 0", golangci_lint="exit 0")
+        # `make setup` runs ./setup, which installs mise's tools and then runs this check (setup_files.py)
+        argv = ([shutil.which("sh"), "scripts/check-tools.sh"], repo)
+        done = self._run_generated(argv, go="echo go version go99.0.0", claude="exit 1", lefthook="exit 0")
+        self.assertIn("Also not installed: golangci-lint, for make lint", done.stdout)  # optional: only make lint needs it
+        self.assertIn("`make setup YES=1` installs it", done.stdout)
+        self.assertIn("golangci-lint/v2.16.0/install.sh", done.stdout)  # offered: the pinned script, checked by hash
+        self.assertNotRegex(done.stdout, r"\|\s*(ba)?sh\b")  # nothing downloaded is piped into a shell
+        done = self._run_generated(argv, go="echo go version go99.0.0", claude="exit 1", lefthook="exit 0", golangci_lint="exit 0")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertNotIn("install.sh", done.stdout)
 
@@ -2448,7 +2670,7 @@ class ShippedPacksTest(unittest.TestCase):
         argv = ([shutil.which("bash"), str(repo / ".claude/hooks/lint.sh")], repo)
         done = self._run_generated(argv)
         self.assertEqual(done.returncode, 2, done.stderr)  # like any failing lint command
-        self.assertIn('curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0', done.stderr)
+        self.assertIn("`make setup YES=1`", done.stderr)
         self.assertNotIn("command not found", done.stderr)
         done = self._run_generated(argv, golangci_lint="echo real lint output; exit 1")
         self.assertEqual(done.returncode, 2)
@@ -2491,7 +2713,7 @@ class ShippedPacksTest(unittest.TestCase):
                 self.assertEqual(job["name"], "Type check (the build checks the types)" if built else "Type check")
                 self.assertEqual(job["steps"][-1]["run"].strip(), packs.command(pack, "build" if built else "typecheck"))
         jobs = yaml.safe_load(self.plan(self.packs()["react-vite"])[".github/workflows/ci.yml"])["jobs"]
-        self.assertEqual(jobs["typecheck"]["steps"][-1]["run"].strip(), "pnpm run build")
+        self.assertEqual(jobs["typecheck"]["steps"][-1]["run"].strip(), "pnpm exec tsc -b")  # its own type check, not the build
 
     def test_only_the_rails_readme_says_the_tests_need_postgres(self):
         for name, pack in self.packs().items():
@@ -2518,9 +2740,13 @@ class ShippedPacksTest(unittest.TestCase):
             "python-uv": ("pyproject.toml", "uv add"),
             "node-pnpm": ("package.json", "pnpm add"),
             "ruby-bundler": ("Gemfile", "bundle add"),
-            "java-maven": ("pom.xml", None),
+            "java-maven": ("mvnw", None),  # the pack writes pom.xml itself; the generator writes mvnw
             "go": ("go.mod", "go get"),
             "rust-cargo": ("Cargo.toml", "cargo add"),
+            "flutter": ("pubspec.yaml", "flutter pub add"),
+            "dotnet": ("Api.slnx", "dotnet add package"),
+            "php-composer": ("composer.json", "composer require"),
+            "native-mobile": (None, None),
         }
         for name, pack in self.packs().items():
             manifest, add = cases[pack["toolchain"]["name"]]
@@ -2529,8 +2755,8 @@ class ShippedPacksTest(unittest.TestCase):
                 if pack["create"].get("kind") == "template":  # the starter is written here: there is no generator to run
                     self.assertNotIn("here yet", readme)
                 else:
-                    self.assertIn(f"No `{manifest}` here yet", readme)
-                self.assertNotIn("``", readme)
+                    self.assertIn(f"if there is no `{manifest}` there, the app was not created", readme)
+                self.assertIsNone(re.search(r"(?<!`)``(?!`)", readme))  # no empty inline code (a ``` fence is fine)
                 if add:
                     self.assertIn(f"one of them, such as `{add}`, fails", readme)
                 else:
@@ -2601,16 +2827,18 @@ class EngineeringPracticeTest(unittest.TestCase):
         self.gen(I10=None)
         self.assertFalse(self.has("CODEOWNERS"))
 
-    def test_editorconfig_only_for_mise(self):
-        self.run_gen()
-        text = self.read(".editorconfig")
-        self.assertIn("root = true", text)
-        self.assertIn("insert_final_newline = true", text)
-        for choice in ("asdf", "None"):
+    def test_editorconfig_and_gitattributes_always(self):
+        # The day-one research (docs/research/2026-12-27-day-one-expectations.md): every repo, whatever I11 says,
+        # with each language's indent matching its formatter, and LF line endings kept by git.
+        for choice in ("mise (.tool-versions) + committed lockfiles + .editorconfig", "None"):
             with self.subTest(choice):
                 shutil.rmtree(self.ws / "slotwise-api", ignore_errors=True)
                 self.gen(I11=choice)
-                self.assertFalse(self.has(".editorconfig"))
+                text = self.read(".editorconfig")
+                self.assertIn("root = true", text)
+                self.assertIn("[*.{py,pyi}]\nindent_size = 4", text)
+                self.assertIn("[*.go]\nindent_style = tab", text)
+                self.assertIn("* text=auto eol=lf", self.read(".gitattributes"))
 
     # ---- dependency updates
 

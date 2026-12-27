@@ -507,7 +507,7 @@ class Grader:
             for rel, want in json.loads(manifest_path.read_text(encoding="utf-8"))["files"].items():
                 f = d / rel
                 try:
-                    text = f.read_text(encoding="utf-8")
+                    text = f.read_bytes().decode("utf-8")  # as written: a .cmd file keeps its CRLF
                 except (OSError, UnicodeDecodeError):
                     changed.append(f"{name}/{rel}: missing or unreadable")
                     continue

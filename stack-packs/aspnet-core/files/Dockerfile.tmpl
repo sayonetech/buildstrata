@@ -1,0 +1,29 @@
+{{#if F11 = Dockerfile per app}}
+# Build stage: restore (from the lock files) and publish. Only the published app goes on to the image.
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 AS build
+WORKDIR /src
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+
+# Project files first, so a code change does not restore again.
+COPY global.json Directory.Build.props Api.slnx ./
+# The lock file appears on the first restore (`make install`) and is committed; until then, restore without it.
+COPY src/Api/Api.csproj src/Api/packages.lock.jso[n] src/Api/
+RUN if [ -f src/Api/packages.lock.json ]; then dotnet restore src/Api/Api.csproj --locked-mode; \
+    else dotnet restore src/Api/Api.csproj; fi
+COPY . .
+RUN dotnet publish src/Api/Api.csproj --configuration Release --no-restore --output /app
+
+# Run stage: the ASP.NET Core runtime only, as the image's non-root user.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:482bca7e7729e4a3231f67968b91a9ae167943e8d9f1c9b3e8f4ec0216c3afeb
+WORKDIR /app
+COPY --from=build /app .
+USER $APP_UID
+# The app listens on 0.0.0.0:$PORT inside a container (Program.cs). DATABASE_URL and the other settings come from
+# the environment at run time: never bake them in.
+ENV ASPNETCORE_ENVIRONMENT=Production PORT={{pack.health_port}}
+EXPOSE {{pack.health_port}}
+# The health check calls http://127.0.0.1:{{pack.health_port}}{{pack.health_path}} (Program.cs: `healthcheck`; the image has no curl).
+HEALTHCHECK CMD ["dotnet", "/app/Api.dll", "healthcheck"]
+# Migrations are a release step: dotnet /app/Api.dll migrate
+ENTRYPOINT ["dotnet", "/app/Api.dll"]
+{{/if}}

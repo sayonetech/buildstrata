@@ -1,0 +1,25 @@
+package com.example.app.web;
+
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.servers.Server;
+import java.util.List;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * The API description springdoc builds from the controllers: OpenAPI 3.1 at /api/v1/schema (/api/v1/schema.yaml for
+ * YAML) and the Scalar page at /api/v1/docs, both off unless API_DOCS_ENABLED=true (on in development and tests).
+ * openapi.yaml in this folder is a copy that a test keeps current (OpenApiTest).
+ */
+@Configuration
+public class OpenApiConfig {
+
+    @Bean
+    public OpenAPI openApi() {
+        return new OpenAPI()
+                .info(new Info().title("{{project.name|esc}} API").version("v1"))
+                // a relative server, so the description is the same on every host and port
+                .servers(List.of(new Server().url("/")));
+    }
+}

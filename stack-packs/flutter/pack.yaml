@@ -1,0 +1,49 @@
+# Versions from the Flutter releases JSON and pub.dev on 2026-12-27; commands from real runs
+# (docs/research/2026-12-27-web-and-mobile-setup.md, item 7).
+# A mobile app is not a server: no health route, no dev container.
+id: flutter
+matches: ["Flutter"]
+toolchain:
+  name: flutter
+  # The latest stable SDK (Dart 3.14.4). It is also the generator: `flutter create` has no version of its own.
+  floor: ["3.50.4"]
+  check: [flutter, --version]
+create:
+  kind: generator
+  run:
+    # Without --empty, so the generator's test/ setup comes with it. The Dart package is always `app`, so the
+    # pack's tests can import package:app/...; the name people see is set per platform (docs/stack-conventions.md).
+    - [flutter, create, --org, com.example, --project-name, app, --platforms, "ios,android", --no-pub, "{name}"]
+  after:
+    # exact versions; pub add also writes pubspec.lock
+    - [flutter, pub, add, "http:1.7.0", "dev:flutter_lints:6.0.0"]
+  drop:
+    - AGENTS.md
+    - CLAUDE.md
+    - README.md
+    - ".github/**"
+    - ".claude/**"
+    - ".idea/**"
+    - "*.iml"
+    - "node_modules/**"
+    - ".venv/**"
+    - ".dart_tool/**"
+    - "build/**"
+commands:
+  install: [flutter, pub, get]
+  # Hot reload on a running emulator, simulator or device; .env holds the --dart-define values (.env.example).
+  dev: [flutter, run, --dart-define-from-file=.env]
+  test: [flutter, test]
+  # The analyzer is the lint and the type check (analysis_options.yaml).
+  lint: [flutter, analyze]
+  # Dart's analyzer is its type checker too: the same command, so CI's type-check job has one to run.
+  typecheck: [flutter, analyze]
+  format: [dart, format, lib, test]
+coverage:
+  run: [flutter, test, --coverage]
+  report: coverage/lcov.info
+  format: lcov
+  all: ["lib/**/*.dart"]
+  # H1c "state and services"
+  logic: ["lib/src/{api,services,state,data}/**/*.dart"]
+  exclude: ["lib/main.dart", "**/*.g.dart", "**/*.freezed.dart"]

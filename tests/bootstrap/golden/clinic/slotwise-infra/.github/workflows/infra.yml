@@ -1,0 +1,215 @@
+name: Infrastructure
+
+# check: every pull request and push, no cloud credentials. plan: dev staging on a pull request, each with a
+# read-only role for its own state; production only on a push to main, in a job behind the prod environment
+# (a pull request runs its own branch's code, so it never gets the production role). apply: dev staging on a
+# merge to main, production on a `v*` tag. plan and apply skip with a notice until the bootstrap's
+# variables are set (./bootstrap/README.md), so a new repo's CI is green.
+# Note: a tag that release-please makes with GITHUB_TOKEN starts no workflow; run this one by hand on that tag
+# (Actions > Infrastructure > Run workflow, "Use workflow from" the tag), or call it from the release workflow.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: .
+
+jobs:
+  check:
+    name: Format, validate, lint, scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+      - name: Format
+        run: terraform fmt -check -recursive -diff
+      - name: Validate
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+          terraform -chdir=bootstrap init -backend=false -input=false
+          terraform -chdir=bootstrap validate
+      - name: TFLint
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init --config="$PWD/.tflint.hcl"
+          tflint --recursive --config="$PWD/.tflint.hcl" --format compact
+      - name: Trivy config scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          version: v0.77.0
+          trivyignores: .trivyignore
+
+  plan:
+    name: Plan (${{ matrix.env }})
+    if: github.event_name == 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ["dev", "staging"]
+    env:
+      TARGET_ENV: ${{ matrix.env }}
+      # a JSON map of environment to plan identity, from the bootstrap's outputs
+      IDENTITY: ${{ fromJSON(vars.AWS_PLAN_ROLE_ARNS || '{}')[matrix.env] }}
+    steps:
+      - name: Not set up yet
+        if: env.IDENTITY == ''
+        working-directory: .
+        run: |
+          echo "::notice title=Plan skipped::Run the bootstrap and set the repo variables it lists (./bootstrap/README.md) to plan here."
+          echo "Plan for $TARGET_ENV skipped: the bootstrap's repo variables are not set yet (./bootstrap/README.md)." >> "$GITHUB_STEP_SUMMARY"
+      - if: env.IDENTITY != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: env.IDENTITY != ''
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - if: env.IDENTITY != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ env.IDENTITY }}
+          aws-region: ap-south-1
+      - name: Plan
+        if: env.IDENTITY != ''
+        working-directory: .
+        run: |
+          make plan ENV="$TARGET_ENV"
+          # the plan file is not uploaded (it can hold secrets); its text goes to the job summary
+          {
+            echo "### Plan: $TARGET_ENV"
+            echo '```'
+            terraform -chdir=. show -no-color "$TARGET_ENV.tfplan" | tail -c 60000
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  plan-production:
+    name: Plan (production)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    # the production plan role trusts only jobs in the production environment, so its rules apply here too
+    environment: production
+    concurrency:
+      group: infra-production
+      cancel-in-progress: false
+    env:
+      TARGET_ENV: production
+      IDENTITY: ${{ vars.AWS_PLAN_ROLE_ARN }}
+    steps:
+      - name: Not set up yet
+        if: env.IDENTITY == ''
+        working-directory: .
+        run: |
+          echo "::notice title=Plan skipped::Run the bootstrap and set the repo variables it lists (./bootstrap/README.md) to plan here."
+          echo "Plan for $TARGET_ENV skipped: the bootstrap's repo variables are not set yet (./bootstrap/README.md)." >> "$GITHUB_STEP_SUMMARY"
+      - if: env.IDENTITY != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: env.IDENTITY != ''
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - if: env.IDENTITY != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ env.IDENTITY }}
+          aws-region: ap-south-1
+      - name: Plan
+        if: env.IDENTITY != ''
+        working-directory: .
+        run: |
+          make plan ENV="$TARGET_ENV"
+          # the plan file is not uploaded (it can hold secrets); its text goes to the job summary
+          {
+            echo "### Plan: $TARGET_ENV"
+            echo '```'
+            terraform -chdir=. show -no-color "$TARGET_ENV.tfplan" | tail -c 60000
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    name: Apply (${{ matrix.env }})
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    # one environment at a time, in order; a failure stops the next one
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        # main applies dev staging; a v* tag applies production, behind the production environment's protection rules
+        env: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["production"]' || '["dev", "staging"]') }}
+    environment: ${{ matrix.env }}
+    concurrency:
+      group: infra-${{ matrix.env }}
+      cancel-in-progress: false
+    env:
+      TARGET_ENV: ${{ matrix.env }}
+      IDENTITY: ${{ vars.AWS_APPLY_ROLE_ARN }}
+    steps:
+      - name: Not set up yet
+        if: env.IDENTITY == ''
+        working-directory: .
+        run: |
+          echo "::notice title=Apply skipped::Set this environment's variable from the bootstrap (./bootstrap/README.md) to apply here."
+          echo "Apply to $TARGET_ENV skipped: the environment's variable is not set yet (./bootstrap/README.md)." >> "$GITHUB_STEP_SUMMARY"
+      - if: env.IDENTITY != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: env.IDENTITY != ''
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - if: env.IDENTITY != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ env.IDENTITY }}
+          aws-region: ap-south-1
+      - name: Plan and apply
+        if: env.IDENTITY != ''
+        working-directory: .
+        run: |
+          make plan ENV="$TARGET_ENV"
+          make apply ENV="$TARGET_ENV"

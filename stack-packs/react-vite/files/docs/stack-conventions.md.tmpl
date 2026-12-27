@@ -7,24 +7,46 @@ Paths are relative to this project's folder.
 Run them in this folder.
 
 - `{{pack.install}}`: install dependencies.
-- `{{pack.dev}}`: run the app.
-- `{{pack.test}}`: tests.
-- `{{pack.lint}}`: lint.
+- `{{pack.dev}}`: run the app with hot reload on port {{pack.health_port}}.
+- `{{pack.test}}`: unit tests (Vitest, Testing Library).
+- `{{pack.lint}}`: lint (oxlint).
+- `{{pack.format}}`: format (Prettier).
+- `{{pack.typecheck}}`: type check.
 - `{{pack.build}}`: type check and production build, into `dist/`.
+- `{{pack.e2e}}`: end-to-end smoke test (Playwright) against the production build.
+
+## Settings
+
+- `VITE_API_URL`: the backend's address, `http://localhost:8000` when unset. `VITE_*` values are built into the files
+  anyone can download: never put a secret in one. They are fixed at build time, and `.env` files are left out of the
+  image build.
+- Vite reads `.env` in development; only `VITE_*` names reach the app. Tests do not read it.
 
 ## Layout
 
-- `src/`: the app; `src/main.tsx` starts it.
-- `src/**/*.test.tsx`: Vitest tests with Testing Library. `src/App.test.tsx` renders `App` and looks for its "Get started" heading: change the test with the page.
-- `vitest.config.ts`: the test setup. It is used instead of `vite.config.ts`, so an alias or plugin the tests need goes in both.
+- `src/main.tsx` starts the app; `src/App.tsx` is the first page. `src/App.test.tsx` looks for its "Get started"
+  heading: change the test with the page.
+- `src/lib/api.ts`: the one way to call the backend: `api<T>(path, init)`. It sends and reads JSON and throws
+  `ApiError` with the backend's problem+json body on an error.
+{{#if C5 = TanStack Query}}
+- `src/providers.tsx`: TanStack Query. Fetch server data with `useQuery` around `api()`; keep client-only state in a
+  Zustand store under `src/store/`.
+{{/if}}
+{{#if C4 = shadcn/ui}}
+- `src/components/ui/`: shadcn/ui components, copied in by its CLI (`pnpm dlx shadcn@4.24.1 add <component>`). They
+  are this project's code now; edit them freely. `components.json` tells the CLI where things go.
+{{/if}}
+- `@/` imports point at `src/` (`vite.config.ts` and `paths` in `tsconfig.json` + `tsconfig.app.json`).
+- `src/**/*.test.tsx`: Vitest tests. `vitest.config.ts` adds the test settings to `vite.config.ts`.
+- `e2e/`: Playwright tests.
 
 ## Health check
 
-`GET {{pack.health_path}}` on port {{pack.health_port}} returns the page. In the Docker image nginx serves `dist/` with `nginx.conf`, which sends unknown paths to `index.html`.
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}`: `vite.config.ts` answers it in
+development and preview, `nginx.conf` in the Docker image, which also sends unknown paths to `index.html`.
 
 ## Rules
 
-- There is no separate type check: `{{pack.build}}` runs `tsc`, so run it before a pull request.
-- There is no formatter; `{{pack.lint}}` runs oxlint.
-- `VITE_*` variables are built into the files anyone can download: never put a secret in one. They are fixed at build time, and `.env` files are left out of the image build.
-- Add a dependency with `pnpm add` and commit `pnpm-lock.yaml`.
+- Run `{{pack.format}}`, `{{pack.lint}}` and `{{pack.typecheck}}` before a pull request.
+- Call the backend only through `src/lib/api.ts`.
+- Add a dependency with `pnpm add --save-exact` and commit `pnpm-lock.yaml`.

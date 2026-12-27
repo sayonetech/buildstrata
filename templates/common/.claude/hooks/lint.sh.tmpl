@@ -17,8 +17,8 @@ cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 {{#if pack.toolchain = go}}
 if [ "${LINT_CMD%% *}" = golangci-lint ] && ! command -v golangci-lint >/dev/null 2>&1; then
   # exit 2, like any lint command that cannot run
-  echo 'golangci-lint is not installed. Ask the person to install it, with $(go env GOPATH)/bin on the PATH:' >&2
-  echo '  curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0' >&2
+  echo 'golangci-lint is not installed. Ask the person to run `make setup YES=1`, which installs it (pinned and' >&2
+  echo 'checked against its hash) into $(go env GOPATH)/bin, and to put that folder on their PATH.' >&2
   exit 2
 fi
 {{/if}}

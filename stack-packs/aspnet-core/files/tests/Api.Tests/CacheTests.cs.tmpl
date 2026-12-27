@@ -1,0 +1,42 @@
+{{#if D5 = Redis}}
+using Api.Infrastructure;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using StackExchange.Redis;
+
+namespace Api.Tests;
+
+public class CacheTests
+{
+    [Fact]
+    public async Task Without_redis_url_the_cache_check_says_so()
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var result = await new CacheCheck(services).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+        Assert.Equal("not configured", result.Description);
+    }
+
+    [Fact]
+    public async Task A_cache_that_does_not_answer_fails_the_check()
+    {
+        var options = ConfigurationOptions.Parse(DatabaseUrl.Redis("redis://127.0.0.1:1/0"));
+        options.ConnectTimeout = 200;
+        await using var redis = await ConnectionMultiplexer.ConnectAsync(options);
+        await using var services = new ServiceCollection().AddSingleton<IConnectionMultiplexer>(redis).BuildServiceProvider();
+        var result = await new CacheCheck(services).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+    }
+
+    [Fact]
+    public void Redis_url_registers_the_shared_cache()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["REDIS_URL"] = "redis://127.0.0.1:1/0" })
+            .Build();
+        var services = new ServiceCollection().AddAppHealthChecks(configuration);
+        Assert.Contains(services, s => s.ServiceType == typeof(IConnectionMultiplexer));
+    }
+}
+{{/if}}

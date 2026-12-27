@@ -1,0 +1,21 @@
+output "app_urls" {
+  description = "Where each app answers: APP_URL / WEB_URL of the deploy workflow."
+  value       = { for app, service in google_cloud_run_v2_service.app : app => service.uri }
+}
+
+output "registry" {
+  description = "Where the deploy workflow pushes the images (<this>/<project>-<app>:<git sha>)."
+  value       = local.registry
+}
+
+output "app_service_account" {
+  description = "The identity the apps run as."
+  value       = google_service_account.app.email
+}
+{{#if pack.tf_db set}}
+
+output "db_connection_name" {
+  description = "The Cloud SQL instance, for the Cloud SQL Auth Proxy: cloud-sql-proxy --auto-iam-authn <this>."
+  value       = google_sql_database_instance.db.connection_name
+}
+{{/if}}

@@ -5,9 +5,9 @@ WORKDIR /src
 
 # Dependencies first, so a code change does not download them again.
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir src && echo 'fn main() {}' > src/main.rs && cargo fetch --locked
+RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs && cargo fetch --locked
 COPY src src
-RUN cargo build --release --locked
+RUN cargo build --release --locked --bin app
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=build /src/target/release/app /app

@@ -1,0 +1,90 @@
+{{#if D3 = PostgreSQL or D3 = MySQL or D5 = Redis}}
+import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
+{{else}}
+import { Injectable, OnApplicationShutdown } from '@nestjs/common';
+{{/if}}
+{{#if D5 = Redis}}
+import { Redis } from 'ioredis';
+{{/if}}
+{{#if D3 = MySQL}}
+import { createPool } from 'mysql2/promise';
+{{/if}}
+{{#if D3 = PostgreSQL}}
+import { Pool } from 'pg';
+{{/if}}
+{{#if D3 = PostgreSQL or D3 = MySQL or D5 = Redis}}
+import { CONFIG, type Config } from '../config/config.js';
+{{/if}}
+
+export type Check = () => Promise<void>;
+
+export function notConfigured(name: string): Check {
+  return () => Promise.reject(new Error(`${name} is not set`));
+}
+
+/**
+ * What /readyz checks: one connection per backing service, opened on the first check. Add a check here when the
+ * app gets a new service it cannot serve without.
+ */
+@Injectable()
+export class Probes implements OnApplicationShutdown {
+  readonly checks: Record<string, Check> = {};
+  private readonly closers: Array<() => Promise<unknown>> = [];
+
+{{#if D3 = PostgreSQL or D3 = MySQL or D5 = Redis}}
+  constructor(@Inject(CONFIG) config: Config) {
+{{#if D3 = PostgreSQL}}
+    if (config.databaseUrl) {
+      const db = new Pool({
+        connectionString: config.databaseUrl,
+        max: 1,
+        connectionTimeoutMillis: 2000,
+      });
+      db.on('error', () => undefined); // a dropped idle connection is reported by the next check
+      this.checks.database = async () => {
+        await db.query('SELECT 1');
+      };
+      this.closers.push(() => db.end());
+    } else {
+      this.checks.database = notConfigured('DATABASE_URL');
+    }
+{{/if}}
+{{#if D3 = MySQL}}
+    if (config.databaseUrl) {
+      const db = createPool({
+        uri: config.databaseUrl,
+        connectionLimit: 1,
+        connectTimeout: 2000,
+      });
+      this.checks.database = async () => {
+        await db.query('SELECT 1');
+      };
+      this.closers.push(() => db.end());
+    } else {
+      this.checks.database = notConfigured('DATABASE_URL');
+    }
+{{/if}}
+{{#if D5 = Redis}}
+    if (config.redisUrl) {
+      const cache = new Redis(config.redisUrl, {
+        lazyConnect: true,
+        connectTimeout: 2000,
+        maxRetriesPerRequest: 1,
+      });
+      cache.on('error', () => undefined); // reported by the next check
+      this.checks.cache = async () => {
+        if (cache.status === 'wait') await cache.connect();
+        await cache.ping();
+      };
+      this.closers.push(() => cache.quit().catch(() => cache.disconnect()));
+    } else {
+      this.checks.cache = notConfigured('REDIS_URL');
+    }
+{{/if}}
+  }
+{{/if}}
+
+  async onApplicationShutdown(): Promise<void> {
+    await Promise.allSettled(this.closers.map((close) => close()));
+  }
+}

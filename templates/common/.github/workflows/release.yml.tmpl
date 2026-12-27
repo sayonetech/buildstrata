@@ -1,0 +1,48 @@
+{{#if pack.deploy set and N7 = Semantic}}
+name: Release
+
+# N7: {{N7}}. release-please keeps a release PR open from the Conventional Commits on main; merging it bumps the
+# version, writes CHANGELOG.md, tags v<version> and makes the GitHub release.
+{{#if pack.deploy_target set and N4 = Merge to main deploys staging}}
+# Production deploys from here when a release is made (N4). Not from `on: push: tags`: a tag release-please makes with
+# GITHUB_TOKEN never starts another workflow.
+{{/if}}
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release PR and release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        id: release
+        with:
+          release-type: simple
+{{#if pack.deploy_target set and N4 = Merge to main deploys staging}}
+
+  deploy-production:
+    name: Deploy the release to production
+    needs: release
+    if: needs.release.outputs.release_created == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      ref: ${{ needs.release.outputs.tag_name }}
+{{/if}}
+{{/if}}

@@ -13,60 +13,278 @@
 #   with a coverage gate (data/coverage-targets.yaml).
 # answers: tools an answer calls for, with the condition (conditions.py grammar) and what for.
 # Install links are the projects' own install pages, seen 2026-12-26 (docs/research/2026-12-26-repo-tools.md).
+#
+# setup (ADR 0024, docs/research/2026-12-27-toolchain-install.md): how Buildstrata installs a missing program after
+#   the person says yes once (skills/install/scripts/programs.py). Every command is pinned and needs no sudo:
+#   mise:  the `mise use -g` argument when I11 chose mise (then mise is the one path);
+#   macos / linux / windows: a plain command (never a download piped into a shell), or a vendor script as
+#     {script: <version-pinned URL>, sha256: <its hash>, args, env, then}: downloaded, checked against the hash,
+#     then run with sh; `then` runs after it (nvm's `nvm install`);
+#   person: what only the person can do on that OS (sudo, a licence, a GUI). It is shown, never run.
+#   {version} is the repo's floor (the exact pnpm); `pin` is the version installed when the floor is a minimum.
 
 tools:
   go:
     name: Go
     check: [go, version]
     install: "https://go.dev/doc/install (Go {version} or later)"
+    setup:
+      pin: 1.27.5
+      mise: "go@{pin}"
+      macos: "brew install go"
+      windows: "winget install --id GoLang.Go -e"
+      person:
+        linux: "Install Go {pin} from https://go.dev/doc/install (it unpacks into /usr/local, which needs sudo). Any Go 1.21 or later then fetches the version go.mod names by itself."
   node:
     name: Node.js
     check: [node, --version]
     install: "https://nodejs.org/en/download (Node.js {version} or later)"
+    setup:
+      pin: 24.24.0
+      mise: "node@{pin}"
+      macos: {script: "https://raw.githubusercontent.com/nvm-sh/nvm/v0.42.0/install.sh", sha256: 0c41bdc6d7fb9aa87d07a6e2dbac8584bc0ef76d59a2bfab625a83fe36917b80, env: {PROFILE: /dev/null}, then: '. "$HOME/.nvm/nvm.sh" && nvm install {pin} && mkdir -p "$HOME/.local/bin" && ln -sf "$HOME"/.nvm/versions/node/v{pin}/bin/* "$HOME/.local/bin/"'}
+      linux: {script: "https://raw.githubusercontent.com/nvm-sh/nvm/v0.42.0/install.sh", sha256: 0c41bdc6d7fb9aa87d07a6e2dbac8584bc0ef76d59a2bfab625a83fe36917b80, env: {PROFILE: /dev/null}, then: '. "$HOME/.nvm/nvm.sh" && nvm install {pin} && mkdir -p "$HOME/.local/bin" && ln -sf "$HOME"/.nvm/versions/node/v{pin}/bin/* "$HOME/.local/bin/"'}
+      windows: "winget install --id OpenJS.NodeJS.LTS -e"
   pnpm:
     name: pnpm
     check: [pnpm, --version]
     install: "npm install -g pnpm@{version}"
+    setup:
+      mise: "pnpm@{version}"
+      macos: {script: "https://raw.githubusercontent.com/pnpm/get/03bd13d9583430df07092e0d7090dbfb43150a02/install.sh", sha256: 853da9b9fadf7304e1dfa00a2d642f6311581c4a577fa7885e599c27efd18625, env: {PNPM_VERSION: "{version}", PNPM_NO_MODIFY_PATH: "1"}}
+      linux: {script: "https://raw.githubusercontent.com/pnpm/get/03bd13d9583430df07092e0d7090dbfb43150a02/install.sh", sha256: 853da9b9fadf7304e1dfa00a2d642f6311581c4a577fa7885e599c27efd18625, env: {PNPM_VERSION: "{version}", PNPM_NO_MODIFY_PATH: "1"}}
+      windows: "npm install -g pnpm@{version}"
   uv:
     name: uv
     check: [uv, --version]
     # the pack's floor is the Python version uv installs, not uv's own: doctor checks only that uv is there
     floor_is: Python
     install: "https://docs.astral.sh/uv/getting-started/installation/ (uv then installs Python {version} or later)"
+    setup:
+      pin: 0.14.0
+      mise: "uv@{pin}"
+      macos: {script: "https://astral.sh/uv/{pin}/install.sh", sha256: 1cf969be5fcc047c827961e3d01261692caa370a456a3c422cdb1e8baed247f3, env: {UV_NO_MODIFY_PATH: "1"}}
+      linux: {script: "https://astral.sh/uv/{pin}/install.sh", sha256: 1cf969be5fcc047c827961e3d01261692caa370a456a3c422cdb1e8baed247f3, env: {UV_NO_MODIFY_PATH: "1"}}
+      windows: "winget install --id astral-sh.uv -e"
   ruby:
     name: Ruby
     check: [ruby, --version]
     install: "https://www.ruby-lang.org/en/documentation/installation/ (Ruby {version} or later)"
+    setup:
+      pin: "3.3"
+      mise: "ruby@{pin}"
+      macos: "brew install ruby@{pin}"
+      windows: "winget install --id RubyInstallerTeam.RubyWithDevKit.3.4 -e"
+      person:
+        linux: "Install Ruby {pin} or later with your version manager (rbenv/ruby-build or mise); building Ruby needs system libraries installed with sudo."
   bundler:
     name: Bundler
     check: [bundle, --version]
     install: "gem install bundler"
+    setup:
+      macos: "gem install --user-install bundler"
+      linux: "gem install --user-install bundler"
+      windows: "gem install bundler"
   java:
     name: Java (JDK)
     check: [java, -version]
     install: "a JDK {version} or later, for example from https://dev.java/download/"
+    setup:
+      pin: "25"
+      mise: "java@temurin-{pin}"
+      windows: "winget install --id EclipseAdoptium.Temurin.25.JDK -e"
+      person:
+        macos: "Install the Temurin {pin} JDK: brew install --cask temurin@{pin} (it asks for your password)."
+        linux: "Install the Temurin {pin} JDK from the Adoptium apt or rpm repository (sudo), or choose mise in I11."
   cargo:
     name: Rust (cargo)
     check: [cargo, --version]
     install: "https://rustup.rs (Rust {version} or later)"
+    setup:
+      mise: "rust@{version}"
+      macos: {script: "https://raw.githubusercontent.com/rust-lang/rustup/1.29.4/rustup-init.sh", sha256: ebecdaf415e016c8f33721c5f8fddcd6bfb50e35a571113ff581baa9de4283a1, args: "-y --no-modify-path --profile minimal --default-toolchain none"}
+      linux: {script: "https://raw.githubusercontent.com/rust-lang/rustup/1.29.4/rustup-init.sh", sha256: ebecdaf415e016c8f33721c5f8fddcd6bfb50e35a571113ff581baa9de4283a1, args: "-y --no-modify-path --profile minimal --default-toolchain none"}
+      person:
+        windows: "Install rustup (winget install --id Rustlang.Rustup -e) and the Visual Studio C++ build tools it asks for."
   golangci-lint:
     name: golangci-lint
     check: [golangci-lint, --version]
-    install: 'curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0'
+    install: "golangci-lint v2.16.0, into $(go env GOPATH)/bin: `make setup YES=1` installs it (https://golangci-lint.run/docs/welcome/install/)"
+    setup:
+      mise: "golangci-lint@2.16.0"
+      macos: {script: "https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh", sha256: 1022ddb4d87ed252350ed03fc9677e250a4ae95cc6bcd4658c2a20a8a23d390f, args: '-b "$(go env GOPATH)/bin" v2.16.0'}
+      linux: {script: "https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh", sha256: 1022ddb4d87ed252350ed03fc9677e250a4ae95cc6bcd4658c2a20a8a23d390f, args: '-b "$(go env GOPATH)/bin" v2.16.0'}
   lefthook:
     name: Lefthook
     # `go install` of lefthook does not build on Go 1.27 (seen in the group 1 trial, #48), so the hint is npm.
     check: [lefthook, version]
     install: "npm install -g lefthook (or https://lefthook.dev/install)"
+    setup:
+      pin: 2.3.3
+      mise: "lefthook@{pin}"
+      macos: 'npm install -g lefthook@{pin} && mkdir -p "$HOME/.local/bin" && ln -sf "$(npm prefix -g)/bin/lefthook" "$HOME/.local/bin/"'
+      linux: 'npm install -g lefthook@{pin} && mkdir -p "$HOME/.local/bin" && ln -sf "$(npm prefix -g)/bin/lefthook" "$HOME/.local/bin/"'
+      windows: "winget install --id evilmartians.lefthook -e --version {pin}"
   cargo-llvm-cov:
     name: cargo-llvm-cov
     check: [cargo, llvm-cov, --version]
     # rust-toolchain.toml lists llvm-tools-preview when the repo has a coverage gate, so rustup installs that part
     install: "cargo install cargo-llvm-cov@0.9.4 --locked (https://github.com/taiki-e/cargo-llvm-cov)"
+    setup:
+      macos: "cargo install cargo-llvm-cov@0.9.4 --locked"
+      linux: "cargo install cargo-llvm-cov@0.9.4 --locked"
+      windows: "cargo install cargo-llvm-cov@0.9.4 --locked"
+  bacon:
+    name: bacon
+    check: [bacon, --version]
+    install: "cargo install bacon@3.27.0 --locked (https://dystroy.org/bacon/)"
+    setup:
+      macos: "cargo install bacon@3.27.0 --locked"
+      linux: "cargo install bacon@3.27.0 --locked"
+      windows: "cargo install bacon@3.27.0 --locked"
   docker:
     name: Docker
     check: [docker, --version]
     install: "https://docs.docker.com/get-started/get-docker/"
+    setup:
+      # Docker always needs the person: a licence to accept (Docker Desktop is paid above 250 staff or USD 10M)
+      # and admin rights for its helper or the engine.
+      person:
+        macos: "Install Docker Desktop from https://docs.docker.com/desktop/setup/install/mac-install/ (or brew install --cask docker), open it once and accept its terms, then run make setup again."
+        linux: "Install Docker Engine for your distribution from https://docs.docker.com/engine/install/ (it needs sudo), or rootless Docker; then run make setup again."
+        windows: "Install Docker Desktop from https://docs.docker.com/desktop/setup/install/windows-install/ and accept its terms."
+
+  flutter:
+    name: Flutter (with Dart)
+    check: [flutter, --version]
+    install: "https://docs.flutter.dev/get-started/install (Flutter {version} or later; Dart comes with it)"
+    setup:
+      pin: 3.50.4
+      mise: "flutter@{pin}-stable"
+      # a shallow clone of the release tag; Flutter fetches and checks its own Dart SDK on first run
+      macos: 'git clone --depth 1 --branch {pin} https://github.com/flutter/flutter.git "$HOME/.local/share/flutter-{pin}" && mkdir -p "$HOME/.local/bin" && ln -sf "$HOME/.local/share/flutter-{pin}/bin/flutter" "$HOME/.local/share/flutter-{pin}/bin/dart" "$HOME/.local/bin/"'
+      linux: 'git clone --depth 1 --branch {pin} https://github.com/flutter/flutter.git "$HOME/.local/share/flutter-{pin}" && mkdir -p "$HOME/.local/bin" && ln -sf "$HOME/.local/share/flutter-{pin}/bin/flutter" "$HOME/.local/share/flutter-{pin}/bin/dart" "$HOME/.local/bin/"'
+      person:
+        macos: "Install Xcode from the App Store (iOS builds) and Android Studio with the Android SDK (Android builds), then run flutter doctor to see what is left."
+        linux: "Install Android Studio with the Android SDK (Android builds; iOS needs a Mac), then run flutter doctor to see what is left."
+        windows: "Install Flutter {pin}: download the stable zip from https://docs.flutter.dev/install/archive, unpack it to a folder without spaces such as C:\\src\\flutter and add its bin folder to PATH. Then install Android Studio with the Android SDK and run flutter doctor."
+
+  # The native-mobile pack (E2 = Native (Swift + Kotlin)): Gradle needs a JDK and the Android SDK; ios/ needs Swift
+  # (ios/AppCore) and, on macOS, Xcode and XcodeGen for the app (docs/research/2026-12-27-native-mobile-pack.md).
+  android-sdk:
+    name: Android SDK
+    check: [sdkmanager, --version]
+    install: "https://developer.android.com/studio (Android Studio installs the SDK), or the command-line tools from https://developer.android.com/studio#command-line-tools-only"
+    setup:
+      # the SDK's licences have to be accepted by the person (sdkmanager --licenses)
+      person:
+        macos: "Install Android Studio from https://developer.android.com/studio and open it once: it installs the Android SDK into ~/Library/Android/sdk and asks you to accept the SDK licences. Then put its cmdline-tools/latest/bin on PATH (or set ANDROID_HOME)."
+        linux: "Install Android Studio from https://developer.android.com/studio, or unpack the command-line tools into ~/Android/Sdk/cmdline-tools/latest and run sdkmanager --licenses. Then put cmdline-tools/latest/bin on PATH (or set ANDROID_HOME)."
+        windows: "Install Android Studio from https://developer.android.com/studio and open it once: it installs the Android SDK and asks you to accept its licences. Then set ANDROID_HOME to the SDK folder."
+  swift:
+    name: Swift
+    check: [swift, --version]
+    install: "https://www.swift.org/install/ (Swift 6 or later; on macOS it comes with Xcode)"
+    setup:
+      person:
+        macos: "Install Xcode from the App Store (it brings Swift), open it once to accept its licence, then run: sudo xcode-select -s /Applications/Xcode.app"
+        linux: "Install Swift 6 from https://www.swift.org/install/linux/ (swiftly installs it without sudo)."
+        windows: "Install Swift 6 from https://www.swift.org/install/windows/ (only ios/AppCore builds on Windows; the iOS app needs a Mac)."
+  xcode:
+    name: Xcode
+    check: [xcodebuild, -version]
+    install: "https://apps.apple.com/app/xcode/id497799835 (macOS only)"
+    setup:
+      person:
+        macos: "Install Xcode from the App Store, open it once to accept its licence and install the iOS simulator, then run: sudo xcode-select -s /Applications/Xcode.app"
+  xcodegen:
+    name: XcodeGen
+    check: [xcodegen, --version]
+    install: "https://github.com/yonaskolb/XcodeGen#installing (XcodeGen 2.49.1)"
+    setup:
+      pin: 2.49.1
+      mise: "xcodegen@{pin}"
+      person:
+        macos: "Install XcodeGen {pin}: mise use -g xcodegen@{pin} (or ./setup, which installs it through mise), or brew install xcodegen."
+
+  # The infrastructure starter's programs (ADR 0025): the pins equal data/infra.yaml's (tests/bootstrap/test_infra.py).
+  terraform:
+    name: Terraform
+    check: [terraform, version]
+    install: "https://developer.hashicorp.com/terraform/install (Terraform {version})"
+    setup:
+      pin: 1.17.3
+      mise: "terraform@{pin}"
+      windows: "winget install --id Hashicorp.Terraform -e --version {pin}"
+      person:
+        macos: "Install Terraform {pin} from https://developer.hashicorp.com/terraform/install (or ./setup, which installs it through mise)."
+        linux: "Install Terraform {pin} from https://developer.hashicorp.com/terraform/install (or ./setup, which installs it through mise)."
+  opentofu:
+    name: OpenTofu
+    check: [tofu, version]
+    install: "https://opentofu.org/docs/intro/install/ (OpenTofu {version})"
+    setup:
+      pin: 1.13.13
+      mise: "opentofu@{pin}"
+      windows: "winget install --id OpenTofu.Tofu -e --version {pin}"
+      person:
+        macos: "Install OpenTofu {pin} from https://opentofu.org/docs/intro/install/ (or ./setup, which installs it through mise)."
+        linux: "Install OpenTofu {pin} from https://opentofu.org/docs/intro/install/ (or ./setup, which installs it through mise)."
+  tflint:
+    name: TFLint
+    check: [tflint, --version]
+    install: "https://github.com/terraform-linters/tflint#installation (TFLint 0.66.0)"
+    setup:
+      pin: 0.66.0
+      mise: "tflint@{pin}"
+      person:
+        macos: "Install TFLint {pin} from https://github.com/terraform-linters/tflint/releases (or ./setup, which installs it through mise)."
+        linux: "Install TFLint {pin} from https://github.com/terraform-linters/tflint/releases (or ./setup, which installs it through mise)."
+        windows: "Install TFLint {pin} from https://github.com/terraform-linters/tflint/releases."
+  trivy:
+    name: Trivy
+    check: [trivy, --version]
+    install: "https://trivy.dev/latest/getting-started/installation/ (Trivy 0.77.0)"
+    setup:
+      pin: 0.77.0
+      mise: "trivy@{pin}"
+      person:
+        macos: "Install Trivy {pin} from https://github.com/aquasecurity/trivy/releases (or ./setup, which installs it through mise)."
+        linux: "Install Trivy {pin} from https://github.com/aquasecurity/trivy/releases (or ./setup, which installs it through mise)."
+        windows: "Install Trivy {pin} from https://github.com/aquasecurity/trivy/releases."
+
+  dotnet:
+    name: .NET SDK
+    check: [dotnet, --version]
+    install: "https://dotnet.microsoft.com/download (.NET SDK {version} or later)"
+    setup:
+      # global.json pins the SDK (rollForward latestFeature); dotnet-install.sh is pinned to a commit and its hash
+      pin: 10.0.405
+      mise: "dotnet@{pin}"
+      macos: {script: "https://raw.githubusercontent.com/dotnet/install-scripts/ee83f9c42135205be4e0503bd472b6f99c9b7d51/src/dotnet-install.sh", sha256: 082f7685e156738a1b2e2ed8381a621870d4ce8e8c59278034556f05c186eb2e, args: '--version {pin} --install-dir "$HOME/.dotnet" --no-path', then: 'mkdir -p "$HOME/.local/bin" && ln -sf "$HOME/.dotnet/dotnet" "$HOME/.local/bin/dotnet"'}
+      linux: {script: "https://raw.githubusercontent.com/dotnet/install-scripts/ee83f9c42135205be4e0503bd472b6f99c9b7d51/src/dotnet-install.sh", sha256: 082f7685e156738a1b2e2ed8381a621870d4ce8e8c59278034556f05c186eb2e, args: '--version {pin} --install-dir "$HOME/.dotnet" --no-path', then: 'mkdir -p "$HOME/.local/bin" && ln -sf "$HOME/.dotnet/dotnet" "$HOME/.local/bin/dotnet"'}
+      windows: "winget install --id Microsoft.DotNet.SDK.10 -e"
+  php:
+    name: PHP
+    check: [php, --version]
+    install: "https://www.php.net/downloads.php (PHP {version} or later, with pdo_sqlite, mbstring, xml, curl and zip)"
+    setup:
+      # no mise form: mise builds PHP from source, which needs a compiler and system libraries
+      macos: "brew install php"
+      person:
+        linux: "Install PHP {version} or later with the cli, sqlite3, pgsql or mysql, mbstring, xml, curl and zip extensions from your distribution (sudo), or the ondrej/php (Debian/Ubuntu) or Remi (Fedora/RHEL) repository for a newer PHP."
+        windows: "Install PHP {version} or later from https://windows.php.net/download/ (the NTS x64 zip), unpack it, add the folder to PATH and enable pdo_sqlite, mbstring, curl and zip in php.ini."
+  composer:
+    name: Composer
+    check: [composer, --version]
+    install: "https://getcomposer.org/download/ (Composer {pin})"
+    setup:
+      pin: 2.11.4
+      macos: "brew install composer"
+      # the phar of that release, checked against its published sha256 before it is put on PATH
+      linux: 'f=$(mktemp) && curl -fsSLo "$f" https://getcomposer.org/download/{pin}/composer.phar && echo "564e8ef1c09f08d3e3244b652e61379ee5153a8ea014debce0490ac9f81ec8de  $f" | sha256sum -c - && mkdir -p "$HOME/.local/bin" && install -m 755 "$f" "$HOME/.local/bin/composer"'
+      person:
+        windows: "Install Composer {pin} with Composer-Setup.exe from https://getcomposer.org/download/ (it finds your php.exe)."
 
 toolchains:
   go: [go]
@@ -75,13 +293,30 @@ toolchains:
   ruby-bundler: [ruby, bundler]
   java-maven: [java]
   rust-cargo: [cargo]
+  flutter: [flutter]
+  native-mobile: [java]
+  dotnet: [dotnet]
+  php-composer: [php, composer]
 
 packs:
+  native-mobile:
+    - {tool: android-sdk, for: "android/ (Gradle builds)"}
+    - {tool: swift, for: "ios/AppCore (swift test, swift format)"}
+    - {tool: xcode, for: "the iOS app (macOS)"}
+    - {tool: xcodegen, for: "ios/App.xcodeproj (macOS)"}
   go:
     - {tool: golangci-lint, for: "make lint"}
   rust:
     - {tool: cargo-llvm-cov, for: "make coverage", if: coverage}
+    - {tool: bacon, for: "make dev (reloads on save)"}
 
 answers:
   - {tool: lefthook, when: "I9 = Lefthook", for: setup}
   - {tool: docker, when: "F10 = Docker Compose or F11 = Dockerfile per app or F11 = docker-compose for services", for: "containers"}
+  # the infrastructure starter (F1 Terraform or OpenTofu): setup needs the engine in an infra repo; elsewhere make tf-*
+  - {tool: terraform, when: "pack.tf_engine = terraform and pack.tf_infra_repo set", for: setup}
+  - {tool: terraform, when: "pack.tf_engine = terraform", for: "make tf-*"}
+  - {tool: opentofu, when: "pack.tf_engine = opentofu and pack.tf_infra_repo set", for: setup}
+  - {tool: opentofu, when: "pack.tf_engine = opentofu", for: "make tf-*"}
+  - {tool: tflint, when: "pack.tf_engine set", for: "make lint / tf-lint"}
+  - {tool: trivy, when: "pack.tf_engine set", for: "make scan / tf-scan"}

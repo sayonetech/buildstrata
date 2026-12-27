@@ -1,0 +1,29 @@
+# One root module for every environment (layout A1, ADR 0025): env/<env>.tfvars sets what differs, including the
+# project; each environment has its own. The APIs are enabled once, in bootstrap/.
+locals {
+  name    = "${var.project}-${var.environment}"
+  is_prod = var.environment == "production"
+  # bootstrap/ made one Docker repository, <project>, shared by every environment: the deploy workflow builds an
+  # image once and promotes it. Images are <project>-<app>:<git sha>.
+  registry = "${var.region}-docker.pkg.dev/${coalesce(var.artifact_project_id, var.project_id)}/${var.project}"
+}
+
+# The identity the apps run as: only the rights they need.
+resource "google_service_account" "app" {
+  account_id   = substr("${var.project}-app", 0, 30)
+  display_name = "${local.name} apps"
+}
+{{#if pack.tf_db set}}
+
+resource "google_project_iam_member" "app_sql_client" {
+  project = var.project_id
+  role    = "roles/cloudsql.client"
+  member  = google_service_account.app.member
+}
+
+resource "google_project_iam_member" "app_sql_user" {
+  project = var.project_id
+  role    = "roles/cloudsql.instanceUser"
+  member  = google_service_account.app.member
+}
+{{/if}}

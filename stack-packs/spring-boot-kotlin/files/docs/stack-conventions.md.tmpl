@@ -1,0 +1,70 @@
+# Stack conventions
+
+Paths are relative to this project's folder. The code is Kotlin; Java {{pack.java_version}} is needed to build and run it (set `JAVA_HOME` if another Java is the default). Maven comes with the project (`./mvnw`), and the Kotlin compiler with Maven (`kotlin.version` in `pom.xml`).
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: download dependencies.
+- `{{pack.dev}}`: run the app on port 8000, or `PORT`, with the `dev` profile. Saving a file under `src/main` recompiles it and DevTools restarts the app in a second or two. With an IDE that builds on save, `./mvnw spring-boot:run` does the same.
+- `{{pack.test}}`: tests.{{#if D3 = PostgreSQL or D3 = MySQL}} They start their own database in Docker (Testcontainers), so Docker must be running; they never touch the development database.{{/if}}
+- `{{pack.lint}}`: ktlint (through Spotless) with its default `ktlint_official` style: the layout and its rules, on main and test code.
+- `{{pack.format}}`: fix what ktlint can fix; `{{pack.lint}}` then names what is left.
+- `{{pack.typecheck}}`: compile main and test code from clean with every Kotlin compiler warning as an error (the `warnings-as-errors` profile in `pom.xml`).
+- `{{pack.build}}`: package the jar into `target/`.
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+- `{{pack.migrate}}`: apply the database migrations (`src/main/resources/db/migration/V1__name.sql`, Flyway). The app applies them on every start too.
+- `{{pack.seed}}`: load `src/main/resources/db/seed.sql` (keep it safe to run twice).
+{{/if}}
+
+## Settings
+
+`src/main/resources/application.properties` holds every setting, each read from an environment variable with a default (`${NAME:default}`). Profiles add to it:
+
+- `dev` (`application-dev.properties`): what `{{pack.dev}}` and `./mvnw spring-boot:run` use. It reads this folder's `.env` (copied from `.env.example`); a variable set in the shell wins.{{#if D3 = PostgreSQL or D3 = MySQL}} It takes the database from `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`.{{/if}}
+- `test` (`src/test/resources/application-test.properties`): the tests. They never read `.env`.
+- none: the jar and the Docker image. Everything comes from the environment.
+
+A new variable goes in `application.properties` with a safe default, and in `.env.example`.
+
+## Layout
+
+- `src/main/kotlin/com/example/app/`: the application. Rename the package from `com.example.app` before there is much code.
+- `.../api/`: the API's controllers. Everything in this package is served under `/api/v1` (`web/WebConfig.kt`).
+- `.../health/`: the probes and their checks.
+- `.../web/`: the request id, the error format, CORS, the rate limit, security headers and the API description.
+- `src/test/kotlin/`: JUnit 5 tests. `@AppTest` starts the whole app with MockMvc; plain unit tests need nothing.
+- `pom.xml`: dependencies and plugins, versions pinned. The `spring` compiler plugin opens the classes Spring proxies (Kotlin classes are final), and `jpa` gives `@Entity` classes the no-argument constructor JPA needs.
+
+## API
+
+- OpenAPI 3.1 is built from the controllers by springdoc: `/api/v1/schema` (JSON), `/api/v1/schema.yaml`, and a Scalar page at `/api/v1/docs`. Both are on in development and tests, and off on a server unless `API_DOCS_ENABLED=true`. `openapi.yaml` is a copy for reviewers and clients; `OpenApiTest` fails when it is out of date, and `./mvnw test -Dtest=OpenApiTest -Dopenapi.update=true` writes it.
+- Errors are RFC 9457 problem details (`application/problem+json`) with `code` and `request_id` (`web/ProblemDetailsAdvice.kt`). Throw `ResponseStatusException` with a status and a detail; a body that fails `@Valid` is 422 with `errors` per field; anything unexpected is a 500 that hides its message.
+- Rate limit: `RATE_LIMIT_PER_MINUTE` requests a minute per client address (default 300), counted in each process; 429 with `Retry-After` past it.
+- CORS: `CORS_ORIGINS`, comma-separated; empty, the same origin only.
+
+## Logging
+
+`LOG_LEVEL` sets the level (default `info`). `LOG_FORMAT=json` gives one JSON object per line (Elastic Common Schema); anything else, plain text. Every request has an id (`X-Request-Id`, kept from the caller when it looks like an id, else a new UUID, and sent back in the response) on each of its log lines as `request_id`. Log ids, not personal data. Errors go to Sentry only when `SENTRY_DSN` is set.
+
+## Health check
+
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}` while the process answers. `GET /readyz` also runs every `ReadinessCheck` bean{{#if D3 = PostgreSQL or D3 = MySQL}} (the database, and that every migration is applied){{/if}} and answers 503 with each check's status when one fails: use it to decide when to send traffic. Add a check for each service the app cannot work without. `ProbesTest` checks both, and the Dockerfile calls `{{pack.health_path}}`; change them together.
+
+## Deploying
+
+- The jar runs with no profile: set every variable in the server's environment{{#if D3 = PostgreSQL or D3 = MySQL}}, at least `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`{{/if}}.
+- Behind a load balancer, set `FORWARD_HEADERS_STRATEGY=native` so the rate limit and the logs see the client's address: Tomcat then reads `X-Forwarded-For` only from proxies in the private address ranges. Left unset (`none`), every forwarded header is ignored, so a caller cannot choose the address it is counted under, but behind a load balancer every user shares one limit. HTTPS (and HSTS) ends at the proxy.
+- Run more than one instance and the rate limit counts per instance: move it to the proxy or a shared store.
+
+## Kotlin
+
+- Request and response bodies are classes with `val` properties (`data class` for values); jackson-module-kotlin reads them through the constructor, so a property without a default is required. Put validation on the field: `@field:NotBlank val name: String`.
+- Spring's API is null-safe in Kotlin (`-Xjsr305=strict` and Spring's JSpecify annotations): a `String?` from Spring may be null, a `String` never is.
+- Inject through the constructor (`class X(private val repo: Repo)`); in `@Value("\${NAME:default}")` the `$` needs its backslash.
+
+## Rules
+
+- A new endpoint gets a test: `@AppTest` with `MockMvcTester`, as in `src/test/kotlin/com/example/app/web/`.
+- Keep warnings at zero and the code formatted: `{{pack.format}}`, then `{{pack.lint}}` and `{{pack.typecheck}}`.

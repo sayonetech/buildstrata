@@ -1,0 +1,63 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Api.Infrastructure;
+
+/// <summary>The app's database (EF Core). Add a DbSet per entity; `make migration` writes the migration.</summary>
+public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options);
+
+/// <summary>
+/// DATABASE_URL picks the database{{#if D3 = PostgreSQL}} (postgres://user:password@host:5432/name){{/if}}{{#if D3 = MySQL}} (mysql://user:password@host:3306/name){{/if}}{{#if D3 = SQL Server}} (sqlserver://host:1433;database=name;user=sa;password=...){{/if}};
+/// unset, a local SQLite file (local.db). An ADO.NET connection string is taken as it is.
+/// </summary>
+public static class Database
+{
+    public static IServiceCollection AddAppDatabase(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var url = configuration["DATABASE_URL"];
+        services.AddDbContext<AppDbContext>(options => Configure(options, url));
+        return services;
+    }
+
+    public static void Configure(DbContextOptionsBuilder options, string? url)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            options.UseSqlite("Data Source=local.db");
+            return;
+        }
+        var (kind, connection) = DatabaseUrl.Parse(url);
+        switch (kind)
+        {
+            case DatabaseKind.Sqlite:
+                options.UseSqlite(connection);
+                break;
+{{#if D3 = PostgreSQL}}
+            case DatabaseKind.Postgres:
+                options.UseNpgsql(connection);
+                break;
+{{/if}}
+{{#if D3 = MySQL}}
+            case DatabaseKind.MySql:
+                options.UseMySQL(connection);
+                break;
+{{/if}}
+{{#if D3 = SQL Server}}
+            case DatabaseKind.SqlServer:
+                options.UseSqlServer(connection);
+                break;
+{{/if}}
+            default:
+                throw new InvalidOperationException($"DATABASE_URL names a {kind} database, and this app has no driver for it.");
+        }
+    }
+
+    public static async Task MigrateDatabaseAsync(this WebApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Database.MigrateAsync();
+    }
+}

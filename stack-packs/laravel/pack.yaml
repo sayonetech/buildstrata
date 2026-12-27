@@ -1,0 +1,91 @@
+# Versions and commands come from real runs: docs/research/2026-12-27-aspnet-laravel-packs.md. Pins checked on
+# Packagist 2026-12-27.
+id: laravel
+matches: ["Laravel"]
+toolchain:
+  name: php-composer
+  # Laravel 13 needs PHP 8.3 or later (laravel/laravel v13.11.0 requires php ^8.3).
+  floor: ["8.3"]
+  check: [php, --version]
+create:
+  kind: generator
+  run:
+    # `==` pins the exact skeleton release (Composer reads `name==version` as name and version). No install and no
+    # scripts: the app's own .env.example, key and database come from us, and `install` fetches vendor/.
+    - [composer, create-project, --no-install, --no-scripts, --no-interaction, laravel/laravel==13.11.0, "{name}"]
+  after:
+    # the API reference (Scramble writes OpenAPI 3.1 from the code; its Scalar page) and Sentry (only when SENTRY_DSN
+    # is set). --no-install writes composer.lock without vendor/: `install` fetches it.
+    - [composer, require, --no-install, --no-scripts, --no-interaction, dedoc/scramble:0.13.55, sentry/sentry-laravel:4.32.0]
+    # the type check (Larastan, PHPStan for Laravel) and the formatter, pinned exactly (the skeleton says ^1.27)
+    - [composer, require, --dev, --no-install, --no-scripts, --no-interaction, larastan/larastan:3.16.0, laravel/pint:1.33.0]
+  extras:
+    # D5 Redis: the cache store and the cache check of /readyz, through Predis (no PHP extension needed)
+    - when: D5 = Redis
+      run: [[composer, require, --no-install, --no-scripts, --no-interaction, predis/predis:3.8.2]]
+  # The skeleton's front end (Vite, the welcome page) and its examples: this is an API. Sail is not used: the dev
+  # container is ours (compose below).
+  drop:
+    - AGENTS.md
+    - CLAUDE.md
+    - README.md
+    - ".github/**"
+    - ".claude/**"
+    - "node_modules/**"
+    - ".venv/**"
+    - "vendor/**"
+    - package.json
+    - vite.config.js
+    - .npmrc
+    - "resources/css/**"
+    - "resources/js/**"
+    - resources/views/welcome.blade.php
+    - routes/web.php
+    - tests/Feature/ExampleTest.php
+    - tests/Unit/ExampleTest.php
+commands:
+  install: [composer, install, --no-interaction]
+  # php artisan serve (app/Console/Commands/Serve.php) listens on PORT, default 8000. PHP reads each file per
+  # request, so a change is live on the next request; a change to .env restarts the server.
+  dev: [php, artisan, serve, --host=127.0.0.1]
+  test: [php, artisan, test]
+  lint: [vendor/bin/pint, --test]
+  format: [vendor/bin/pint]
+  typecheck: [vendor/bin/phpstan, analyse, --no-progress, --memory-limit=1G]
+  migrate: [php, artisan, migrate, --force]
+  # a new migration (database/migrations/), and a PHP shell with the app loaded
+  migration: [php, artisan, make:migration]
+  shell: [php, artisan, tinker]
+  # F16: loads seed data; a stub until the app has models (ADR 0018)
+  seed: [php, artisan, db:seed, --force]
+# The dev container of docker-compose.yml (ADR 0023): PHP 8.5 with Composer and the pgsql, mysql and redis
+# extensions, run as root on the mounted source. vendor/ lives in a volume, apart from the source.
+compose:
+  image: "webdevops/php:8.5-alpine@sha256:50cc20b96814e9db654f408145112c8525fe759c39672df14ecffe993dcdaec2"
+  cache: [/app/vendor]
+  migrate: [php, artisan, migrate, --force]
+  dev: [php, artisan, serve, --host=0.0.0.0, --port=8000]
+  # Development even without a .env (Laravel's default is production). Composer refuses to run plugins as root
+  # without COMPOSER_ALLOW_SUPERUSER; the container is local only.
+  env: {APP_ENV: development, COMPOSER_ALLOW_SUPERUSER: "1"}
+  # exits 0 once /healthz answers inside the container (the workers start after it)
+  healthcheck: [php, scripts/healthcheck.php]
+  # D8 Laravel queues: the queue worker (database queue unless QUEUE_CONNECTION says otherwise) and the scheduler
+  # (routes/console.php)
+  workers:
+    - {name: worker, when: "D8 = Laravel queues", command: [php, artisan, queue:work, --tries=3]}
+    - {name: scheduler, when: "D8 = Laravel queues", command: [php, artisan, schedule:work]}
+health:
+  # /readyz also checks the database, the migrations and the cache (app/Http/Controllers/HealthController.php)
+  path: /healthz
+  port: 8000
+  port_arg: ["--port={port}"]
+coverage:
+  run: [vendor/bin/phpunit, --coverage-cobertura=coverage.xml]
+  report: coverage.xml
+  format: cobertura
+  # PHPUnit names files from the source folder phpunit.xml includes (app/)
+  prefix: app/
+  all: ["app/**/*.php"]
+  logic: ["app/Services/**/*.php", "app/Domain/**/*.php", "app/Actions/**/*.php"]
+  exclude: ["tests/**", "vendor/**", "database/**", "config/**", "routes/**", "bootstrap/**"]

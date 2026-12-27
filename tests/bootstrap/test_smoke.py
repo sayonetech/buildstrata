@@ -17,7 +17,20 @@ COVERAGE = ["coverage", "coverage-gate", "coverage-gate-all"]  # #54: the gate a
 STEPS = {
     "fastapi": ["install", "test", *COVERAGE, "lint", "baseline", "baseline", "format", "format-check", "typecheck"],
     "nestjs": ["install", "test", *COVERAGE, "lint", "baseline", "baseline", "format", "format-check", "typecheck", "build"],
-    "nextjs": ["install", "test", *COVERAGE, "lint", "build", "e2e-browser", "e2e"],
+    "nextjs": [
+        "install",
+        "test",
+        *COVERAGE,
+        "lint",
+        "baseline",
+        "baseline",
+        "format",
+        "format-check",
+        "typecheck",
+        "build",
+        "e2e-browser",
+        "e2e",
+    ],
 }
 
 

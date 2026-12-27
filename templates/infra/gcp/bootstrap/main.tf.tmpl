@@ -1,0 +1,283 @@
+locals {
+  # the OIDC subject prefix in the immutable-id form: repo:<owner>@<owner id>/<repo>@<repo id>
+  github_subject = "repo:${var.github_owner}@${var.github_owner_id}/${var.github_repo}@${var.github_repo_id}"
+  state_bucket   = "${var.project}-tfstate-${var.project_id}"
+  # the repos the deploy identities trust: the app repos (deploy_repos), or this one
+  deploy_subjects = length(var.deploy_repos) > 0 ? [for r in var.deploy_repos : "repo:${var.github_owner}@${var.github_owner_id}/${r.repo}@${r.repo_id}"] : [local.github_subject]
+  env_project     = { for env in var.environments : env => lookup(var.environment_projects, env, "") }
+  # Pull requests run branch code, and a plan can run code, so a pull request may plan only these environments;
+  # production is planned on main, in a job behind its environment's rules.
+  pr_plannable = [for env in var.environments : env if env != "production"]
+  principal    = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/subject"
+  state_prefix = "projects/_/buckets/${local.state_bucket}/objects"
+}
+
+# The APIs the CI identities and the root use, in this project and in each environment's.
+resource "google_project_service" "bootstrap" {
+  for_each           = toset(["iam.googleapis.com", "iamcredentials.googleapis.com", "sts.googleapis.com", "artifactregistry.googleapis.com", "storage.googleapis.com", "cloudresourcemanager.googleapis.com"])
+  service            = each.value
+  disable_on_destroy = false
+}
+
+resource "google_project_service" "environment" {
+  for_each = {
+    for pair in setproduct(distinct(values(local.env_project)), ["run.googleapis.com", "sqladmin.googleapis.com", "secretmanager.googleapis.com", "iam.googleapis.com", "monitoring.googleapis.com", "billingbudgets.googleapis.com", "cloudresourcemanager.googleapis.com"]) : "${pair[0]}/${pair[1]}" => pair
+  }
+  project            = each.value[0]
+  service            = each.value[1]
+  disable_on_destroy = false
+}
+
+# The state bucket: versioned (every state can be restored), uniform access, never public.
+resource "google_storage_bucket" "state" {
+  name                        = local.state_bucket
+  location                    = var.region
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  force_destroy               = false
+
+  versioning {
+    enabled = true
+  }
+
+  lifecycle {
+    # each apply identity holds project-level roles in its environment's project: no project may be shared
+    precondition {
+      condition     = alltrue([for env in var.environments : lookup(var.environment_projects, env, "") != ""]) && !contains(values(var.environment_projects), var.project_id)
+      error_message = "environment_projects must name a project for every environment, each its own and none of them project_id (bootstrap.tfvars)."
+    }
+  }
+}
+
+# One Docker repository, <project>, shared by every environment: the deploy workflow builds each app's image
+# (<project>-<app>:<git sha>) once and promotes it. Tags are immutable; the last var.image_count of each are kept.
+resource "google_artifact_registry_repository" "images" {
+  repository_id = var.project
+  location      = var.region
+  format        = "DOCKER"
+  description   = "${var.project} app images, every environment"
+
+  docker_config {
+    immutable_tags = true
+  }
+
+  cleanup_policies {
+    id     = "keep-recent"
+    action = "KEEP"
+
+    most_recent_versions {
+      keep_count = var.image_count
+    }
+  }
+
+  depends_on = [google_project_service.bootstrap]
+}
+
+# Each environment's Cloud Run service agent pulls the images.
+data "google_project" "environment" {
+  for_each   = toset(distinct(values(local.env_project)))
+  project_id = each.value
+}
+
+resource "google_artifact_registry_repository_iam_member" "runtime_pull" {
+  for_each   = data.google_project.environment
+  repository = google_artifact_registry_repository.images.name
+  location   = var.region
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:service-${each.value.number}@serverless-robot-prod.iam.gserviceaccount.com"
+
+  depends_on = [google_project_service.environment]
+}
+
+# GitHub Actions signs in with Workload Identity Federation: no service account keys in the repo. Only tokens from
+# this repo (by its immutable ids) are accepted; each identity below also names its subject.
+resource "google_iam_workload_identity_pool" "github" {
+  workload_identity_pool_id = "${substr(var.project, 0, 20)}-github"
+  display_name              = "GitHub Actions"
+
+  depends_on = [google_project_service.bootstrap]
+}
+
+resource "google_iam_workload_identity_pool_provider" "github" {
+  workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
+  workload_identity_pool_provider_id = "github"
+  display_name                       = "GitHub Actions"
+  attribute_mapping = {
+    "google.subject"                = "assertion.sub"
+    "attribute.repository_id"       = "assertion.repository_id"
+    "attribute.repository_owner_id" = "assertion.repository_owner_id"
+  }
+  attribute_condition = "assertion.repository_owner_id == '${var.github_owner_id}' && assertion.repository_id == '${var.github_repo_id}'"
+
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
+}
+
+# One plan, apply and deploy identity per environment. Plan: read-only, its own state; trusted for pull requests,
+# except production's (only a job in the production environment). Apply and deploy: only a job in that environment,
+# so its protection rules guard them.
+# TODO: the apply identities start with broad roles on their own environment's project; narrow them to what the
+# resources need. Each environment has its own project (environment_projects), so they stay out of production.
+locals {
+  identities = merge([
+    for env in var.environments : {
+      "plan-${env}"   = { env = env, sub = contains(local.pr_plannable, env) ? "pull_request" : "environment:${env}" }
+      "apply-${env}"  = { env = env, sub = "environment:${env}" }
+      "deploy-${env}" = { env = env, sub = "environment:${env}" }
+    }
+  ]...)
+}
+
+resource "google_service_account" "ci" {
+  for_each     = local.identities
+  account_id   = substr("tf-${each.key}", 0, 30)
+  display_name = "${var.project} CI: ${each.key}"
+
+  depends_on = [google_project_service.bootstrap]
+}
+
+# The deploy identity is trusted in the deploy_repos (the app repos), in <env>, and in <env>-migrations (where the
+# deploy workflow's migration job waits for an approval, N6) only for the environments in migration_approval_environments.
+resource "google_service_account_iam_member" "ci_federation" {
+  for_each = merge(
+    { for k, v in local.identities : k => { id = k, sub = "${local.github_subject}:${v.sub}" } if !startswith(k, "deploy-") },
+    merge([
+      for k, v in local.identities : merge([
+        for i, repo in local.deploy_subjects : merge(
+          { "${k}-${i}" = { id = k, sub = "${repo}:environment:${v.env}" } },
+          contains(var.migration_approval_environments, v.env) ? { "${k}-${i}-migrations" = { id = k, sub = "${repo}:environment:${v.env}-migrations" } } : {},
+        )
+      ]...) if startswith(k, "deploy-")
+    ]...),
+  )
+  service_account_id = google_service_account.ci[each.value.id].name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "${local.principal}/${each.value.sub}"
+}
+
+# The state bucket's whole IAM policy is set here (authoritative): the state_admins, and each identity reaching only
+# its own environment's prefix (<env>/default.tfstate and its .tflock); listing shows object names only. GCS's
+# convenience bindings (projectViewer:, projectEditor:, projectOwner:) are not in it, so no project role reads the state.
+data "google_iam_policy" "state" {
+  binding {
+    role    = "roles/storage.admin"
+    members = var.state_admins
+  }
+
+  binding {
+    role    = "roles/storage.legacyBucketReader"
+    members = [for k, v in local.identities : google_service_account.ci[k].member if !startswith(k, "deploy-")]
+  }
+
+  dynamic "binding" {
+    for_each = { for k, v in local.identities : k => v if startswith(k, "plan-") }
+    content {
+      role    = "roles/storage.objectViewer"
+      members = [google_service_account.ci[binding.key].member]
+      condition {
+        title      = "own-state-${binding.value.env}"
+        expression = "resource.name.startsWith(\"${local.state_prefix}/${binding.value.env}/\")"
+      }
+    }
+  }
+
+  dynamic "binding" {
+    for_each = { for k, v in local.identities : k => v if startswith(k, "plan-") }
+    content {
+      role    = "roles/storage.objectUser"
+      members = [google_service_account.ci[binding.key].member]
+      condition {
+        title      = "own-lock-${binding.value.env}"
+        expression = "resource.name.startsWith(\"${local.state_prefix}/${binding.value.env}/\") && resource.name.endsWith(\".tflock\")"
+      }
+    }
+  }
+
+  dynamic "binding" {
+    for_each = { for k, v in local.identities : k => v if startswith(k, "apply-") }
+    content {
+      role    = "roles/storage.objectUser"
+      members = [google_service_account.ci[binding.key].member]
+      condition {
+        title      = "own-state-${binding.value.env}"
+        expression = "resource.name.startsWith(\"${local.state_prefix}/${binding.value.env}/\")"
+      }
+    }
+  }
+}
+
+resource "google_storage_bucket_iam_policy" "state" {
+  bucket      = google_storage_bucket.state.name
+  policy_data = data.google_iam_policy.state.policy_data
+}
+
+# Plan: read-only on its environment's project, and only what the root reads (no basic roles: roles/viewer would
+# also read the project's storage). No secret values: secretmanager.viewer reads metadata only.
+# TODO: add a viewer role per service as the root grows. The budget is on the billing account: planning it needs
+# roles/billing.viewer there, which only a billing admin can grant.
+resource "google_project_iam_member" "plan" {
+  for_each = {
+    for pair in setproduct([for k, v in local.identities : k if startswith(k, "plan-")], [
+      "roles/run.viewer", "roles/cloudsql.viewer", "roles/secretmanager.viewer", "roles/iam.securityReviewer",
+      "roles/iam.serviceAccountViewer", "roles/monitoring.viewer",
+    ]) : "${pair[0]}/${pair[1]}" => { id = pair[0], role = pair[1] }
+  }
+  project = local.env_project[local.identities[each.value.id].env]
+  role    = each.value.role
+  member  = google_service_account.ci[each.value.id].member
+}
+
+# Apply: what the root creates, on its environment's project. It may grant only the roles the root grants.
+resource "google_project_iam_member" "apply" {
+  for_each = {
+    for pair in setproduct([for k, v in local.identities : k if startswith(k, "apply-")], [
+      "roles/run.admin", "roles/cloudsql.admin", "roles/secretmanager.admin", "roles/iam.serviceAccountAdmin",
+      "roles/iam.serviceAccountUser", "roles/monitoring.notificationChannelEditor", "roles/storage.admin",
+    ]) : "${pair[0]}/${pair[1]}" => { id = pair[0], role = pair[1] }
+  }
+  project = local.env_project[local.identities[each.value.id].env]
+  role    = each.value.role
+  member  = google_service_account.ci[each.value.id].member
+}
+
+resource "google_project_iam_member" "apply_grants" {
+  for_each = { for k, v in local.identities : k => v if startswith(k, "apply-") }
+  project  = local.env_project[each.value.env]
+  role     = "roles/resourcemanager.projectIamAdmin"
+  member   = google_service_account.ci[each.key].member
+
+  condition {
+    title      = "only-the-app-roles"
+    expression = "api.getAttribute('iam.googleapis.com/modifiedGrantsByRole', []).hasOnly(['roles/cloudsql.client', 'roles/cloudsql.instanceUser'])"
+  }
+}
+
+# Deploy (the app repos' deploy workflows, GCP_SERVICE_ACCOUNT): push images and deploy the Cloud Run services of
+# its environment, acting as the apps' service account.
+resource "google_artifact_registry_repository_iam_member" "deploy_push" {
+  for_each   = { for k, v in local.identities : k => v if startswith(k, "deploy-") }
+  repository = google_artifact_registry_repository.images.name
+  location   = var.region
+  role       = "roles/artifactregistry.writer"
+  member     = google_service_account.ci[each.key].member
+}
+
+resource "google_project_iam_member" "deploy_run" {
+  for_each = { for k, v in local.identities : k => v if startswith(k, "deploy-") }
+  project  = local.env_project[each.value.env]
+  role     = "roles/run.developer"
+  member   = google_service_account.ci[each.key].member
+}
+
+resource "google_project_iam_member" "deploy_act_as" {
+  for_each = { for k, v in local.identities : k => v if startswith(k, "deploy-") }
+  project  = local.env_project[each.value.env]
+  role     = "roles/iam.serviceAccountUser"
+  member   = google_service_account.ci[each.key].member
+
+  condition {
+    title      = "the-apps-identity"
+    expression = "resource.name.endsWith(\"/serviceAccounts/${var.project}-app@${local.env_project[each.value.env]}.iam.gserviceaccount.com\")"
+  }
+}

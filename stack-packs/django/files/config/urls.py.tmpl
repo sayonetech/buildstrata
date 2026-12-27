@@ -1,20 +1,29 @@
 # Adapted from Django 6.1.4's project template, Copyright (c) Django Software Foundation and individual contributors (BSD-3-Clause); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
 """
-URL configuration for config project.
+URL configuration. No trailing slashes on the API and the probes: /healthz, /readyz, /api/v1/...
 
 https://docs.djangoproject.com/en/6.1/topics/http/urls/
 """
 
+from django.conf import settings
 from django.contrib import admin
-from django.http import HttpRequest, JsonResponse
-from django.urls import path
+from django.urls import URLPattern, URLResolver, include, path
 
+from apps.common.views import ApiSchemaView, api_docs
 
-def health(request: HttpRequest) -> JsonResponse:
-    return JsonResponse({"status": "ok"})
-
-
-urlpatterns = [
-    path("admin/", admin.site.urls),
-    path("health/", health),
+# Version 1 of the API. Add each app's routes here: path("bookings", include("apps.bookings.urls")).
+api_v1: list[URLPattern | URLResolver] = [
+    path("schema", ApiSchemaView.as_view(), name="schema"),
+    path("docs", api_docs, name="docs"),
 ]
+
+urlpatterns: list[URLPattern | URLResolver] = [
+    path("", include("apps.common.urls")),
+    path("api/v1/", include((api_v1, "v1"))),
+    path("admin/", admin.site.urls),
+]
+
+if "debug_toolbar" in settings.INSTALLED_APPS:
+    from debug_toolbar.toolbar import debug_toolbar_urls
+
+    urlpatterns += debug_toolbar_urls()

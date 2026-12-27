@@ -36,8 +36,12 @@ jobs:
       - name: Lint
         run: |
           pnpm run lint
+      - name: Format check
+        run: |
+          pnpm exec prettier --write --no-error-on-unmatched-pattern app components lib hooks store tests e2e next.config.ts playwright.config.ts vitest.config.mts eslint.config.mjs
+          git diff --exit-code
   typecheck:
-    name: Type check (the build checks the types)
+    name: Type check
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -53,9 +57,9 @@ jobs:
       - name: Install
         run: |
           pnpm install
-      - name: Type check (the build checks the types)
+      - name: Type check
         run: |
-          pnpm run build
+          pnpm exec tsc --noEmit
   unit-tests:
     name: Unit tests and coverage gate
     runs-on: ubuntu-latest

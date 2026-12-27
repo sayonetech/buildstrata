@@ -1,0 +1,13 @@
+# The type check: PHPStan with Larastan's Laravel rules (`vendor/bin/phpstan analyse`).
+# https://github.com/larastan/larastan
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: 8
+    paths:
+        - app
+        - bootstrap/app.php
+        - database
+        - routes
+        - tests

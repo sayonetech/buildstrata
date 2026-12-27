@@ -1,0 +1,25 @@
+{{#if C5 = TanStack Query}}
+import { useQuery } from '@tanstack/react-query'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, expect, test } from 'vitest'
+import { Providers } from './providers'
+
+afterEach(cleanup)
+
+function Answer() {
+  const { data } = useQuery({
+    queryKey: ['answer'],
+    queryFn: () => Promise.resolve(42),
+  })
+  return <p>{data ?? 'loading'}</p>
+}
+
+test('components can run queries', async () => {
+  render(
+    <Providers>
+      <Answer />
+    </Providers>,
+  )
+  expect(await screen.findByText('42')).toBeDefined()
+})
+{{/if}}

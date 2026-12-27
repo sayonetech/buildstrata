@@ -1,0 +1,98 @@
+{{#if pack.tf_db set}}
+# D3 = {{D3|esc}}: one Cloud SQL instance. No passwords: the apps sign in as their service account (IAM database
+# authentication), through the Cloud SQL socket the Cloud Run services mount.
+# K4: {{pack.tf_backup_days}} daily backups with point-in-time restore{{#if pack.tf_dr set}}, kept in {{pack.tf_backup_region}} (same country, F9){{/if}}.
+# docs/runbooks/restore.md has the restore steps.
+resource "google_sql_database_instance" "db" {
+  name                = local.name
+  database_version    = var.db_version
+  region              = var.region
+  deletion_protection = local.is_prod
+
+  settings {
+    edition           = "ENTERPRISE"
+    tier              = var.db_tier
+    availability_type = local.is_prod ? "REGIONAL" : "ZONAL"
+    disk_autoresize   = true
+
+    backup_configuration {
+      enabled                        = true
+{{#if pack.tf_db = postgres}}
+      point_in_time_recovery_enabled = true
+{{else}}
+      binary_log_enabled             = true
+{{/if}}
+      transaction_log_retention_days = 7
+{{#if pack.tf_dr set}}
+      location                       = var.backup_region
+{{/if}}
+
+      backup_retention_settings {
+        retained_backups = var.backup_retention_days
+        retention_unit   = "COUNT"
+      }
+    }
+
+    # TODO: a private IP (VPC and private services access) once the apps need more than Cloud Run. The public address
+    # accepts no network (no authorized networks): only the Cloud SQL connector, signed in with IAM, reaches it.
+    #trivy:ignore:AVD-GCP-0017 no authorized networks: only the Cloud SQL connector reaches the public address
+    ip_configuration {
+      ipv4_enabled = true
+      ssl_mode     = "ENCRYPTED_ONLY"
+    }
+
+    database_flags {
+      name  = "{{#if pack.tf_db = postgres}}cloudsql.iam_authentication{{else}}cloudsql_iam_authentication{{/if}}"
+      value = "on"
+    }
+{{#if pack.tf_db = postgres}}
+
+    database_flags {
+      name  = "log_checkpoints"
+      value = "on"
+    }
+
+    database_flags {
+      name  = "log_connections"
+      value = "on"
+    }
+
+    database_flags {
+      name  = "log_disconnections"
+      value = "on"
+    }
+
+    database_flags {
+      name  = "log_lock_waits"
+      value = "on"
+    }
+
+    database_flags {
+      name  = "log_min_duration_statement"
+      value = "-1"
+    }
+
+    database_flags {
+      name  = "log_temp_files"
+      value = "0"
+    }
+{{/if}}
+  }
+}
+
+resource "google_sql_database" "app" {
+  name     = "app"
+  instance = google_sql_database_instance.db.name
+}
+
+# The apps' database user is their service account. TODO: grant it rights on the schema in the first migration.
+resource "google_sql_user" "app" {
+{{#if pack.tf_db = postgres}}
+  name     = trimsuffix(google_service_account.app.email, ".gserviceaccount.com")
+{{else}}
+  name     = google_service_account.app.account_id
+{{/if}}
+  instance = google_sql_database_instance.db.name
+  type     = "CLOUD_IAM_SERVICE_ACCOUNT"
+}
+{{/if}}

@@ -1,10 +1,12 @@
-# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md.
+# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md, and for the API foundation
+# (Huma, slog, pgx, Sentry, air) the run of 2026-12-27 recorded in docs/research/2026-12-27-api-foundation.md.
 id: go
-# Every one of them starts on net/http: adding a router is the team's first choice, recorded as an ADR (ADR 0009).
+# Every one of them starts on net/http with Huma (which has adapters for chi, Gin and Echo): adding a router is the
+# team's first choice, recorded as an ADR (ADR 0009).
 matches: ["Gin / Echo / chi"]
 toolchain:
   name: go
-  # go.mod, CI and the Docker image use this version too.
+  # go.mod, CI and the Docker images use this version too.
   floor: ["1.27.5"]
   check: [go, version]
 # Our own starter, in files/: nothing runs at generation.
@@ -13,26 +15,36 @@ create:
   # The app code: left out where the folder already has an app. The other files are written either way.
   # Whether it was written or held back is recorded per part at first render (.buildstrata/manifest.json), so
   # widening these globs later does not change it.
-  starter: [go.mod, main.go, main_test.go, .golangci.yml]
+  starter: [go.mod, go.sum, main.go, "internal/**", "cmd/openapi/**", openapi.yaml, .golangci.yml, .air.toml]
 commands:
   install: [go, mod, download]
+  # .env is read in development; air (in the dev container) adds live reload
   dev: [go, run, .]
   build: [go, build, ./...]
-  test: [go, test, ./...]
+  test: [go, test, -race, -cover, ./...]
+  # golangci-lint v2 (pinned in CI); `fmt` runs gofumpt, set in .golangci.yml
   lint: [golangci-lint, run]
-  format: [go, fmt, ./...]
+  format: [golangci-lint, fmt]
   typecheck: [go, vet, ./...]
   # F16: loads seed data; a stub until the app has models (ADR 0018)
   seed: [go, run, ./cmd/seed]
-# The dev server takes another port from PORT.
+# In docker-compose.yml: the Go image on the mounted source, rebuilt and restarted by air on every change.
+compose:
+  image: "golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a"
+  # modules, the build cache and air itself (installed once into /go/bin)
+  cache: [/go/pkg/mod, /root/.cache/go-build, /go/bin]
+  prepare: [[go, install, github.com/air-verse/air@v1.68.0]]
+  dev: [air, -c, .air.toml]
+  env: {APP_ENV: development}
 health:
-  path: /health
-  port: 8080
+  # /readyz also checks the database when DATABASE_URL is set (internal/app)
+  path: /healthz
+  port: 8000
 coverage:
   run: [go, test, -coverpkg=./..., -coverprofile=coverage.out, ./...]
   report: coverage.out
   format: go
   all: ["**/*.go"]
   logic: ["internal/**/*.go"]
-  # main.go only wires the app; logic goes in packages, where tests reach it
-  exclude: ["**/*_test.go", "main.go", "cmd/seed/main.go"]
+  # main.go and the commands only wire the app; logic goes in packages, where tests reach it
+  exclude: ["**/*_test.go", "main.go", "cmd/**/*.go"]

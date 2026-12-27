@@ -10,7 +10,8 @@ bootstrap shows before approval). It prints `{"repos": [...]}` with one entry pe
 and `commands`, the exact commands `run` would start.
 
 A part with no marker whose folder already has a `pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`,
-`build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml` is `app-exists`: it is never run. A `template` pack has
+`build.gradle`, `build.gradle.kts`, `go.mod`, `Cargo.toml`, `pubspec.yaml` or `composer.json` is `app-exists`: it is
+never run. A `template` pack has
 nothing to run (generate.py writes its starter), so it is `app-exists` only when generate.py holds that starter back:
 there is an app file, and the manifest lists none of the starter's files for the part. Once the manifest records that
 decision, `plan` follows the record.
@@ -21,10 +22,12 @@ repo. A file the repo already has is never overwritten. Never copied: symlinks, 
 and, whatever the pack says, `.claude/`, `.github/`, `.buildstrata/`, `.husky/`, AGENTS.md, CLAUDE.md, .mcp.json and
 .pnpmfile.cjs / .mjs, all at any depth. A part that fails leaves the repo as it was. It writes
 `<prefix>.buildstrata/stack.json`, so a part is only generated once, and prints
-`{"repo": NAME, "parts": [{"prefix": ..., <the marker>}]}`.
+`{"repo": NAME, "parts": [{"prefix": ..., <the marker>}], "skipped": [{"prefix", "pack", "missing"}]}`: a part whose
+toolchain is missing is skipped (and named on stderr) while the others run; only when no pending part can run is
+the repo refused (exit 2).
 
 Exit codes: 0 done; 1 a generator failed (that part copies nothing); 2 refused before running anything (no `--yes`,
-toolchain missing, profile or repo not usable); 3 already done, or the app is already there.
+every pending part's toolchain missing, profile or repo not usable); 3 already done, or the app is already there.
 """
 
 from __future__ import annotations
@@ -61,11 +64,26 @@ from generate import (  # noqa: E402
     parts_of,
     preflight,
     validate,
+    written,
 )
-from packs import NAME  # noqa: E402
-from questionnaire import load_yaml_file  # noqa: E402
+from packs import NAME, extra_commands  # noqa: E402
+from questionnaire import confirmed_answers, load_yaml_file  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
+
+
+def _see_installed_programs() -> None:
+    """Programs the install step just put in place (uv, nvm's Node, pnpm, rustup) are in folders a new shell adds
+    to PATH; this process started before that. Use the same search path as that step (ADR 0024), the person's own
+    PATH first, so the plan and the generators find them without a new terminal."""
+    sys.path.insert(0, str(HERE.parents[1] / "install" / "scripts"))
+    try:
+        from programs import search_path  # noqa: PLC0415 (only here: the install skill is optional for tests)
+    except ImportError:
+        return
+    os.environ["PATH"] = search_path()
+
+
 MARKER_FORMAT = 1  # the marker stays in the person's repo: bump this when its keys change meaning
 TIMEOUT = 900
 # never taken from a generator, whatever the pack's `drop` says: the agent setup and CI are our layer, and git hooks
@@ -147,13 +165,14 @@ def project_name(repo: dict, prefix: str) -> str:
     return re.sub(r"[^a-z0-9-]", "-", raw.lower()).lstrip("-") or "app"
 
 
-def commands_of(pack: dict, name: str) -> tuple[list[list[str]], list[list[str]]]:
-    """(create.run, create.after) with `{name}` filled in."""
+def commands_of(pack: dict, name: str, answers: dict | None = None) -> tuple[list[list[str]], list[list[str]]]:
+    """(create.run, create.after plus the create.extras the answers call for) with `{name}` filled in."""
     create = pack["create"]
-    return [[name if e == NAME else e for e in argv] for argv in create.get("run", [])], create.get("after", [])
+    after = create.get("after", []) + extra_commands(pack, answers or {})
+    return [[name if e == NAME else e for e in argv] for argv in create.get("run", [])], after
 
 
-def entry(repo: dict, out: Path, prefix: str, pack: dict | None) -> dict:
+def entry(repo: dict, out: Path, prefix: str, pack: dict | None, answers: dict | None = None) -> dict:
     item = {"name": repo["name"], "path": repo["path"], "prefix": prefix, "pack": None, "status": "no-pack"}
     item.update(toolchain_ok=True, missing=[], commands=[])
     if pack is None:
@@ -166,14 +185,14 @@ def entry(repo: dict, out: Path, prefix: str, pack: dict | None) -> dict:
         item["status"] = "app-exists"
     elif kind != "generator":
         item["status"] = kind
-    elif app_file(out / repo["path"] / prefix):
+    elif app_file(out / repo["path"] / prefix, written(out / repo["path"], prefix)):  # a pack may ship pom.xml
         item["status"] = "app-exists"
     else:
         item["missing"] = toolchain_problems(pack)
         item["toolchain_ok"] = not item["missing"]
         item["status"] = "toolchain-missing" if item["missing"] else "ready"
     if kind == "generator":
-        run, after = commands_of(pack, project_name(repo, prefix))
+        run, after = commands_of(pack, project_name(repo, prefix), answers)
         item["commands"] = [shlex.join(a) for a in run + after]
     return item
 
@@ -190,7 +209,8 @@ def plan(profile: dict, packs: dict, out: Path) -> list[dict]:
     entries = []
     for repo in profile["repos"]:
         served = {prefix: pack for pack, prefix in _served(repo, profile, packs, out)}
-        entries += [entry(repo, out, prefix, served.get(prefix)) for _, prefix in parts_of(repo, profile)]
+        answers = confirmed_answers(profile)
+        entries += [entry(repo, out, prefix, served.get(prefix), answers) for _, prefix in parts_of(repo, profile)]
     return entries
 
 
@@ -308,10 +328,10 @@ def copy_project(project: Path, dest: Path, drop: list[str], made: list[Path]) -
     return sorted(copied), sorted(dropped)
 
 
-def run_part(repo: dict, dest: Path, prefix: str, pack: dict) -> dict:
+def run_part(repo: dict, dest: Path, prefix: str, pack: dict, answers: dict | None = None) -> dict:
     """Generate one part and write its marker. On any failure the repo is left as it was."""
     name = project_name(repo, prefix)
-    run, after = commands_of(pack, name)
+    run, after = commands_of(pack, name, answers)
     tmp = Path(tempfile.mkdtemp())
     project = tmp / name
 
@@ -364,28 +384,35 @@ def run_repo(profile: dict, packs: dict, out: Path, name: str) -> int:
         raise GenerateError(f"{repo_dir}: not generated yet; run generate.py first")
     served = [(pack, prefix) for pack, prefix in _served(repo, profile, packs, out) if pack["create"]["kind"] == "generator"]
     unmarked = [(pack, prefix) for pack, prefix in served if not (repo_dir / prefix / MARKER).is_file()]
-    pending = [(pack, prefix) for pack, prefix in unmarked if not app_file(repo_dir / prefix)]
+    pending = [(pack, prefix) for pack, prefix in unmarked if not app_file(repo_dir / prefix, written(repo_dir, prefix))]
     if served and not pending:
-        there = [prefix + app_file(repo_dir / prefix) for _, prefix in unmarked]
+        there = [prefix + app_file(repo_dir / prefix, written(repo_dir, prefix)) for _, prefix in unmarked]
         why = f"the app is already there ({', '.join(there)})" if there else f"already generated ({MARKER} is there)"
         print(f"{name}: {why}", file=sys.stderr)
         return 3
-    # every part is checked before the first one runs
-    if missing := [f"{pack['id']}: {p}" for pack, _ in pending for p in toolchain_problems(pack)]:
-        raise GenerateError(missing)
+    # every part is checked before the first one runs. A part whose toolchain is missing is skipped and named, so
+    # one old program does not hold back the other apps; only when no part can run is the whole repo refused.
+    missing = {prefix: toolchain_problems(pack) for pack, prefix in pending}
+    runnable = [(pack, prefix) for pack, prefix in pending if not missing[prefix]]
+    if pending and not runnable:
+        raise GenerateError([f"{pack['id']}: {p}" for pack, prefix in pending for p in missing[prefix]])
+    skipped = [{"prefix": prefix, "pack": pack["id"], "missing": missing[prefix]} for pack, prefix in pending if missing[prefix]]
+    for item in skipped:
+        print(f"{name}: {item['prefix']} skipped, its toolchain is missing: {'; '.join(item['missing'])}", file=sys.stderr)
     parts, status = [], 0
-    for pack, prefix in pending:
+    for pack, prefix in runnable:
         try:
-            parts.append({"prefix": prefix, **run_part(repo, repo_dir / prefix, prefix, pack)})
+            parts.append({"prefix": prefix, **run_part(repo, repo_dir / prefix, prefix, pack, confirmed_answers(profile))})
         except (GeneratorFailed, GenerateError, OSError, ValueError) as e:
             print(f"{name}: {pack['id']}: {e}", file=sys.stderr)
             status = 1
             break
-    print(json.dumps({"repo": name, "parts": parts}, indent=2))  # ASCII: no locale can fail it
+    print(json.dumps({"repo": name, "parts": parts, "skipped": skipped}, indent=2))  # ASCII: no locale can fail it
     return status
 
 
 def main(argv=None) -> int:
+    _see_installed_programs()
     ap = argparse.ArgumentParser(description="Run a stack pack's project generator, after consent")
     sub = ap.add_subparsers(dest="action", required=True)
     for action in ("plan", "run"):

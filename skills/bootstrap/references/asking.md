@@ -42,7 +42,7 @@ Up to 10 questions Claude writes from the PRD (SKILL.md, Step 4). Ask them in th
 
 ## The skill's own screens
 
-Seven questions are the skill's, not the questionnaire's: six here, and the GitHub question in `generation.md`. Ask them with exactly this text and these options; they are design-neutral, so mark no option, never "(Recommended)". Each is a screen of its own.
+Eight questions are the skill's, not the questionnaire's: seven here, and the GitHub question in `generation.md`. Ask them with exactly this text and these options; they are design-neutral, so mark no option, never "(Recommended)". Each is a screen of its own.
 
 | When | Question (exact) | Options (exact) |
 |---|---|---|
@@ -51,11 +51,12 @@ Seven questions are the skill's, not the questionnaire's: six here, and the GitH
 | SKILL.md Step 1.3, a re-run, after the preview | `Update the repos as shown?` | `Update the repos as shown`; `Not now` |
 | SKILL.md Step 8 | `Approve this profile and generate the repos?` | `Approve and generate (I am the tech lead)`; `Not yet: save the draft` |
 | Step 8, after "Approve" | `Who is approving (suggestion: your git config user.name)?` | none: plain text |
+| Step 9, after the missing programs are shown (`generation.md`, Programs first) | `Install the missing programs now?` | `Install them`; `Show the commands, I'll run them`; `Skip` |
 | Step 9, after the generator commands are shown (`generation.md`, Start the apps) | `Run these generators now?` | `Yes, run them`; `No, I'll start the apps by hand` |
 
 "Change an answer": ask which answer in plain text, then show that question's own screen. For an `implied` answer, show its one-option screen again and say which earlier answer leaves it that option; to get other options, the person changes that answer. A typed value is `value: "Other"` with `other`, `source: user`.
 
-The seventh, after generation in Step 11, follows the same rules: the GitHub question in `generation.md` (Then offer GitHub).
+The eighth, after generation in Step 11, follows the same rules: the GitHub question in `generation.md` (Then offer GitHub).
 
 In a transcript they have no id: the question line is the exact text (it ends in `?`), the options are indented below it, and nothing else on that screen ends in `?`:
 

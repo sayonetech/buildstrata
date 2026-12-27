@@ -11,6 +11,10 @@ __pycache__/
 build/
 dist/
 
+# The local SQLite database (DATABASE_URL unset) and Celery beat's schedule state
+local.db
+celerybeat-schedule*
+
 # Tool caches and coverage
 .pytest_cache/
 .mypy_cache/

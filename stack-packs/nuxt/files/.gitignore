@@ -1,0 +1,26 @@
+# Adapted from the Nuxt starter's minimal template (nuxt/starter, fetched by create-nuxt 4.2.0), Copyright (c) 2022 - Nuxt Project (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+# Secrets: never commit them. .env.example holds names only.
+.env
+.env.*
+!.env.example
+
+node_modules
+coverage
+
+# Nuxt and Nitro outputs
+.output
+.data
+.nuxt
+.nitro
+.cache
+dist
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+
+logs
+*.log
+.DS_Store

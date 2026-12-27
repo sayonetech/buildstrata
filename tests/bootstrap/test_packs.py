@@ -23,7 +23,7 @@ OPTIONS = {"Demo"}
 
 def stack_options() -> set:
     data = yaml.safe_load((ROOT / "data/questionnaire.yaml").read_text())
-    return {o for s in data["sections"] for q in s["questions"] if q["id"] in ("D2", "C2") for o in q["options"]}
+    return {o for s in data["sections"] for q in s["questions"] if q["id"] in ("D2", "C2", "E2") for o in q["options"]}
 
 
 def fixture() -> dict:
@@ -224,7 +224,9 @@ class PackProblemsTest(unittest.TestCase):
         self.assertProblem(lambda p: p["create"].update(extra=1), "create", "extra")
         self.assertProblem(lambda p: p["health"].update(extra=1), "health", "extra")
         for key in fixture():
-            self.assertProblem(lambda p, key=key: p.pop(key), key)
+            if key != "health":  # a mobile app pack has none
+                self.assertProblem(lambda p, key=key: p.pop(key), key)
+        self.assertEqual(self.problems(lambda p: p.pop("health")), [])
         for key in ("toolchain", "create", "commands", "health"):
             self.assertProblem(lambda p, key=key: p.update({key: "x"}), key)
 
@@ -234,6 +236,14 @@ class PackProblemsTest(unittest.TestCase):
             self.assertProblem(lambda p, port=port: p["health"].update(port=port), "health.port")
         for path in ("health", "/a b", None):
             self.assertProblem(lambda p, path=path: p["health"].update(path=path), "health.path")
+
+    def test_when(self):
+        """#22: an optional condition over question ids that picks this pack over the one without `when`."""
+        self.assertEqual(self.problems(lambda p: p.update(when="D1 = Kotlin")), [])
+        self.assertEqual(self.problems(lambda p: p.update(when="D1 = Kotlin and D3 set or D1 = Scala")), [])
+        for bad in ("", "  ", 3, ["D1 = Kotlin"], "D1 ~ Kotlin", "always", "never", "pack.id = demo", "D1 = Kotlin or pack.toolchain = x"):
+            with self.subTest(bad=bad):
+                self.assertProblem(lambda p, bad=bad: p.update(when=bad), "when")
 
     def test_matches(self):
         self.assertProblem(lambda p: p.update(matches=["demo"]), "matches", "demo")
@@ -290,6 +300,46 @@ class LoadTest(unittest.TestCase):
         with self.assertRaises(packs.PackError):
             packs.load_packs(self.root / "nope")
 
+    def test_a_pack_with_when_shares_an_option(self):
+        """#22: one pack without `when` per option; packs with `when` may serve it too, and need that fallback."""
+        self.write("demo", fixture())
+        self.write("demo-kotlin", {**fixture(), "id": "demo-kotlin", "when": "D1 = Kotlin"})
+        self.assertEqual(sorted(packs.load_packs(self.root, OPTIONS)), ["demo", "demo-kotlin"])
+
+    def test_two_packs_without_when_still_clash(self):
+        self.write("demo", fixture())
+        self.write("demo-two", {**fixture(), "id": "demo-two"})
+        with self.assertRaises(packs.PackError) as caught:
+            packs.load_packs(self.root, OPTIONS)
+        self.assertTrue(any("already served by demo" in p for p in caught.exception.problems), caught.exception.problems)
+
+    def test_a_pack_with_when_needs_a_fallback(self):
+        self.write("demo-kotlin", {**fixture(), "id": "demo-kotlin", "when": "D1 = Kotlin"})
+        with self.assertRaises(packs.PackError) as caught:
+            packs.load_packs(self.root, OPTIONS)
+        self.assertTrue(
+            any("demo-kotlin" in p and "no pack without `when`" in p for p in caught.exception.problems), caught.exception.problems
+        )
+
+    def test_pack_for_prefers_a_pack_whose_when_holds(self):
+        self.write("demo", fixture())
+        self.write("demo-kotlin", {**fixture(), "id": "demo-kotlin", "when": "D1 = Kotlin"})
+        self.write("demo-scala", {**fixture(), "id": "demo-scala", "when": "D1 = Scala and D3 = PostgreSQL"})
+        loaded = packs.load_packs(self.root, OPTIONS)
+        answer = lambda **kw: {q: {"value": v, "source": "user"} for q, v in kw.items()}  # noqa: E731
+        for answers, want in (
+            (None, "demo"),
+            ({}, "demo"),
+            (answer(D1="Java"), "demo"),
+            (answer(D1="Kotlin"), "demo-kotlin"),
+            (answer(D1="kotlin"), "demo-kotlin"),  # conditions match without case
+            (answer(D1="Scala"), "demo"),  # half of the condition
+            (answer(D1="Scala", D3="PostgreSQL"), "demo-scala"),
+        ):
+            with self.subTest(answers=answers):
+                self.assertEqual(packs.pack_for("Demo", loaded, answers)["id"], want)
+        self.assertIsNone(packs.pack_for("Other", loaded, answer(D1="Kotlin")))
+
     def test_repo_check_reports_each_problem(self):
         self.write("demo", fixture())  # "Demo" is no D2 / C2 option
         self.addCleanup(check.errors.clear)
@@ -304,7 +354,31 @@ class RealPacksTest(unittest.TestCase):
         cls.packs = packs.load_packs(PACKS, stack_options())
 
     def test_real_packs_load(self):
-        self.assertEqual(sorted(self.packs), ["django", "fastapi", "go", "nestjs", "nextjs", "rails", "react-vite", "rust", "spring-boot"])
+        self.assertEqual(
+            sorted(self.packs),
+            [
+                "angular",
+                "aspnet-core",
+                "django",
+                "expo",
+                "fastapi",
+                "fastify",
+                "flutter",
+                "go",
+                "laravel",
+                "native-mobile",
+                "nestjs",
+                "nextjs",
+                "nuxt",
+                "rails",
+                "react-vite",
+                "rust",
+                "shopify-app",
+                "spring-boot",
+                "spring-boot-kotlin",
+                "sveltekit",
+            ],
+        )
         for pack in self.packs.values():
             self.assertTrue(set(pack["matches"]) <= stack_options(), pack["matches"])
 
@@ -312,19 +386,24 @@ class RealPacksTest(unittest.TestCase):
         settings = (ROOT / "templates/common/.claude/settings.json.tmpl").read_text()
         for name, pack in self.packs.items():
             if pack["create"]["kind"] == "generator":
-                self.assertIn(f"{{{{#if pack.id = {name}}}}}", settings)
+                # `=` matches the start of the value (conditions.py): `pack.id = spring-boot` covers spring-boot-kotlin
+                prefixes = [name[:i] for i in range(len(name), 0, -1) if i == len(name) or name[i] == "-"]
+                self.assertTrue(any(f"{{{{#if pack.id = {p}}}}}" in settings for p in prefixes), name)
 
     def test_adapted_pack_files_carry_their_credit(self):
         notices = (PACKS / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
         adapted = sorted(p for p in PACKS.glob("*/files/**/*.tmpl") if "Adapted from " in p.read_text(encoding="utf-8").split("\n", 1)[0])
-        self.assertEqual(len(adapted), 10)
+        self.assertEqual(len(adapted), 15)
         for path in adapted:
             self.assertIn(f"`{path.relative_to(PACKS).as_posix()}`", notices)
 
     def test_adapted_gitignores_carry_their_credit(self):
         notices = (PACKS / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
         adapted = sorted(p for p in PACKS.glob("*/files/.gitignore") if p.read_text(encoding="utf-8").startswith("# Adapted from "))
-        self.assertEqual([p.parts[-3] for p in adapted], ["nextjs", "rails", "react-vite", "spring-boot"])
+        self.assertEqual(
+            [p.parts[-3] for p in adapted],
+            ["angular", "expo", "flutter", "nextjs", "nuxt", "rails", "react-vite", "shopify-app", "spring-boot", "spring-boot-kotlin"],
+        )
         for path in adapted:
             self.assertIn(f"`{path.relative_to(PACKS).as_posix()}`", notices)
 
@@ -339,7 +418,9 @@ class RealPacksTest(unittest.TestCase):
         self.assertEqual(packs.pack_for("NestJS", self.packs)["id"], "nestjs")
         for stack in ("Next.js (React)", "Next.js (full-stack)"):
             self.assertEqual(packs.pack_for(stack, self.packs)["id"], "nextjs")
-        self.assertIsNone(packs.pack_for("Laravel", self.packs))
+        self.assertEqual(packs.pack_for("Laravel", self.packs)["id"], "laravel")
+        self.assertEqual(packs.pack_for("ASP.NET Core", self.packs)["id"], "aspnet-core")
+        self.assertIsNone(packs.pack_for("Phoenix", self.packs))
         self.assertIsNone(packs.pack_for("fastapi", self.packs))
 
     def test_batch_2_packs_load(self):
@@ -352,10 +433,28 @@ class RealPacksTest(unittest.TestCase):
             with self.subTest(stack):
                 self.assertEqual(packs.pack_for(stack, self.packs)["id"], name)
 
+    def test_spring_boot_follows_the_language(self):
+        """#22: Spring Boot with D1 Kotlin gets the Kotlin pack; Java, or no answer, the Java one."""
+        answer = lambda lang: {"D1": {"value": lang, "source": "user"}, "D2": {"value": "Spring Boot", "source": "user"}}  # noqa: E731
+        self.assertEqual(packs.pack_for("Spring Boot", self.packs, answer("Kotlin"))["id"], "spring-boot-kotlin")
+        self.assertEqual(packs.pack_for("Spring Boot", self.packs, answer("Java"))["id"], "spring-boot")
+        self.assertEqual(packs.pack_for("Spring Boot", self.packs)["id"], "spring-boot")
+        self.assertEqual(self.packs["spring-boot-kotlin"]["matches"], ["Spring Boot"])
+
     def test_batch_3_packs_load(self):
         for stack, name in (("Gin / Echo / chi", "go"), ("Axum", "rust")):
             with self.subTest(stack):
                 self.assertIn(name, self.packs)
+                self.assertEqual(packs.pack_for(stack, self.packs)["id"], name)
+
+    def test_node_web_packs_load(self):
+        for stack, name in (
+            ("Express / Fastify", "fastify"),
+            ("Vue / Nuxt", "nuxt"),
+            ("Angular", "angular"),
+            ("SvelteKit", "sveltekit"),
+        ):
+            with self.subTest(stack):
                 self.assertEqual(packs.pack_for(stack, self.packs)["id"], name)
 
     def test_command_joins_argv(self):
@@ -363,31 +462,28 @@ class RealPacksTest(unittest.TestCase):
         self.assertEqual(packs.command(fastapi, "test"), "uv run pytest")
         self.assertEqual(packs.command(fastapi, "lint"), "uv run ruff check --extend-exclude .claude,scripts/check-coverage.py")
         self.assertEqual(packs.command(fastapi, "build"), "")
-        self.assertEqual(packs.command(nextjs, "format"), "")
-        self.assertEqual(packs.command(nextjs, "typecheck"), "")
+        self.assertEqual(packs.command(nextjs, "typecheck"), "pnpm exec tsc --noEmit")
+        self.assertEqual(packs.command(self.packs["django"], "e2e"), "")
 
     def test_command_rejects_an_unknown_name(self):
         with self.assertRaises(ValueError):
             packs.command(self.packs["fastapi"], "tests")
 
     def test_pack_values(self):
-        self.assertEqual(
-            packs.pack_values(self.packs["nextjs"]),
-            {
-                "pack.id": "nextjs",
-                "pack.toolchain": "node-pnpm",
-                "pack.node_version": "22.22.3",
-                "pack.pnpm_version": "12.30.1",
-                "pack.health_path": "/api/health",
-                "pack.health_port": "3000",
-                "pack.e2e": "pnpm exec playwright test",
-                "pack.install": "pnpm install",
-                "pack.dev": "pnpm run dev",
-                "pack.build": "pnpm run build",
-                "pack.test": "pnpm exec vitest run",
-                "pack.lint": "pnpm run lint",
-            },
-        )
+        nextjs = self.packs["nextjs"]
+        values = packs.pack_values(nextjs)
+        want = {
+            "pack.id": "nextjs",
+            "pack.toolchain": "node-pnpm",
+            "pack.node_version": "22.22.3",
+            "pack.pnpm_version": "12.30.1",
+            "pack.health_path": "/healthz",
+            "pack.health_port": "3000",
+        }
+        self.assertEqual({k: values.get(k) for k in want}, want)
+        # every command the pack sets, as one line; nothing else
+        commands = {f"pack.{n}": packs.command(nextjs, n) for n in packs.COMMANDS if nextjs["commands"].get(n)}
+        self.assertEqual({k: v for k, v in values.items() if k not in want}, commands)
 
     def test_pack_values_java_and_ruby_versions(self):
         for name, floor, key in (("java-maven", "21", "pack.java_version"), ("ruby-bundler", "3.4", "pack.ruby_version")):
@@ -458,7 +554,10 @@ TOOL_PATHS = {
         ("manage.py", "out"),
         ("config/wsgi.py", "out"),
         ("config/asgi.py", "out"),
-        ("config/settings.py", "all"),
+        ("config/urls.py", "all"),
+        ("config/settings/base.py", "out"),
+        ("config/celery.py", "all"),
+        ("apps/common/views.py", "all"),
         ("bookings/services.py", "logic"),
         ("bookings/services/slots.py", "logic"),
         ("bookings/views.py", "all"),
@@ -505,8 +604,94 @@ TOOL_PATHS = {
         ("com/example/slotwise/BookingService.java", "logic"),
         ("com/example/slotwise/domain/Slot.java", "logic"),
     ],
+    "spring-boot-kotlin": [
+        ("com/example/slotwise/SlotwiseApplication.kt", "out"),
+        ("com/example/slotwise/HealthController.kt", "all"),
+        ("com/example/slotwise/BookingService.kt", "logic"),
+        ("com/example/slotwise/domain/Slot.kt", "logic"),
+    ],
     "go": [("main.go", "out"), ("internal/booking/slots.go", "logic"), ("handlers.go", "all"), ("main_test.go", "out")],
     "rust": [("src/main.rs", "out"), ("src/routes.rs", "all"), ("src/services/booking.rs", "logic"), ("src/domain/slot.rs", "logic")],
+    "expo": [
+        ("src/app/index.tsx", "all"),
+        ("src/app/_layout.tsx", "out"),
+        ("src/lib/api.ts", "logic"),
+        ("src/store/session.ts", "logic"),
+        ("src/lib/api.test.ts", "out"),
+        ("src/__tests__/home.test.tsx", "out"),
+        ("app.config.ts", "out"),
+    ],
+    "fastify": [
+        ("src/server.ts", "out"),
+        ("src/app.ts", "all"),
+        ("src/health/health.service.ts", "logic"),
+        ("src/bookings/bookings.service.ts", "logic"),
+        ("src/app.test.ts", "out"),
+        ("src/env.ts", "out"),
+    ],
+    "sveltekit": [
+        ("src/routes/healthz/+server.ts", "all"),
+        ("src/lib/api.ts", "logic"),
+        ("src/lib/api.test.ts", "out"),
+        ("src/env.ts", "out"),
+        ("src/app.d.ts", "out"),
+    ],
+    "nuxt": [
+        ("app/pages/index.vue", "all"),
+        ("app/app.vue", "all"),
+        ("app/utils/api.ts", "logic"),
+        ("app/composables/useApi.ts", "logic"),
+        ("server/routes/healthz.ts", "out"),
+        ("nuxt.config.ts", "out"),
+    ],
+    "angular": [  # ng test writes SF:src/... paths
+        ("src/main.ts", "out"),
+        ("src/app/app.ts", "all"),
+        ("src/app/core/api.ts", "logic"),
+        ("src/app/core/api.spec.ts", "out"),
+        ("src/environments/environment.ts", "out"),
+    ],
+    "aspnet-core": [  # Microsoft.Testing.Extensions.CodeCoverage writes absolute paths; the checker strips the root
+        ("src/Api/Program.cs", "out"),
+        ("src/Api/Infrastructure/Health.cs", "all"),
+        ("src/Api/Endpoints/V1.cs", "all"),
+        ("src/Api/Services/Booking.cs", "logic"),
+        ("src/Api/Domain/Slot.cs", "logic"),
+        ("src/Api/Migrations/20261227000000_Baseline.cs", "out"),
+        ("src/Api/obj/Debug/net10.0/Api.AssemblyInfo.cs", "out"),
+        ("tests/Api.Tests/HealthTests.cs", "out"),
+    ],
+    "laravel": [  # PHPUnit names files from app/ (coverage.prefix)
+        ("Http/Controllers/HealthController.php", "all"),
+        ("Services/Booking.php", "logic"),
+        ("Domain/Slot.php", "logic"),
+        ("Actions/Book.php", "logic"),
+    ],
+    "flutter": [  # flutter test --coverage writes SF:lib/... paths
+        ("lib/main.dart", "out"),
+        ("lib/src/app.dart", "all"),
+        ("lib/src/screens/home_screen.dart", "all"),
+        ("lib/src/api/api_client.dart", "logic"),
+        ("lib/src/state/session.dart", "logic"),
+        ("lib/src/data/user.g.dart", "out"),
+        ("test/api_client_test.dart", "out"),
+    ],
+    "native-mobile": [  # JaCoCo names files by package (coverage.prefix)
+        ("com/example/app/Config.kt", "logic"),
+        ("com/example/app/api/ApiClient.kt", "logic"),
+        ("com/example/app/MainActivity.kt", "out"),
+        ("com/example/app/HomeScreen.kt", "out"),
+        ("com/example/app/things/ThingsRepository.kt", "all"),
+    ],
+    "shopify-app": [  # Vitest writes SF:app/... paths
+        ("app/routes/webhooks.shop.redact.tsx", "logic"),
+        ("app/routes/healthz.ts", "logic"),
+        ("app/shopify.server.ts", "all"),
+        ("app/routes/app._index.tsx", "out"),
+        ("app/routes/auth.login/route.tsx", "out"),
+        ("app/routes/_index/route.tsx", "out"),
+        ("app/db.server.ts", "out"),
+    ],
 }
 
 

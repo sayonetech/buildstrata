@@ -25,6 +25,45 @@
       "for": "containers",
       "part": "",
       "install": "https://docs.docker.com/get-started/get-docker/"
+    },
+    {
+      "id": "terraform",
+      "name": "Terraform",
+      "check": [
+        "terraform",
+        "version"
+      ],
+      "floor": [],
+      "floor_is": "",
+      "for": "setup",
+      "part": "",
+      "install": "https://developer.hashicorp.com/terraform/install (Terraform)"
+    },
+    {
+      "id": "tflint",
+      "name": "TFLint",
+      "check": [
+        "tflint",
+        "--version"
+      ],
+      "floor": [],
+      "floor_is": "",
+      "for": "make lint / tf-lint",
+      "part": "",
+      "install": "https://github.com/terraform-linters/tflint#installation (TFLint 0.66.0)"
+    },
+    {
+      "id": "trivy",
+      "name": "Trivy",
+      "check": [
+        "trivy",
+        "--version"
+      ],
+      "floor": [],
+      "floor_is": "",
+      "for": "make scan / tf-scan",
+      "part": "",
+      "install": "https://trivy.dev/latest/getting-started/installation/ (Trivy 0.77.0)"
     }
   ]
 }

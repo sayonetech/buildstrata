@@ -22,7 +22,11 @@ It runs `git init` in each new repo; it never commits.
 
 `--dry-run` prints the same report, plus `"dry_run": true`, `gitignore` (the lines it would add) and, per repo, `unchanged` (files it would render to the same bytes), and writes nothing. It accepts a draft that passes `check --ready`, deriving `project` from A1 in memory as approval will. `scripts/preview.py` (SKILL.md Step 7.4) runs it with `stackpack.py plan --draft` and the installer's `--dry-run`, and prints the short summary shown before approval.
 
+**The infrastructure starter** (ADR 0025). When F1 is Terraform or OpenTofu and F2 is AWS, GCP or Azure, the repo that holds the infrastructure (the `kind: infra` repo, or `infra/` of a single-repo monorepo) also gets a starter it can plan on the first day: one root module with `env/<env>.tfvars` and a backend file per F4 environment (named as the deploy workflow's GitHub environments: `production`, not `prod`), a `bootstrap/` root for the state, the image registry and the GitHub OIDC identities, `.github/workflows/infra.yml`, and `make` targets (`tf-*` in a monorepo). On AWS, F3 picks the compute. Names match what the deploy workflows look for (`<slug>-<app>` services and images, `<slug>-<env>` cluster and database). What it does not build is a TODO in its README. Another F1 or F2 gets only that README TODO. Do not edit the generated Terraform to make it plan: the bootstrap README lists the values a person fills in (`bootstrap.tfvars`, the `CHANGE_ME` in each backend file).
+
 ### 2. Start the apps
+
+**Programs first (ADR 0024).** A generator needs its toolchain (uv, Node.js and pnpm, Go, Rust...), and an old one fails it part-way. Never in the demo. Before the plan below, do `buildstrata:install`'s step 1 here, as that skill describes it (the script is `<buildstrata>/skills/install/scripts/programs.py`, `<buildstrata>` being this plugin's folder, two levels above this skill's): one question, `Install the missing programs now?`, asked at most once in this bootstrap. Its ☐ lines, what is still missing, skipped programs and "Open a new terminal" go under **Left by hand** in Step 11. The plan below finds what was just installed without a new terminal: `stackpack.py` searches the same folders.
 
 A stack pack creates the app in one of two ways. A `generator` pack runs the framework's official generator: third-party code, downloaded from the network, running as the person with their environment variables (tokens included). So the person sees the commands and agrees before anything runs. A `template` pack runs nothing: generate.py already wrote its starter, unless it held it back (`app-exists`).
 
@@ -35,19 +39,19 @@ It runs no generator and changes nothing, and prints `{"repos": [...]}`: one ent
 | `status` | Do |
 |---|---|
 | `ready` | Offer it (below) |
-| `toolchain-missing` | List the repo with each line of `missing`: what to install. Its commands are not offered; once installed, running bootstrap again offers them |
+| `toolchain-missing` | List the part with each line of `missing`: what to install. Its commands are not offered (the repo's `ready` parts still are); once installed, running bootstrap again offers them |
 | `done` | Already started: say so |
-| `app-exists` | The folder already has an app (`pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml`). A `generator` pack's app: left as it is, nothing is run; say so. A `template` pack's, when generate.py wrote none of its starter there before (decided at the first run that has no record of it, and recorded in `.buildstrata/manifest.json`; the record stands on later runs, even if the app is removed): only the pack's starter (its app code) is held back for that part; its `.gitignore`, Docker files and conventions doc are written as usual (an existing one is kept); name the held-back files, the ones step 1's report lists under `skipped` |
+| `app-exists` | The folder already has an app (`pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `go.mod`, `Cargo.toml`, `pubspec.yaml` or `composer.json`). A `generator` pack's app: left as it is, nothing is run; say so. A `template` pack's, when generate.py wrote none of its starter there before (decided at the first run that has no record of it, and recorded in `.buildstrata/manifest.json`; the record stands on later runs, even if the app is removed): only the pack's starter (its app code) is held back for that part; its `.gitignore`, Docker files and conventions doc are written as usual (an existing one is kept); name the held-back files, the ones step 1's report lists under `skipped` |
 | `template` | The starter is written by generate.py; nothing to run |
 | `no-pack`, `none` | Nothing to run; that app is created by hand |
 
-When a `template` pack held its starter back, put these under **Left by hand** in the Step 11 message:
+When the Go or Rust pack held its starter back, put these under **Left by hand** in the Step 11 message:
 
 - The Dockerfile and `.dockerignore` Buildstrata wrote there assume the starter: the binary answers `app healthcheck`. Go: `package main` in that folder, and `.dockerignore` (and a `.gitignore` Buildstrata wrote) exclude a root `app` path. Rust: a binary named `app`, built from `Cargo.toml`, `Cargo.lock` and `src/` only. They may need editing for their app.
 - Rust with a `Cargo.toml` but no `Cargo.lock`: install, build, test, lint and typecheck pass `--locked` and fail. Run `cargo generate-lockfile` there and commit the file (if their `.gitignore` ignores `Cargo.lock`, remove that line).
 - The held-back decision stays. If that app file was not theirs (a stray file, or a first run that stopped part-way): remove it and that part's entry under `starters` in `.buildstrata/manifest.json`, then run bootstrap again.
 
-A repo is offered when a part is `ready` and none is `toolchain-missing` (`run` refuses the whole repo otherwise). No such repo: go on without asking.
+A repo is offered when a part is `ready`. A `toolchain-missing` part of the same repo does not hold the others back: `run` skips it, names it under `skipped` in its JSON, and runs the ready parts. Say which parts will be skipped and what to install for them. No repo with a `ready` part: go on without asking.
 
 In your reply, say that the generators run with the person's environment variables, tokens included, and show the `commands` of the `ready` parts of each offered repo (not of `done` or other parts), exactly as printed, one per line under the repo's name (and `prefix`). Then ask `Run these generators now?` with AskUserQuestion, on a screen of its own, with the exact options `asking.md` (The skill's own screens) gives for it, marking neither option.
 
@@ -110,17 +114,27 @@ Requirements are copied into each repo on the first run only, and so are the wor
 
 ## Step 10: Install
 
-Invoke `buildstrata:install` from the workspace. Its script reads `project-profile.yaml` there by itself, asks nothing and reports what it installed. Keep its ☐ steps (the first one loads the plugins with `/reload-plugins`) and its 🟡 Optional ones for the finish message. If it cannot start (exit 2), say why and go on: `make setup` in any repo runs it again.
+Invoke `buildstrata:install` from the workspace. When Step 9 ran its programs step in this conversation, it does not run that step again; its script reads `project-profile.yaml` there by itself, asks nothing and reports what it installed. Keep its ☐ steps (the first one loads the plugins with `/reload-plugins`) and its 🟡 Optional ones for the finish message. If it cannot start (exit 2), say why and go on: `/buildstrata:install` in the workspace, or `make setup` in a repo where `make` is installed, runs it again.
 
 ## Step 11: Finish
 
 Show one message, in this order:
 
 1. **Repos**: each repo's name, absolute path, kind and stack, and whether its first commit was made.
-2. **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install, not tried after a failure, or no generator), except a `template` part (its starter was written, or its app was already there), plus the points step 2 lists for a held-back starter; the `TODO` lines under "Not generated yet" in each README; install's ☐ steps (loading the plugins first) and 🟡 Optional ones; any repo left uncommitted; on a re-run, the `stale` and `.buildstrata-new` files with what to do (above); any `TODO:` written into a prose slot.
+2. **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install, not tried after a failure, or no generator), except a `template` part (its starter was written, or its app was already there), plus the points step 2 lists for a held-back starter; the `TODO` lines under "Not generated yet" in each README; install's ☐ steps (loading the plugins first) and 🟡 Optional ones; the programs step's ☐ lines, what is still missing or was skipped, and "Open a new terminal" after an install; any repo left uncommitted; on a re-run, the `stale` and `.buildstrata-new` files with what to do (above); any `TODO:` written into a prose slot.
 3. **Keep the workspace**: keep this folder (or make it a private repo of its own). Re-runs and updates start from its `project-profile.yaml`; the copy in each repo is only a copy. To change an answer: set `status: draft` in the workspace profile, run `/buildstrata:bootstrap` again, approve, and the re-run updates the repos while keeping human edits.
-4. **First feature**: start it with `superpowers:brainstorming`, in the repo the feature belongs to. If Superpowers did not install in Step 10, say first: run `make setup` in a repo to install it.
-5. **How we build a feature**, as below: one line per skill, `<skill>: <purpose> (start: …)`. Skill names are copied exactly. It names Superpowers skills and the project skills generated into each repo's `.claude/skills/`; name no `buildstrata:*` skill and no skill that is not built yet (the README guide also lists planned ones, marked "when installed"; this message does not).
+4. **Set up each repo** (ADR 0027), as below, once per repo with its path:
+
+   ```
+   Next: set up <repo>. This installs its tools and dependencies (no admin rights).
+     cd "<absolute path>"
+     macOS, Linux:  ./setup
+     Windows:       .\setup.cmd
+   ```
+
+   Say "tools, dependencies and git hooks" only when I9 is Lefthook. `make setup` (where `make` is installed) also runs `./setup`, and installs the Claude plugins too.
+5. **First feature**: start it with `superpowers:brainstorming`, in the repo the feature belongs to. If Superpowers did not install in Step 10, say first: run `/buildstrata:install` in the repo (or `make setup`, where `make` is installed) to install it.
+6. **How we build a feature**, as below: one line per skill, `<skill>: <purpose> (start: …)`. Skill names are copied exactly. It names Superpowers skills and the project skills generated into each repo's `.claude/skills/`; name no `buildstrata:*` skill and no skill that is not built yet (the README guide also lists planned ones, marked "when installed"; this message does not).
 
 ```
 How we build a feature (also in each repo's README and its build-feature skill):

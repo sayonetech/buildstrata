@@ -1,0 +1,16 @@
+# TODO: fill these in before `make {{#if pack.tf_monorepo set}}tf-{{/if}}bootstrap` (variables.tf says where each comes from).
+github_owner    = ""
+github_owner_id = ""
+github_repo     = "{{pack.tf_repo}}"
+github_repo_id  = ""
+
+{{#if pack.tf_compute != eks}}
+# TODO: the app repos whose deploy workflows use the deploy identities, like [{ repo = "<name>", repo_id = "<id>" }]
+# (same owner; gh api repos/<owner>/<repo> --jq .id). Empty: this repo{{#if pack.tf_monorepo set}}, which is right here{{/if}}.
+deploy_repos = []
+
+# TODO{{#if N6 = Manual}} (N6: migrations wait for an approval){{/if}}: the environments whose <env>-migrations GitHub environment
+# the deploy identity trusts, like ["production"]. Give each such environment required reviewers and a deployment-branch
+# rule first. {{#if N6 = Manual}}Until an environment is listed, its migration job cannot sign in.{{else}}Not needed while migrations run without an approval.{{/if}}
+migration_approval_environments = []
+{{/if}}

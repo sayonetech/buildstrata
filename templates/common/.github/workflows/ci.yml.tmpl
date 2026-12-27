@@ -27,6 +27,18 @@ jobs:
       - name: Claude and generator JSON files parse
         run: |
           git ls-files -z '.claude/*.json' '.buildstrata/*.json' | xargs -0 -r -n1 python3 -m json.tool > /dev/null
+{{#if pack.apps_lint set}}
+{{pack.apps_ci_setup}}
+      - name: Lint
+        run: |
+          make lint
+{{#if pack.apps_format set}}
+      - name: Format check
+        run: |
+          make format
+          git diff --exit-code
+{{/if}}
+{{else}}
 {{#if pack.lint set}}
 {{#if pack.toolchain = python-uv}}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -52,6 +64,18 @@ jobs:
           java-version: "{{pack.java_version}}"
           cache: maven
 {{/if}}
+{{#if pack.toolchain = dotnet}}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+{{/if}}
+{{#if pack.toolchain = php-composer}}
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "{{pack.php_version}}"
+          coverage: pcov
+          tools: composer:2.11.4
+{{/if}}
 {{#if pack.toolchain = go}}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -61,6 +85,13 @@ jobs:
         with:
           version: v2.16.0
           install-only: true
+{{/if}}
+{{#if pack.toolchain = flutter}}
+      # The Flutter SDK at the pack's pinned tag (the release tags are on the official repo).
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch "{{pack.flutter_version}}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
 {{/if}}
 {{#if pack.toolchain = rust-cargo}}
       - name: Install the Rust toolchain
@@ -98,6 +129,7 @@ jobs:
           exit 1
 {{/if}}
 {{/if}}
+{{/if}}
 {{#if N2 includes Type check}}
   typecheck:
 {{#if pack.typecheck set}}
@@ -115,6 +147,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+{{#if pack.apps_typecheck set or pack.apps_build set}}
+{{pack.apps_ci_setup}}
+{{#if pack.apps_typecheck set}}
+      - name: Type check
+        run: |
+          make typecheck
+{{/if}}
+{{#if pack.apps_build set}}
+      # A web app's build checks its types.
+      - name: Build
+        run: |
+          make build
+{{/if}}
+{{else}}
 {{#if pack.typecheck set}}
 {{#if pack.toolchain = python-uv}}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -140,11 +186,30 @@ jobs:
           java-version: "{{pack.java_version}}"
           cache: maven
 {{/if}}
+{{#if pack.toolchain = dotnet}}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+{{/if}}
+{{#if pack.toolchain = php-composer}}
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "{{pack.php_version}}"
+          coverage: pcov
+          tools: composer:2.11.4
+{{/if}}
 {{#if pack.toolchain = go}}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "{{pack.go_version}}"
           cache: true
+{{/if}}
+{{#if pack.toolchain = flutter}}
+      # The Flutter SDK at the pack's pinned tag (the release tags are on the official repo).
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch "{{pack.flutter_version}}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
 {{/if}}
 {{#if pack.toolchain = rust-cargo}}
       - name: Install the Rust toolchain
@@ -182,6 +247,18 @@ jobs:
           java-version: "{{pack.java_version}}"
           cache: maven
 {{/if}}
+{{#if pack.toolchain = dotnet}}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+{{/if}}
+{{#if pack.toolchain = php-composer}}
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "{{pack.php_version}}"
+          coverage: pcov
+          tools: composer:2.11.4
+{{/if}}
 {{#if pack.install set}}
       - name: Install
         run: |
@@ -208,6 +285,7 @@ jobs:
 {{/if}}
 {{/if}}
 {{/if}}
+{{/if}}
 {{#if N2 includes Unit tests}}
   unit-tests:
     name: Unit tests{{#if pack.coverage set}} and coverage gate{{/if}}
@@ -231,6 +309,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+{{#if pack.apps_test set}}
+{{pack.apps_ci_setup}}
+      - name: Unit tests
+        run: |
+          make test
+{{else}}
 {{#if pack.test set}}
 {{#if pack.toolchain = python-uv}}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -256,11 +340,30 @@ jobs:
           java-version: "{{pack.java_version}}"
           cache: maven
 {{/if}}
+{{#if pack.toolchain = dotnet}}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+{{/if}}
+{{#if pack.toolchain = php-composer}}
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "{{pack.php_version}}"
+          coverage: pcov
+          tools: composer:2.11.4
+{{/if}}
 {{#if pack.toolchain = go}}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "{{pack.go_version}}"
           cache: true
+{{/if}}
+{{#if pack.toolchain = flutter}}
+      # The Flutter SDK at the pack's pinned tag (the release tags are on the official repo).
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch "{{pack.flutter_version}}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
 {{/if}}
 {{#if pack.toolchain = rust-cargo}}
       - name: Install the Rust toolchain
@@ -305,6 +408,7 @@ jobs:
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
+{{/if}}
 {{/if}}
 {{/if}}
 {{#if N2 includes Integration}}
@@ -392,6 +496,11 @@ jobs:
         run: |
           docker build .
 {{else}}
+{{#if pack.apps_docker set}}
+      - name: Build each app's image
+        run: |
+{{pack.apps_docker}}
+{{else}}
       - name: Set this up
         env:
 {{#if pack.id set}}
@@ -406,6 +515,7 @@ jobs:
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
+{{/if}}
 {{/if}}
 {{/if}}
 {{#if N2 includes Migration check}}

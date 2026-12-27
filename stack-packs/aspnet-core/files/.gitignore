@@ -1,0 +1,22 @@
+# Secrets: never commit them. .env.example holds names only.
+.env
+.env.*
+!.env.example
+
+# .NET build output
+bin/
+obj/
+publish/
+*.user
+.vs/
+.idea/
+TestResults/
+
+# The local SQLite database (DATABASE_URL unset)
+local.db
+local.db-*
+
+# Coverage report (make coverage)
+coverage.xml
+
+.DS_Store

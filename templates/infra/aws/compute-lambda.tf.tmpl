@@ -1,0 +1,101 @@
+# F3 = Serverless functions: the app as one Lambda function (a container image from ECR) behind an HTTP API.
+# The function runs in the private subnets so it reaches the database.
+# TODO: RDS Proxy in front of the database once traffic grows (each concurrent function opens its own connection).
+# One function, for the backend (or the only app). Lambda is not a target of the generated deploy workflow: CI sets
+# app_image_tag to the image it pushed to <project>-<app> and applies.
+locals {
+  main_app               = contains(keys(var.apps), "backend") ? "backend" : keys(var.apps)[0]
+  image                  = var.app_image_tag == "" ? "" : "${data.aws_ecr_repository.app[local.main_app].repository_url}:${var.app_image_tag}"
+  app_security_group_ids = [aws_security_group.function.id]
+}
+
+resource "aws_security_group" "function" {
+  name_prefix = "${local.name}-function-"
+  description = "The ${local.name} function"
+  vpc_id      = module.network.vpc_id
+
+  egress {
+    description = "Out through NAT (AWS APIs, third-party APIs) and to the database"
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    #trivy:ignore:AVD-AWS-0104 the function calls AWS and third-party APIs through NAT
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# Nothing is created until CI has pushed an image and set app_image_tag.
+module "function" {
+  source  = "terraform-aws-modules/lambda/aws"
+  version = "{{pack.tf_m_lambda}}"
+
+  create                    = local.image != ""
+  function_name             = local.name
+  role_name                 = "${local.name}-function" # the apply role may only make IAM names under <project>-<env>-
+  role_permissions_boundary = local.permissions_boundary
+  create_package            = false
+  package_type              = "Image"
+  image_uri                 = local.image
+  architectures             = ["arm64"]
+  memory_size               = 512
+  timeout                   = 30
+
+  vpc_subnet_ids         = module.network.private_subnets
+  vpc_security_group_ids = [aws_security_group.function.id]
+  attach_network_policy  = true
+
+{{#if pack.tf_logs set}}
+  cloudwatch_logs_retention_in_days = var.log_retention_days
+{{/if}}
+{{#if pack.tf_db set}}
+  environment_variables = {
+    DB_HOST       = module.db.db_instance_address
+    DB_PORT       = tostring(module.db.db_instance_port)
+    DB_NAME       = module.db.db_instance_name
+    DB_USER       = module.db.db_instance_username
+    DB_SECRET_ARN = module.db.db_instance_master_user_secret_arn
+  }
+  # TODO: read the password from DB_SECRET_ARN at cold start (and the app secrets by name); the policy below allows it.
+{{/if}}
+{{#if pack.tf_secrets set}}
+  attach_policy_statements = true
+  policy_statements = {
+    secrets = {
+      effect    = "Allow"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = concat([for secret in aws_secretsmanager_secret.app : secret.arn]{{#if pack.tf_db set}}, [module.db.db_instance_master_user_secret_arn]{{/if}})
+    }
+  }
+{{/if}}
+
+  allowed_triggers = {
+    api = {
+      service    = "apigateway"
+      source_arn = "${module.api.api_execution_arn}/*/*"
+    }
+  }
+  create_current_version_allowed_triggers = false
+}
+
+module "api" {
+  source  = "terraform-aws-modules/apigateway-v2/aws"
+  version = "{{pack.tf_m_apigateway_v2}}"
+
+  create             = local.image != ""
+  name               = local.name
+  protocol_type      = "HTTP"
+  create_domain_name = false # TODO: the custom domain (A16) once var.domain_name is set
+
+  routes = {
+    "$default" = {
+      integration = {
+        uri                    = module.function.lambda_function_arn
+        payload_format_version = "2.0"
+      }
+    }
+  }
+}

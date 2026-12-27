@@ -1,0 +1,35 @@
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+package com.example.app.health;
+
+import org.flywaydb.core.Flyway;
+import org.springframework.core.annotation.Order;
+import org.springframework.stereotype.Component;
+
+/**
+ * Every Flyway migration in src/main/resources/db/migration is applied. The app applies them when it starts, so this
+ * fails only when that is turned off (spring.flyway.enabled=false) and a release forgot them.
+ */
+@Component
+@Order(2)
+public class MigrationsCheck implements ReadinessCheck {
+
+    private final Flyway flyway;
+
+    public MigrationsCheck(Flyway flyway) {
+        this.flyway = flyway;
+    }
+
+    @Override
+    public String name() {
+        return "migrations";
+    }
+
+    @Override
+    public void check() {
+        int pending = flyway.info().pending().length;
+        if (pending > 0) {
+            throw new CheckFailed(pending + " pending");
+        }
+    }
+}
+{{/if}}

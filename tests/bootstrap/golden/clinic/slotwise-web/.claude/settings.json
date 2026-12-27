@@ -18,6 +18,8 @@
       "Edit(./.pnpmfile.*)",
       "Edit(./.prettierrc*)",
       "Edit(./prettier.config.*)",
+      "Edit(./**/.prettierrc*)",
+      "Edit(./**/prettier.config.*)",
       "Edit(./eslint.config.*)",
       "Edit(./vite.config.*)",
       "Edit(./vitest.config.*)",

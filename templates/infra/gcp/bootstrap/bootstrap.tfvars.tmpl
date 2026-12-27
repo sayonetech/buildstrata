@@ -1,0 +1,23 @@
+# TODO: fill these in before `make {{#if pack.tf_monorepo set}}tf-{{/if}}bootstrap` (variables.tf says where each comes from).
+project_id      = ""
+github_owner    = ""
+github_owner_id = ""
+github_repo     = "{{pack.tf_repo}}"
+github_repo_id  = ""
+
+# TODO: who administers the state bucket, like ["user:you@example.com"] or ["group:platform@example.com"]: include
+# whoever runs the bootstrap. The bucket's policy is set here, so project owners and editors do not read the state.
+state_admins = []
+
+# TODO: the project of each environment ({{pack.tf_envs}}), like { dev = "<project id>", ... }. Required: one per
+# environment, each different from project_id, so dev's identities have no rights in production's project.
+environment_projects = {}
+
+# TODO: the app repos whose deploy workflows use the deploy identities, like [{ repo = "<name>", repo_id = "<id>" }]
+# (same owner; gh api repos/<owner>/<repo> --jq .id). Empty: this repo{{#if pack.tf_monorepo set}}, which is right here{{/if}}.
+deploy_repos = []
+
+# TODO{{#if N6 = Manual}} (N6: migrations wait for an approval){{/if}}: the environments whose <env>-migrations GitHub environment
+# the deploy identity trusts, like ["production"]. Give each such environment required reviewers and a deployment-branch
+# rule first. {{#if N6 = Manual}}Until an environment is listed, its migration job cannot sign in.{{else}}Not needed while migrations run without an approval.{{/if}}
+migration_approval_environments = []

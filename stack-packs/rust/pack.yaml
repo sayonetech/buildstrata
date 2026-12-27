@@ -12,7 +12,7 @@ create:
   # The app code: left out where the folder already has an app. The other files are written either way.
   # Whether it was written or held back is recorded per part at first render (.buildstrata/manifest.json), so
   # widening these globs later does not change it.
-  starter: [Cargo.toml, Cargo.lock, rust-toolchain.toml, "src/**"]
+  starter: [Cargo.toml, Cargo.lock, rust-toolchain.toml, "src/**", openapi.yaml, bacon.toml]
 commands:
   install: [cargo, fetch, --locked]
   dev: [cargo, run]
@@ -23,15 +23,25 @@ commands:
   typecheck: [cargo, check, --all-targets, --locked]
   # F16: loads seed data; a stub until the app has models (ADR 0018)
   seed: [cargo, run, --bin, seed]
+# make up: the app in a container with the source mounted; bacon rebuilds and restarts it on every save.
+compose:
+  image: "rust:1.100.1@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f"
+  # Cargo (crates and the bacon binary), rustup (toolchain components) and the build output. A new volume starts
+  # with the image's files, so the toolchain is there on the first start.
+  cache: [/usr/local/cargo, /usr/local/rustup, /cargo-target]
+  prepare: [[cargo, install, --locked, bacon@3.27.0]]
+  dev: [bacon, --headless, serve]
+  # The build output stays in a volume, not in the mounted folder (another OS's target/ would clash).
+  env: {APP_ENV: development, CARGO_TARGET_DIR: /cargo-target}
 # The dev server takes another port from PORT.
 health:
-  path: /health
-  port: 3000
+  path: /healthz
+  port: 8000
 coverage:
   run: [cargo, llvm-cov, --locked, --lcov, --output-path, lcov.info]
   report: lcov.info
   format: lcov
   all: ["src/**/*.rs"]
   logic: ["src/domain/**/*.rs", "src/services/**/*.rs"]
-  # main.rs only wires the app; logic goes in modules, where tests reach it
-  exclude: ["src/main.rs", "src/bin/seed.rs"]
+  # main.rs only reads the settings and starts the app; the binaries in src/bin are small tools
+  exclude: ["src/main.rs", "src/bin/**"]

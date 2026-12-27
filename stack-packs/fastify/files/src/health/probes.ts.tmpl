@@ -1,0 +1,89 @@
+{{#if D5 = Redis}}
+import { Redis } from 'ioredis';
+{{/if}}
+{{#if D3 = MySQL}}
+import { createPool } from 'mysql2/promise';
+{{/if}}
+{{#if D3 = PostgreSQL}}
+import { Pool } from 'pg';
+{{/if}}
+import type { Config } from '../config.ts';
+
+export type Check = () => Promise<void>;
+
+export function notConfigured(name: string): Check {
+  return () => Promise.reject(new Error(`${name} is not set`));
+}
+
+/** What /readyz checks, and how to close what the checks opened. */
+export interface Probes {
+  checks: Record<string, Check>;
+  close: () => Promise<void>;
+}
+
+/**
+ * One connection per backing service, opened on the first check. Add a check here when the app gets a new service
+ * it cannot serve without.
+ */
+{{#if D3 = PostgreSQL or D3 = MySQL or D5 = Redis}}
+export function createProbes(config: Config): Probes {
+{{else}}
+export function createProbes(_config?: Config): Probes {
+{{/if}}
+  const checks: Record<string, Check> = {};
+  const closers: Array<() => Promise<unknown>> = [];
+{{#if D3 = PostgreSQL}}
+  if (config.databaseUrl) {
+    const db = new Pool({
+      connectionString: config.databaseUrl,
+      max: 1,
+      connectionTimeoutMillis: 2000,
+    });
+    db.on('error', () => undefined); // a dropped idle connection is reported by the next check
+    checks.database = async () => {
+      await db.query('SELECT 1');
+    };
+    closers.push(() => db.end());
+  } else {
+    checks.database = notConfigured('DATABASE_URL');
+  }
+{{/if}}
+{{#if D3 = MySQL}}
+  if (config.databaseUrl) {
+    const db = createPool({
+      uri: config.databaseUrl,
+      connectionLimit: 1,
+      connectTimeout: 2000,
+    });
+    checks.database = async () => {
+      await db.query('SELECT 1');
+    };
+    closers.push(() => db.end());
+  } else {
+    checks.database = notConfigured('DATABASE_URL');
+  }
+{{/if}}
+{{#if D5 = Redis}}
+  if (config.redisUrl) {
+    const cache = new Redis(config.redisUrl, {
+      lazyConnect: true,
+      connectTimeout: 2000,
+      maxRetriesPerRequest: 1,
+    });
+    cache.on('error', () => undefined); // reported by the next check
+    checks.cache = async () => {
+      if (cache.status === 'wait') await cache.connect();
+      await cache.ping();
+    };
+    closers.push(() => cache.quit().catch(() => cache.disconnect()));
+  } else {
+    checks.cache = notConfigured('REDIS_URL');
+  }
+{{/if}}
+  return {
+    checks,
+    close: async () => {
+      await Promise.allSettled(closers.map((close) => close()));
+    },
+  };
+}

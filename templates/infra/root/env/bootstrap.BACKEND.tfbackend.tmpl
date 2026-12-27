@@ -1,0 +1,21 @@
+# The bootstrap root's own state, after `make {{#if pack.tf_monorepo set}}tf-{{/if}}bootstrap-migrate` moved it into the bucket.
+{{#if pack.tf_cloud = aws}}
+# TODO: replace CHANGE_ME with the AWS account id once `make {{#if pack.tf_monorepo set}}tf-{{/if}}bootstrap` has made the bucket (its output state_bucket).
+bucket       = "{{project.slug}}-tfstate-CHANGE_ME"
+key          = "bootstrap/terraform.tfstate"
+region       = "{{pack.tf_region}}"
+use_lockfile = true
+encrypt      = true
+{{/if}}
+{{#if pack.tf_cloud = gcp}}
+# TODO: replace CHANGE_ME with the GCP project id once `make {{#if pack.tf_monorepo set}}tf-{{/if}}bootstrap` has made the bucket (its output state_bucket).
+bucket = "{{project.slug}}-tfstate-CHANGE_ME"
+prefix = "bootstrap"
+{{/if}}
+{{#if pack.tf_cloud = azure}}
+# TODO: replace CHANGE_ME with the storage account `make {{#if pack.tf_monorepo set}}tf-{{/if}}bootstrap` made (its output state_storage_account).
+storage_account_name = "CHANGE_ME"
+container_name       = "tfstate"
+key                  = "bootstrap.tfstate"
+use_azuread_auth     = true
+{{/if}}

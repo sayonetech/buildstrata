@@ -1,5 +1,6 @@
 # Standard subagents Buildstrata generates into a project's .claude/agents/.
-# Pattern: narrow, mostly read-only reviewers with a clear trigger, tied to the repo's CLAUDE.md;
+# Pattern: narrow, mostly read-only reviewers with a clear trigger, tied to the repo's CLAUDE.md. An agent that
+# writes code (test-author, frontend-builder, ai-engineer) has Write and Edit, so the secret-scan hook sees its edits;
 # sonnet for routine checks, opus for security and design.
 # `generated_when` is the human wording; `generate_if` is the same rule in the ask_if grammar (ADR 0007), which
 # bootstrap evaluates against the confirmed answers. `trigger` ends the description: "Use <trigger>."
@@ -38,7 +39,7 @@ agents:
     generate_if: "always"
     trigger: "after a feature is built or a flow passed in the browser"
     model: "sonnet"
-    tools: "Read, Grep, Glob, Bash"
+    tools: "Read, Write, Edit, Grep, Glob, Bash"
   - name: "security-reviewer"
     role: "Read-only exploitability review of auth-adjacent diffs"
     generated_when: "Always"
@@ -73,7 +74,7 @@ agents:
     generate_if: "C1 = Yes"
     trigger: "when building or changing UI"
     model: "sonnet"
-    tools: "Read, Grep, Glob, Bash"
+    tools: "Read, Write, Edit, Grep, Glob, Bash"
   - name: "ui-design-reviewer"
     role: "Compares built screens to prototype/Figma, brand tokens, HIG/Material, accessibility"
     generated_when: "C1 or E1 = Yes"
@@ -108,7 +109,7 @@ agents:
     generate_if: "AI1 != None"
     trigger: "before any AI change: prompts, model calls, RAG"
     model: "opus"
-    tools: "Read, Grep, Glob, Bash"
+    tools: "Read, Write, Edit, Grep, Glob, Bash"
   - name: "eval-auditor"
     role: "Checks every AI feature has a golden set and eval thresholds, and that a change does not regress them"
     generated_when: "AI9 != None"

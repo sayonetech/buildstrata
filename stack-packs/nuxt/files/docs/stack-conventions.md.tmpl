@@ -1,0 +1,51 @@
+# Stack conventions
+
+Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: install dependencies (it also runs `nuxt prepare`, which writes `.nuxt/`: types and the ESLint
+  config).
+- `{{pack.dev}}`: run the app with hot reload on port {{pack.health_port}}.
+- `{{pack.test}}`: unit and component tests (Vitest inside a Nuxt app, with `@nuxt/test-utils`).
+- `{{pack.lint}}`: lint (ESLint, configured by the `@nuxt/eslint` module).
+- `{{pack.format}}`: format (Prettier, `.prettierrc`).
+- `{{pack.typecheck}}`: type check the TypeScript and the `.vue` files (vue-tsc).
+- `{{pack.build}}`: production build, into `.output/` (a Node server: `node .output/server/index.mjs`).
+- `{{pack.e2e}}`: end-to-end smoke test (Playwright) against the production build.
+
+## Settings
+
+- `nuxt.config.ts` holds `runtimeConfig`: every value there can be set when the server starts with a `NUXT_` variable.
+  Read it with `useRuntimeConfig()`.
+- `NUXT_PUBLIC_API_URL` sets `runtimeConfig.public.apiUrl`, the backend's address (`http://localhost:8000` when unset).
+  A public value reaches the browser: never put a secret in one. A server-only value goes outside `public`.
+- Nuxt reads `.env` in development. Tests do not read it.
+
+## Layout
+
+- `app/pages/`: one file per URL (`app/pages/index.vue` says "Get started"). `app/app.vue` holds the page shell.
+- `app/utils/api.ts`: `api<T>(path, init, base)` sends and reads JSON and throws `ApiError` with the backend's
+  problem+json body on an error. `app/composables/useApi.ts` gives the same with the configured address: call the
+  backend only through `useApi()`.
+- `app/components/`, `app/composables/` and `app/utils/` are imported automatically.
+- `server/routes/`: the app's own server routes (`server/routes/healthz.ts`).
+- `test/`: Vitest tests (`mountSuspended` mounts a page or component inside Nuxt). `e2e/`: Playwright tests.
+{{#if C4 = Tailwind only}}
+- Tailwind CSS: `app/assets/css/main.css` imports it and `nuxt.config.ts` loads that file and the Vite plugin.
+{{/if}}
+
+## Health check
+
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}` (`server/routes/healthz.ts`), in
+development and from the Docker image, which runs the Node server on the same port.
+
+## Rules
+
+- Run `{{pack.format}}`, `{{pack.lint}}` and `{{pack.typecheck}}` before a pull request.
+- Call the backend only through `useApi()`.
+- In templates, show values with `v-text` or `v-bind`.
+- Add a dependency with `pnpm add --save-exact` and commit `pnpm-lock.yaml`. A dependency that needs its install
+  script is listed in `pnpm-workspace.yaml` (`allowBuilds`).

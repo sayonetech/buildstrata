@@ -1,0 +1,147 @@
+//! The API under `/api/v1`, with its OpenAPI 3.1 document built from the code (utoipa): `/api/v1/schema` (YAML;
+//! `?format=json` for JSON) and the reference page `/api/v1/docs` (Scalar), when `API_DOCS_ENABLED` is on.
+
+mod routes;
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::Query;
+use axum::http::{HeaderValue, header};
+use axum::response::IntoResponse;
+use axum::routing::get;
+use serde::Deserialize;
+use tower_http::set_header::SetResponseHeaderLayer;
+use utoipa::OpenApi;
+use utoipa::openapi::OpenApi as Document;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_scalar::{Scalar, Servable};
+
+use crate::app::AppState;
+use crate::problem::{FieldError, Problem};
+
+/// Where the API lives. A breaking change gets a new prefix (`/api/v2`) next to this one.
+pub const PREFIX: &str = "/api/v1";
+
+/// The API's title and version, and the schemas every operation shares.
+#[derive(OpenApi)]
+#[openapi(
+    info(title = "{{project.slug}} API", version = "1.0.0"),
+    components(schemas(Problem, FieldError))
+)]
+struct ApiDoc;
+
+/// The reference page: Scalar, pinned with its hash. It loads the schema from `/api/v1/schema?format=json`.
+const DOCS_PAGE: &str = include_str!("docs.html");
+
+/// What the reference page may load (the rest of the API allows nothing).
+const DOCS_POLICY: &str = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; \
+    style-src 'self' 'unsafe-inline' https://fonts.scalar.com; font-src 'self' https://fonts.scalar.com; \
+    img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'";
+
+/// The API's routes and its OpenAPI document.
+pub fn split() -> (Router<AppState>, Document) {
+    let mut document = ApiDoc::openapi();
+    // utoipa fills these from Cargo.toml, where they are empty.
+    document.info.description = None;
+    document.info.license = None;
+    OpenApiRouter::with_openapi(document)
+        .nest(PREFIX, routes::router())
+        .split_for_parts()
+}
+
+/// The OpenAPI document as YAML: what `openapi.yaml` holds.
+pub fn openapi_yaml() -> String {
+    split().1.to_yaml().expect("the OpenAPI document is YAML")
+}
+
+#[derive(Deserialize)]
+struct SchemaQuery {
+    format: Option<String>,
+}
+
+/// The API's routes; with `docs`, the schema and the reference page too.
+pub fn router(docs: bool) -> Router<AppState> {
+    let (router, document) = split();
+    if !docs {
+        return router;
+    }
+    let yaml: Arc<str> = document
+        .to_yaml()
+        .expect("the OpenAPI document is YAML")
+        .into();
+    let json: Arc<str> = document
+        .to_json()
+        .expect("the OpenAPI document is JSON")
+        .into();
+    let title = document.info.title.clone();
+    let schema = move |Query(query): Query<SchemaQuery>| async move {
+        if query.format.as_deref() == Some("json") {
+            (
+                [(header::CONTENT_TYPE, "application/json")],
+                json.to_string(),
+            )
+        } else {
+            (
+                [(header::CONTENT_TYPE, "application/yaml")],
+                yaml.to_string(),
+            )
+        }
+    };
+    let page: Router<AppState> = Scalar::with_url(format!("{PREFIX}/docs"), document)
+        .custom_html(DOCS_PAGE)
+        .title(title)
+        .into();
+    router
+        .route(&format!("{PREFIX}/schema"), get(schema))
+        .merge(page.layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(DOCS_POLICY),
+        )))
+}
+
+/// The answer for a path no route matches.
+pub async fn not_found() -> impl IntoResponse {
+    Problem::new(axum::http::StatusCode::NOT_FOUND, "No such route.")
+}
+
+/// The answer for a method the route does not take.
+pub async fn method_not_allowed() -> impl IntoResponse {
+    Problem::new(
+        axum::http::StatusCode::METHOD_NOT_ALLOWED,
+        "This route does not take that method.",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_document_is_openapi_3_1() {
+        let (_, document) = split();
+        let json: serde_json::Value = serde_json::from_str(&document.to_json().unwrap()).unwrap();
+        assert!(json["openapi"].as_str().unwrap().starts_with("3.1"));
+        assert_eq!(json["info"]["title"], "{{project.slug}} API");
+        assert!(json["components"]["schemas"]["Problem"].is_object());
+    }
+
+    #[test]
+    fn openapi_yaml_is_up_to_date() {
+        let committed =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/openapi.yaml"))
+                .expect("openapi.yaml: run `cargo run --bin openapi > openapi.yaml`");
+        assert!(
+            committed == openapi_yaml(),
+            "openapi.yaml is out of date: run `cargo run --bin openapi > openapi.yaml`"
+        );
+    }
+
+    #[test]
+    fn the_docs_page_is_pinned() {
+        assert!(
+            DOCS_PAGE.contains("integrity=\"sha384-")
+                && DOCS_PAGE.contains("/api/v1/schema?format=json")
+        );
+    }
+}

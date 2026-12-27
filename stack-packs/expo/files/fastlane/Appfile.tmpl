@@ -1,0 +1,5 @@
+{{#if E12 = Fastlane + GitHub Actions}}
+# The store id: the iOS bundle identifier and the Android package, the same APP_ID app.config.ts reads.
+app_identifier(ENV.fetch("APP_ID", "com.example.app"))
+package_name(ENV.fetch("APP_ID", "com.example.app"))
+{{/if}}

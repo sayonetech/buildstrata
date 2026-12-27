@@ -7,16 +7,38 @@ Paths are relative to this project's folder.
 Run them in this folder.
 
 - `{{pack.install}}`: install dependencies.
-- `{{pack.dev}}`: run the app.
-- `{{pack.test}}`: tests.
-- `{{pack.lint}}`: lint.
+- `{{pack.dev}}`: run the app with live reload on port {{pack.health_port}}.
+- `{{pack.test}}`: unit tests (Vitest).
+- `{{pack.lint}}`: lint (ESLint).
+- `{{pack.format}}`: format (Prettier).
+- `{{pack.typecheck}}`: type check.
 - `{{pack.build}}`: production build.
+- `{{pack.e2e}}`: end-to-end smoke test (Playwright) against the production build.
+
+## Settings
+
+- `NEXT_PUBLIC_API_URL`: the backend's address, `http://localhost:8000` when unset. Next.js writes every
+  `NEXT_PUBLIC_*` value into the browser bundle at build time: never put a secret in one.
+- Next.js reads `.env` itself in development. Tests do not read it.
 
 ## Layout
 
-- `app/`: routes (App Router). `app/api/<name>/route.ts` is an API route.
-- `tests/*.test.ts`: Vitest tests (`{{pack.test}}`).
-- `next.config.ts`: keep `output: "standalone"`, which the Docker image needs, and the `turbopack` rules, which load Tailwind.
+- `app/`: routes (App Router). `app/<name>/route.ts` is a route handler; `app/healthz/route.ts` is the health check.
+- `lib/api.ts`: the one way to call the backend: `api<T>(path, init)`. It sends and reads JSON and throws
+  `ApiError` with the backend's problem+json body on an error.
+{{#if C5 = TanStack Query}}
+- `app/providers.tsx`, `lib/query-client.ts`: TanStack Query. Fetch server data with `useQuery` around `api()`;
+  keep client-only state in a Zustand store under `store/`, made per request through context when a server
+  component needs it.
+{{/if}}
+{{#if C4 = shadcn/ui}}
+- `components/ui/`: shadcn/ui components, copied in by its CLI (`pnpm dlx shadcn@4.24.1 add <component>`). They are
+  this project's code now; edit them freely. `components.json` tells the CLI where things go.
+{{/if}}
+- `tests/*.test.ts(x)`: Vitest tests. A component test starts with `// @vitest-environment jsdom`.
+- `e2e/`: Playwright tests.
+- `next.config.ts`: keep `output: "standalone"`, which the Docker image needs, and the `turbopack` rules, which load
+  Tailwind.
 
 ## Health check
 
@@ -24,6 +46,6 @@ Run them in this folder.
 
 ## Rules
 
-- There is no separate type check: `{{pack.build}}` checks types, so run it before a pull request.
-- There is no formatter; `{{pack.lint}}` runs ESLint.
-- Add a dependency with `pnpm add` and commit `pnpm-lock.yaml`.
+- Run `{{pack.format}}`, `{{pack.lint}}` and `{{pack.typecheck}}` before a pull request.
+- Call the backend only through `lib/api.ts`.
+- Add a dependency with `pnpm add --save-exact` and commit `pnpm-lock.yaml`.

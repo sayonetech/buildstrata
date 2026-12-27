@@ -1,0 +1,67 @@
+# Stack conventions
+
+Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder. The SDK is .NET 10 (`global.json`: 10.0.405 or a later 10.0 feature band).
+
+- `{{pack.install}}`: restore the packages (from `packages.lock.json`).
+- `{{pack.dev}}`: run the app on port 8000 (`PORT` changes it) with `dotnet watch`: it hot-reloads a change, and
+  rebuilds and restarts when it cannot.
+- `{{pack.test}}`: tests (xUnit v3).
+- `{{pack.lint}}`: style and analyzer check (`dotnet format`, rules in `.editorconfig`). `{{pack.format}}`: fix.
+- `{{pack.typecheck}}`: build with every compiler and analyzer warning as an error.
+- `{{pack.migrate}}`: apply the migrations. `{{pack.migration}} AddThings`: write one from model changes.
+{{#if F16 = Seed command}}
+- `{{pack.seed}}`: load the seed data (`src/Api/Infrastructure/Seed.cs`, safe to run twice).
+{{/if}}
+- `OPENAPI_UPDATE=1 {{pack.test}}`: rewrite `openapi.json` after an API change.
+
+## Layout
+
+- `Api.slnx`: the solution: `src/Api` (the app) and `tests/Api.Tests`. `Directory.Build.props` holds what every
+  project shares (nullable, analyzers, lock files).
+- `src/Api/Program.cs`: the app: services, middleware, routes. Settings come from the environment through
+  `builder.Configuration["NAME"]` (and `appsettings*.json`); `.env` is read in Development only, and a variable set
+  in the environment wins over it. A new variable goes into `.env.example` too.
+- `src/Api/Endpoints/`: the API, every route under `/api/v1` (no trailing slash), rate limited
+  (`RATE_LIMIT_PER_MINUTE`). One static class per resource with a `Map` method, called from `V1.MapV1`. Return
+  `TypedResults` so the OpenAPI document describes the answers.
+- `src/Api/Infrastructure/Database.cs`: `AppDbContext` (EF Core). `DATABASE_URL` picks the database
+  (`postgres://`, `mysql://`, `sqlserver://`, or an ADO.NET connection string); unset, a local SQLite file
+  (`local.db`). Migrations in `src/Api/Migrations/`, written by `{{pack.migration}}`, reviewed and committed.
+- `src/Api/Infrastructure/Problems.cs`: errors as RFC 9457 problem details (`application/problem+json`) with
+  `code` and `request_id`. Return `TypedResults.NotFound()` and the like, or
+  `throw new ApiException(409, "The slot is taken.", "slot_taken")`, and list each code in `docs/`.
+- `src/Api/Infrastructure/Observability.cs`: the request id (`X-Request-ID` in and out, in every log line's
+  scopes), logs on the console (JSON with `LOG_FORMAT=json`, level from `LOG_LEVEL`), Sentry only when
+  `SENTRY_DSN` is set.
+- `src/Api/Infrastructure/Security.cs`: CORS origins from `CORS_ORIGINS`, the rate limit, security headers (HSTS in
+  production only).
+{{#if D8 = Hangfire}}
+- `src/Api/Infrastructure/Jobs.cs`: Hangfire jobs and the schedule. The job server runs inside the app
+  (`JOBS_SERVER=false` turns it off in a process); the dashboard is at `/hangfire` in development.
+{{/if}}
+- `tests/Api.Tests/`: xUnit v3. `AppFactory` starts the app in memory (Testing environment, its own SQLite file,
+  no `.env`); share it with `IClassFixture<AppFactory>` and call the API with `CreateClient()`.
+- Packages: `dotnet add src/Api package <Name> --version <exact>`, then commit the `.csproj` and
+  `packages.lock.json` (CI restores in locked mode).
+
+## Health checks and API reference
+
+- `GET {{pack.health_path}}` on port {{pack.health_port}}: `{"status": "ok"}` while the process answers. Docker calls it
+  (`dotnet Api.dll healthcheck` in the image).
+- `GET /readyz`: the database and the migrations{{#if D5 = Redis}}, and the cache when `REDIS_URL` is set{{/if}}; 503
+  with each check's status when one fails.
+- `GET /api/v1/schema` (OpenAPI 3.1, built from the endpoints by Microsoft.AspNetCore.OpenApi) and
+  `GET /api/v1/docs` (Scalar): on outside production, in production only with `API_DOCS_ENABLED=true`.
+
+## Rules
+
+- Nullable reference types are on; `{{pack.typecheck}}` fails on any warning. Do not silence an analyzer without a
+  comment that says why.
+- A new endpoint gets a test, as in `tests/Api.Tests/HealthTests.cs`; `openapi.json` is rewritten and committed
+  with it.
+- A model change comes with its migration in the same commit.
+- Pass the `CancellationToken` through every async call (`TestContext.Current.CancellationToken` in tests).

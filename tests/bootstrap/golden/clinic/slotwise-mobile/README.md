@@ -6,7 +6,40 @@ Appointment booking for a chain of 12 small clinics: patients book on a web port
 
 ## Getting started
 
-Run `make setup` once after cloning. It first checks that the programs this repo needs are installed, and stops with how to get any that are missing (`.buildstrata/tools.json` lists them). Then it installs this repo's dependencies and git hooks, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the two commands that install them and carries on.
+Set the repo up once after cloning, with the command for your system:
+
+```
+macOS, Linux, WSL:  ./setup        (or make setup)
+Windows:            .\setup.cmd    (PowerShell or Command Prompt)
+```
+
+It installs mise into your home folder (a pinned version, checked against its SHA-256; no admin rights, nothing in your shell's files), then the tools pinned in `mise.toml`, this repo's dependencies, `.env` from `.env.example` when there is none, the git hooks, and checks the programs (`.buildstrata/tools.json` lists them). What only you can install, such as Docker, it names with the command or link. `make setup` then also installs the Claude Code plugins the workflow uses; if Claude Code or Buildstrata is missing, it prints the commands that install them. Safe to run again.
+
+Every command in this README also runs without make: `bin/mise run test` (Windows: `bin\mise run test`), and `bin/mise tasks` lists them.
+
+Before the first pull request, put the real owner in `CODEOWNERS` (it names a placeholder): Buildstrata does not know your GitHub users or teams.
+
+## Start the app
+
+`./setup` installs the dependencies. `make dev` then runs the app, which runs it with hot reload on an emulator, simulator or device (copy `.env.example` to `.env` first). On the Android emulator the backend on this computer is http://10.0.2.2:8000, not localhost (`.env.example`). `make test` runs the first test.
+
+`.claude/settings.json` makes Claude ask before it edits the known files that configure what `make test` and `make lint` run. This narrows the gap and does not close it: ordinary test files and application code are not on that list, and `make test` runs them without asking.
+
+## Run it locally
+
+1. **Programs.** `./setup` (Windows: `.\setup.cmd`; or `make setup`) installs the tools pinned in `mise.toml`, then checks for the programs below (`.buildstrata/tools.json` lists them) and names what only you can install.
+2. **Create the apps that are not there yet.**
+   - `this folder` (Flutter): if there is no `pubspec.yaml` there, the app was not created. Run `/buildstrata:bootstrap` again in the workspace folder (the one with the workspace's `project-profile.yaml`): it offers the project generator again; answer yes. Install what it says is missing first.
+3. **Dependencies.** `./setup` installs each app's dependencies.
+4. **Settings.** `./setup` creates `.env` from the `.env.example` beside it when there is none (it never overwrites one): fill in what is empty. `.env` is never committed.
+5. **Run.** `make up` starts the app on this machine: .
+6. **Check.** `make test`, `make lint`, `make typecheck` run what CI runs.
+
+## Base images
+
+The Dockerfile pins each base image by digest (`image:tag@sha256:...`), so every build uses the same image. A new build of the same tag, such as a security fix, reaches this repo only when the digest moves.
+Renovate raises that as one weekly PR, "docker base image digests", which merges on its own once CI is green.
+To bump one by hand, `docker buildx imagetools inspect <image:tag>` prints the digest to use (its first `Digest:` line, which covers every platform).
 
 ## How we build a feature
 
@@ -32,10 +65,17 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 - `docs/superpowers/`: specs, plans, research and verification notes for each feature.
 - `project-profile.yaml`: the answers this repo was generated from.
 
+## Pull request review
+
+Claude reviews every ready pull request (`.github/workflows/claude-review.yml`). Turn it on once: install the Claude GitHub App (`/install-github-app` in Claude Code) and add the repository secret `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`. Until then the review is skipped. It is not a required check: pull requests from forks get no review.
+
 ## Licence
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
 
 ## Not generated yet
 
-- The Standard allowlist in `.claude/settings.json` is empty for now: a stack pack adds `make test` and `make lint` targets and allows them; until then Claude asks before it runs the tests or the linter, as with Conservative.
+- TODO: the config module that checks the variables in `.env.example` at startup, and a CI check that `.env.example` lists every variable the code reads (D17), are not generated. Keep `.env.example` current by hand until then.
+- TODO: the seed command for local and staging data (F16) is not generated.
+- TODO: the licence check and the SBOM at each release (G6) are not generated.
+- TODO: the performance budgets (H10) are not checked in CI.

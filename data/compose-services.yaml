@@ -1,0 +1,60 @@
+# The backing services a generated docker-compose.yml runs (F10, F11, F12; ADR 0023).
+# Each image is pinned to its tag's image index digest, as the Dockerfiles are (ADR 0011);
+# scripts/pin-base-images.py refreshes them with the Dockerfiles before a release.
+# `when` is an expression of skills/bootstrap/scripts/conditions.py over the answers. `{db}` is the project slug as
+# a database, user and password name, the same one .env.example uses (data/env-vars.yaml).
+# `env_host` rewrites, for an app running in Compose, the variable that points at this service: its localhost
+# becomes the service's name.
+services:
+  - name: db
+    when: D3 = PostgreSQL
+    image: "postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"
+    environment: {POSTGRES_USER: "{db}", POSTGRES_PASSWORD: "{db}", POSTGRES_DB: "{db}"}
+    ports: ["127.0.0.1:5432:5432"]
+    volume: /var/lib/postgresql
+    healthcheck: [pg_isready, -U, "{db}", -d, "{db}"]
+    env_host: [DATABASE_URL, SPRING_DATASOURCE_URL]
+  - name: db
+    when: D3 = MySQL
+    image: "mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea"
+    environment: {MYSQL_USER: "{db}", MYSQL_PASSWORD: "{db}", MYSQL_DATABASE: "{db}", MYSQL_ROOT_PASSWORD: "{db}"}
+    ports: ["127.0.0.1:3306:3306"]
+    volume: /var/lib/mysql
+    healthcheck: [mysqladmin, ping, -h, 127.0.0.1, -u, "{db}", "-p{db}"]
+    env_host: [DATABASE_URL, SPRING_DATASOURCE_URL]
+  - name: db
+    when: D3 = MongoDB
+    image: "mongo:8.0@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c"
+    environment: {}
+    ports: ["127.0.0.1:27017:27017"]
+    volume: /data/db
+    healthcheck: [mongosh, --quiet, --eval, "db.adminCommand('ping')"]
+    env_host: [MONGODB_URI]
+  - name: cache
+    when: D5 = Redis / Valkey or B5 = Redis Streams or D8 = Celery + Beat
+    image: "valkey/valkey:9@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d"
+    environment: {}
+    ports: ["127.0.0.1:6379:6379"]
+    volume: /data
+    healthcheck: [valkey-cli, ping]
+    env_host: [REDIS_URL]
+  - name: mailpit
+    when: F12 includes Mailpit
+    image: "axllent/mailpit:v1.35@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721"
+    environment: {}
+    # 1025 takes the mail (SMTP), 8025 shows it: http://localhost:8025. Every port is on 127.0.0.1 only: the passwords here are
+    # local, so nothing else on the network may reach them.
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+    healthcheck: [/mailpit, readyz]
+    env_host: [SMTP_HOST, MAIL_HOST]
+  # F12 local S3 (#83): SeaweedFS 4.59 (Apache-2.0). MinIO's community image is gone and LocalStack needs an account.
+  # Without an S3 config file it accepts any key, which suits a laptop; the app creates its bucket on first use.
+  - name: s3
+    when: F12 includes SeaweedFS
+    image: "chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef"
+    command: [server, -dir=/data, -s3, -s3.port=8333, -ip.bind=0.0.0.0]
+    environment: {}
+    ports: ["127.0.0.1:8333:8333"]
+    volume: /data
+    healthcheck: [wget, -q, -O, /dev/null, "http://127.0.0.1:8333/"]
+    env_host: [AWS_ENDPOINT_URL_S3, AWS_S3_ENDPOINT_URL]

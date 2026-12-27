@@ -1,0 +1,20 @@
+// Adapted from create-vite, Copyright (c) 2019-present, VoidZero Inc. and Vite contributors (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import './index.css'
+import App from './App.tsx'
+{{#if C5 = TanStack Query}}
+import { Providers } from './providers.tsx'
+{{/if}}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+{{#if C5 = TanStack Query}}
+    <Providers>
+      <App />
+    </Providers>
+{{else}}
+    <App />
+{{/if}}
+  </StrictMode>,
+)

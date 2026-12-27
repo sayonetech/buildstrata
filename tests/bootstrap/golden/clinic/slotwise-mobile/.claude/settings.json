@@ -1,11 +1,21 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
-    "allow": [],
+    "allow": ["Bash(make test)", "Bash(make lint)"],
     "ask": [
       "Bash(git push *)",
+      "Edit(./.buildstrata/coverage.json)",
+      "Edit(./scripts/check-coverage.py)",
       "Edit(./.claude/hooks/**)",
-      "Edit(./.claude/settings*.json)"
+      "Edit(./.claude/settings*.json)",
+      "Edit(./GNUmakefile)",
+      "Edit(./makefile)",
+      "Edit(./Makefile)",
+      "Edit(./pubspec.yaml)",
+      "Edit(./analysis_options.yaml)",
+      "Edit(./**/pubspec.yaml)",
+      "Edit(./**/analysis_options.yaml)",
+      "Edit(./lefthook.yml)"
     ],
     "deny": [
       "Read(.env)",

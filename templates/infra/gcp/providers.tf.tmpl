@@ -1,0 +1,11 @@
+# Every resource carries app and environment labels (lower case: GCP label keys are).
+provider "google" {
+  project = var.project_id
+  region  = var.region
+
+  default_labels = {
+    app         = var.project
+    environment = var.environment
+    managed_by  = "{{pack.tf_engine}}"
+  }
+}

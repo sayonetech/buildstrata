@@ -1,0 +1,17 @@
+# Development: `make dev`, scripts/dev.sh and `./mvnw spring-boot:run` use this profile (see pom.xml). It reads this
+# folder's .env (copied from .env.example) as more properties; a variable set in the shell wins. Tests never read it.
+spring.config.import=optional:file:.env[.properties]
+springdoc.api-docs.enabled=${API_DOCS_ENABLED:true}
+scalar.enabled=${API_DOCS_ENABLED:true}
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+# The database named in .env (Spring reads these names from the environment itself, but not from .env). Without
+# them, the Compose database's port on this machine.
+{{#if D3 = PostgreSQL}}
+spring.datasource.url=${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/}
+{{/if}}
+{{#if D3 = MySQL}}
+spring.datasource.url=${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/}
+{{/if}}
+spring.datasource.username=${SPRING_DATASOURCE_USERNAME:}
+spring.datasource.password=${SPRING_DATASOURCE_PASSWORD:}
+{{/if}}

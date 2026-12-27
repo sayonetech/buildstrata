@@ -1,0 +1,57 @@
+# Versions and commands come from real runs: docs/research/2026-12-27-node-web-packs.md (pins seen on npm 2026-12-27).
+id: nuxt
+matches: ["Vue / Nuxt"]
+toolchain:
+  name: node-pnpm
+  # The first entry is also the Node version generated CI installs (Nuxt 4.7 needs ^22.22.3 or ^24.15.0).
+  floor: [22.22.3, 24.15.0]
+  # The one pnpm version: CI installs it, and create.after writes it to package.json as packageManager.
+  pnpm: "12.30.1"
+  check: [node, --version]
+create:
+  kind: generator
+  run:
+    # The official starter, minimal template, no extra modules. It downloads the template from the nuxt/starter
+    # repository, so the pins below (not the template's ranges) decide the versions.
+    - [npx, --yes, create-nuxt@4.2.0, "{name}", --template, minimal, --no-install, --no-gitInit, --packageManager, pnpm, --no-modules]
+  after:
+    - [npm, pkg, set, packageManager=pnpm@12.30.1]
+    - [pnpm, add, --save-exact, nuxt@4.7.1, vue@3.5.48, vue-router@5.7.7, --lockfile-only]
+    # vue-tsc (nuxt typecheck) needs the TypeScript compiler API, which TypeScript 7 does not ship yet: 6.0.3.
+    - [pnpm, add, --save-dev, --save-exact, "@nuxt/eslint@1.17.0", eslint@10.17.0, "@nuxt/test-utils@4.5.0", "@vue/test-utils@2.6.0", happy-dom@21.0.4, vitest@5.1.2, "@vitest/coverage-v8@5.1.2", "@playwright/test@1.66.1", prettier@3.10.3, typescript@6.0.3, vue-tsc@3.4.5, "@types/node@22.20.8", --lockfile-only]
+  extras:
+    - when: C4 = Tailwind only
+      run:
+        - [pnpm, add, --save-dev, --save-exact, tailwindcss@4.3.5, "@tailwindcss/vite@4.3.5", --lockfile-only]
+  # The generated README; app/app.vue comes from this pack.
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", ".nuxt/**", ".output/**"]
+commands:
+  # Also runs `nuxt prepare` (postinstall), which writes .nuxt/ (types, the ESLint config).
+  install: [pnpm, install]
+  # 127.0.0.1: without --host, the dev server may listen on ::1 only.
+  dev: [pnpm, run, dev, --host, 127.0.0.1]
+  build: [pnpm, run, build]
+  test: [pnpm, exec, vitest, run]
+  lint: [pnpm, exec, eslint, .]
+  # Folders and files listed one by one: the repo's Markdown and YAML belong to other tools.
+  format: [pnpm, exec, prettier, --write, app, server, test, e2e, nuxt.config.ts, vitest.config.ts, playwright.config.ts, eslint.config.mjs]
+  # vue-tsc over the app, the server routes and the .vue files.
+  typecheck: [pnpm, exec, nuxt, typecheck]
+  # The smoke test in e2e/ against the production build (playwright.config.ts starts it).
+  e2e: [pnpm, exec, playwright, test]
+compose:
+  image: "node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202"
+  prepare: [[npm, install, --global, pnpm@12.30.1]]
+  cache: [/app/node_modules, /app/.nuxt, /root/.local/share/pnpm]
+  dev: [pnpm, run, dev, --host, 0.0.0.0, --port, "3000"]
+health:
+  path: /healthz
+  port: 3000
+  port_arg: [--port, "{port}"]
+coverage:
+  run: [pnpm, exec, vitest, run, --coverage.enabled, --coverage.reporter=text, --coverage.reporter=lcov, "--coverage.include=app/**/*.ts", "--coverage.include=app/**/*.vue"]
+  report: coverage/lcov.info
+  format: lcov
+  all: ["app/**/*.ts", "app/**/*.vue"]
+  logic: ["app/utils/**/*.ts", "app/composables/**/*.ts"]
+  exclude: ["**/*.test.ts", "**/*.d.ts"]

@@ -1,0 +1,2 @@
+# pnpm runs no dependency's install script unless it is listed here (true runs it, false skips it quietly).
+allowBuilds: {}
