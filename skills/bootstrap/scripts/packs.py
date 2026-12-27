@@ -12,9 +12,11 @@ import shlex
 from pathlib import Path
 
 import yaml
+from conditions import evaluate
 
 TOP_KEYS = ("id", "matches", "toolchain", "create", "commands", "health")
-OPTIONAL_TOP_KEYS = ("coverage",)
+OPTIONAL_TOP_KEYS = ("coverage", "compose")
+ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 COVERAGE_FORMATS = ("cobertura", "lcov", "jacoco", "go", "simplecov")  # what check_coverage.py reads
 TOOLCHAINS = ("python-uv", "node-pnpm", "ruby-bundler", "java-maven", "go", "rust-cargo")
 # toolchains whose first floor entry templates may read, and the value name it gets
@@ -27,7 +29,7 @@ FLOOR_VALUES = {
     "rust-cargo": "rust_version",
 }
 KINDS = ("generator", "template", "none")
-COMMANDS = ("install", "dev", "build", "test", "lint", "format", "typecheck", "migrate", "seed", "e2e")
+COMMANDS = ("install", "dev", "build", "test", "lint", "format", "typecheck", "migrate", "migration", "seed", "shell", "e2e")
 # The `pack.<name>` values templates may use (see pack_values).
 VALUE_NAMES = (
     "id",
@@ -141,8 +143,39 @@ def _toolchain(value, where: str, out: list[str]) -> None:
         _argv(value["check"], f"{where}.check", out)
 
 
+def _extras(value, where: str, generator: bool, out: list[str]) -> None:
+    """`create.extras`: commands run after `after` only when the answers match `when` (an expression of
+    conditions.py, over the answers and pack.id), such as the database driver D3 asks for."""
+    if not generator:
+        out.append(f"{where}: only a generator pack runs commands")
+        return
+    if not isinstance(value, list) or not value:
+        out.append(f"{where}: must be a non-empty list of {{when, run}}")
+        return
+    for i, item in enumerate(value):
+        at = f"{where}[{i}]"
+        if not _keys(item, at, ("when", "run"), (), out) or not {"when", "run"} <= item.keys():
+            continue
+        try:
+            evaluate(item["when"], {})
+        except ValueError as e:
+            out.append(f"{at}.when: {e}")
+        argvs = item["run"]
+        if not isinstance(argvs, list) or not argvs or not all(isinstance(a, list) for a in argvs):
+            out.append(f"{at}.run: must be a non-empty list of argv lists")
+            continue
+        for j, argv in enumerate(argvs):
+            _argv(argv, f"{at}.run[{j}]", out, placeholder=False)
+
+
+def extra_commands(pack: dict, answers: dict) -> list[list[str]]:
+    """The `create.extras` commands whose `when` the answers (question id -> answer entry) meet, in order."""
+    values = {**answers, "pack.id": pack["id"]}
+    return [argv for item in pack["create"].get("extras", []) if evaluate(item["when"], values) for argv in item["run"]]
+
+
 def _create(value, where: str, out: list[str]) -> None:
-    if not _keys(value, where, ("kind",), ("run", "after", "drop", "cwd", "starter"), out):
+    if not _keys(value, where, ("kind",), ("run", "after", "extras", "drop", "cwd", "starter"), out):
         return
     kind = value.get("kind")
     if kind not in KINDS:
@@ -168,6 +201,8 @@ def _create(value, where: str, out: list[str]) -> None:
             out.append(f"{where}.cwd: only a generator pack runs commands")
         elif value["cwd"] not in CWDS:
             out.append(f"{where}.cwd: must be one of {', '.join(CWDS)}")
+    if "extras" in value:
+        _extras(value["extras"], f"{where}.extras", generator, out)
     for key in ("run", "after"):
         if key not in value:
             continue
@@ -243,7 +278,23 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
             _port_arg(health["port_arg"], f"{who}: health.port_arg", out)
     if "coverage" in pack:
         _coverage(pack["coverage"], f"{who}: coverage", out)
+    if "compose" in pack:
+        _compose(pack["compose"], f"{who}: compose", out)
     return out
+
+
+def _compose(value, where: str, out: list[str]) -> None:
+    """`compose`: how the app's image runs in the generated docker-compose.yml. `env` is set on top of the app's
+    .env (only for local use: never secrets), `migrate` the command that applies migrations inside the image."""
+    if not _keys(value, where, (), ("env", "migrate"), out):
+        return
+    env = value.get("env", {})
+    if not isinstance(env, dict) or not all(
+        isinstance(k, str) and ENV_NAME.fullmatch(k) and isinstance(v, str) and SAFE.fullmatch(v) for k, v in env.items()
+    ):
+        out.append(f"{where}.env: must map variable names to plain values")
+    if "migrate" in value:
+        _argv(value["migrate"], f"{where}.migrate", out)
 
 
 def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:

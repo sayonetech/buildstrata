@@ -271,7 +271,7 @@ class StackPackTest(unittest.TestCase):
         files = [".mcp.json", "AGENTS.md", "CLAUDE.md", "README.md", "docs/CLAUDE.md", "link", "linked_dir"]
         self.assertEqual(marker["dropped"], sorted(folders + files))
         self.assertTrue(os.access(repo / "gradlew", os.X_OK))
-        self.assertEqual(json.loads(done.stdout), {"repo": "slotwise-api", "parts": [{"prefix": "", **marker}]})
+        self.assertEqual(json.loads(done.stdout), {"repo": "slotwise-api", "parts": [{"prefix": "", **marker}], "skipped": []})
 
     def test_never_writes_through_a_symlink(self):
         repo = self.generate()

@@ -1,14 +1,18 @@
 # {{project.slug}}: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup{{#if pack.dev set}} dev{{/if}}{{#if pack.test set}} test{{/if}}{{#if pack.coverage set}} coverage{{/if}}{{#if pack.lint set}} lint{{/if}}{{#if pack.format set}} format{{/if}}{{#if pack.typecheck set}} typecheck{{/if}}{{#if pack.build set}} build{{/if}}{{#if pack.e2e set}} e2e{{/if}}{{#if F16 = Seed command and pack.seed set}} seed{{/if}}
+.PHONY: setup help{{#if pack.install set}} install{{/if}}{{#if pack.migration set}} migration{{/if}}{{#if pack.shell set}} shell{{/if}}{{#if pack.dev set}} dev{{/if}}{{#if pack.test set}} test{{/if}}{{#if pack.coverage set}} coverage{{/if}}{{#if pack.lint set}} lint{{/if}}{{#if pack.format set}} format{{/if}}{{#if pack.typecheck set}} typecheck{{/if}}{{#if pack.build set}} build{{/if}}{{#if pack.e2e set}} e2e{{/if}}{{#if F16 = Seed command and pack.seed set}} seed{{/if}}{{#if pack.migrate set}} migrate{{/if}}{{#if pack.apps_phony set}} {{pack.apps_phony}}{{/if}}{{#if pack.compose_phony set}} {{pack.compose_phony}}{{/if}}
 
-setup:
+setup: ## Check the programs, install the dependencies, the git hooks and the Claude Code plugins
 	@sh scripts/check-tools.sh
 	@echo "Setting up {{project.slug}}"
 {{#if pack.install set}}
 	{{pack.install}}
 {{else}}
+{{#if pack.apps_setup set}}
+{{pack.apps_setup}}
+{{else}}
 	@# TODO: stack setup. Add the install command for this repo's dependencies and tools here.
+{{/if}}
 {{/if}}
 {{#if I9 = Lefthook}}
 	lefthook install
@@ -28,9 +32,10 @@ setup:
 			$$run "$$path/skills/install/scripts/install.py" --profile project-profile.yaml || echo "The Buildstrata install reported problems (see above). Setup carries on."; \
 		fi; \
 	else \
-		echo "Buildstrata is not installed. In Claude Code, run these two commands, then restart it:"; \
+		echo "Buildstrata is not installed. In Claude Code, run these three commands (no restart needed):"; \
 		echo "  /plugin marketplace add sayonetech/buildstrata"; \
 		echo "  /plugin install buildstrata@buildstrata"; \
+		echo "  /reload-plugins"; \
 	fi
 {{#if pack.toolchain = go}}
 	@command -v golangci-lint >/dev/null 2>&1 || { \
@@ -39,51 +44,84 @@ setup:
 		exit 1; \
 	}
 {{/if}}
+
+help: ## List the commands
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+{{#if pack.install set}}
+
+install: ## Install the dependencies
+	{{pack.install}}
+{{/if}}
 {{#if pack.dev set}}
 
-dev:
+dev: ## Run the app
 	{{pack.dev}}
 {{/if}}
 {{#if pack.test set}}
 
-test:
+test: ## Run the tests
 	{{pack.test}}
 {{/if}}
 {{#if pack.coverage set}}
 
 # Runs the tests with coverage, then fails below the target, as CI does (.buildstrata/coverage.json).
-coverage:
+coverage: ## Run the tests with coverage and fail below the target
 	{{pack.coverage}}
 	python3 -I scripts/check-coverage.py
 {{/if}}
 {{#if pack.lint set}}
 
-lint:
+lint: ## Lint the code
 	{{pack.lint}}
 {{/if}}
 {{#if pack.format set}}
 
-format:
+format: ## Format the code
 	{{pack.format}}
 {{/if}}
 {{#if pack.typecheck set}}
 
-typecheck:
+typecheck: ## Type-check the code
 	{{pack.typecheck}}
 {{/if}}
 {{#if pack.build set}}
 
-build:
+build: ## Build for production
 	{{pack.build}}
 {{/if}}
 {{#if pack.e2e set}}
 
-e2e:
+e2e: ## Run the end-to-end tests
 	{{pack.e2e}}
+{{/if}}
+{{#if pack.migrate set}}
+
+migrate: ## Apply the database migrations
+	{{pack.migrate}}
+{{/if}}
+{{#if pack.migration set}}
+
+migration: ## Create a migration from model changes
+	{{pack.migration}}
+{{/if}}
+{{#if pack.shell set}}
+
+shell: ## Open a shell with the app loaded
+	{{pack.shell}}
 {{/if}}
 {{#if F16 = Seed command and pack.seed set}}
 
 # Loads seed data for local and staging (F16). Safe to run twice; staging gets no real personal data.
-seed:
+seed: ## Load the seed data (safe to run twice)
 	{{pack.seed}}
+{{/if}}
+{{#if pack.apps_make set}}
+
+# ---- Each app's commands run in its own folder; a repo-wide target runs every app that has it. ----
+{{pack.apps_make}}
+{{/if}}
+{{#if pack.compose_make set}}
+
+# ---- docker-compose.yml (F10, F11, F12) ----
+{{pack.compose_make}}
 {{/if}}

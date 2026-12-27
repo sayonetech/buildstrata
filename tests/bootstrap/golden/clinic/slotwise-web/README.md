@@ -6,7 +6,9 @@ Appointment booking for a chain of 12 small clinics: patients book on a web port
 
 ## Getting started
 
-Run `make setup` once after cloning. It first checks that the programs this repo needs are installed, and stops with how to get any that are missing (`.buildstrata/tools.json` lists them). Then it installs this repo's dependencies and git hooks, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the two commands that install them and carries on.
+Run `make setup` once after cloning. It first checks that the programs this repo needs are installed, and stops with how to get any that are missing (`.buildstrata/tools.json` lists them). Then it installs this repo's dependencies and git hooks, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the commands that install them and carries on.
+
+Before the first pull request, put the real owner in `CODEOWNERS` (it names a placeholder): Buildstrata does not know your GitHub users or teams.
 
 ## Start the app
 
@@ -14,7 +16,18 @@ Run `make setup` once after cloning. It first checks that the programs this repo
 
 `.claude/settings.json` makes Claude ask before it edits the known files that configure what `make test` and `make lint` run. This narrows the gap and does not close it: ordinary test files and application code are not on that list, and `make test` runs them without asking.
 
-No `package.json` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
+## Run it locally
+
+1. **Programs.** `make setup` checks for the programs below and stops with how to get any that are missing (`.buildstrata/tools.json` lists them).
+2. **Create the apps that are not there yet.**
+   - `this folder` (Next.js (React)): if there is no `package.json` there, the app was not created. Run `/buildstrata:bootstrap` again in the workspace folder (the one with the workspace's `project-profile.yaml`): it offers the project generator again; answer yes. Install what it says is missing first.
+3. **Dependencies.** `make setup` installs each app's dependencies.
+4. **Settings.** Copy the example settings and fill in what is empty: `cp .env.example .env`. `.env` is never committed.
+5. **Services.** `make services` starts db, cache, mailpit in Docker and waits until they are ready. Mailpit shows the mail the apps send at http://localhost:8025.
+6. **Run.** `make dev` starts the app: the app on http://localhost:3000/api/health.
+7. **Check.** `make test`, `make lint`, `make e2e` run what CI runs.
+
+To run everything in containers instead: `make up` builds each app's image and starts it with the services. `make down` stops it all.
 
 ## Base images
 
@@ -52,7 +65,6 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 
 ## Not generated yet
 
-- TODO: `docker-compose.yml` is not generated, nor the local stand-ins (Mailpit (email)).
 - TODO: the config module that checks the variables in `.env.example` at startup, and a CI check that `.env.example` lists every variable the code reads (D17), are not generated. Keep `.env.example` current by hand until then.
 - TODO: the seed command for local and staging data (F16) is not generated.
 - TODO: the licence check and the SBOM at each release (G6) are not generated.

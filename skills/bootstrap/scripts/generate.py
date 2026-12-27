@@ -72,6 +72,7 @@ sys.path.insert(0, str(HERE))
 
 import env_example  # noqa: E402
 import repo_tools  # noqa: E402
+import run_local  # noqa: E402
 import yaml  # noqa: E402
 from conditions import evaluate  # noqa: E402
 from packs import (  # noqa: E402
@@ -92,6 +93,21 @@ KINDS = ("backend", "web", "mobile", "infra")
 STACK_QUESTION = {"backend": "D2", "web": "C2"}  # the parts a stack pack can serve, and who names an apps repo's stack
 PROFILE_HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
 MANIFEST = ".buildstrata/manifest.json"
+REQUIREMENTS_DEST = "docs/requirements/"
+APPS_GITIGNORE = """# The root of a repo with several apps; each app's own .gitignore is in apps/<kind>/.
+.DS_Store
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+node_modules/
+.venv/
+__pycache__/
+coverage/
+*.log
+"""
+COMPOSE_FILE = "docker-compose.yml"  # run_local.py, ADR 0023
 TOOLS_JSON, CHECK_TOOLS = ".buildstrata/tools.json", "scripts/check-tools.sh"  # see repo_tools.py
 # The coverage gate (#54): the target and scope, and the check CI and `make coverage` run (check_coverage.py).
 COVERAGE_JSON, CHECK_COVERAGE = ".buildstrata/coverage.json", "scripts/check-coverage.py"
@@ -418,6 +434,18 @@ def plan_repo(
         repo_values = {"pack.parts": ", ".join(parts_text)}
         if any(coverage_wanted(p.split("/")[1], answers, targets) for _, p in served):
             repo_values["pack.coverage_todo"] = "yes"
+    answers_ = confirmed_answers(profile)
+    services = run_local.services_for(answers_, run_local.load_services())
+    compose = served and run_local.wants_compose(answers_)
+    if served:
+        local = {"pack.run_steps": run_local.run_steps(repo, parts, served, answers_, services, bool(compose))}
+        if repo["kind"] == "apps":
+            local["pack.apps_phony"], local["pack.apps_setup"], local["pack.apps_make"] = run_local.apps_make(served, answers_)
+            local["pack.apps_seed"] = "yes" if any(p["commands"].get("seed") for p, _ in served) else ""
+            local.update(apps_ci_values(served, profile, templates, answers_))
+        if compose:
+            local["pack.compose_phony"], local["pack.compose_make"] = run_local.compose_make(answers_, services)
+        repo_values = {**(repo_values or {}), **{k: v for k, v in local.items() if v}}
     folders = [(base, prefix, templates, "", repo_values) for base, prefix in folders]
     # A pack's files are our layer too, so they share the collision check below: the same path from a pack and
     # from a template is a bug in one of the two, and neither may silently win.
@@ -461,6 +489,13 @@ def plan_repo(
         else:  # fixed modes, never the checkout's: a script (shebang) is executable, the rest is not
             files[rel] = (normalize(out), 0o755 if out.startswith("#!") else 0o644)
     add_answer_blocks(files, repo, served, profile, packs or {})
+    if repo["kind"] == "apps" and ".gitignore" not in files:
+        files[".gitignore"] = (APPS_GITIGNORE, 0o644)  # the root of several apps; each app has its own as well
+    if compose:
+        if COMPOSE_FILE in files:
+            raise GenerateError(f"{repo['name']}: a template and the Compose generator both produce {COMPOSE_FILE}")
+        slug = str((profile.get("project") or {}).get("slug") or "app")
+        files[COMPOSE_FILE] = (run_local.compose_file(repo, served, answers_, slug, services), 0o644)
     agent_files, agent_skipped = agents
     for rel in agent_files:
         if rel in files:
@@ -480,6 +515,34 @@ def plan_repo(
         files[rel] = (content, mode)
     files["project-profile.yaml"] = (PROFILE_HEADER + profile_text, 0o644)
     return files, skipped + held + agent_skipped
+
+
+CI_APP_SETUP = "partials/ci-app-setup.yml.tmpl"  # one app's toolchain and install steps in CI, for an apps repo
+
+
+def apps_ci_values(served: list[tuple[dict, str]], profile: dict, templates: Path, answers: dict) -> dict[str, str]:
+    """An apps repo's CI: the setup steps of every app (one toolchain each), and which repo-wide make targets exist,
+    so ci.yml and e2e.yml run the same `make` targets as a developer."""
+    if not (templates / CI_APP_SETUP).is_file():  # a templates folder without it (a test's) gets no CI steps
+        return {}
+    text = (templates / CI_APP_SETUP).read_text(encoding="utf-8")
+    steps = [
+        render(text, profile, name=CI_APP_SETUP, pack_values={**pack_values(p), "pack.dir": prefix.rstrip("/")}).rstrip("\n")
+        for p, prefix in served
+    ]
+    out = {"pack.apps_ci_setup": "\n".join(s for s in steps if s)}
+    for target in ("lint", "format", "typecheck", "build", "test", "e2e"):
+        out[f"pack.apps_{target}"] = "yes" if any(p["commands"].get(target) for p, _ in served) else ""
+    web = [(p, prefix) for p, prefix in served if prefix == "apps/web/"]
+    if web and web[0][0]["commands"].get("e2e"):
+        p, prefix = web[0]
+        out["pack.apps_e2e_setup"] = render(
+            text, profile, name=CI_APP_SETUP, pack_values={**pack_values(p), "pack.dir": prefix.rstrip("/")}
+        ).rstrip("\n")
+        out["pack.apps_e2e_dir"] = prefix.rstrip("/")
+    if str((answers.get("F11") or {}).get("value") or "").startswith("Dockerfile per app"):
+        out["pack.apps_docker"] = "\n".join(f"          docker build {prefix.rstrip('/')}" for _, prefix in served)
+    return out
 
 
 def add_answer_blocks(files: dict, repo: dict, served: list[tuple[dict, str]], profile: dict, packs: dict) -> None:
@@ -612,6 +675,9 @@ def requirement_files(
         if inside.parts and inside.parts[0] in leave_out:
             continue
         rel = dest + inside.as_posix()
+        if dest == REQUIREMENTS_DEST and inside.parts and inside.parts[0] != "source":
+            # the documents the project started from: in a repo they are kept apart, in docs/requirements/source/
+            rel = REQUIREMENTS_DEST + "source/" + inside.as_posix()
         if src.is_symlink():
             skipped.append(rel)
         elif src.is_file():
@@ -823,6 +889,9 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None, dry_run: bool
     if ws_problems:
         raise GenerateError(ws_problems)
     adrs, adr_skipped = adr_files(adr_dir)
+    # the architect's write-up (buildstrata:architect), which the stack ADR points to
+    arch = [("docs/" + f.name, f) for f in sorted((workspace / "docs").glob("architecture*.md")) if f.is_file() and not f.is_symlink()]
+    adrs = adrs + arch
     # Render everything first, so a bad template stops the run before any repo is touched.
     agents = plan_agents(profile, templates.parent / "agents" / "catalog.yaml")
     packs = load_stack_packs(root)

@@ -254,12 +254,12 @@ class DoctorTest(unittest.TestCase):
         dirs = [str(self.bin), str(Path(sys.executable).parent), str(Path(shutil.which("git")).parent), "/usr/bin", "/bin"]
         self.env["PATH"] = os.pathsep.join(dirs)
         _, checks = self.doctor("--profile", str(profile), "--no-mcp")
-        self.assertEqual(checks["tool: Go"]["status"], "Needs fixing")
+        self.assertEqual(checks["tool: Go"]["status"], "Warning", "the project needs it, Buildstrata does not")
         self.assertIn("needs 1.27.5 or later", checks["tool: Go"]["detail"])
         self.assertIn("https://go.dev/doc/install (Go 1.27.5 or later)", checks["tool: Go"]["fix"])
         self.assertEqual(checks["tool: Node.js"]["status"], "OK")
         self.assertEqual(checks["tool: uv"]["status"], "OK", "its floor is Python's, not its own")
-        self.assertEqual(checks["tool: Lefthook"]["status"], "Needs fixing")
+        self.assertEqual(checks["tool: Lefthook"]["status"], "Warning")
         self.assertIn("not installed", checks["tool: Lefthook"]["detail"])
         unknown = [c for k, c in checks.items() if k.startswith("tools [api] entry")]
         self.assertEqual(len(unknown), 2, "one line per untrusted entry")
@@ -268,6 +268,34 @@ class DoctorTest(unittest.TestCase):
         # without a profile, nothing changes
         _, checks = self.doctor("--no-mcp")
         self.assertFalse(any(k.startswith("tool: ") for k in checks))
+
+    def test_programs_the_profile_needs_are_warnings_before_any_repo_exists(self):
+        # Before generate: the profile's answers say which programs the repos will need (Docker for F10, uv for
+        # Django). Missing ones are warnings, never "Needs fixing": Buildstrata works without them.
+        def fake(name, prints, code=0):
+            f = self.bin / name
+            f.write_text(f"#!/bin/sh\necho '{prints}'\nexit {code}\n")
+            f.chmod(0o755)
+
+        docker = self.bin / "docker"
+        docker.write_text('#!/bin/sh\n[ "$1" = info ] && exit 1\necho "Docker version 29.1.0"\n')  # engine stopped
+        docker.chmod(0o755)
+        profile = self.tmp / "project-profile.yaml"
+        profile.write_text(
+            "answers:\n  D2: {value: Django, source: user}\n  F10: {value: Docker Compose, source: user}\n"
+            "repos:\n  - {name: api, kind: backend, path: api, stack: Django}\n"
+        )
+        dirs = [str(self.bin), str(Path(sys.executable).parent), str(Path(shutil.which("git")).parent), "/usr/bin", "/bin"]
+        self.env["PATH"] = os.pathsep.join(dirs)
+        code, checks = self.doctor("--profile", str(profile), "--no-mcp")
+        self.assertEqual(checks["tool: uv"]["status"], "Warning")
+        self.assertIn("api (setup) needs it", checks["tool: uv"]["detail"])
+        self.assertEqual(checks["tool: Docker"]["status"], "OK")
+        self.assertEqual(checks["tool: Docker engine"]["status"], "Warning")
+        self.assertIn("Docker Desktop", checks["tool: Docker engine"]["fix"])
+        fake("docker", "29.1.0")  # now `docker info` answers: the engine runs
+        _, checks = self.doctor("--profile", str(profile), "--no-mcp")
+        self.assertEqual(checks["tool: Docker engine"]["status"], "OK")
 
     def test_no_cd_in_the_fix_when_run_inside_the_repo(self):
         # #60: `make setup` in a repo runs doctor with the repo's own profile copy, from the repo folder.

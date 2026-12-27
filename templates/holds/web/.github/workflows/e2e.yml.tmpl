@@ -22,6 +22,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+{{#if pack.apps_e2e_setup set}}
+{{pack.apps_e2e_setup}}
+      - name: Install the browser
+        working-directory: {{pack.apps_e2e_dir}}
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+      - name: E2E smoke
+        run: |
+          make e2e
+{{else}}
 {{#if pack.e2e set}}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -54,5 +64,6 @@ jobs:
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
+{{/if}}
 {{/if}}
 {{/if}}

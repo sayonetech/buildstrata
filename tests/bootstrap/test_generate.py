@@ -707,8 +707,8 @@ class RealTemplatesTest(unittest.TestCase):
         # #54, #55: the fixture asks for these, and nothing makes them yet; the README must not let a team assume it.
         self.run_gen()
         readme = section((self.ws / "slotwise-api" / "README.md").read_text(), "## Not generated yet")
+        self.assertTrue((self.ws / "slotwise-api" / "docker-compose.yml").is_file(), "#80: Compose is generated now")
         for needle in (
-            "`docker-compose.yml`",
             "`.env.example`",
             "`make seed` (F16)",
             "licence check",
@@ -1066,7 +1066,7 @@ class PackFilesTest(unittest.TestCase):
         self.assertIn("apps/backend/main.py", files)
         self.assertNotIn("Dockerfile", files)
         self.assertNotIn("apps/mobile/Dockerfile", files)
-        self.assertIn('TEST_CMD=""', files[".claude/hooks/commands.sh"])
+        self.assertIn('TEST_CMD="make test"', files[".claude/hooks/commands.sh"])  # the Makefile runs it in every app
         # a pack's own files always see that pack's values, whatever the rest of the repo gets
         self.assertIn("# test: uv run pytest\n# lint: uv run ruff check\n", files["apps/backend/Dockerfile"])
         self.assertIn("# test: pnpm exec vitest run\n", files["apps/web/Dockerfile"])
@@ -1077,7 +1077,8 @@ class PackFilesTest(unittest.TestCase):
         # root commands run from the repo root, the pack's project lives in apps/backend/
         only = {"fastapi": self.packs["fastapi"]}
         files = self.plan(self.apps(), packs=only)
-        self.assertIn('TEST_CMD=""', files[".claude/hooks/commands.sh"])
+        self.assertIn('TEST_CMD="make test"', files[".claude/hooks/commands.sh"])
+        self.assertIn("backend-test:\n\tcd apps/backend && uv run pytest\n", files["Makefile"])
         self.assertIn("# test: uv run pytest\n", files["apps/backend/Dockerfile"])
         self.assertEqual(self.plan(self.apps(), self.probe_templates(), only)["probe.txt"], "none\n")
 
@@ -1825,7 +1826,7 @@ class ShippedPacksTest(unittest.TestCase):
             with self.subTest(pack=name):
                 files = self.plan(pack)
                 seed = packs.command(pack, "seed")
-                self.assertEqual(f"\nseed:\n\t{seed}\n" in files["Makefile"], bool(seed))
+                self.assertEqual(f"\nseed: ## Load the seed data (safe to run twice)\n\t{seed}\n" in files["Makefile"], bool(seed))
                 if stubs[name]:
                     self.assertIn("No seed data yet", files[stubs[name]])
                     self.assertIn(stubs[name], pack["coverage"].get("exclude", []))  # never counted at 0%
@@ -2166,31 +2167,36 @@ class ShippedPacksTest(unittest.TestCase):
     def test_apps_repo_with_packs_points_to_each_app(self):
         repo = self.apps_repo()
         parts = "apps/backend (FastAPI), apps/web (Next.js (React))"
-        for rel in (
-            "README.md",
-            ".claude/skills/project-conventions/SKILL.md",
-            ".claude/hooks/commands.sh",
-            ".github/workflows/ci.yml",
-            ".github/workflows/e2e.yml",
-        ):
+        for rel in ("README.md", ".claude/skills/project-conventions/SKILL.md", ".claude/hooks/commands.sh"):
             text = (repo / rel).read_text()
             with self.subTest(file=rel):
                 self.assertIn(parts, text)
-                self.assertIn("repo-level commands are not set for a repo with several apps", text)
-                self.assertIn("docs/stack-conventions.md", text)
-                if rel == "README.md":
-                    self.assertIn("(`pyproject.toml`, `package.json`, `Gemfile`, `pom.xml`, `go.mod` or `Cargo.toml`)", text)
-                for false_claim in ("no stack pack", "a stack pack adds"):
+                for false_claim in ("no stack pack", "a stack pack adds", "repo-level commands are not set"):
                     self.assertNotIn(false_claim, text)
-        self.assertIn('TEST_CMD=""', (repo / ".claude/hooks/commands.sh").read_text())
-        self.assertNotIn("make test", (repo / "Makefile").read_text())
-        yaml.safe_load((repo / ".github/workflows/ci.yml").read_text())
+        self.assertIn("docs/stack-conventions.md", (repo / "README.md").read_text())
+        # #80: the root runs every app, so CI, the hooks and the Makefile run real commands
+        commands = (repo / ".claude/hooks/commands.sh").read_text()
+        for var, target in (("FORMAT_CMD", "format"), ("LINT_CMD", "lint"), ("TEST_CMD", "test")):
+            self.assertIn(f'{var}="make {target}"', commands)
+        makefile = (repo / "Makefile").read_text()
+        self.assertIn("test: backend-test web-test ## Run every app's tests\n", makefile)
+        self.assertIn("backend-test:\n\tcd apps/backend && uv run pytest\n", makefile)
+        self.assertIn("\t$(MAKE) -j2 --no-print-directory backend-dev web-dev\n", makefile)
+        self.assertIn("@if [ -f apps/backend/pyproject.toml ]; then", makefile)
+        ci = yaml.safe_load((repo / ".github/workflows/ci.yml").read_text())
+        runs = {job: [step.get("run", "") for step in v["steps"]] for job, v in ci["jobs"].items()}
+        self.assertIn("make test\n", runs["unit-tests"])
+        self.assertIn("make lint\n", runs["lint"])
+        self.assertIn("uv sync --locked\n", runs["unit-tests"])
+        self.assertNotIn("exit 1", "".join(runs["unit-tests"] + runs["lint"] + runs["typecheck"]))
+        e2e = (repo / ".github/workflows/e2e.yml").read_text()
+        self.assertIn("make e2e", e2e)
+        self.assertNotIn("exit 1", e2e)
         settings = json.loads((repo / SETTINGS).read_text())["permissions"]
         self.assertEqual((settings["allow"], len(settings["ask"])), ([], 3))
         for app, command in (("backend", "uv run pytest"), ("web", "pnpm exec vitest run")):
             doc = (repo / "apps" / app / "docs/stack-conventions.md").read_text()
             self.assertIn(f"`{command}`", doc)
-            self.assertNotIn("make ", doc, "an apps repo has no Makefile targets")
 
     def test_apps_repo_without_packs_keeps_the_old_text(self):
         repo = self.apps_repo(D2="Express / Fastify", C2="Angular", C4="Tailwind only")  # shadcn/ui fits React only (#45)
@@ -2277,11 +2283,17 @@ class ShippedPacksTest(unittest.TestCase):
     def test_shell_values_quoted(self):
         for name, pack in self.packs().items():
             files = self.plan(pack)
-            targets = dict(re.findall(r"(?m)^([a-z][a-z0-9]*):\n\t(.+)$", files["Makefile"]))
+            targets = dict(re.findall(r"(?m)^([a-z][a-z0-9]*):(?: ## .*)?\n\t(.+)$", files["Makefile"]))
             targets.pop("setup", None)
+            compose = {
+                n: targets.pop(n) for n in ("services", "up", "down", "ps", "logs", "reset", "help") if n in targets
+            }  # docker-compose.yml (F10/F11), help
             self.assertEqual(targets.pop("coverage", None), shlex.join(pack["coverage"]["run"]))  # then the check
-            targets_and_gate = {*targets, "coverage"}
-            want = {n: packs.command(pack, n) for n in ("dev", "test", "lint", "format", "typecheck", "build", "e2e", "seed")}
+            targets_and_gate = {*targets, "coverage", *compose}
+            want = {
+                n: packs.command(pack, n)
+                for n in ("install", "dev", "test", "lint", "format", "typecheck", "build", "e2e", "seed", "migrate", "migration", "shell")
+            }
             jobs = {j["name"]: j for j in yaml.safe_load(files["lefthook.yml"])["pre-commit"]["jobs"]}
             with self.subTest(pack=name):
                 self.assertEqual(targets, {n: c for n, c in want.items() if c})
@@ -2415,7 +2427,7 @@ class ShippedPacksTest(unittest.TestCase):
         tools = self.ws / "tools"
         shutil.rmtree(tools, ignore_errors=True)
         tools.mkdir()
-        for name in ("bash", "sh", "dirname", "cat"):
+        for name in ("bash", "sh", "dirname", "cat", "grep", "awk", "head"):  # the last three: check-tools.sh's version check
             (tools / name).symlink_to(shutil.which(name))
         (tools / "python3").symlink_to(sys.executable)
         for name, body in stubs.items():
@@ -2436,10 +2448,10 @@ class ShippedPacksTest(unittest.TestCase):
     def test_go_setup_stops_with_the_install_line_when_golangci_lint_is_missing(self):
         repo = self._write_go_repo()
         argv = ([shutil.which("make"), "setup"], repo)
-        done = self._run_generated(argv, go="exit 0", claude="exit 1", lefthook="exit 0")
+        done = self._run_generated(argv, go="echo go version go99.0.0", claude="exit 1", lefthook="exit 0")
         self.assertNotEqual(done.returncode, 0)
         self.assertIn('curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0', done.stdout)
-        done = self._run_generated(argv, go="exit 0", claude="exit 1", lefthook="exit 0", golangci_lint="exit 0")
+        done = self._run_generated(argv, go="echo go version go99.0.0", claude="exit 1", lefthook="exit 0", golangci_lint="exit 0")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertNotIn("install.sh", done.stdout)
 
@@ -2529,7 +2541,7 @@ class ShippedPacksTest(unittest.TestCase):
                 if pack["create"].get("kind") == "template":  # the starter is written here: there is no generator to run
                     self.assertNotIn("here yet", readme)
                 else:
-                    self.assertIn(f"No `{manifest}` here yet", readme)
+                    self.assertIn(f"if there is no `{manifest}` there, the app was not created", readme)
                 self.assertNotIn("``", readme)
                 if add:
                     self.assertIn(f"one of them, such as `{add}`, fails", readme)

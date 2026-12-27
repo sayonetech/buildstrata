@@ -1,0 +1,50 @@
+# slotwise: local services and apps (F10, F11, F12). Written by Buildstrata.
+# `make services` starts the services for apps you run with `make dev`; `make up` runs everything in containers.
+# Images are pinned by digest, like the Dockerfiles. Local use only: the passwords here are not secrets.
+services:
+  db:
+    image: postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    environment:
+      POSTGRES_USER: "slotwise"
+      POSTGRES_PASSWORD: "slotwise"
+      POSTGRES_DB: "slotwise"
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: [CMD, "pg_isready", "-U", "slotwise", "-d", "slotwise"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  cache:
+    image: valkey/valkey:9@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - cache-data:/data
+    healthcheck:
+      test: [CMD, "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  mailpit:
+    image: axllent/mailpit:v1.35@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: [CMD, "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  web:
+    build: .
+    env_file:
+      - path: ./.env
+        required: false
+    ports:
+      - "127.0.0.1:3000:3000"
+volumes:
+  db-data:
+  cache-data:

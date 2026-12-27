@@ -8,6 +8,9 @@ DJANGO_DEBUG          off unless it is "true", so a server never runs in debug b
                       in by using config/settings_dev.py.
 DJANGO_SECRET_KEY     required unless DJANGO_DEBUG is true.
 DJANGO_ALLOWED_HOSTS  comma-separated host names to serve, besides localhost.
+DATABASE_URL          postgres://, mysql:// or sqlite:/// URL of the database; unset, a local SQLite file.
+SMTP_HOST, SMTP_PORT  the mail server (Mailpit locally: localhost, 1025); with no SMTP_HOST, mail is printed to
+                      the console.
 
 https://docs.djangoproject.com/en/6.1/ref/settings/
 https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
@@ -15,6 +18,7 @@ https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 import os
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -84,12 +88,31 @@ WSGI_APPLICATION = "config.wsgi.application"
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
-    }
+ENGINES = {
+    "postgres": "django.db.backends.postgresql",
+    "postgresql": "django.db.backends.postgresql",
+    "mysql": "django.db.backends.mysql",
 }
+
+
+def database(url: str) -> dict:
+    """One DATABASES entry from a postgres://, mysql:// or sqlite:///path URL."""
+    parts = urlsplit(url)
+    if parts.scheme == "sqlite":
+        return {"ENGINE": "django.db.backends.sqlite3", "NAME": parts.path[1:] or BASE_DIR / "db.sqlite3"}
+    if parts.scheme not in ENGINES:
+        raise ImproperlyConfigured(f"DATABASE_URL: unsupported scheme {parts.scheme!r}")
+    return {
+        "ENGINE": ENGINES[parts.scheme],
+        "NAME": unquote(parts.path.lstrip("/")),
+        "USER": unquote(parts.username or ""),
+        "PASSWORD": unquote(parts.password or ""),
+        "HOST": parts.hostname or "",
+        "PORT": str(parts.port or ""),
+    }
+
+
+DATABASES = {"default": database(os.environ.get("DATABASE_URL", "") or "sqlite://")}
 
 
 # Password validation
@@ -137,3 +160,11 @@ MAILERS = {
         "BACKEND": "django.core.mail.backends.console.EmailBackend",
     },
 }
+if os.environ.get("SMTP_HOST"):
+    MAILERS["default"] = {
+        "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+        "OPTIONS": {
+            "host": os.environ["SMTP_HOST"],
+            "port": int(os.environ.get("SMTP_PORT") or 25),
+        },
+    }

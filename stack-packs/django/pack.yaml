@@ -19,6 +19,12 @@ create:
     - [uv, add, --dev, --no-sync, pytest==9.2.0, pytest-django==4.14.0, pytest-cov==7.1.0, ruff==0.17.8, mypy==2.5.0, django-stubs==6.1.3]
     # The generated code is not ruff-formatted.
     - [uvx, ruff@0.17.8, format, --no-cache]
+  # The driver for the database D3 names; config/settings.py reads DATABASE_URL (unset: SQLite).
+  extras:
+    - when: D3 = PostgreSQL
+      run: [[uv, add, --no-sync, psycopg==3.3.11, psycopg-binary==3.3.11]]
+    - when: D3 = MySQL
+      run: [[uv, add, --no-sync, mysqlclient==2.3.2]]
   drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "__pycache__/**", db.sqlite3]
 commands:
   install: [uv, sync]
@@ -31,8 +37,15 @@ commands:
   format: [uv, run, ruff, format, --extend-exclude, ".claude,scripts/check-coverage.py"]
   typecheck: [uv, run, mypy, .]
   migrate: [uv, run, python, manage.py, migrate, --settings=config.settings_dev]
+  # a new migration from model changes, and a Python shell with the app loaded
+  migration: [uv, run, python, manage.py, makemigrations, --settings=config.settings_dev]
+  shell: [uv, run, python, manage.py, shell, --settings=config.settings_dev]
   # F16: loads seed data; a stub until the app has models (ADR 0018)
   seed: [uv, run, python, scripts/seed.py]
+# In docker-compose.yml (F11): debug on, so the image starts without a secret key; local use only.
+compose:
+  env: {DJANGO_DEBUG: "true"}
+  migrate: [/app/.venv/bin/python, manage.py, migrate]
 health:
   path: /health/
   port: 8000

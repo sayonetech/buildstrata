@@ -1,7 +1,7 @@
 ---
 name: frontend-builder
 description: "Builds UI in the chosen FE stack with brand tokens. Use when building or changing UI."
-tools: Read, Grep, Glob, Bash
+tools: Read, Write, Edit, Grep, Glob, Bash
 model: sonnet
 ---
 

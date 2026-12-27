@@ -80,6 +80,8 @@ class CheckScriptTest(unittest.TestCase):
         self.dir = Path(tmp.name)
         self.bin = self.dir / "bin"
         self.bin.mkdir()
+        for tool in ("grep", "awk", "head"):  # what the version check runs; no program under test is linked
+            os.symlink(shutil.which(tool), self.bin / tool)
         script = repo_tools.check_script(repo_tools.tools_for([(PACKS["go"], "")], LEFTHOOK))
         self.script = self.dir / "check-tools.sh"
         self.script.write_text(script)
@@ -89,9 +91,9 @@ class CheckScriptTest(unittest.TestCase):
         env = {"PATH": str(self.bin), "HOME": str(self.dir)}
         return subprocess.run([shutil.which("sh"), str(self.script)], capture_output=True, text=True, env=env, timeout=30)
 
-    def fake(self, name):
+    def fake(self, name, version="99.0.0"):
         f = self.bin / name
-        f.write_text("#!/bin/sh\nexit 0\n")
+        f.write_text(f"#!/bin/sh\necho '{name} version {version}'\n")
         f.chmod(0o755)
 
     def test_names_each_missing_program_and_stops(self):
@@ -100,13 +102,27 @@ class CheckScriptTest(unittest.TestCase):
         floor = PACKS["go"]["toolchain"]["floor"][0]
         self.assertIn(f"Go: https://go.dev/doc/install (Go {floor} or later)", done.stdout)
         self.assertIn("Lefthook: npm install -g lefthook", done.stdout)
-        self.assertIn("Install them, then run make setup again.", done.stdout)
+        self.assertIn("Install or update them, then run make setup again.", done.stdout)
 
     def test_passes_quietly_when_all_are_there(self):
         self.fake("go")
         self.fake("lefthook")
         done = self.run_script()
         self.assertEqual((done.returncode, done.stdout), (0, ""))
+
+    def test_an_old_version_is_named_with_what_was_found(self):
+        floor = PACKS["go"]["toolchain"]["floor"][0]
+        major, minor = floor.split(".")[:2]
+        self.fake("go", f"{major}.{int(minor) - 1}.0")
+        self.fake("lefthook")
+        done = self.run_script()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(f"(found {major}.{int(minor) - 1}.0)", done.stdout)
+
+    def test_a_newer_major_passes(self):
+        self.fake("go", "99.1")
+        self.fake("lefthook")
+        self.assertEqual(self.run_script().returncode, 0)
 
     def test_one_missing_is_still_named(self):
         self.fake("go")

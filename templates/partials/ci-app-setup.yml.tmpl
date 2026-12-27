@@ -1,0 +1,47 @@
+{{#if pack.toolchain = python-uv}}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+{{/if}}
+{{#if pack.toolchain = node-pnpm}}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: "{{pack.pnpm_version}}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "{{pack.node_version}}"
+{{/if}}
+{{#if pack.toolchain = ruby-bundler}}
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "{{pack.ruby_version}}"
+          bundler-cache: true
+          working-directory: {{pack.dir}}
+{{/if}}
+{{#if pack.toolchain = java-maven}}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "{{pack.java_version}}"
+          cache: maven
+{{/if}}
+{{#if pack.toolchain = go}}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "{{pack.go_version}}"
+          cache: false
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: v2.16.0
+          install-only: true
+{{/if}}
+{{#if pack.toolchain = rust-cargo}}
+      - name: Install the Rust toolchain ({{pack.dir}})
+        working-directory: {{pack.dir}}
+        run: |
+          rustup toolchain install
+{{/if}}
+{{#if pack.install set}}
+      - name: Install ({{pack.dir}})
+        working-directory: {{pack.dir}}
+        run: |
+          {{pack.install}}{{#if pack.toolchain = python-uv}} --locked{{/if}}
+{{/if}}

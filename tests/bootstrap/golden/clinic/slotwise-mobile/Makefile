@@ -1,8 +1,8 @@
 # slotwise: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup
+.PHONY: setup help
 
-setup:
+setup: ## Check the programs, install the dependencies, the git hooks and the Claude Code plugins
 	@sh scripts/check-tools.sh
 	@echo "Setting up slotwise"
 	@# TODO: stack setup. Add the install command for this repo's dependencies and tools here.
@@ -22,7 +22,11 @@ setup:
 			$$run "$$path/skills/install/scripts/install.py" --profile project-profile.yaml || echo "The Buildstrata install reported problems (see above). Setup carries on."; \
 		fi; \
 	else \
-		echo "Buildstrata is not installed. In Claude Code, run these two commands, then restart it:"; \
+		echo "Buildstrata is not installed. In Claude Code, run these three commands (no restart needed):"; \
 		echo "  /plugin marketplace add sayonetech/buildstrata"; \
 		echo "  /plugin install buildstrata@buildstrata"; \
+		echo "  /reload-plugins"; \
 	fi
+
+help: ## List the commands
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)

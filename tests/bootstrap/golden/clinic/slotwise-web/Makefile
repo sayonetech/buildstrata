@@ -1,8 +1,8 @@
 # slotwise: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup dev test coverage lint build e2e
+.PHONY: setup help install dev test coverage lint build e2e services up down ps logs reset
 
-setup:
+setup: ## Check the programs, install the dependencies, the git hooks and the Claude Code plugins
 	@sh scripts/check-tools.sh
 	@echo "Setting up slotwise"
 	pnpm install
@@ -22,27 +22,53 @@ setup:
 			$$run "$$path/skills/install/scripts/install.py" --profile project-profile.yaml || echo "The Buildstrata install reported problems (see above). Setup carries on."; \
 		fi; \
 	else \
-		echo "Buildstrata is not installed. In Claude Code, run these two commands, then restart it:"; \
+		echo "Buildstrata is not installed. In Claude Code, run these three commands (no restart needed):"; \
 		echo "  /plugin marketplace add sayonetech/buildstrata"; \
 		echo "  /plugin install buildstrata@buildstrata"; \
+		echo "  /reload-plugins"; \
 	fi
 
-dev:
+help: ## List the commands
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+install: ## Install the dependencies
+	pnpm install
+
+dev: ## Run the app
 	pnpm run dev
 
-test:
+test: ## Run the tests
 	pnpm exec vitest run
 
 # Runs the tests with coverage, then fails below the target, as CI does (.buildstrata/coverage.json).
-coverage:
+coverage: ## Run the tests with coverage and fail below the target
 	pnpm exec vitest run --coverage.enabled --coverage.reporter=text --coverage.reporter=lcov '--coverage.include={app,components,hooks,lib,utils,store}/**/*.{ts,tsx}'
 	python3 -I scripts/check-coverage.py
 
-lint:
+lint: ## Lint the code
 	pnpm run lint
 
-build:
+build: ## Build for production
 	pnpm run build
 
-e2e:
+e2e: ## Run the end-to-end tests
 	pnpm exec playwright test
+
+# ---- docker-compose.yml (F10, F11, F12) ----
+services: ## Start db cache mailpit in Docker for make dev, and wait until they are ready
+	docker compose up -d --wait db cache mailpit
+
+up: ## Run every app and service in containers, built from each app's Dockerfile
+	docker compose up --build
+
+down: ## Stop the containers (their data is kept)
+	docker compose down
+
+ps: ## Show the containers and whether they are healthy
+	docker compose ps
+
+logs: ## Follow the containers' logs
+	docker compose logs -f
+
+reset: ## Stop the containers and delete their data, the database included
+	docker compose down -v

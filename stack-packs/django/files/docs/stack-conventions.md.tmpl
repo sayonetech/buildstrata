@@ -25,7 +25,7 @@ If there is no `manage.py`, the generator was not run, and `startproject config 
 - `config/`: settings, URLs and the WSGI / ASGI entry points. Add your own apps beside it with `uv run python manage.py startapp <name>` and list them in `INSTALLED_APPS`.
 - `tests/test_*.py`: pytest tests with pytest-django; `pytest.ini` names the settings (`config.settings_dev`).
 - `pyproject.toml` and `uv.lock`: dependencies. Add one with `uv add <name>` (`--dev` for tools) and commit both.
-- The database is SQLite (`db.sqlite3`) until you change `DATABASES` in `config/settings.py`.
+- The database comes from `DATABASE_URL` (`postgres://`, `mysql://` or `sqlite:///`); unset, it is a local SQLite file (`db.sqlite3`). Bootstrap adds the driver the database answer (D3) names. Mail goes to `SMTP_HOST`:`SMTP_PORT` (Mailpit locally) when `SMTP_HOST` is set, otherwise to the console.
 
 ## Health check
 
@@ -39,7 +39,7 @@ Set these in the server's environment, never in the code or the image:
 - `DJANGO_ALLOWED_HOSTS`: the host names you serve, comma-separated (also the one your load balancer's health check sends).
 - `DJANGO_DEBUG`: leave it unset. It is off unless it is `true`.
 
-Then, on the server, run `uv run python manage.py migrate` and `uv run python manage.py check --deploy` (never with `config.settings_dev` there) and read what the check says about HTTPS and cookies. Use a database server: the image of the `Dockerfile` runs as a user that cannot write to `/app`, so SQLite is read-only there and `migrate` fails. gunicorn does not serve static files (the admin has no styles) until you add `STATIC_ROOT`, `collectstatic` and something to serve them.
+Then, on the server, run `uv run python manage.py migrate` and `uv run python manage.py check --deploy` (never with `config.settings_dev` there) and read what the check says about HTTPS and cookies. Set `DATABASE_URL` to a database server: the image of the `Dockerfile` runs as a user that cannot write to `/app`, so SQLite is read-only there and `migrate` fails. gunicorn does not serve static files (the admin has no styles) until you add `STATIC_ROOT`, `collectstatic` and something to serve them.
 
 ## Rules
 

@@ -76,26 +76,50 @@ def tools_json(tools: list[dict]) -> str:
 
 
 def check_script(tools: list[dict]) -> str:
-    """A POSIX sh script that stops `make setup` when a tool setup needs is not on PATH, naming each one."""
+    """A POSIX sh script that stops `make setup` when a tool setup needs is not on PATH, or is older than the
+    repo's floor, naming each one. A floor holds a minimum per major version: the found version passes when it is at
+    least the floor of its own major, or its major is above every floor's (as stackpack.py checks it)."""
     lines = [
         "#!/bin/sh",
         "# Written by Buildstrata from .buildstrata/tools.json: `make setup` runs it first.",
-        "# It checks that each program setup needs is installed, and names every missing one with how to get it.",
+        "# It checks that each program setup needs is installed and new enough, and names every one that is not with",
+        "# how to get it.",
         "missing=0",
+        "say() {",
+        '  [ "$missing" = 0 ] && echo "make setup needs programs that are missing or too old:"',
+        '  echo "  - $1"',
+        "  missing=1",
+        "}",
         "need() { # program, what to print",
-        '  if ! command -v "$1" >/dev/null 2>&1; then',
-        '    [ "$missing" = 0 ] && echo "make setup needs programs that are not installed:"',
-        '    echo "  - $2"',
-        "    missing=1",
-        "  fi",
+        '  command -v "$1" >/dev/null 2>&1 || say "$2"',
+        "}",
+        "# version check: program, the command that prints its version, floors (space-separated), what to print",
+        "atleast() {",
+        '  command -v "$1" >/dev/null 2>&1 || { say "$4"; return; }',
+        '  found=$($2 2>&1 | grep -v "^Picked up " | grep -Eo "[0-9]+(\\.[0-9]+)*" | head -n 1)',
+        '  [ -n "$found" ] || { say "$4 (no version printed by: $2)"; return; }',
+        '  ok=$(echo "$found $3" | awk \'',
+        '    function cmp(a, b,   x, y, i) { split(a, x, "."); split(b, y, ".");',
+        "      for (i = 1; i <= 4; i++) { if (x[i] + 0 != y[i] + 0) return (x[i] + 0 > y[i] + 0) ? 1 : -1 } return 0 }",
+        '    { split($1, f, "."); top = 0; ok = 0',
+        '      for (i = 2; i <= NF; i++) { split($i, g, "."); if (g[1] + 0 > top) top = g[1] + 0;',
+        "        if (f[1] + 0 == g[1] + 0 && cmp($1, $i) >= 0) ok = 1 }",
+        "      if (f[1] + 0 > top) ok = 1; print ok }')",
+        '  [ "$ok" = 1 ] || say "$4 (found $found)"',
         "}",
     ]
     for t in (t for t in tools if t["for"] == SETUP):
         what = f"{t['name']}: {t['install']}"  # the install text names the version the repo needs
-        lines.append(f"need {shlex.quote(t['check'][0])} {shlex.quote(what)}")
+        floor = t.get("floor") or []
+        # a floor that is another program's (uv's is Python's, which uv installs) is not this program's version
+        if floor and not t.get("floor_is"):
+            args = (t["check"][0], shlex.join(t["check"]), " ".join(floor), what)
+            lines.append("atleast " + " ".join(shlex.quote(a) for a in args))
+        else:
+            lines.append(f"need {shlex.quote(t['check'][0])} {shlex.quote(what)}")
     lines += [
         'if [ "$missing" = 1 ]; then',
-        '  echo "Install them, then run make setup again."',
+        '  echo "Install or update them, then run make setup again."',
         "  exit 1",
         "fi",
     ]

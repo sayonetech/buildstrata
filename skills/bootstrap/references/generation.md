@@ -35,7 +35,7 @@ It runs no generator and changes nothing, and prints `{"repos": [...]}`: one ent
 | `status` | Do |
 |---|---|
 | `ready` | Offer it (below) |
-| `toolchain-missing` | List the repo with each line of `missing`: what to install. Its commands are not offered; once installed, running bootstrap again offers them |
+| `toolchain-missing` | List the part with each line of `missing`: what to install. Its commands are not offered (the repo's `ready` parts still are); once installed, running bootstrap again offers them |
 | `done` | Already started: say so |
 | `app-exists` | The folder already has an app (`pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml`). A `generator` pack's app: left as it is, nothing is run; say so. A `template` pack's, when generate.py wrote none of its starter there before (decided at the first run that has no record of it, and recorded in `.buildstrata/manifest.json`; the record stands on later runs, even if the app is removed): only the pack's starter (its app code) is held back for that part; its `.gitignore`, Docker files and conventions doc are written as usual (an existing one is kept); name the held-back files, the ones step 1's report lists under `skipped` |
 | `template` | The starter is written by generate.py; nothing to run |
@@ -47,7 +47,7 @@ When a `template` pack held its starter back, put these under **Left by hand** i
 - Rust with a `Cargo.toml` but no `Cargo.lock`: install, build, test, lint and typecheck pass `--locked` and fail. Run `cargo generate-lockfile` there and commit the file (if their `.gitignore` ignores `Cargo.lock`, remove that line).
 - The held-back decision stays. If that app file was not theirs (a stray file, or a first run that stopped part-way): remove it and that part's entry under `starters` in `.buildstrata/manifest.json`, then run bootstrap again.
 
-A repo is offered when a part is `ready` and none is `toolchain-missing` (`run` refuses the whole repo otherwise). No such repo: go on without asking.
+A repo is offered when a part is `ready`. A `toolchain-missing` part of the same repo does not hold the others back: `run` skips it, names it under `skipped` in its JSON, and runs the ready parts. Say which parts will be skipped and what to install for them. No repo with a `ready` part: go on without asking.
 
 In your reply, say that the generators run with the person's environment variables, tokens included, and show the `commands` of the `ready` parts of each offered repo (not of `done` or other parts), exactly as printed, one per line under the repo's name (and `prefix`). Then ask `Run these generators now?` with AskUserQuestion, on a screen of its own, with the exact options `asking.md` (The skill's own screens) gives for it, marking neither option.
 

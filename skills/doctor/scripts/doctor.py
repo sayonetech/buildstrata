@@ -46,6 +46,8 @@ NEEDED_FOR = ("setup", "make lint", "make coverage", "containers")  # the `for` 
 PLAIN_VERSION = re.compile(r"[0-9]+(\.[0-9]+){0,3}")  # a floor read from a repo is used only when it is this
 # A plugin's extra connector that waits for a sign-in on first use: not a problem, but worth a line (#50).
 OPTIONAL = "Optional"
+# A program the project needs (Docker, uv, Node.js...): Buildstrata itself works without it, the project does not.
+WARN = "Warning"
 TIMEOUT = 90  # a sign-in check may call its service; never cut one short (gh warns against it)
 STATUS_MARK = re.compile(r" - (?=[✔✓!✘✗⏸⊘])")  # `name: target - <status>`; the status starts with its symbol
 
@@ -151,8 +153,9 @@ def install_hint(tool: str) -> str:
 
 
 class Doctor:
-    def __init__(self, plan: dict, include: set[int], answers: dict, check_mcp: bool, targets=None):
+    def __init__(self, plan: dict, include: set[int], answers: dict, check_mcp: bool, targets=None, profile=None):
         self.plan, self.check_mcp = plan, check_mcp
+        self.profile = profile  # the parsed project-profile.yaml, when one was read: the programs its repos will need
         self.targets = targets or []  # (repo folder, parts it holds, label): the generated repos the profile reaches
         self.lines: list[dict] = []
         self.too_old: set[str] = set()
@@ -445,6 +448,32 @@ class Doctor:
             for (_, floor), (spec, labels, needed_for) in wanted.items():
                 self.tool_line(spec, floor, labels, needed_for[0], Path(neutral))
 
+    def planned_tools(self) -> None:
+        """Before any repo is generated: the programs the profile's repos will need, worked out the way bootstrap's
+        generate writes each repo's tools.json (their stack packs' toolchains, plus Docker and Lefthook when the answers
+        call for them). Missing ones are warnings: Buildstrata works without them, the project will not run."""
+        try:
+            sys.path.insert(0, str(PLUGIN / "skills" / "bootstrap" / "scripts"))
+            import generate  # noqa: E402  (needs PyYAML, like the profile itself)
+            import repo_tools  # noqa: E402
+            from questionnaire import confirmed_answers  # noqa: E402
+
+            packs = generate.load_stack_packs(PLUGIN)
+            answers = confirmed_answers(self.profile)
+            wanted: dict[tuple, tuple[dict, list[str]]] = {}
+            for repo in self.profile.get("repos") or []:
+                if not isinstance(repo, dict) or not repo.get("kind"):
+                    continue
+                label = str(repo.get("path") or repo.get("name") or repo["kind"])
+                for t in repo_tools.tools_for(generate.packs_of(repo, self.profile, packs), answers):
+                    wanted.setdefault((t["id"], tuple(t["floor"])), (t, []))[1].append(label)
+        except Exception as e:  # noqa: BLE001  (a profile mid-way through the questionnaire may not resolve yet)
+            self.add("tools", UNKNOWN, f"could not work out the programs the project needs ({type(e).__name__}); not checked")
+            return
+        with tempfile.TemporaryDirectory() as neutral:
+            for (_, floor), (t, labels) in wanted.items():
+                self.tool_line(t, floor, labels, t["for"], Path(neutral))
+
     def tool_line(self, spec: dict, floor: tuple, labels: list[str], needed_for: str, cwd: Path) -> None:
         """One `tool:` line: installed, and at the version the repos need."""
         check = f"tool: {spec['name']}"
@@ -453,7 +482,7 @@ class Doctor:
         fix = spec["install"].replace("{version}", version) if version else spec["install"].replace(" {version}", "")
         p = run([str(a) for a in spec["check"]], timeout=60, cwd=cwd)
         if p is None:
-            self.add(check, FIX, f"not installed; {where} needs it", fix)
+            self.add(check, WARN, f"not installed; {where} needs it", fix)
             return
         have = version_of((p.stdout or "") + "\n" + (p.stderr or ""))
         floor_is = spec.get("floor_is")
@@ -464,7 +493,23 @@ class Doctor:
         elif fits(have, [parse_min(f) for f in floor]):
             self.add(check, OK, "version " + ".".join(map(str, have)))
         else:
-            self.add(check, FIX, f"version {'.'.join(map(str, have))}; {where} needs {version} or later", fix)
+            self.add(check, WARN, f"version {'.'.join(map(str, have))}; {where} needs {version} or later", fix)
+            return
+        if spec["check"][:1] == ["docker"]:
+            self.docker_running(where)
+
+    def docker_running(self, where: str) -> None:
+        """Docker installed is not enough: Compose needs its engine running (`docker info` asks the engine)."""
+        p = run(["docker", "info", "--format", "{{.ServerVersion}}"], timeout=30)
+        if p is None or p.returncode != 0:
+            self.add(
+                "tool: Docker engine",
+                WARN,
+                f"Docker is installed but its engine is not running; {where} needs it",
+                "start Docker Desktop (Linux: `sudo systemctl start docker`)",
+            )
+        else:
+            self.add("tool: Docker engine", OK, "running")
 
     # ---- MCP servers ---------------------------------------------------------------------------------------
 
@@ -757,6 +802,8 @@ class Doctor:
         self.prerequisites()
         if self.targets:
             self.project_tools()
+        elif self.profile:
+            self.planned_tools()
         if self.project_items and self.targets:
             self.project_plugins()
         elif self.project_items:
@@ -798,8 +845,8 @@ AREAS = (  # (area, does this check belong to it); the first match wins, in this
     ("Sign-ins", lambda c: c.startswith("sign-in:")),
     ("Settings", lambda c: c.startswith("settings:")),
 )
-MARK = {OK: "✅", FIX: "❌", OPTIONAL: "🟡", UNKNOWN: "⚪"}  # all two cells wide, so the columns stay aligned
-COLOUR = {OK: "32", FIX: "31", OPTIONAL: "33", UNKNOWN: "2", "fix": "36;1"}  # green, red, yellow, dim, bold cyan
+MARK = {OK: "✅", FIX: "❌", WARN: "🟠", OPTIONAL: "🟡", UNKNOWN: "⚪"}  # all two cells wide, so the columns stay aligned
+COLOUR = {OK: "32", FIX: "31", WARN: "38;5;208", OPTIONAL: "33", UNKNOWN: "2", "fix": "36;1"}  # green, red, orange, yellow, dim, bold cyan
 WIDTH, LABEL = 100, 12  # report width, and the scoreboard's area column
 
 
@@ -891,7 +938,7 @@ def meter(ok: int, total: int) -> tuple[str, str]:
 
 def render(lines: list[dict], profile: str | None, colour: bool = False) -> str:
     """The report (design B, chosen after the group 1 trial): the next step first, a readiness meter, one scoreboard
-    row per area, then the details. Optional and unchecked items never count against the meter. Empty rows and
+    row per area, then the details. Warnings, optional and unchecked items never count against the meter. Empty rows and
     sections are left out (#73)."""
 
     def paint(key: str, text: str) -> str:
@@ -910,6 +957,7 @@ def render(lines: list[dict], profile: str | None, colour: bool = False) -> str:
         unknown.append({"check": f"whether {len(current)} plugins are the newest", "detail": f"{current[0]['detail']} ({names})"})
     fixes = [x for x in lines if x["status"] == FIX]
     optional = [x for x in lines if x["status"] == OPTIONAL]
+    warns = [x for x in lines if x["status"] == WARN]
     oks = [x for x in lines if x["status"] == OK]
 
     out: list[str] = []
@@ -920,6 +968,9 @@ def render(lines: list[dict], profile: str | None, colour: bool = False) -> str:
     n_fix = sum(len(units(x)) for x in fixes)
     if not fixes:
         line = "Nothing to fix."
+        if warns:
+            n = sum(len(units(x)) for x in warns)
+            line += f" {n} warning{'s' * (n != 1)}: the project needs program{'s' * (n != 1)} Buildstrata itself does not, see 🟠 below."
         if any(x not in current and not x["check"].startswith("whether ") for x in unknown):
             line += " Some things could not be checked: see ⚪ below."
         out += wrap(line)
@@ -953,13 +1004,21 @@ def render(lines: list[dict], profile: str | None, colour: bool = False) -> str:
     for area in [a for a, _ in AREAS] + ["Other"]:
         good = [x for x in oks if area_of(x["check"]) == area]
         bad = [x for x in fixes if area_of(x["check"]) == area]
-        if not good and not bad:
+        warned = [x for x in warns if area_of(x["check"]) == area]
+        if not good and not bad and not warned:
             continue
         have = sum(len(units(x)) for x in good)
-        want = have + sum(len(units(x)) for x in bad)
+        want = have + sum(len(units(x)) for x in bad + warned)
         count = f"{have} of {want}"
         if bad:
             out += row(area, FIX, count, problem_text(area, bad))
+        elif warned:
+            text = (
+                f"{short(warned[0]['check'])}: {warned[0].get('detail', '')}"
+                if len(warned) == 1
+                else (f"{len(warned)} warnings ({', '.join(short(x['check']) for x in warned)}), see below")
+            )
+            out += row(area, WARN, count, text)
         else:
             out += row(area, OK, count, ok_summary(area, good))
     if optional:
@@ -976,7 +1035,11 @@ def render(lines: list[dict], profile: str | None, colour: bool = False) -> str:
                 continue  # its scoreboard row already says it in full
             for text in grouped(bad):
                 details += wrap(f"{area}, {text}", "    ", "  ")
-    for title, rows in (("Optional", optional), ("Not checked", unknown)):
+    for title, rows in (
+        ("Warnings (the project needs these; Buildstrata does not)", warns),
+        ("Optional", optional),
+        ("Not checked", unknown),
+    ):
         if rows:
             details.append(title)
             for x in rows:
@@ -1047,7 +1110,7 @@ def main(argv=None) -> int:
             except (OSError, yaml.YAMLError, AttributeError) as e:
                 print(f"Cannot read {a.profile}: {e}", file=sys.stderr)
                 return 2
-    targets = []
+    targets, profile = [], {}
     if a.profile and answers:
         try:
             profile = (yaml.safe_load(a.profile.read_text()) or {}) if yaml is not None else {}
@@ -1057,7 +1120,7 @@ def main(argv=None) -> int:
         except (OSError, ValueError, AttributeError) as e:
             extra.append({"check": "repos", "status": UNKNOWN, "detail": f"could not read the repos from {a.profile}: {e}"})
     try:
-        lines = Doctor(plan, include, answers, check_mcp=not a.no_mcp, targets=targets).run() + extra
+        lines = Doctor(plan, include, answers, check_mcp=not a.no_mcp, targets=targets, profile=profile or None).run() + extra
     except (subprocess.SubprocessError, OSError, KeyError, TypeError, AttributeError, ValueError) as e:
         print(f"doctor could not finish: {type(e).__name__}: {e}", file=sys.stderr)
         return 2

@@ -45,12 +45,12 @@ groups:
   - when: D3 = PostgreSQL and pack.id != spring-boot
     side: server
     source: docs
-    comment: "D3 PostgreSQL. Rails and sqlx read DATABASE_URL themselves; other stacks pass it to the driver."
+    comment: "D3 PostgreSQL. Rails, Django and sqlx read DATABASE_URL themselves; other stacks pass it to the driver."
     vars: ["DATABASE_URL=postgres://{db}:{db}@localhost:5432/{db}"]
   - when: D3 = MySQL and pack.id != spring-boot
     side: server
     source: docs
-    comment: "D3 MySQL. Rails reads DATABASE_URL itself; other stacks pass it to the driver."
+    comment: "D3 MySQL. Rails and Django read DATABASE_URL themselves; other stacks pass it to the driver."
     vars: ["DATABASE_URL=mysql://{db}:{db}@localhost:3306/{db}"]
   - when: D3 = SQL Server and pack.id != spring-boot
     side: server

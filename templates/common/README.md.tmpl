@@ -8,7 +8,9 @@
 
 ## Getting started
 
-Run `make setup` once after cloning. It first checks that the programs this repo needs are installed, and stops with how to get any that are missing (`.buildstrata/tools.json` lists them). Then it installs this repo's dependencies{{#if I9 = Lefthook}} and git hooks{{/if}}, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the two commands that install them and carries on.
+Run `make setup` once after cloning. It first checks that the programs this repo needs are installed, and stops with how to get any that are missing (`.buildstrata/tools.json` lists them). Then it installs this repo's dependencies{{#if I9 = Lefthook}} and git hooks{{/if}}, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the commands that install them and carries on.
+
+Before the first pull request, put the real owner in `CODEOWNERS` (it names a placeholder): Buildstrata does not know your GitHub users or teams.
 
 {{#if pack.id set}}
 ## Start the app
@@ -31,29 +33,20 @@ The tests need PostgreSQL. `docs/stack-conventions.md` says how to point `DATABA
 The hooks run the format, lint and test commands outside Claude Code's Bash sandbox, so the sandbox also blocks sandboxed commands from writing those files (`sandbox.filesystem.denyWrite`), and Claude asks before it runs a command outside the sandbox. A command that changes one of them{{#if pack.toolchain != java-maven}}, such as `{{#if pack.toolchain = python-uv}}uv add{{/if}}{{#if pack.toolchain = node-pnpm}}pnpm add{{/if}}{{#if pack.toolchain = ruby-bundler}}bundle add{{/if}}{{#if pack.toolchain = go}}go get{{/if}}{{#if pack.toolchain = rust-cargo}}cargo add{{/if}}`,{{/if}} fails inside the sandbox and needs your approval to run outside it. On Linux and WSL2 the sandbox ignores wildcards inside a path, so a config file in a subfolder is covered by the question before an edit, not by the sandbox.
 {{/if}}
 
-{{#if pack.toolchain = python-uv}}
-No `pyproject.toml` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
-{{/if}}
-{{#if pack.toolchain = node-pnpm}}
-No `package.json` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
-{{/if}}
-{{#if pack.toolchain = ruby-bundler}}
-No `Gemfile` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
-{{/if}}
-{{#if pack.toolchain = java-maven}}
-No `pom.xml` here yet means the project generator was not run: create the app by hand first and keep the files already in this repo.
-{{/if}}
-
 {{/if}}
 {{#if pack.parts set}}
 ## Apps
 
-This repo holds {{pack.parts}}. Note that repo-level commands are not set for a repo with several apps: the commands and conventions of the apps named above are under `apps/<kind>/` (see each one's `docs/stack-conventions.md`).
-
-One of those apps with no dependency manifest (`pyproject.toml`, `package.json`, `Gemfile`, `pom.xml`, `go.mod` or `Cargo.toml`) in its `apps/<kind>/` folder was not started by its generator: create it there by hand and keep the files already in this repo.
+This repo holds {{pack.parts}}, each in its own `apps/<kind>/` folder with its conventions in `docs/stack-conventions.md`. The Makefile at the root runs them: `make test` runs every app's tests, `make backend-test` one app's.
 {{#if J1 = Standard}}
 The Standard allowlist is empty here, so Claude asks before it runs tests or a linter.
 {{/if}}
+
+{{/if}}
+{{#if pack.run_steps set}}
+## Run it locally
+
+{{pack.run_steps}}
 
 {{/if}}
 {{#if F11 = Dockerfile per app}}
@@ -112,7 +105,7 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
 {{#if pack.id set or pack.parts set}}
-{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST or N2 includes Unit tests and pack.coverage_todo set or pack.parts set and I11 = mise or pack.parts set and I11 = asdf or I11 = asdf and pack.toolchain = python-uv or I11 = asdf and pack.toolchain = ruby-bundler or I11 = asdf and pack.toolchain = java-maven or F10 = Docker Compose or F11 includes docker-compose or D17 = Typed config or F16 = Seed command or G6 != None or H10 != None}}
+{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST or N2 includes Unit tests and pack.coverage_todo set or pack.parts set and I11 = mise or pack.parts set and I11 = asdf or I11 = asdf and pack.toolchain = python-uv or I11 = asdf and pack.toolchain = ruby-bundler or I11 = asdf and pack.toolchain = java-maven or F12 includes MinIO or F12 includes LocalStack or F12 includes Stripe CLI or F12 includes Firebase emulators or pack.parts set and E1 = Yes or D17 = Typed config or F16 = Seed command or G6 != None or H10 != None}}
 
 ## Not generated yet
 
@@ -145,15 +138,18 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 - TODO: `.tool-versions` (I11) is not generated: asdf reads only exact versions, and this stack's minimum is {{#if pack.toolchain = python-uv}}Python {{pack.python_version}}{{/if}}{{#if pack.toolchain = ruby-bundler}}Ruby {{pack.ruby_version}}{{/if}}{{#if pack.toolchain = java-maven}}Java {{pack.java_version}}{{/if}}. Add the exact version you use, for example from `asdf list all {{#if pack.toolchain = python-uv}}python{{/if}}{{#if pack.toolchain = ruby-bundler}}ruby{{/if}}{{#if pack.toolchain = java-maven}}java{{/if}}`.
 {{/if}}
 {{/if}}
-{{#if F10 = Docker Compose or F11 includes docker-compose}}
-- TODO: `docker-compose.yml` is not generated{{#if F12 set and F12 != None}}, nor the local stand-ins ({{F12}}){{/if}}.
+{{#if F12 includes MinIO or F12 includes LocalStack or F12 includes Stripe CLI or F12 includes Firebase emulators}}
+- TODO: of the local stand-ins (F12), only Mailpit is in `docker-compose.yml` so far; add the others ({{F12}}) by hand.
+{{/if}}
+{{#if pack.parts set and E1 = Yes}}
+- TODO: the mobile app ({{E2}}) is not generated: Buildstrata has no mobile stack pack yet. Create it in `apps/mobile/` (Run it locally, step 2).
 {{/if}}
 {{#if D17 = Typed config}}
 - TODO: the config module that checks the variables in `.env.example` at startup, and a CI check that `.env.example` lists every variable the code reads (D17), are not generated. Keep `.env.example` current by hand until then.
 {{/if}}
 {{#if F16 = Seed command}}
-{{#if pack.seed set}}
-- TODO: `make seed` (F16) loads no data yet: once the app has models, put seed code that is safe to run twice in {{#if pack.id = rails}}`db/seeds.rb`{{else}}its seed script{{/if}}. The anonymised copy of production for staging is not generated{{#if D3 = PostgreSQL}}; PostgreSQL Anonymizer and Greenmask are maintained open-source tools for it{{/if}}{{#if D3 = MySQL}}; Greenmask supports MySQL (in beta){{/if}}.
+{{#if pack.seed set or pack.apps_seed set}}
+- TODO: `make seed` (F16) loads no data yet: once the app has models, put seed code that is safe to run twice in {{#if pack.id = rails}}`db/seeds.rb`{{else}}its seed script (`scripts/seed.py` or the pack's equivalent){{/if}}. The anonymised copy of production for staging is not generated{{#if D3 = PostgreSQL}}; PostgreSQL Anonymizer and Greenmask are maintained open-source tools for it{{/if}}{{#if D3 = MySQL}}; Greenmask supports MySQL (in beta){{/if}}.
 {{else}}
 - TODO: the seed command for local and staging data (F16) is not generated{{#if pack.id = spring-boot}}: add a `CommandLineRunner` that runs only under a `seed` profile{{/if}}.
 {{/if}}

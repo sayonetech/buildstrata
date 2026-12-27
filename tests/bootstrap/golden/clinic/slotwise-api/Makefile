@@ -1,8 +1,8 @@
 # slotwise: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup dev test coverage lint format typecheck seed
+.PHONY: setup help install dev test coverage lint format typecheck seed services up down ps logs reset
 
-setup:
+setup: ## Check the programs, install the dependencies, the git hooks and the Claude Code plugins
 	@sh scripts/check-tools.sh
 	@echo "Setting up slotwise"
 	uv sync
@@ -22,31 +22,57 @@ setup:
 			$$run "$$path/skills/install/scripts/install.py" --profile project-profile.yaml || echo "The Buildstrata install reported problems (see above). Setup carries on."; \
 		fi; \
 	else \
-		echo "Buildstrata is not installed. In Claude Code, run these two commands, then restart it:"; \
+		echo "Buildstrata is not installed. In Claude Code, run these three commands (no restart needed):"; \
 		echo "  /plugin marketplace add sayonetech/buildstrata"; \
 		echo "  /plugin install buildstrata@buildstrata"; \
+		echo "  /reload-plugins"; \
 	fi
 
-dev:
+help: ## List the commands
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+install: ## Install the dependencies
+	uv sync
+
+dev: ## Run the app
 	uv run fastapi dev
 
-test:
+test: ## Run the tests
 	uv run pytest
 
 # Runs the tests with coverage, then fails below the target, as CI does (.buildstrata/coverage.json).
-coverage:
+coverage: ## Run the tests with coverage and fail below the target
 	uv run pytest --cov=. --cov-report=term --cov-report=xml:coverage.xml
 	python3 -I scripts/check-coverage.py
 
-lint:
+lint: ## Lint the code
 	uv run ruff check --extend-exclude .claude,scripts/check-coverage.py
 
-format:
+format: ## Format the code
 	uv run ruff format --extend-exclude .claude,scripts/check-coverage.py
 
-typecheck:
+typecheck: ## Type-check the code
 	uv run mypy .
 
 # Loads seed data for local and staging (F16). Safe to run twice; staging gets no real personal data.
-seed:
+seed: ## Load the seed data (safe to run twice)
 	uv run python scripts/seed.py
+
+# ---- docker-compose.yml (F10, F11, F12) ----
+services: ## Start db cache mailpit in Docker for make dev, and wait until they are ready
+	docker compose up -d --wait db cache mailpit
+
+up: ## Run every app and service in containers, built from each app's Dockerfile
+	docker compose up --build
+
+down: ## Stop the containers (their data is kept)
+	docker compose down
+
+ps: ## Show the containers and whether they are healthy
+	docker compose ps
+
+logs: ## Follow the containers' logs
+	docker compose logs -f
+
+reset: ## Stop the containers and delete their data, the database included
+	docker compose down -v
