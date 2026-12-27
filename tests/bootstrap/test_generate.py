@@ -1733,8 +1733,8 @@ class ShippedPacksTest(unittest.TestCase):
             "nextjs": [f"PORT={port['nextjs']}"],
             "go": [f"PORT={port['go']}"],
             "rust": [f"PORT={port['rust']}"],
-            "spring-boot": [f"SERVER_PORT={port['spring-boot']}"],
-            "rails": [f"PORT={port['rails']}", "RAILS_MAX_THREADS=3", "SECRET_KEY_BASE=", "DATABASE_URL="],
+            "spring-boot": [f"PORT={port['spring-boot']}", "API_DOCS_ENABLED=true"],
+            "rails": [f"PORT={port['rails']}", "RAILS_MAX_THREADS=3", "API_DOCS_ENABLED=true", "SECRET_KEY_BASE="],
             "django": [
                 f"PORT={port['django']}",
                 "DJANGO_SECRET_KEY=",
@@ -1748,9 +1748,19 @@ class ShippedPacksTest(unittest.TestCase):
             "fastapi": [f"PORT={port['fastapi']}", "RATE_LIMIT=100/minute", "RATE_LIMIT_STORAGE_URL=memory://", "API_DOCS_ENABLED="],
             "react-vite": [],
             "fastify": [f"PORT={port['fastify']}"],
-            "aspnet-core": [f"PORT={port['aspnet-core']}", "LOG_LEVEL=info", "LOG_FORMAT=text", "CORS_ORIGINS=http://localhost:3000"],
-            "laravel": ["APP_ENV=local", "APP_KEY=", "APP_DEBUG=true", f"PORT={port['laravel']}"],  # key: php artisan key:generate
-            "spring-boot-kotlin": [f"PORT={port['spring-boot-kotlin']}"],
+            "aspnet-core": [f"PORT={port['aspnet-core']}"],
+            "laravel": [
+                "APP_NAME=App",
+                "APP_ENV=local",
+                "APP_KEY=",  # php artisan key:generate
+                "APP_DEBUG=true",
+                f"PORT={port['laravel']}",
+                "CACHE_STORE=file",
+                "QUEUE_CONNECTION=database",
+                "API_DOCS_ENABLED=false",
+                "RATE_LIMIT_PER_MINUTE=120",
+            ],
+            "spring-boot-kotlin": [f"PORT={port['spring-boot-kotlin']}", "API_DOCS_ENABLED=true"],
             "sveltekit": [],
             "nuxt": [],
             "angular": [],
@@ -1772,9 +1782,12 @@ class ShippedPacksTest(unittest.TestCase):
                 self.assertEqual(assigned, reads[name])
                 if not reads[name]:
                     self.assertIn("# This app reads none yet.", text)
+                secret = re.compile(r"(KEY|SECRET|TOKEN|PASSWORD|DSN)(_BASE)?=")
                 for line in assigned:  # names and local values only: no secret ever has a value here
-                    local = r"|http://localhost:\d+" if name in MOBILE_PACKS else ""  # the backend it talks to
-                    self.assertRegex(line, rf"^[A-Z][A-Z0-9_]*=(\d+|true|{local})$")
+                    # a number, a word (true, info, file...), a rate, an in-memory store or a localhost URL
+                    self.assertRegex(line, r"^[A-Z][A-Z0-9_]*=(\d+|[A-Za-z][A-Za-z0-9_-]*|\d+/[a-z]+|memory://|http://localhost:\d+|)$")
+                    if secret.search(line):
+                        self.assertTrue(line.endswith("="), f"{line}: a secret is left empty here")
                 ignored = files[".gitignore"].splitlines()  # .env stays out of git, the example goes in
                 self.assertIn(".env", ignored)
                 self.assertIn("!.env.example", ignored)
@@ -1801,7 +1814,7 @@ class ShippedPacksTest(unittest.TestCase):
                 if name in MOBILE_PACKS:  # data/env-vars.yaml has server and browser groups only
                     self.assertNotIn(ANSWERS_MARK, text)
                     continue
-                if name == "shopify-app":  # a web part (C2) with no browser bundle: no group applies to it yet
+                if name in ("shopify-app", "angular"):  # a web part with no build-time env prefix: no group applies yet
                     self.assertNotIn(ANSWERS_MARK, text)
                     continue
                 self.assertIn(ANSWERS_MARK, text)
@@ -1832,7 +1845,7 @@ class ShippedPacksTest(unittest.TestCase):
                     self.assertIn("LOG_FORMAT=json\n", text)
                     self.assertIn(f"CORS_ORIGINS=http://localhost:{port['nextjs']}\n", text)
                     self.assertNotIn("NEXT_PUBLIC_", text)
-                    if name == "spring-boot":  # Spring reads no DATABASE_URL
+                    if name.startswith("spring-boot"):  # Spring (Java or Kotlin) reads no DATABASE_URL
                         self.assertIn("SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/slotwise\n", text)
                         self.assertNotIn("DATABASE_URL=", text.replace("SPRING_DATASOURCE_URL=", ""))
                     elif name == "rails":  # the starter's production-only DATABASE_URL stays the one line
