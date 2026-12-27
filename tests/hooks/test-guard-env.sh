@@ -42,9 +42,31 @@ run 2 "blocks python -c naming one"            Bash  command   "python3 -c \"ope
 run 2 "blocks git show of one"                 Bash  command   "git show HEAD:$E"
 run 2 "blocks a shell class"                   Bash  command   'cat .en[v]'
 run 2 "blocks a shell brace"                   Bash  command   'cat .{env,x}'
+run 2 "blocks a negated shell class"           Bash  command   'cat .[^x]nv'
+run 2 "blocks a POSIX shell class"             Bash  command   'cat .en[[:alpha:]]'
+run 2 "blocks a class with a comma"            Bash  command   'cat .en[v,x]'
+run 2 "blocks a glob of an unlisted name"      Bash  command   'cat .en?.staging'
+run 2 "blocks a class with a leading ]"        Bash  command   'cat .[]e]nv'
+run 2 "blocks a negated class with a ]"        Bash  command   'cat .[!]x]nv'
+run 2 "blocks a ? where the dot goes"          Bash  command   'cat .env?staging'
+run 2 "blocks two ? before a suffix"           Bash  command   'cat .en??staging'
+run 2 "blocks a class where the dot goes"      Bash  command   'cat .env[.]qa'
+run 0 "allows a glob of the template"          Bash  command   'cat .en?.example'
+run 0 "allows a dot-led glob of another name"  Bash  command   'ls .git*'
+run 2 "blocks classes that span a command"     Bash  command   "python3 -c \"a=[]; print(open('$E').read()); b=[]\""
+run 2 "blocks a dot glob of everything"        Bash  command   'cat .*'
+run 2 "blocks a * glob that spells env"        Bash  command   "find . -name '*env.staging'"
+run 2 "blocks a ? glob that spells env"        Bash  command   "find . -name '?env.qa'"
+run 2 "blocks four ?"                          Bash  command   "find . -name '????'"
+run 0 "allows *.staging (a known gap: else *.md blocks too)" Bash command "find . -name '*.staging'"
+run 0 "allows a shell glob of Markdown files"  Bash  command   'ls *.md'
+run 2 "blocks find -name of one"               Bash  command   "find . -name '*env' -exec cat {} +"
+run 2 "blocks grep --include of one"           Bash  command   "grep -r --include='?env' '' ."
 run 0 "allows a test bracket"                  Bash  command   '[[ -f README.md ]] && echo ok'
 run 2 "blocks nested braces"                   Grep  glob      "{$E,{a,b}}"
 run 0 "allows a brace glob of sources"         Grep  glob      '*.{ts,tsx}'
+many="a$(printf ',%s' {1..9})"  # three lists of ten alternatives: 1000 expansions, past the cap
+run 2 "blocks a brace glob past the cap"       Grep  glob      "{$many}{$many}{$many,$E}"
 # a symlink to a real env file, and a folder that holds one
 tmp=$(mktemp -d); : > "$tmp/$E"; : > "$tmp/$E.qa"; ln -s "$tmp/$E" "$tmp/settings.txt"; mkdir "$tmp/clean"; : > "$tmp/clean/a.py"
 run 2 "blocks a symlink to an env file"        Read  file_path "$tmp/settings.txt"

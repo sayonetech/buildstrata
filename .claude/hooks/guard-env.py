@@ -37,14 +37,17 @@ def blocked_path(path: str) -> bool:
     return any(real_env(n) for n in names)
 
 
-def expand_braces(pattern: str) -> list[str]:
+def expand_braces(pattern: str) -> list[str] | None:
+    """Every brace alternative of `pattern`; None past 512 of them, which callers treat as blocked."""
     parts = [pattern]
     while any("{" in p and "}" in p for p in parts):  # expand braces, one level at a time
         out = []
         for p in parts:
             m = re.search(r"\{([^{}]*)\}", p)
             out += [p[: m.start()] + alt + p[m.end() :] for alt in m.group(1).split(",")] if m else [p]
-        if out == parts or len(out) > 512:
+        if len(out) > 512:
+            return None
+        if out == parts:
             break
         parts = out
     return parts
@@ -83,7 +86,10 @@ def blocked_glob(pattern: str, names: tuple[str, ...] = ()) -> bool:
     for g in globs:
         if g.startswith("!") or "\\" in g or "[" in g:
             return True
-        for p in expand_braces(g):
+        expanded = expand_braces(g)
+        if expanded is None:
+            return True
+        for p in expanded:
             last = (p.replace("\\", "/").rsplit("/", 1)[-1] or p).casefold()
             if real_env(last) or any(fnmatch.fnmatch(n.casefold(), last) for n in SAMPLES + names):
                 return True
@@ -104,14 +110,64 @@ def tree_envs(folder: str) -> list[str]:
 
 def word_names_env(word: str) -> bool:
     """A shell word, braces expanded, names a real env file or a shell glob (`*`, `?`, `[...]`) that matches one."""
-    for w in expand_braces(word):
-        for piece in re.split(r"[\s;&|<>()'\"`=,:$]+", w.replace("\\", "")):
-            last = piece.rsplit("/", 1)[-1] or piece
+    expanded = expand_braces(word)
+    if expanded is None:
+        return True
+    for w in expanded:
+        raw = w.replace("\\", "")
+        # the literal text first, so a class match can never hide a name; then with each [...] class read as `?`
+        for piece in re.split(SHELL_SPLIT, raw):
             if piece and blocked_path(piece):
                 return True
-            if any(c in last for c in "*?[") and any(fnmatch.fnmatchcase(s, last.casefold()) for s in SAMPLES):
+        for piece in re.split(SHELL_SPLIT, SHELL_CLASS.sub("?", raw)):
+            last = (piece.rsplit("/", 1)[-1] or piece).casefold()
+            if piece and blocked_path(piece):
                 return True
+            if last.startswith(".") and "[" in last:  # a class the pattern above could not read: fail closed
+                return True
+            if any(c in last for c in "*?"):
+                if last.startswith("."):
+                    if glob_reaches_env(last):
+                        return True
+                # find -name, grep --include and git pathspecs let * and ? match a leading dot; the shell's own
+                # globs do not. So a glob without one is checked against the samples, and fully only when it
+                # spells `env`: `*env.staging`, `????`. A bare `*`, `*.md` and, knowingly, `*.staging` still pass.
+                elif last != "*" and (any(fnmatch.fnmatchcase(s, last) for s in SAMPLES) or ("env" in last and glob_reaches_env(last))):
+                    return True
     return False
+
+
+SHELL_SPLIT = r"[\s;&|<>()'\"`=,:$]+"
+# a shell bracket class: `[!...]` or `[^...]`, a leading `]` as a member, POSIX `[:alpha:]`, `[.x.]` and `[=x=]`;
+# never across a space, `/`, a quote, `;` or a bracket, which no single file-name class holds
+SHELL_CLASS = re.compile(r"\[[!^]?\]?(?:\[:[a-z]+:\]|\[\.[^\s/\]]*?\.\]|\[=[^\s/\]]*?=\]|[^\]\s/;'\"()])*\]")
+
+
+def _glob_step(glob: str, states: set[int], ch: str | None) -> set[int]:
+    """Advance the glob's positions over one character (`*` and `?` only); None just follows the stars."""
+    if ch is not None:
+        states = {i if glob[i] == "*" else i + 1 for i in states if i < len(glob) and glob[i] in ("*", "?", ch)}
+    out, todo = set(states), list(states)
+    while todo:  # a `*` may also match nothing
+        i = todo.pop()
+        if i < len(glob) and glob[i] == "*" and i + 1 not in out:
+            out.add(i + 1)
+            todo.append(i + 1)
+    return out
+
+
+def glob_reaches_env(glob: str) -> bool:
+    """`glob` (lower case; `*` and `?` only, classes already read as `?`) can match `.env`, or `.env.` followed by
+    anything, unless it ends in a literal template suffix (`.en?.example`)."""
+    if glob.endswith(TEMPLATES):
+        return False
+    states = _glob_step(glob, {0}, None)
+    for ch in ".env":
+        states = _glob_step(glob, states, ch)
+    if len(glob) in states:  # matches `.env` itself
+        return True
+    states = _glob_step(glob, states, ".")
+    return any(i < len(glob) for i in states)  # something is left to spell a suffix
 
 
 def command_names_env(command: str) -> bool:
