@@ -42,6 +42,10 @@ Tick these off once, in order. Write who did each in `STATE.md`.
   (`gh api -X PUT repos/<owner>/<repo>/environments/production`). On GitHub Free, Pro or Team, required reviewers
   and wait timers work only in public repos; branch and tag rules and environment variables need Pro or Team for a
   private repo. Where production cannot have reviewers, limit who may run deploys and push `v*` tags instead.
+- [ ] **Production runs only from the default branch**: in the `production` environment, set **Deployment branches
+  and tags** to the default branch and `v*` tags (Settings, Environments, production). This rule is
+  the guard. The branch checks in `deploy.yml` and `rollback.yml` stop mistakes, but whoever pushes a branch can edit
+  them, and the production role trusts the environment, not the workflow file.
 - [ ] **Release PRs**: Settings, Actions, General: allow GitHub Actions to create pull requests (release-please opens
   one). CI does not run on that PR by itself (a `GITHUB_TOKEN` PR starts no workflow); close and reopen it to run CI.
 - [ ] **Variables** (Settings, Secrets and variables, Actions, Variables). None is a secret: there are no cloud keys.

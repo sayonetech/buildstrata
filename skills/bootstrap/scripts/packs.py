@@ -57,6 +57,7 @@ VALUE_NAMES = (
     "go_version",
     "rust_version",
     "flutter_version",
+    "flutter_commit",
     "php_version",
     "dotnet_version",
     "health_path",
@@ -144,8 +145,13 @@ def _coverage(value, where: str, out: list[str]) -> None:
 
 
 def _toolchain(value, where: str, out: list[str]) -> None:
-    if not _keys(value, where, ("name", "floor", "check"), ("pnpm",), out):
+    if not _keys(value, where, ("name", "floor", "check"), ("pnpm", "commit"), out):
         return
+    if value.get("name") == "flutter":
+        if not (isinstance(value.get("commit"), str) and re.fullmatch(r"[0-9a-f]{40}", value["commit"])):
+            out.append(f"{where}.commit: a flutter pack needs the full commit SHA of its floor tag, so CI checks the clone")
+    elif "commit" in value:
+        out.append(f"{where}.commit: only a flutter pack has it")
     if value.get("name") == "node-pnpm":
         if not (isinstance(value.get("pnpm"), str) and VERSION.fullmatch(value["pnpm"])):
             out.append(f"{where}.pnpm: a node-pnpm pack needs the exact pnpm version, such as '10.0.0'")
@@ -465,6 +471,8 @@ def pack_values(pack: dict) -> dict[str, str]:
         values[f"pack.{FLOOR_VALUES[toolchain]}"] = pack["toolchain"]["floor"][0]
     if toolchain == "node-pnpm":
         values["pack.pnpm_version"] = pack["toolchain"]["pnpm"]
+    if toolchain == "flutter":
+        values["pack.flutter_commit"] = pack["toolchain"]["commit"]
     values.update({f"pack.{n}": command(pack, n) for n in COMMANDS if pack["commands"].get(n)})
     return values
 

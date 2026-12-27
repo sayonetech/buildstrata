@@ -119,7 +119,9 @@ def word_names_env(word: str) -> bool:
         for piece in re.split(SHELL_SPLIT, raw):
             if piece and blocked_path(piece):
                 return True
-        for piece in re.split(SHELL_SPLIT, SHELL_CLASS.sub("?", raw)):
+        # the narrow class pattern stops at a space, `;`, a quote or a bracket; an escaped one inside a class
+        # (`.en[v\ ]`) needs the wide pattern too, which is safe now that the literal text was checked above
+        for piece in [*re.split(SHELL_SPLIT, SHELL_CLASS.sub("?", raw)), *re.split(SHELL_SPLIT, WIDE_SHELL_CLASS.sub("?", raw))]:
             last = (piece.rsplit("/", 1)[-1] or piece).casefold()
             if piece and blocked_path(piece):
                 return True
@@ -141,6 +143,7 @@ SHELL_SPLIT = r"[\s;&|<>()'\"`=,:$]+"
 # a shell bracket class: `[!...]` or `[^...]`, a leading `]` as a member, POSIX `[:alpha:]`, `[.x.]` and `[=x=]`;
 # never across a space, `/`, a quote, `;` or a bracket, which no single file-name class holds
 SHELL_CLASS = re.compile(r"\[[!^]?\]?(?:\[:[a-z]+:\]|\[\.[^\s/\]]*?\.\]|\[=[^\s/\]]*?=\]|[^\]\s/;'\"()])*\]")
+WIDE_SHELL_CLASS = re.compile(r"\[[!^]?\]?(?:\[:[a-z]+:\]|[^\]/])*\]")
 
 
 def _glob_step(glob: str, states: set[int], ch: str | None) -> set[int]:
@@ -189,24 +192,34 @@ def deny(why: str) -> None:
     sys.exit(2)
 
 
-event = json.load(sys.stdin)
-tool = event.get("tool_name", "")
-ti = event.get("tool_input", {}) or {}
+def main() -> None:
+    event = json.load(sys.stdin)
+    tool = event.get("tool_name", "")
+    ti = event.get("tool_input", {}) or {}
 
-for key in ("file_path", "notebook_path"):
-    if ti.get(key) and blocked_path(ti[key]):
-        deny(f"{PurePath(ti[key]).name}")
-if ti.get("glob") and blocked_glob(ti["glob"]):
-    deny(f"the search glob {ti['glob']!r} can match a real .env file")
-if tool == "Glob" and ti.get("pattern") and blocked_glob(ti["pattern"]):
-    deny(f"the pattern {ti['pattern']!r} can match a real .env file")
-if tool == "Grep":
-    where = ti.get("path") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-    if blocked_path(where):
-        deny(PurePath(where).name)
-    found = tree_envs(where)
-    if found and (not ti.get("glob") or blocked_glob(ti["glob"], tuple(os.path.basename(f) for f in found))):
-        deny(f"searching {where} would read {found[0]}; narrow the search with a glob such as '*.py', or search a subfolder")
-if tool == "Bash" and command_names_env(ti.get("command", "")):
-    deny("the command names a real .env file")
+    for key in ("file_path", "notebook_path"):
+        if ti.get(key) and blocked_path(ti[key]):
+            deny(f"{PurePath(ti[key]).name}")
+    if ti.get("glob") and blocked_glob(ti["glob"]):
+        deny(f"the search glob {ti['glob']!r} can match a real .env file")
+    if tool == "Glob" and ti.get("pattern") and blocked_glob(ti["pattern"]):
+        deny(f"the pattern {ti['pattern']!r} can match a real .env file")
+    if tool == "Grep":
+        where = ti.get("path") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+        if blocked_path(where):
+            deny(PurePath(where).name)
+        found = tree_envs(where)
+        if found and (not ti.get("glob") or blocked_glob(ti["glob"], tuple(os.path.basename(f) for f in found))):
+            deny(f"searching {where} would read {found[0]}; narrow the search with a glob such as '*.py', or search a subfolder")
+    if tool == "Bash" and command_names_env(ti.get("command", "")):
+        deny("the command names a real .env file")
+
+
+try:
+    main()
+except SystemExit:
+    raise
+except Exception as error:  # any other failure blocks: an exit that is not 2 would let the call through
+    print(f"Blocked: the .env guard failed ({type(error).__name__}: {error}), so nothing it covers is allowed.", file=sys.stderr)
+    sys.exit(2)
 sys.exit(0)

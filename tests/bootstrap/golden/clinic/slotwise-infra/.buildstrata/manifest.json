@@ -34,7 +34,7 @@
     ".github/pull_request_template.md": "59f2d1973ef3e29aa9c2d4dbf1279fdeee4eb991ebe7c80af7c04e978a98bad3",
     ".github/workflows/ci.yml": "b584ec1917c59cb15f1743a94e1fb4844ebfee8da0672f67cfde4953f0504db6",
     ".github/workflows/claude-review.yml": "fab5fdf9e57b1ce3bd0cd89108c8985f4b75075ff52748a3df4eba6912b87e39",
-    ".github/workflows/infra.yml": "ee356e296ff1c260edc9ef87681d9443f52e9426664c1600a8372df1ff8355e4",
+    ".github/workflows/infra.yml": "0b8afd6c725f4978feec015364c865f8fab9f237e38e00873ef87bbddcfd40e2",
     ".gitignore": "f5fa2000eb5d2310274c303405b6666443684667e139932534b755c2a9e5ebe0",
     ".tflint.hcl": "2ff1c89f9afbc751d2450bea478721266183547d573721dfae2b17275592f2f3",
     ".trivyignore": "6154a54d593641fa6201331ad8f52978a3d03eddf9b8bbf396ddbfb5a590ec74",

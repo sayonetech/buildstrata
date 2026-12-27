@@ -28,6 +28,11 @@ jobs:
       - name: Install Flutter
         run: |
           git clone --depth 1 --branch "3.50.4" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          # a tag can be moved; the commit it pointed to when the pack was pinned cannot
+          if [ "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" != "fd84ba6db81a704a5cc59ea539c3ecc244c930b3" ]; then
+            echo "::error title=Flutter tag moved::3.50.4 is no longer commit fd84ba6db81a704a5cc59ea539c3ecc244c930b3; check the release before trusting it."
+            false # fails the step; a stack check never says exit here
+          fi
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Install
         run: |
@@ -51,6 +56,11 @@ jobs:
       - name: Install Flutter
         run: |
           git clone --depth 1 --branch "3.50.4" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          # a tag can be moved; the commit it pointed to when the pack was pinned cannot
+          if [ "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" != "fd84ba6db81a704a5cc59ea539c3ecc244c930b3" ]; then
+            echo "::error title=Flutter tag moved::3.50.4 is no longer commit fd84ba6db81a704a5cc59ea539c3ecc244c930b3; check the release before trusting it."
+            false # fails the step; a stack check never says exit here
+          fi
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Install
         run: |
@@ -70,6 +80,11 @@ jobs:
       - name: Install Flutter
         run: |
           git clone --depth 1 --branch "3.50.4" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          # a tag can be moved; the commit it pointed to when the pack was pinned cannot
+          if [ "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" != "fd84ba6db81a704a5cc59ea539c3ecc244c930b3" ]; then
+            echo "::error title=Flutter tag moved::3.50.4 is no longer commit fd84ba6db81a704a5cc59ea539c3ecc244c930b3; check the release before trusting it."
+            false # fails the step; a stack check never says exit here
+          fi
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Install
         run: |

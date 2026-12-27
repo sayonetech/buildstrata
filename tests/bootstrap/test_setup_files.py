@@ -112,6 +112,14 @@ class LauncherTest(unittest.TestCase):
         self.assertIn(setup_files.MISE_VERSION, cmd)
         pin = (ROOT / "scripts" / "pin-mise-launcher.sh").read_text(encoding="utf-8")
         self.assertIn(f"version={setup_files.MISE_VERSION}\n", pin)
+        # install puts the same mise on a machine (skills/install/scripts/programs.py)
+        sys.path.insert(0, str(ROOT / "skills" / "install" / "scripts"))
+        import programs  # noqa: PLC0415
+
+        script = programs.MISE_SCRIPT
+        self.assertEqual(script["env"]["MISE_VERSION"], f"v{setup_files.MISE_VERSION}")
+        self.assertIn(f"/download/v{setup_files.MISE_VERSION}/install.sh", script["script"])
+        self.assertRegex(script["sha256"], r"^[0-9a-f]{64}$")
 
     def test_launchers_check_the_download(self):
         launcher = (setup_files.LAUNCHERS / "mise").read_text(encoding="utf-8")
