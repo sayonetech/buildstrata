@@ -22,7 +22,7 @@ answers:
     quote: '| Phase | Features | Hours | Milestone | (docs/estimation/clinic-estimate.md, phase table)'
     confirmed: true
   R8:
-    value: Asha Rao, tech lead, 20 h/week; two developers and one tester, 40 h/week each
+    value: 1 tech lead, 2 developers, 1 tester
     source: user
   A1:
     value: SlotWise

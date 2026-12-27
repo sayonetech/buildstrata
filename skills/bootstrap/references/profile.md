@@ -48,7 +48,7 @@ repos:                           # derived before the summary (Approval, below),
    - its `ask_if` is true but the question is not due (skipped by an accepted architecture, or covered by B11): ask the question itself, at most 4 per screen, with the questionnaire's options that fit the earlier answers (`option_if`), exactly as written there, the PRD value first, marked "(From the PRD)" with its quote, only if it fits the earlier answers. A PRD value that does not fit is not offered: show the question without it and add a follow-up (R5) quoting the PRD line, so the conflict is settled with the person. Whatever the person picks is the answer: the PRD value keeps `source: prd` with `confirmed: true`; anything else, Other included, is written with `source: user`, dropping `quote` and `confirmed`. Every id is treated the same way.
    - If a change at the summary alters a gate, run this step again on the affected pre-fills before showing the summary again.
 
-Pre-fill only questions whose `prefill` field in the questionnaire is "Yes" or "Partly" (R7 and R8 included). Never a question marked "No (always ask)" (A18, B7-B12, H8, I4, I5 and others).
+Pre-fill only questions whose `prefill` field in the questionnaire is "Yes" or "Partly" (R7 and R8 included). R8 is the team's roles and how many of each, never people's names or the hours they work (ADR 0022): from the estimate, the person confirms it with "ok". Never a question marked "No (always ask)" (A18, B7-B12, H8, I4, I5 and others).
 
 ## Follow-ups (R5)
 

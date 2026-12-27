@@ -49,7 +49,7 @@ CLINIC_R = {
     "R4": "MVP only",
     "R6": "docs/estimation/clinic-estimate.md: 1,100 hours, team of 4",
     "R7": "Phases with features",
-    "R8": "Asha Rao, tech lead, 20 h/week; two developers and one tester, 40 h/week each",
+    "R8": "1 tech lead, 2 developers, 1 tester",
 }
 CLINIC_A = {
     "A1": "SlotWise",

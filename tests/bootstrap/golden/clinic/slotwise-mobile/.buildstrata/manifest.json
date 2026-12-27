@@ -83,7 +83,7 @@
     "lib/src/config.dart": "7dd5b0a01bd15268061c07a4c7d8d828f606639aa28c5bd6953f9f3f0d75d767",
     "lib/src/screens/home_screen.dart": "58fa5556766aac7a5fe2b713457f874cb97c8626c694f4d27dd879026cdcd169",
     "mise.toml": "4b510f15866407a7ab042a55296378525774dafbc1a0e4362df4221f0bce9887",
-    "project-profile.yaml": "c757947f6f51ea1e8f016ded885032f7adee46b3fc1c950ad71f59bb44246176",
+    "project-profile.yaml": "6fe58785c5511be3a699736c13c63a903c586d745aeeee3206dc0294b215c3df",
     "renovate.json": "7bb23e983feb6cc8d83a49576bd7ef3f2f0f2d4123b917ae3ae39cfd54bda4f3",
     "scripts/check-coverage.py": "e229b79d9950a1589db0a672d79586f34a6059aaeda1981b1b930bd4315c2218",
     "scripts/check-tools.sh": "93da78e103447c8bb49c878778ae974f996a91c3ccbfb37f41e1c513316ea656",

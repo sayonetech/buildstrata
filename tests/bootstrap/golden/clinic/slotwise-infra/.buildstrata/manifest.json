@@ -91,7 +91,7 @@
     "main.tf": "9339b0919716985eb2a8991b0350efa3a4c7955bc3632fb31d06048464813549",
     "mise.toml": "0f3337b1a827326c91c9bf6b1f259e0d94569c23a2cb77d03001a168df632a93",
     "outputs.tf": "8e9ad4041b325dbe2fd24496a1c5d9525de7ab8546f92cf6b5cb3ccd22af7952",
-    "project-profile.yaml": "c757947f6f51ea1e8f016ded885032f7adee46b3fc1c950ad71f59bb44246176",
+    "project-profile.yaml": "6fe58785c5511be3a699736c13c63a903c586d745aeeee3206dc0294b215c3df",
     "providers.tf": "0af2bee6e53684e2ad41bcffb44a5293e8566c7a741764e2aaadca1193bbd02b",
     "renovate.json": "7bb23e983feb6cc8d83a49576bd7ef3f2f0f2d4123b917ae3ae39cfd54bda4f3",
     "scripts/check-tools.sh": "6bee46f1859b27afe05144893a9210ae3ae96ced2f299a417509cf22b877d265",
