@@ -709,7 +709,8 @@ def _write(path: Path, data, mode: int) -> None:
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data.encode("utf-8") if isinstance(data, str) else data)
-            os.fchmod(f.fileno(), mode)
+            if hasattr(os, "fchmod"):  # Windows has no fchmod, and no executable bit to keep
+                os.fchmod(f.fileno(), mode)
         os.replace(name, path)
     except BaseException:
         Path(name).unlink(missing_ok=True)

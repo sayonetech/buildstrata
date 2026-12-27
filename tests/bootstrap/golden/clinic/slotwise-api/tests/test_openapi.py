@@ -30,7 +30,7 @@ def test_docs_page(client: TestClient) -> None:
     directives = dict(
         d.strip().split(" ", 1) for d in response.headers["Content-Security-Policy"].split(";") if d.strip()
     )
-    assert "https://cdn.jsdelivr.net" in directives["script-src"].split()
+    assert directives["script-src"] == "'self' 'unsafe-inline' https://cdn.jsdelivr.net"
 
 
 def test_no_docs_on_a_server_by_default() -> None:

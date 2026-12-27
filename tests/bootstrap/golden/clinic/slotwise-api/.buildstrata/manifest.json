@@ -120,7 +120,7 @@
     "tests/conftest.py": "0960954c3d3a779cfbda0ad4d8b45fe9bd14e19acf6f2325fcd20363e4075ab1",
     "tests/test_health.py": "2ef24150caa76e29287e7e2dac23e740b77db3593faccb43066c4312b44035e4",
     "tests/test_middleware.py": "3bf47a4bd8bc427ebf1ea1d70697576e3ab5ce1992ed07b4c0d75b6f5fb54a3e",
-    "tests/test_openapi.py": "e977e88987bdbf4987d9baf6e65c9d3a4b6b5394b5a390bbbb92b7eb818237f5",
+    "tests/test_openapi.py": "bbb74487a9d9689764b5e5bf4ab53329db8552360c6b1155b1bf1b051f573bb7",
     "tests/test_problems.py": "3d3814c8c7b492a2ebd052faf7b73d28b97f51ed104c1684e0aee6832d8f5655",
     "tests/test_settings.py": "3cd2834292fc3cbfc53e49f7171f6117cd05425778ba452388f705f194c4dfae",
     "tests/test_worker.py": "d3013bdcfa2ce65d3d382bf819bb2afe44fee727476c8e13719f93386b776bbb"
