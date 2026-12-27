@@ -206,6 +206,16 @@ class DryRunTest(unittest.TestCase):
         self.assertIn("Would install (1): x@y", out)
         self.assertLessEqual(len(out.splitlines()), 25, out)
 
+    def test_preview_names_plugins_synced_from_the_claude_account(self):
+        # review of #77: install's `synced` key (ADR 0020) reaches the preview, and an older report without it is fine
+        m = {"would_install": [], "skipped": [], "synced": ["superpowers@claude-plugins-official"], "manual": [], "failed": []}
+        self.assertIn(
+            "  Synced from your Claude account, not installed again: superpowers@claude-plugins-official", preview.machine_text(m)
+        )
+        self.assertFalse(any("Synced" in line for line in preview.machine_text({**m, "synced": []})))
+        del m["synced"]
+        self.assertFalse(any("Synced" in line for line in preview.machine_text(m)))
+
     def test_preview_of_a_rerun_names_kept_files(self):
         self.gen()
         readme = self.ws / "slotwise-api" / "README.md"

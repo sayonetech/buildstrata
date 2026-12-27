@@ -128,7 +128,7 @@ def machine_part(profile_path: Path) -> dict:
         r = json.loads(p.stdout.strip().splitlines()[-1])
     except ValueError:
         return {"error": "the install preview printed something unexpected"}
-    return {k: r.get(k, []) for k in ("would_install", "skipped", "manual", "failed")}
+    return {k: r.get(k, []) for k in ("would_install", "skipped", "synced", "manual", "failed")}
 
 
 def project_part(profile_path: Path) -> dict:
@@ -232,6 +232,8 @@ def machine_text(m: dict) -> list[str]:
     lines.append(f"  Would install ({len(m['would_install'])}): {_names(m['would_install'], 8) or 'nothing'}")
     if m["skipped"]:
         lines.append(f"  Already there, checked for updates on a real run: {len(m['skipped'])}")
+    if m.get("synced"):  # loads already, from the person's Claude account (ADR 0020)
+        lines.append(f"  Synced from your Claude account, not installed again: {_names(m['synced'], 8)}")
     for f in m["failed"]:
         lines.append(f"  Cannot install {f.get('item')}: {f.get('error')}")
     if m["manual"]:

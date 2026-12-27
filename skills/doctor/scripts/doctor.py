@@ -156,10 +156,12 @@ class Doctor:
         self.targets = targets or []  # (repo folder, parts it holds, label): the generated repos the profile reaches
         self.lines: list[dict] = []
         self.too_old: set[str] = set()
+        self.synced: dict[str, dict] = {}  # plugin name -> its row, for plugins synced from a claude.ai account
         self.details = self.plugin_details()  # one `claude plugin list`, shared with the installer
         self.inst = install.Installer(
             plan, include, dry_run=True, answers=answers, plugins=set(self.details or {})
         )  # reads; installs nothing
+        self.inst.synced = set(self.synced)  # a synced plugin counts as installed for the plan's settings too (#76)
         self.items = self.inst.selected()
         self.project_items = [item for item, _ in self.inst.selected_project()]  # installed per repo (ADR 0014)
 
@@ -243,7 +245,18 @@ class Doctor:
         if p is None or p.returncode != 0:
             return None
         try:
-            return {r["id"]: r for r in json.loads(p.stdout or "[]") if r.get("scope", "user") == "user"}
+            # one malformed row is skipped, not the whole list (review of #77)
+            data = json.loads(p.stdout or "[]")
+            if not isinstance(data, list):  # an error object, say: not an answer (review of #77)
+                return None
+            rows = [r for r in data if isinstance(r, dict) and isinstance(r.get("id"), str)]
+            # synced from the person's claude.ai account and turned on: the plugin loads already (#76)
+            self.synced = {
+                r["id"].split("@")[0]: r
+                for r in rows
+                if r.get("scope") == "synced" and (r.get("enabled") is not False or r.get("requiredByOrganization"))
+            }
+            return {r["id"]: r for r in rows if r.get("scope", "user") == "user"}
         except (ValueError, KeyError, TypeError, AttributeError):
             return None
 
@@ -282,7 +295,11 @@ class Doctor:
                 continue
             d = self.details.get(key)
             wrong = self.inst.wrong_marketplace(mp)
-            if wrong:
+            if d is None and name in self.synced:  # loads already, whatever the marketplace (ADR 0020, review of #77)
+                # from the account's copy: printable characters only, and short (review of #77)
+                v = re.sub(r"[^\x20-\x7e]", "", str(self.synced[name].get("version") or "unknown"))[:40] or "unknown"
+                self.add(key, OK, f"synced from your Claude account (matched by name), version {v}")
+            elif wrong:
                 self.add(
                     key,
                     FIX,
@@ -535,7 +552,7 @@ class Doctor:
                     wanted.append(m["name"])
         from_plugins = []  # servers the selected, installed plugins bring: plugin:<namespace>:<server>
         for name, mp in self.selected_plugins():
-            d = (self.details or {}).get(f"{name}@{mp['name']}")
+            d = (self.details or {}).get(f"{name}@{mp['name']}") or self.synced.get(name)
             if d and d.get("enabled") is not False and isinstance(d.get("mcpServers"), dict):
                 ns = d.get("mcpServerNamespace") or name
                 from_plugins += [f"plugin:{ns}:{server}" for server in d["mcpServers"] if f"plugin:{ns}:{server}" not in from_plugins]
@@ -694,7 +711,11 @@ class Doctor:
         """Every enabled user plugin, in the plan or not: the programs its hooks run must be on PATH, or each of them
         fails on every tool call (#74). Only a hook's first word is looked up; a hook that starts from a variable or a
         path is left to Claude Code."""
-        for pid, d in sorted((self.details or {}).items()):
+        loaded = dict(self.details or {})
+        user_names = {pid.split("@")[0] for pid, d in loaded.items() if d.get("enabled") is not False}
+        # a synced copy loads only when no marketplace copy of the same name does (Claude Code's name-conflict rule)
+        loaded |= {r["id"]: r for name, r in self.synced.items() if name not in user_names}
+        for pid, d in sorted(loaded.items()):
             if d.get("enabled") is False or not d.get("installPath"):
                 continue
             missing = sorted({cmd for cmd in hook_programs(Path(d["installPath"])) if not shutil.which(cmd)})
@@ -724,6 +745,8 @@ class Doctor:
                         else ""
                     )
                     first = re.sub(r"^Optional[,:]?\s*", "", steps[0]) if steps else ""
+                    first = re.sub(rf"^{re.escape(short(item['name']))}(\s*\([^)]*\))?:\s*", "", first)  # its name is already shown
+                    # `detail` stays the same for every optional item: --json consumers may match it (review of #77)
                     self.add(item["name"], OPTIONAL, "set up by hand, only if you want it", first + more)
                 else:
                     self.add(item["name"], UNKNOWN, "set up by hand; doctor cannot see it", "; ".join(steps)[:400])
@@ -777,99 +800,196 @@ AREAS = (  # (area, does this check belong to it); the first match wins, in this
 )
 MARK = {OK: "✅", FIX: "❌", OPTIONAL: "🟡", UNKNOWN: "⚪"}  # all two cells wide, so the columns stay aligned
 COLOUR = {OK: "32", FIX: "31", OPTIONAL: "33", UNKNOWN: "2", "fix": "36;1"}  # green, red, yellow, dim, bold cyan
-WIDTH, LABEL = 100, 14  # report width, and the area column after the mark
+WIDTH, LABEL = 100, 12  # report width, and the scoreboard's area column
 
 
 def area_of(check: str) -> str:
     return next((name for name, belongs in AREAS if belongs(check)), "Other")
 
 
+DONE_WORD = {"Plugins": "installed", "Skills": "linked", "MCP servers": "connected", "Sign-ins": "signed in", "Settings": "set"}
+METER = 20  # cells in the readiness meter
+
+
+def units(x: dict) -> list[str]:
+    """The things one line stands for: a skills line can cover several skills."""
+    if x["check"].startswith("skills:"):
+        return x["check"].removeprefix("skills:").split(",")
+    return [short(x["check"])]
+
+
+def label_of(check: str) -> str:
+    """The name to show for a line: a phrase ("whether 12 plugins are the newest") stays as it is."""
+    return check if check.startswith("whether ") or check in ("MCP servers", "project-only items", "repos") else short(check)
+
+
+def short(check: str) -> str:
+    """A name a person recognises: superpowers@claude-plugins-official -> superpowers, mcp:plugin:a:b -> b."""
+    check = re.sub(r"^(skills|cli|tool|sign-in|hooks|settings):\s*", "", check)
+    if check.startswith("mcp:"):
+        check = check.rsplit(":", 1)[-1]
+    return re.sub(r"\s*\(.*\)$", "", check).split("@")[0]
+
+
 def ok_summary(area: str, rows: list[dict]) -> str:
-    """One line for an area whose checks passed: versions for the basic tools, a count for the rest."""
+    """What sits after the count of an area that passed."""
     if area == "Tools":
         return ", ".join(
             f"{x['check']} {x['detail'].removeprefix('version ')}" if x.get("detail", "").startswith("version") else x["check"]
             for x in rows
         )
     if area == "Skills":
-        n = sum(len(x["check"].removeprefix("skills:").split(",")) for x in rows)
-        return f"{n} linked at their pinned commits"
+        return "at their pinned commits"
     if area in ("Repo tools", "CLIs"):
-        return ", ".join(x["check"].split(":", 1)[-1].strip() for x in rows)
-    word = {"Plugins": "installed", "MCP servers": "connected", "Sign-ins": "signed in", "Settings": "set"}.get(area, "fine")
-    return f"{len(rows)} {word}"
+        return ", ".join(short(x["check"]) for x in rows)
+    synced = sum(1 for x in rows if x.get("detail", "").startswith("synced from your Claude account"))
+    return f"{synced} synced from your Claude account" if synced else ""
 
 
-def upper_first(text: str) -> str:
-    return text[:1].upper() + text[1:]
+def problem_text(area: str, fixes: list[dict]) -> str:
+    """What sits after the count of an area with problems: the problem itself when there is one, a short phrase when
+    they are all the same kind, and otherwise a pointer to the details below."""
+    if len(fixes) == 1 and len(units(fixes[0])) == 1:
+        return f"{short(fixes[0]['check'])}: {fixes[0].get('detail', '')}"
+    if all(x.get("detail", "").startswith("not ") for x in fixes):
+        n = sum(len(units(x)) for x in fixes)
+        return f"{n} not {DONE_WORD.get(area, 'in place')} yet"
+    return f"{len(fixes)} to fix, see below"
 
 
-def verdict(fix: int, optional: int, unknown: int, ok: int) -> str:
-    """The answer first: is this machine ready?"""
-    head = "Ready: nothing to fix." if not fix else f"Not ready: {fix} to fix."
-    rest = [f"{n} {word}" for n, word in ((optional, "optional"), (unknown, "not checked"), (ok, "fine")) if n]
-    return head + (" " + upper_first(", ".join(rest)) + "." if rest else "")
+def grouped(rows: list[dict]) -> list[str]:
+    """Detail lines: items whose detail reads the same are named together, so twelve "not installed" become one line."""
+    groups: dict[str, list[str]] = {}
+    for x in rows:
+        names = units(x)
+        detail = x.get("detail", "")
+        tail = ": " + ", ".join(n.strip() for n in names)
+        key = detail[: -len(tail)] if detail.endswith(tail) else detail  # "not linked into ~/.claude/skills: grill-me"
+        groups.setdefault(key, []).extend(names)
+    return [f"{key}: {', '.join(names)}" if key else ", ".join(names) for key, names in groups.items()]
+
+
+def by_area(rows: list[dict]) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    for x in rows:
+        out.setdefault(area_of(x["check"]), []).append(x)
+    return out
+
+
+def cells(done: int, total: int, width: int = METER) -> int:
+    """Filled cells: full only when everything is done, and none only when nothing is (review of #77: 59 of 60
+    rounded to a full bar)."""
+    if not total or done >= total:
+        return width
+    return min(width - 1, max(1 if done else 0, round(width * done / total)))
+
+
+def meter(ok: int, total: int) -> tuple[str, str]:
+    filled = cells(ok, total)
+    return "▓" * filled, "░" * (METER - filled)
 
 
 def render(lines: list[dict], profile: str | None, colour: bool = False) -> str:
-    """The report, in the spirit of `flutter doctor`: the verdict, a line per area that passed, then only what needs
-    attention, each with its fix. Sections with nothing in them are left out (#73)."""
+    """The report (design B, chosen after the group 1 trial): the next step first, a readiness meter, one scoreboard
+    row per area, then the details. Optional and unchecked items never count against the meter. Empty rows and
+    sections are left out (#73)."""
 
     def paint(key: str, text: str) -> str:
-        return f"\033[{COLOUR[key]}m{text}\033[0m" if colour else text
+        return f"\033[{COLOUR[key]}m{text}\033[0m" if colour and text else text
 
-    pad = " " * (3 + LABEL)  # mark, space, area column
-
-    def row(status: str, label: str, text: str) -> list[str]:
-        first, *more = textwrap.wrap(text, WIDTH - len(pad), break_on_hyphens=False, break_long_words=False) or [""]
-        return [f"{MARK[status]} {paint(status, label.ljust(LABEL))}{first}"] + [pad + m for m in more]
-
-    def under(text: str, lead: str = "") -> list[str]:
-        """Lines under a row; `lead` ("Fix:" or "How:") starts the first and the rest hang under it."""
-        indent = " " * (len(lead) + 1) if lead else ""
-        width = WIDTH - len(pad) - len(indent)
-        wrapped = textwrap.wrap(text, width, break_on_hyphens=False, break_long_words=False) or [""]
-        first = (paint("fix", lead) + " " if lead else "") + wrapped[0]
-        return [pad + first] + [pad + indent + w for w in wrapped[1:]]
+    def wrap(text: str, indent: str = "", first: str = "") -> list[str]:
+        out = textwrap.wrap(
+            text, WIDTH, initial_indent=first or indent, subsequent_indent=indent, break_on_hyphens=False, break_long_words=False
+        )
+        return out or [first or indent]
 
     current = [x for x in lines if x["status"] == UNKNOWN and x["check"].endswith(" is current")]
     unknown = [x for x in lines if x["status"] == UNKNOWN and x not in current]
     if current:
-        names = ", ".join(x["check"].removesuffix(" is current").split("@")[0] for x in current)
-        unknown.append({"check": f"whether {len(current)} plugins are current", "detail": f"{current[0]['detail']} ({names})"})
+        names = ", ".join(short(x["check"].removesuffix(" is current")) for x in current)
+        unknown.append({"check": f"whether {len(current)} plugins are the newest", "detail": f"{current[0]['detail']} ({names})"})
     fixes = [x for x in lines if x["status"] == FIX]
     optional = [x for x in lines if x["status"] == OPTIONAL]
     oks = [x for x in lines if x["status"] == OK]
 
-    where = {
-        None: "for the core set (no project-profile.yaml in this folder)",
-        "answers": "with the answers passed in",
-    }.get(profile) or (f"for the core set (reading {profile[5:]} needs PyYAML)" if profile.startswith("core:") else f"with {profile}")
-    out = [f"Buildstrata {version_of_buildstrata()} checked this machine {where}.", ""]
-    out += [verdict(len(fixes), len(optional), len(unknown), len(oks)), ""]
-    for area in [a for a, _ in AREAS] + ["Other"]:
-        rows = [x for x in oks if area_of(x["check"]) == area]
-        if rows:
-            out += row(OK, area, ok_summary(area, rows))
+    out: list[str] = []
+    # 1. the next step
     by_fix: dict[str, list[dict]] = {}
     for x in fixes:
         by_fix.setdefault(x.get("fix", ""), []).append(x)
-    for fix, rows in by_fix.items():
-        if fix and len(rows) > 1:  # one fix for several lines: say it once
-            out += row(FIX, area_of(rows[0]["check"]) if len({area_of(x["check"]) for x in rows}) == 1 else "To fix", f"{len(rows)} items")
-            for x in rows:
-                out += under(f"{x['check']}: {x.get('detail', '')}")
-            out += under(fix, "Fix:")
+    n_fix = sum(len(units(x)) for x in fixes)
+    if not fixes:
+        line = "Nothing to fix."
+        if any(x not in current and not x["check"].startswith("whether ") for x in unknown):
+            line += " Some things could not be checked: see ⚪ below."
+        out += wrap(line)
+    elif len(by_fix) == 1 and next(iter(by_fix)):
+        fix = next(iter(by_fix))
+        verb = "run " if fix.startswith(("/", "`")) or " " not in fix else ""
+        text = f"Next step: {verb}{fix.rstrip('.')}. It fixes all {n_fix} problem{'s' * (n_fix != 1)} below."
+        first, *rest = wrap(text)  # wrapped plain, painted after: colour codes must not count toward the width
+        out += [first.replace("Next step:", paint("fix", "Next step:"), 1), *rest]
+    else:
+        out.append(paint("fix", "Next steps:"))
+        for i, (fix, rows) in enumerate(sorted(by_fix.items(), key=lambda kv: (-len(kv[1]), kv[0] != "/buildstrata:install")), 1):
+            n = sum(len(units(x)) for x in rows)
+            what = fix or "see the details below"
+            out += wrap(f"{what} (fixes {n})", "     ", f"  {i}. ")
+    # 2. the meter: things in place out of things that should be
+    done = sum(len(units(x)) for x in oks)
+    total = done + n_fix
+    if total:  # nothing checked (an empty run): no meter
+        full, empty = meter(done, total)
+        out += ["", f"Ready  {paint(OK, full)}{paint(UNKNOWN, empty)}  {done} of {total} checks"]
+    out.append("")
+
+    # 3. the scoreboard
+    def row(label: str, status: str, count: str, text: str) -> list[str]:
+        head = f"  {label.ljust(LABEL)}{MARK[status]}  {count.ljust(9)} "
+        # the mark is one character but two cells wide, so the next lines start one character further in
+        first, *rest = wrap(text, " " * (LABEL + 16), head) if text else [head.rstrip()]
+        return [first.replace(count, paint(status, count), 1), *rest]
+
+    for area in [a for a, _ in AREAS] + ["Other"]:
+        good = [x for x in oks if area_of(x["check"]) == area]
+        bad = [x for x in fixes if area_of(x["check"]) == area]
+        if not good and not bad:
             continue
-        for x in rows:
-            out += row(FIX, area_of(x["check"]), f"{x['check']}: {x.get('detail', '')}")
-            if fix:
-                out += under(fix, "Fix:")
-    for status, label, rows in ((OPTIONAL, "Optional", optional), (UNKNOWN, "Not checked", unknown)):
-        for i, x in enumerate(rows):
-            out += row(status, label if i == 0 else "", f"{x['check']}: {x.get('detail', '')}")
-            if x.get("fix"):
-                out += under(x["fix"], "How:" if status == OPTIONAL else "")
+        have = sum(len(units(x)) for x in good)
+        want = have + sum(len(units(x)) for x in bad)
+        count = f"{have} of {want}"
+        if bad:
+            out += row(area, FIX, count, problem_text(area, bad))
+        else:
+            out += row(area, OK, count, ok_summary(area, good))
+    if optional:
+        out += row("Optional", OPTIONAL, str(len(optional)), ", ".join(label_of(x["check"]) for x in optional))
+    if unknown:
+        out += row("Not checked", UNKNOWN, str(len(unknown)), ", ".join(label_of(x["check"]) for x in unknown))
+    # 4. the details, quieter
+    details: list[str] = []
+    if any(len(rows) > 1 or len(units(rows[0])) > 1 for rows in by_area(fixes).values()):
+        details.append("To fix")
+        for area in [a for a, _ in AREAS] + ["Other"]:
+            bad = [x for x in fixes if area_of(x["check"]) == area]
+            if len(bad) == 1 and len(units(bad[0])) == 1:
+                continue  # its scoreboard row already says it in full
+            for text in grouped(bad):
+                details += wrap(f"{area}, {text}", "    ", "  ")
+    for title, rows in (("Optional", optional), ("Not checked", unknown)):
+        if rows:
+            details.append(title)
+            for x in rows:
+                how = f" How: {x['fix']}" if x.get("fix") else ""
+                detail = x.get("detail", "").rstrip(".")
+                details += wrap(f"{label_of(x['check'])}: {detail}.{how}", "    ", "  ")
+    if details:
+        out += [""] + [paint(UNKNOWN, d) if colour else d for d in details]
+    where = f"with {profile}" if profile else "for the core set (no project-profile.yaml in this folder)"
+    where = {"answers": "with the answers passed in"}.get(profile or "", where)
+    if profile and profile.startswith("core:"):
+        where = f"for the core set (reading {profile[5:]} needs PyYAML)"
+    out += ["", paint(UNKNOWN, f"Checked by Buildstrata {version_of_buildstrata()} {where}.")]
     return "\n".join(out)
 
 

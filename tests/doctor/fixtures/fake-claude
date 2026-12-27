@@ -19,7 +19,8 @@ if args == ["--version"]:
 elif args[:3] == ["plugin", "list", "--json"]:
     # Local-scope plugins show only in their own project folder, keyed here by its resolved path.
     local = state.get("local", {}).get(str(Path(os.getcwd()).resolve()), [])
-    print(json.dumps(state.get("plugins", []) + local))
+    plugins = state.get("plugins", [])  # not a list: an error object, as a broken CLI might print
+    print(json.dumps(plugins + local if isinstance(plugins, list) else plugins))
 elif args[:4] == ["plugin", "marketplace", "list", "--json"]:
     print(json.dumps(state.get("marketplaces", [])))
 elif args[:2] == ["mcp", "list"]:

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -74,11 +75,30 @@ class InstallerTest(unittest.TestCase):
         report = {"installed": ["a@m", "skills:x,y"], "updated": [], "skipped": [], "failed": [], "would_install": []}
         report["manual"] = ["Optional, memory: run its installer", "ctx: run /mcp and sign in"]
         text = install.render(report, None)
-        self.assertIn("Done: 1 plugin and 2 skills installed. Nothing failed.", text)
+        self.assertTrue(text.startswith("2 steps left, all yours. Everything else is done: 1 plugin and 2 skills installed."), text)
+        self.assertIn("Set up  " + "▓" * 12 + "░" * 8 + "  3 of 5", text)  # the person's steps count as not done yet
         for empty in ("none", "Updated", "Failed", "Already there", "❌"):
             self.assertNotIn(empty, text)
-        self.assertLess(text.index("1. ctx: run /mcp"), text.index("• memory: run its installer"))
-        self.assertIn("/reload-plugins", text)
+        # loading the plugins is step 1, as a checklist; no tool can type /reload-plugins, and no restart is needed
+        self.assertIn("☐ 1   Load them now: type /reload-plugins (/reload-plugins --force if it says", text)
+        self.assertIn("No restart needed.", text)
+        self.assertLess(text.index("☐ 1"), text.index("☐ 2   ctx: run /mcp"))
+        self.assertLess(text.index("☐ 2   ctx: run /mcp"), text.index("• memory: run its installer"))
+        self.assertIn("  Plugins     ✅  1 of 1     1 installed", text)
+        self.assertIn("  Optional    🟡  1", text)
+        self.assertIn("Installed skills: x, y", text)
+        strip = lambda t: re.sub(r"\033\[[0-9;]*m", "", t)  # noqa: E731
+        self.assertEqual(strip(install.render(report, None, colour=True)), text)  # colour wraps where plain does
+        # review of #77: only plugins need /reload-plugins; skills are picked up live; an MCP server is checked in /mcp
+        quiet = install.render({**report, "installed": ["cli:tool", "skills:x"], "manual": []}, None)
+        self.assertNotIn("reload-plugins", quiet)
+        self.assertTrue(quiet.startswith("Done: 1 skill and 1 tool installed. Nothing failed."), quiet)
+        mcp_only = install.render({**report, "installed": ["mcp:sentry"], "manual": []}, None)
+        self.assertNotIn("reload-plugins", mcp_only)
+        self.assertIn("Check that /mcp lists sentry; if one is missing, restart Claude Code.", mcp_only)
+        done = install.render({**report, "installed": [], "skipped": ["a@m"], "manual": []}, None)
+        self.assertTrue(done.startswith("Done: 1 plugin already there. Nothing failed."), done)
+        self.assertNotIn("/reload-plugins", done)  # nothing new to load
         self.assertTrue(all(len(line) <= install.WIDTH for line in text.splitlines()), text)
         failed = {**report, "installed": [], "manual": [], "failed": [{"item": "b@m", "error": "offline"}]}
         text = install.render(failed, None)
@@ -94,14 +114,39 @@ class InstallerTest(unittest.TestCase):
         repos = install.render({**report, "installed": ["p@m [api]", "p@m [web]", "cli:tool@2"]}, None)
         self.assertIn("In each repo", repos)
         self.assertIn("p [api], p [web]", repos)  # each repo's copy stays apart
-        self.assertIn("Tools: tool", repos)  # a cli key with an @ is not a plugin
+        self.assertIn("Installed tools: tool", repos)  # a cli key with an @ is not a plugin
         dry = install.render({**report, "installed": [], "skipped": ["a@m"], "manual": []}, None, dry_run=True)
         self.assertIn("Dry run: nothing new to install. Nothing was changed.", dry)
         self.assertIn("would set up this machine", dry)
-        self.assertIn("1 item, left as they are", dry)
+        self.assertIn("Already there, left as they are: 1 item", dry)
         self.assertIn("with the answers passed in", install.render(report, "answers"))
         mcp = install.render({**failed, "updated": ["mcp:sentry"]}, None)
         self.assertIn("1 MCP server updated", mcp)
+
+    def test_a_plugin_synced_from_the_claude_account_is_not_installed_again(self):
+        """#76: a plugin synced from claude.ai (`name@synced`) loads already, and a marketplace copy would take its
+        place; install leaves it alone and says why. One that is turned off is installed as usual."""
+        self.state.mkdir()
+        (self.state / "project-plugins").write_text("superpowers@synced synced /nowhere\n")
+        p, report = self.run_installer()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("superpowers@claude-plugins-official", report["synced"])
+        self.assertFalse(any(c.startswith("plugin install superpowers@") for c in self.calls()), self.calls())
+        text = install.render(report, None)
+        self.assertIn("Synced from your Claude account (matched by name), not installed again: superpowers", text)
+        self.assertIn("1 plugin\nsynced from your Claude account", text)  # in the headline too
+        self.assertIn("Plugins     ✅  2 of 2     1 installed, 1 synced from your Claude account", text)
+        rows = [
+            {"id": "a@synced", "scope": "synced", "enabled": True},
+            {"id": "b@synced", "scope": "synced", "enabled": False},
+            {"id": "c@m", "scope": "user"},
+        ]
+        self.assertEqual(install.synced_plugins(rows), {"a"})
+        # review of #77: a look-alike marketplace of the same name does not turn a synced plugin into a failure
+        (self.state / "marketplaces").write_text("claude-plugins-official someone/look-alike\n")
+        _, report = self.run_installer()
+        self.assertIn("superpowers@claude-plugins-official", report["synced"])
+        self.assertNotIn("superpowers@claude-plugins-official", [f["item"] for f in report["failed"]])
 
     def test_one_item_with_plugin_and_mcp_installs_both(self):
         plan = {
@@ -307,7 +352,23 @@ class InstallerTest(unittest.TestCase):
         r = json.loads(p.stdout.strip().splitlines()[-1])
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("shopify-ai-toolkit@claude-plugins-official", r["installed"])
-        self.assertIn(f"shopify-ai-toolkit@claude-plugins-official: installed, but Claude Code says: {warning}", r["manual"])
+        step = (
+            "shopify-ai-toolkit needs 1 setting before you use it: run /plugin configure"
+            " shopify-ai-toolkit@claude-plugins-official and restart Claude Code if it says the setting applies on restart"
+        )
+        self.assertIn(step, r["manual"])  # a missing setting is said in plain words
+        other = install.warning_steps("p@m", "p@m", "warning: " + "y" * 400)
+        self.assertEqual(other, ["p@m: installed, but Claude Code says: warning: " + "y" * 400])  # any other: whole (#51)
+        # review of #77: another warning in the same message is kept as its own step
+        both = install.warning_steps("p@m", "p@m", "1 userConfig option not yet set. Warning: hooks need jq")
+        self.assertEqual(len(both), 2, both)
+        self.assertEqual(both[1], "p@m: installed, but Claude Code also says: Warning: hooks need jq")
+        real = "Successfully installed plugin: p@m (scope: user) 2 userConfig options not yet set — run /plugin configure p@m."
+        self.assertEqual(len(install.warning_steps("p@m", "p@m", real)), 1)
+        self.assertIn("needs 2 settings", install.warning_steps("p@m", "p@m", real)[0])
+        # review of #77: other advice is kept even when it is not worded as a warning, and a dotted id stays whole
+        note = install.warning_steps("p.x@m", "p.x@m", "1 userConfig option not yet set — run /plugin configure p.x@m. Note: needs jq")
+        self.assertEqual(note[1:], ["p.x@m: installed, but Claude Code also says: Note: needs jq"])
 
     def test_install_warning_reads_message_or_text(self):
         sys.path.insert(0, str(SCRIPT.parent))
