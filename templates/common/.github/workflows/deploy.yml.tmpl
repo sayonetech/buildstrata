@@ -77,7 +77,7 @@ jobs:
           sha=$(git rev-parse HEAD)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           # Production runs only what is on the default branch: a manual run cannot ship a branch nobody merged.
-          if [ "$ENVIRONMENT" = production ] && ! git merge-base --is-ancestor "$sha" "origin/${DEFAULT_BRANCH:-main}"; then
+          if [ "$ENVIRONMENT" = production ] && ! git merge-base --is-ancestor "$sha" "refs/remotes/origin/${DEFAULT_BRANCH:-main}"; then
             echo "::error title=Not on ${DEFAULT_BRANCH:-main}::Production deploys only commits on ${DEFAULT_BRANCH:-main}; $sha is not. Merge it first."
             exit 1
           fi

@@ -46,6 +46,7 @@ The top keys `id`, `matches`, `toolchain`, `create` and `commands` are required;
 | `commands` | name to argv | `install`, `dev`, `build`, `test`, `lint`, `format`, `typecheck`, `migrate`, `e2e`. Leave out what the stack lacks. `e2e` runs the browser smoke test that `e2e.yml` runs when N2 includes it; its browser is installed in CI with `playwright install` |
 | `health.path` | string | Starts with `/` |
 | `health.port` | integer | |
+| `bundle` | relative folder | Optional, a web pack only (H10, ADR 0030). Where the build writes the browser's JavaScript (`dist/assets`); the generated JS bundle size job measures it |
 | `coverage.run` | argv | Optional block (#54, ADR 0015). Runs the unit tests once and writes a coverage report. Unlike other argv it may hold globs (`*`, `{`, `}`): it is always rendered with `shlex.join` |
 | `coverage.report`, `coverage.format` | path, `cobertura`, `lcov`, `jacoco`, `go` or `simplecov` | Where the run writes its report, and its format. `skills/bootstrap/scripts/check_coverage.py` (generated as `scripts/check-coverage.py`) reads it |
 | `coverage.all`, `coverage.logic`, `coverage.exclude` | lists of globs | The app's own code; where its logic lives (business logic, or hooks, utils and state); never counted (tests, entry points). `data/coverage-targets.yaml` says which of `all` and `logic` an answer measures. `coverage.prefix` (optional) goes before the report's file names (JaCoCo names packages, not paths) |

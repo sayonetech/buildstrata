@@ -71,15 +71,18 @@ jobs:
           go-version: "{{pack.go_version}}"
           cache: false
       # OSV-Scanner does not check the Go standard library; govulncheck does. It exits 3 when it finds a vulnerability.
+      # Installed, not `go run`: `go run` turns every non-zero exit into 1, which would hide that 3.
       - name: Go vulnerability check
         run: |
+          GOBIN="$RUNNER_TEMP/bin" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           code=0
-          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... > "$RUNNER_TEMP/govulncheck.txt" 2>&1 || code=$?
+          "$RUNNER_TEMP/bin/govulncheck" ./... > "$RUNNER_TEMP/govulncheck.txt" 2>&1 || code=$?
           case "$code" in
             0) : > "$RUNNER_TEMP/govulncheck.txt" ;;
             3) ;;
             *)
-              cat "$RUNNER_TEMP/govulncheck.txt"
+              # the log of a public repo is public: print the output only when it holds no finding
+              grep -q '^Vulnerability #' "$RUNNER_TEMP/govulncheck.txt" || cat "$RUNNER_TEMP/govulncheck.txt"
               echo "::error title=Go vulnerability check failed::govulncheck exited with $code. The audit issue is not changed."
               exit 1
               ;;

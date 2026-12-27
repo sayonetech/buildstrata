@@ -68,7 +68,7 @@ jobs:
             echo "::error title=Not on ${DEFAULT_BRANCH:-main}::Roll production back from ${DEFAULT_BRANCH:-main}, not $GITHUB_REF."
             exit 1
           fi
-          if ! printf '%s' "$TAG" | grep -Eq '^[A-Za-z0-9._-]{1,128}$'; then
+          if ! [[ "$TAG" =~ ^[A-Za-z0-9._-]{1,128}$ ]]; then
             echo "::error::Not an image tag: $TAG"
             exit 1
           fi

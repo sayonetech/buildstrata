@@ -49,5 +49,53 @@ jobs:
 {{else}}
       ref: ${{ github.sha }}
 {{/if}}
+{{#if H10 != None and pack.id set and N4 = Merge to main deploys staging}}
+
+  performance:
+    # ADR 0030, H10: {{H10}}. Measured on staging after each deploy, never on production. A budget missed fails this
+    # job; the deploy has already happened, so fix it before the release.
+    name: Performance budgets on staging
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+{{#if pack.bundle_dir set}}
+{{#if H10 includes Lighthouse}}
+      # Three runs, the median scored; the budget is in lighthouserc.json. Reports stay in the run (no upload).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "{{pack.node_version}}"
+      - name: Lighthouse
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "::error title=APP_URL not set::Set APP_URL on the staging environment (docs/deploy.md); nothing was measured."
+            exit 1
+          fi
+          npx --yes @lhci/cli@0.18.0 autorun --collect.url="$APP_URL"
+{{/if}}
+{{else}}
+      # k6 runs perf/api-p95.js: add the routes that matter to it. The p95 budget is its threshold.
+      - name: API p95
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "::error title=APP_URL not set::Set APP_URL on the staging environment (docs/deploy.md); nothing was measured."
+            exit 1
+          fi
+          curl -sSfL -o "$RUNNER_TEMP/k6.tar.gz" https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-amd64.tar.gz
+          echo "5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87  $RUNNER_TEMP/k6.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/k6.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/k6-v2.4.0-linux-amd64/k6" run --quiet perf/api-p95.js
+{{/if}}
+{{/if}}
 {{/if}}
 {{/if}}

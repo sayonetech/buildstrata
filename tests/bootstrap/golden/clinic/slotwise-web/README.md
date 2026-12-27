@@ -75,6 +75,16 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 
 Claude reviews every ready pull request (`.github/workflows/claude-review.yml`). Turn it on once: install the Claude GitHub App (`/install-github-app` in Claude Code) and add the repository secret `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`. Until then the review is skipped. It is not a required check: pull requests from forks get no review.
 
+## Licences
+
+CI's Licence check job reads each package's licence (G6: Block GPL / AGPL in client projects + SBOM at each release). GPL and AGPL fail the job; LGPL does not count. Licences the scanner cannot name are listed in the job summary: read them, because a GPL package can hide there. Each release gets `sbom.cdx.json`, a CycloneDX list of every package.
+
+## Performance budgets
+
+H10: API p95 under 500 ms, Lighthouse 90+ on key pages, JS bundle size limit in CI.
+- CI's JS bundle size job fails when the gzipped JavaScript in `.next/static` passes its limit (300 KB to start; lower it in `.github/workflows/ci.yml` once you know your pages).
+- After each deploy to staging, Lighthouse CI scores `APP_URL` three times and fails under 90 for performance (`lighthouserc.json`).
+
 ## Dependency audit
 
 On the 1st of each month `.github/workflows/dependency-audit.yml` checks every lockfile on the default branch for known vulnerabilities, with the scanners CI uses. It keeps one open issue, labelled `dependency-audit`: the next run updates it, and closes it once nothing is found. A scan that fails fails the run and leaves the issue as it is. In a public repo the issue gives only the number of findings.
@@ -92,5 +102,3 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 
 - TODO: the config module that checks the variables in `.env.example` at startup, and a CI check that `.env.example` lists every variable the code reads (D17), are not generated. Keep `.env.example` current by hand until then.
 - TODO: the seed command for local and staging data (F16) is not generated.
-- TODO: the licence check and the SBOM at each release (G6) are not generated.
-- TODO: the performance budgets (H10) are not checked in CI.

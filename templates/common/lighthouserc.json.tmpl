@@ -1,0 +1,18 @@
+{{#if H10 includes Lighthouse and pack.bundle_dir set and N4 = Merge to main deploys staging and pack.deploy set}}
+{
+  "ci": {
+    "collect": {
+      "numberOfRuns": 3
+    },
+    "assert": {
+      "assertions": {
+        "categories:performance": ["error", { "minScore": 0.9 }]
+      }
+    },
+    "upload": {
+      "target": "filesystem",
+      "outputDir": ".lighthouseci"
+    }
+  }
+}
+{{/if}}

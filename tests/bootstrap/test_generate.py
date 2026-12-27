@@ -716,10 +716,13 @@ class RealTemplatesTest(unittest.TestCase):
         for needle in (
             "`.env.example`",
             "`make seed` (F16)",
-            "licence check",
-            "performance budgets",
         ):
             self.assertIn(needle, readme, needle)
+        # ADR 0030: the licence check and the performance budgets are generated now, so they are no TODO
+        full = (self.ws / "slotwise-api" / "README.md").read_text()
+        self.assertNotIn("licence check", readme)
+        self.assertIn("## Licences", full)
+        self.assertIn("## Performance budgets", full)
         self.assertNotIn("seed", (self.ws / "slotwise-infra" / "README.md").read_text(), "an infra repo has no app")
         self.assertNotIn("`.tool-versions`", readme, "mise reads the generated .tool-versions")
         # #54: the FastAPI pack measures coverage, so the API repo has its gate and no TODO for it
@@ -1402,7 +1405,8 @@ class CiTemplatesTest(unittest.TestCase):
         self.run_gen()
         ci = self.wf("ci.yml")
         self.assertEqual(ci["permissions"], {"contents": "read"})
-        self.assertEqual(set(ci["jobs"]), {"lint", "typecheck", "unit-tests", "security"})  # N2 minus E2E (the web repo's)
+        # N2 minus E2E (the web repo's), and the jobs other answers add (G6, H10)
+        self.assertEqual(set(ci["jobs"]) - set(ANSWER_JOBS), {"lint", "typecheck", "unit-tests", "security"})
         self.assertIn("pull_request", ci[True])  # PyYAML reads the key `on` as True
 
     def test_each_n2_choice_gives_its_job_and_no_choice_gives_no_file(self):
@@ -1410,7 +1414,7 @@ class CiTemplatesTest(unittest.TestCase):
             with self.subTest(option):
                 shutil.rmtree(self.ws / "slotwise-api", ignore_errors=True)
                 self.gen(N2=[option])
-                self.assertEqual(self.jobs(), {job})
+                self.assertEqual(self.jobs() - set(ANSWER_JOBS), {job})
         shutil.rmtree(self.ws / "slotwise-api")
         self.gen(N2=[E2E_OPTION])  # a ci.yml with no job is not valid, so it is not written
         self.assertFalse(self.has(f"{WORKFLOWS}/ci.yml"))
@@ -1692,6 +1696,7 @@ HEALTH_FILES = {  # pack -> the generated files that must name its health path
 WEB_PACKS = ("nextjs", "react-vite", "sveltekit", "nuxt", "angular")
 MOBILE_PACKS = ("expo", "flutter", "native-mobile")  # no health endpoint, no Dockerfile: they run on a device
 ANSWERS_MARK = "# ---- From your answers ----"
+ANSWER_JOBS = {"licences": "G6", "bundle-size": "H10"}  # ci.yml jobs that an answer other than N2 adds (ADR 0030)
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
@@ -1982,13 +1987,52 @@ class ShippedPacksTest(unittest.TestCase):
 
         ci = (ROOT / "templates/common/.github/workflows/ci.yml.tmpl").read_text()
         audit = (ROOT / "templates/common/.github/workflows/dependency-audit.yml.tmpl").read_text()
+        release = (ROOT / "templates/common/.github/workflows/release.yml.tmpl").read_text()
         workflow = (ROOT / ".github/workflows/stack-packs.yml").read_text()
         self.assertIn("uvx semgrep==1.190.0 scan --config p/default --error --metrics off", ci)
         self.assertIn(f"go run {smoke.GOVULNCHECK} ./...", ci)
-        self.assertIn(f"go run {smoke.GOVULNCHECK} ./...", audit)  # ADR 0029: the audit runs CI's scanners
-        osv = re.findall(r"osv-scanner/releases/download/(v[\d.]+)/osv-scanner_linux_amd64", ci + audit + workflow)
-        sums = re.findall(r'echo "([0-9a-f]{64})  \$RUNNER_TEMP/osv-scanner"', ci + audit + workflow)
-        self.assertEqual((len(osv), len(set(osv)), len(sums), len(set(sums))), (3, 1, 3, 1))
+        self.assertIn(f"go install {smoke.GOVULNCHECK}", audit)  # ADR 0029: the audit runs CI's scanners
+        # the Security scan and the Licence check (ci.yml), the audit, the SBOM (release.yml) and the smoke: one pin
+        every = ci + audit + release + workflow
+        osv = re.findall(r"osv-scanner/releases/download/(v[\d.]+)/osv-scanner_linux_amd64", every)
+        sums = re.findall(r'echo "([0-9a-f]{64})  \$RUNNER_TEMP/osv-scanner"', every)
+        self.assertEqual((len(osv), len(set(osv)), len(sums), len(set(sums))), (5, 1, 5, 1))
+
+    def test_licence_check_and_sbom(self):
+        """ADR 0030, G6: the Licence check job blocks or reports GPL / AGPL; nothing for "None"."""
+        options = next(q for q in load_questions(ROOT / "data" / "questionnaire.yaml") if q["id"] == "G6")["options"]
+        pack = self.packs()["fastapi"]
+        for option, block in ((options[0], "yes"), (options[1], "no"), (options[2], None)):
+            with self.subTest(G6=option):
+                jobs = yaml.safe_load(self.plan(pack, G6=option)[".github/workflows/ci.yml"])["jobs"]
+                if block is None:
+                    self.assertNotIn("licences", jobs)
+                    continue
+                step = next(s for s in jobs["licences"]["steps"] if s.get("name") == "Licence check")
+                self.assertEqual(step["env"]["BLOCK"], block)
+                self.assertIn("--licenses", step["run"])
+        release = (ROOT / "templates/common/.github/workflows/release.yml.tmpl").read_text()
+        self.assertIn("--all-packages", release)  # without it the SBOM holds only vulnerable packages
+
+    def test_bundle_size_and_performance_budgets(self):
+        """ADR 0030, H10: a web pack names its bundle folder; CI measures it; k6 or Lighthouse run after staging."""
+        packs = self.packs()
+        web = [p for p in (*WEB_PACKS, "shopify-app") if p in packs]
+        self.assertEqual([p for p in web if "bundle" not in packs[p]], [])
+        self.assertEqual([p for p in packs if "bundle" in packs[p] and p not in web], [])
+        options = next(q for q in load_questions(ROOT / "data" / "questionnaire.yaml") if q["id"] == "H10")["options"]
+        for name in ("react-vite", "fastapi"):
+            for option in options:
+                with self.subTest(pack=name, H10=option):
+                    files = self.plan(packs[name], H10=option)
+                    jobs = yaml.safe_load(files[".github/workflows/ci.yml"])["jobs"]
+                    self.assertEqual("bundle-size" in jobs, name == "react-vite" and option == options[0])
+        templates = ROOT / "templates/common"
+        deploy = (templates / ".github/workflows/deploy-main.yml.tmpl").read_text()
+        self.assertEqual(deploy.count("k6/releases/download/v2.4.0/k6-v2.4.0-linux-amd64.tar.gz"), 1)
+        self.assertIn("5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87  $RUNNER_TEMP/k6.tar.gz", deploy)
+        self.assertIn('"p(95)<500"', (templates / "perf/api-p95.js.tmpl").read_text())
+        self.assertIn('"minScore": 0.9', (templates / "lighthouserc.json.tmpl").read_text())
 
     def test_dependency_audit(self):
         """ADR 0029 (#87): every pack repo on GitHub Actions gets the monthly audit, whatever N2 says."""
@@ -2408,7 +2452,7 @@ class ShippedPacksTest(unittest.TestCase):
             with self.subTest(pack=name):
                 ci = yaml.safe_load(self.plan(pack)[".github/workflows/ci.yml"])
                 self.assertEqual(ci["permissions"], {"contents": "read"})
-                self.assertEqual(set(ci["jobs"]), set(N2_JOBS.values()))
+                self.assertEqual(set(ci["jobs"]) - set(ANSWER_JOBS), set(N2_JOBS.values()))
                 runs = {job: [s.get("run", "").strip() for s in body["steps"]] for job, body in ci["jobs"].items()}
                 locked = " --locked" if pack["toolchain"]["name"] == "python-uv" else ""
                 for job in ("lint", "unit-tests"):

@@ -30,6 +30,31 @@ jobs:
         id: release
         with:
           release-type: simple
+      # ADR 0030, G6: an SBOM (CycloneDX) of every package in the lockfiles, attached to each release.
+      # --all-packages: without it the SBOM lists only the packages with a known vulnerability.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.release.outputs.release_created == 'true'
+        with:
+          ref: ${{ steps.release.outputs.tag_name }}
+          persist-credentials: false
+      - name: Attach the SBOM
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/osv-scanner" https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
+          echo "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          code=0
+          "$RUNNER_TEMP/osv-scanner" scan source --all-packages --allow-no-lockfiles -r . --format cyclonedx-1 --output-file "$RUNNER_TEMP/sbom.cdx.json" > "$RUNNER_TEMP/osv.log" 2>&1 || code=$?
+          # exit 1 means a known vulnerability, which CI and the monthly audit report; the SBOM is written either way
+          if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then
+            cat "$RUNNER_TEMP/osv.log"
+            echo "::error title=SBOM failed::OSV-Scanner exited with $code; the release has no SBOM."
+            exit 1
+          fi
+          gh release upload "$TAG" "$RUNNER_TEMP/sbom.cdx.json" --clobber --repo "$GITHUB_REPOSITORY"
 
   deploy-production:
     name: Deploy the release to production

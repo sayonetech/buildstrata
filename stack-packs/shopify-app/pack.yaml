@@ -59,6 +59,8 @@ commands:
   # react-router typegen, then tsc --noEmit (the template's script)
   typecheck: [pnpm, run, typecheck]
   migrate: [pnpm, exec, prisma, migrate, deploy]
+# The folder the build writes the browser's JavaScript to: the JS bundle size job measures it (H10, ADR 0030).
+bundle: build/client
 health:
   path: /healthz
   # Vite's port; the server also reads PORT, as `shopify app dev` sets it

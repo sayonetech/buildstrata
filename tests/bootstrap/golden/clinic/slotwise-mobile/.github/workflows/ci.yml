@@ -123,3 +123,57 @@ jobs:
           python-version: "3.13"
       - name: Secret scan (the script Lefthook runs)
         run: git ls-files -z | xargs -0 -r python3 -I .claude/hooks/block-secrets.py --
+  licences:
+    name: Licence check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # ADR 0030, G6: Block GPL / AGPL in client projects + SBOM at each release. The scanner of the Security scan reads each package's licence from deps.dev.
+      # GPL and AGPL fail the job; LGPL does not count, and "A OR B" only when every choice is GPL.
+      # A licence the scanner cannot name is listed for a person to read: a GPL package can hide there.
+      - name: Licence check
+        env:
+          BLOCK: "yes"
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/osv-scanner" https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
+          echo "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          code=0
+          "$RUNNER_TEMP/osv-scanner" scan source --licenses --allow-no-lockfiles -r . --format json --output-file "$RUNNER_TEMP/licences.json" > "$RUNNER_TEMP/osv.log" 2>&1 || code=$?
+          # exit 1 means vulnerabilities, which the Security scan reports; anything else but 0 is an error
+          if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then
+            cat "$RUNNER_TEMP/osv.log"
+            echo "::error title=Licence check failed::OSV-Scanner exited with $code."
+            exit 1
+          fi
+          jq --arg ws "$GITHUB_WORKSPACE/" '
+            def copyleft: test("(^|[^L])GPL"; "i");
+            def blocked: split(" OR ") | all(.[]; copyleft);
+            [.results[]? as $r | $r.packages[]? | {
+               file: ($r.source.path | ltrimstr($ws)), name: .package.name, version: .package.version,
+               licences: ((.licenses // []) | if length == 0 then ["unknown"] else . end)}
+             | .status = (if any(.licences[]; blocked) then "copyleft"
+                          elif any(.licences[]; . == "unknown" or . == "non-standard" or . == "UNKNOWN") then "unknown"
+                          else "ok" end)]
+            | map(select(.status != "ok")) | sort_by(.status, .file, .name)' "$RUNNER_TEMP/licences.json" > "$RUNNER_TEMP/flagged.json"
+          copyleft=$(jq '[.[] | select(.status == "copyleft")] | length' "$RUNNER_TEMP/flagged.json")
+          unknown=$(jq '[.[] | select(.status == "unknown")] | length' "$RUNNER_TEMP/flagged.json")
+          {
+            echo "### Licence check"
+            echo
+            echo "GPL or AGPL: $copyleft. Licence not named: $unknown."
+            if [ "$((copyleft + unknown))" -gt 0 ]; then
+              echo
+              echo "| Package | Version | Licence | Lockfile | Why listed |"
+              echo "|---|---|---|---|---|"
+              jq -r '.[] | "| \(.name) | \(.version) | \(.licences | join(", ")) | `\(.file)` | \(if .status == "copyleft" then "GPL or AGPL" else "read the licence" end) |"' "$RUNNER_TEMP/flagged.json"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.[] | select(.status == "copyleft") | "::\(if env.BLOCK == "yes" then "error" else "warning" end) title=GPL or AGPL::\(.name) \(.version) (\(.licences | join(", "))) in \(.file)"' "$RUNNER_TEMP/flagged.json"
+          if [ "$BLOCK" = yes ] && [ "$copyleft" -gt 0 ]; then
+            echo "Replace each package above, or record the client's written approval and remove it from the check by hand."
+            exit 1
+          fi

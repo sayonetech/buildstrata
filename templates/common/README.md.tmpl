@@ -136,6 +136,30 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 Claude reviews every ready pull request (`.github/workflows/claude-review.yml`). Turn it on once: install the Claude GitHub App (`/install-github-app` in Claude Code) and add the repository secret `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`. Until then the review is skipped. It is not a required check: pull requests from forks get no review.
 
 {{/if}}
+{{#if N1 = GitHub Actions and G6 = Block and pack.id set or N1 = GitHub Actions and G6 = Report and pack.id set or N1 = GitHub Actions and G6 = Block and pack.parts set or N1 = GitHub Actions and G6 = Report and pack.parts set}}
+## Licences
+
+CI's Licence check job reads each package's licence (G6: {{G6}}). GPL and AGPL {{#if G6 = Block}}fail the job{{else}}are reported as warnings{{/if}}; LGPL does not count. Licences the scanner cannot name are listed in the job summary: read them, because a GPL package can hide there.{{#if G6 = Block and N7 = Semantic and pack.deploy set}} Each release gets `sbom.cdx.json`, a CycloneDX list of every package.{{/if}}
+
+{{/if}}
+{{#if N1 = GitHub Actions and H10 != None and pack.id set}}
+## Performance budgets
+
+H10: {{H10}}.
+{{#if H10 includes JS bundle size and pack.bundle_dir set}}
+- CI's JS bundle size job fails when the gzipped JavaScript in `{{pack.bundle_dir}}` passes its limit (300 KB to start; lower it in `.github/workflows/ci.yml` once you know your pages).
+{{/if}}
+{{#if N4 = Merge to main deploys staging and pack.deploy set}}
+{{#if pack.bundle_dir set}}
+{{#if H10 includes Lighthouse}}
+- After each deploy to staging, Lighthouse CI scores `APP_URL` three times and fails under 90 for performance (`lighthouserc.json`).
+{{/if}}
+{{else}}
+- After each deploy to staging, k6 runs `perf/api-p95.js` against `APP_URL` and fails when the p95 passes 500 ms. Add the routes that matter to it.
+{{/if}}
+{{/if}}
+
+{{/if}}
 {{#if N1 = GitHub Actions and pack.id set or N1 = GitHub Actions and pack.parts set}}
 ## Dependency audit
 
@@ -151,7 +175,7 @@ On the 1st of each month `.github/workflows/dependency-audit.yml` checks every l
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
 {{#if pack.id set or pack.parts set}}
-{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST or N2 includes Unit tests and pack.coverage_todo set or pack.parts set and I11 = mise or pack.parts set and I11 = asdf or I11 = asdf and pack.toolchain = python-uv or I11 = asdf and pack.toolchain = ruby-bundler or I11 = asdf and pack.toolchain = java-maven or F12 includes LocalStack or F12 includes Stripe CLI or F12 includes Firebase emulators or pack.parts set and E1 = Yes or D17 = Typed config or F16 = Seed command or G6 != None or H10 != None}}
+{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST or N2 includes Unit tests and pack.coverage_todo set or pack.parts set and I11 = mise or pack.parts set and I11 = asdf or I11 = asdf and pack.toolchain = python-uv or I11 = asdf and pack.toolchain = ruby-bundler or I11 = asdf and pack.toolchain = java-maven or F12 includes LocalStack or F12 includes Stripe CLI or F12 includes Firebase emulators or pack.parts set and E1 = Yes or D17 = Typed config or F16 = Seed command or G6 = Block and N7 != Semantic or H10 != None and pack.parts set or H10 != None and pack.id set and N4 != Merge to main deploys staging}}
 
 ## Not generated yet
 
@@ -200,11 +224,14 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 - TODO: the seed command for local and staging data (F16) is not generated{{#if pack.id = spring-boot}}: add a `CommandLineRunner` that runs only under a `seed` profile{{/if}}.
 {{/if}}
 {{/if}}
-{{#if G6 != None}}
-- TODO: the licence check{{#if G6 includes SBOM}} and the SBOM at each release{{/if}} (G6) are not generated.
+{{#if G6 = Block and N7 != Semantic}}
+- TODO: the SBOM at each release (G6) is not generated: it is attached by the release workflow, which N7 = Semantic makes. Attach one by hand with `osv-scanner scan source --all-packages -r . --format cyclonedx-1`.
 {{/if}}
-{{#if H10 != None}}
-- TODO: the performance budgets (H10) are not checked in CI.
+{{#if H10 != None and pack.parts set}}
+- TODO: the performance budgets (H10) are not checked for a repo with several apps. See ADR 0030 for the checks a single app gets.
+{{/if}}
+{{#if H10 != None and pack.id set and N4 != Merge to main deploys staging}}
+- TODO: the API p95{{#if H10 includes Lighthouse}} and Lighthouse{{/if}} budgets (H10) are not checked: they run on staging after each deploy, and N4 ({{N4}}) does not deploy main to staging. Measure them against staging by hand (k6, Lighthouse CI).
 {{/if}}
 {{/if}}
 {{#if pack.id set or pack.parts set}}
