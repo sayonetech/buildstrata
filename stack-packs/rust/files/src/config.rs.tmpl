@@ -1,0 +1,203 @@
+//! The app's settings, read from the environment once at startup and checked (D17).
+//!
+//! Every variable the app reads is here, with its default. A new one goes here and in `.env.example`.
+
+/// The port the server listens on when `PORT` is not set.
+pub const DEFAULT_PORT: u16 = {{pack.health_port}};
+
+/// Every setting the app reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    /// `PORT`: where the server listens.
+    pub port: u16,
+    /// `APP_ENV`: development, test, staging or production. Unset means production, the safe choice for a server;
+    /// `.env.example` sets development.
+    pub env: String,
+    /// `LOG_LEVEL`: trace, debug, info, warn or error (default info), or a `tracing` filter such as
+    /// `info,sqlx=warn`.
+    pub log_level: String,
+    /// `LOG_FORMAT=json`: one JSON object per line. Anything else gives text.
+    pub log_json: bool,
+    /// `CORS_ORIGINS`, comma-separated: the browser origins allowed to call the API. Empty: same origin only.
+    pub cors_origins: Vec<String>,
+    /// `DATABASE_URL`. Set, `/readyz` checks the database.
+    pub database_url: Option<String>,
+    /// `SENTRY_DSN`. Unset or empty: nothing is sent.
+    pub sentry_dsn: Option<String>,
+    /// `SENTRY_ENVIRONMENT` (default: `APP_ENV`).
+    pub sentry_environment: String,
+    /// `API_DOCS_ENABLED`: serve `/api/v1/schema` and `/api/v1/docs`. Default: on in development and test only.
+    pub api_docs: bool,
+}
+
+impl Config {
+    /// Whether the app runs on a developer's machine.
+    pub fn development(&self) -> bool {
+        self.env == "development" || self.env == "test"
+    }
+
+    /// Reads the settings through `get` (`std::env::var` in `main`, a map in tests) and returns every bad value
+    /// at once.
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
+        let value = |name: &str| get(name).filter(|v| !v.is_empty());
+        let mut errors = Vec::new();
+
+        let env =
+            value("APP_ENV").map_or_else(|| "production".to_owned(), |v| v.trim().to_lowercase());
+        let port = match value("PORT") {
+            None => DEFAULT_PORT,
+            Some(text) => text.parse().unwrap_or_else(|_| {
+                errors.push(format!("PORT: {text:?} is not a port number"));
+                DEFAULT_PORT
+            }),
+        };
+        let log_level = value("LOG_LEVEL").unwrap_or_else(|| "info".to_owned());
+        if tracing_subscriber::EnvFilter::try_new(&log_level).is_err() {
+            errors.push(format!(
+                "LOG_LEVEL: {log_level:?} is not a level such as info"
+            ));
+        }
+
+        let mut cors_origins = Vec::new();
+        for origin in value("CORS_ORIGINS")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+        {
+            if origin.is_empty() {
+                continue;
+            }
+            let rest = origin
+                .strip_prefix("https://")
+                .or_else(|| origin.strip_prefix("http://"));
+            match rest {
+                Some(host) if !host.is_empty() && !host.contains('/') => {
+                    cors_origins.push(origin.to_owned())
+                }
+                _ => errors.push(format!(
+                    "CORS_ORIGINS: {origin:?} is not an origin such as https://app.example.com"
+                )),
+            }
+        }
+
+        let mut config = Self {
+            port,
+            log_level,
+            log_json: value("LOG_FORMAT").as_deref() == Some("json"),
+            cors_origins,
+            database_url: value("DATABASE_URL"),
+            sentry_dsn: value("SENTRY_DSN").filter(|dsn| {
+                let ok = dsn.parse::<sentry::types::Dsn>().is_ok();
+                if !ok {
+                    errors.push("SENTRY_DSN: not a Sentry DSN".to_owned());
+                }
+                ok
+            }),
+            sentry_environment: value("SENTRY_ENVIRONMENT").unwrap_or_else(|| env.clone()),
+            api_docs: false,
+            env,
+        };
+        config.api_docs = match value("API_DOCS_ENABLED").as_deref() {
+            None => config.development(),
+            Some("true" | "1") => true,
+            Some("false" | "0") => false,
+            Some(other) => {
+                errors.push(format!("API_DOCS_ENABLED: {other:?} is not true or false"));
+                false
+            }
+        };
+
+        if errors.is_empty() {
+            Ok(config)
+        } else {
+            Err(errors.join("; "))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    fn load(pairs: &[(&str, &str)]) -> Result<Config, String> {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        Config::from_lookup(|name| map.get(name).cloned())
+    }
+
+    #[test]
+    fn defaults() {
+        let config = load(&[]).unwrap();
+        assert_eq!(config.port, DEFAULT_PORT);
+        assert_eq!(config.env, "production");
+        assert_eq!(config.log_level, "info");
+        assert!(!config.log_json && !config.api_docs && !config.development());
+        assert!(
+            config.cors_origins.is_empty()
+                && config.database_url.is_none()
+                && config.sentry_dsn.is_none()
+        );
+        assert_eq!(config.sentry_environment, "production");
+    }
+
+    #[test]
+    fn values() {
+        // A DSN is a URL with the project's public key as its user name.
+        let dsn = format!("https://{}{}sentry.example.com/1", "public-key", '@');
+        let config = load(&[
+            ("PORT", "9000"),
+            ("APP_ENV", "Development"),
+            ("LOG_LEVEL", "debug,sqlx=warn"),
+            ("LOG_FORMAT", "json"),
+            (
+                "CORS_ORIGINS",
+                "http://localhost:5173, https://app.example.com,",
+            ),
+            ("DATABASE_URL", "postgres://u:p@db:5432/app"),
+            ("SENTRY_DSN", &dsn),
+            ("SENTRY_ENVIRONMENT", "local"),
+            ("API_DOCS_ENABLED", "false"),
+        ])
+        .unwrap();
+        assert_eq!(config.port, 9000);
+        assert!(config.development() && config.log_json && !config.api_docs);
+        assert_eq!(
+            config.cors_origins,
+            ["http://localhost:5173", "https://app.example.com"]
+        );
+        assert_eq!(
+            config.database_url.as_deref(),
+            Some("postgres://u:p@db:5432/app")
+        );
+        assert!(config.sentry_dsn.is_some());
+        assert_eq!(config.sentry_environment, "local");
+        assert!(load(&[("APP_ENV", "test")]).unwrap().api_docs);
+        assert!(load(&[("API_DOCS_ENABLED", "1")]).unwrap().api_docs);
+    }
+
+    #[test]
+    fn bad_values_are_all_reported() {
+        let error = load(&[
+            ("PORT", "70000"),
+            ("LOG_LEVEL", "info,app=loud"),
+            ("CORS_ORIGINS", "localhost:3000,https://ok.example.com/path"),
+            ("API_DOCS_ENABLED", "maybe"),
+            ("SENTRY_DSN", "nope"),
+        ])
+        .unwrap_err();
+        for name in [
+            "PORT",
+            "LOG_LEVEL",
+            "\"localhost:3000\"",
+            "\"https://ok.example.com/path\"",
+            "API_DOCS_ENABLED",
+            "SENTRY_DSN",
+        ] {
+            assert!(error.contains(name), "{error} does not name {name}");
+        }
+    }
+}

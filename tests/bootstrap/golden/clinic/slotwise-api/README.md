@@ -6,29 +6,37 @@ Appointment booking for a chain of 12 small clinics: patients book on a web port
 
 ## Getting started
 
-Run `make setup` once after cloning. It first checks that the programs this repo needs are installed, and stops with how to get any that are missing (`.buildstrata/tools.json` lists them). Then it installs this repo's dependencies and git hooks, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the commands that install them and carries on.
+Set the repo up once after cloning, with the command for your system:
+
+```
+macOS, Linux, WSL:  ./setup        (or make setup)
+Windows:            .\setup.cmd    (PowerShell or Command Prompt)
+```
+
+It installs mise into your home folder (a pinned version, checked against its SHA-256; no admin rights, nothing in your shell's files), then the tools pinned in `mise.toml`, this repo's dependencies, `.env` from `.env.example` when there is none, the git hooks, and checks the programs (`.buildstrata/tools.json` lists them). What only you can install, such as Docker, it names with the command or link. `make setup` then also installs the Claude Code plugins the workflow uses; if Claude Code or Buildstrata is missing, it prints the commands that install them. Safe to run again.
+
+Every command in this README also runs without make: `bin/mise run test` (Windows: `bin\mise run test`), and `bin/mise tasks` lists them.
 
 Before the first pull request, put the real owner in `CODEOWNERS` (it names a placeholder): Buildstrata does not know your GitHub users or teams.
 
 ## Start the app
 
-`make setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:8000/health. `make test` runs the first test. `make seed` loads the seed data.
+`./setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:8000/healthz. `make test` runs the first test. `make seed` loads the seed data.
 
 `.claude/settings.json` makes Claude ask before it edits the known files that configure what `make test` and `make lint` run. This narrows the gap and does not close it: ordinary test files and application code are not on that list, and `make test` runs them without asking.
 
 ## Run it locally
 
-1. **Programs.** `make setup` checks for the programs below and stops with how to get any that are missing (`.buildstrata/tools.json` lists them).
+1. **Programs.** `./setup` (Windows: `.\setup.cmd`; or `make setup`) installs the tools pinned in `mise.toml`, then checks for the programs below (`.buildstrata/tools.json` lists them) and names what only you can install.
 2. **Create the apps that are not there yet.**
    - `this folder` (FastAPI): if there is no `pyproject.toml` there, the app was not created. Run `/buildstrata:bootstrap` again in the workspace folder (the one with the workspace's `project-profile.yaml`): it offers the project generator again; answer yes. Install what it says is missing first.
-3. **Dependencies.** `make setup` installs each app's dependencies.
-4. **Settings.** Copy the example settings and fill in what is empty: `cp .env.example .env`. `.env` is never committed.
-5. **Services.** `make services` starts db, cache, mailpit in Docker and waits until they are ready. Mailpit shows the mail the apps send at http://localhost:8025.
-6. **Database.** `make seed` loads the seed data (safe to run twice).
-7. **Run.** `make dev` starts the app: the app on http://localhost:8000/health.
-8. **Check.** `make test`, `make lint`, `make typecheck` run what CI runs.
+3. **Dependencies.** `./setup` installs each app's dependencies.
+4. **Settings.** `./setup` creates `.env` from the `.env.example` beside it when there is none (it never overwrites one): fill in what is empty. `.env` is never committed.
+5. **Run.** `make up` starts db, cache, mailpit and the app in Docker. Each app waits for the services, installs, applies its migrations and starts with live reload: the app on http://localhost:8000/healthz. Mailpit shows the mail the apps send at http://localhost:8025. `make logs` follows them, `make down` stops them, `make reset` also deletes their data.
+6. **Seed data.** `make seed` loads it (safe to run twice).
+7. **Check.** `make test`, `make lint`, `make typecheck` run what CI runs.
 
-To run everything in containers instead: `make up` builds each app's image and starts it with the services. `make down` stops it all.
+To run the apps on this machine instead: `make services` starts only the services, then `make dev`.
 
 ## Base images
 
@@ -59,6 +67,14 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 - `docs/estimation/`: the estimate and the log of changes to it.
 - `docs/superpowers/`: specs, plans, research and verification notes for each feature.
 - `project-profile.yaml`: the answers this repo was generated from.
+
+## Deploy
+
+`docs/deploy.md` says how a change reaches each environment and lists what to set up once before the first deploy; until then the deploy jobs are skipped. Day to day: `docs/runbooks/deploy.md` and `docs/runbooks/rollback.md`.
+
+## Pull request review
+
+Claude reviews every ready pull request (`.github/workflows/claude-review.yml`). Turn it on once: install the Claude GitHub App (`/install-github-app` in Claude Code) and add the repository secret `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`. Until then the review is skipped. It is not a required check: pull requests from forks get no review.
 
 ## Licence
 

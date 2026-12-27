@@ -1,22 +1,38 @@
 ---
 name: install
-description: Use when a developer sets up a machine for Buildstrata, wants Buildstrata's tools installed, updated or repaired ("update my buildstrata plugins", "set up everything buildstrata needs"), runs a project's setup command, or a project profile has just been approved and its extra tools are missing. Not for adding one library to a project's code or debugging a single MCP server.
+description: Use when a developer sets up a machine for Buildstrata, wants Buildstrata's tools installed, updated or repaired ("update my buildstrata plugins", "set up everything buildstrata needs"), runs a project's setup command, or a project profile has just been approved and its extra tools are missing, or a project's programs (Node.js, uv, pnpm...) are missing or too old, or `./setup` or `make setup` stops on one. Not for adding one library to a project's code or debugging a single MCP server.
 ---
 
 # Install
 
-Install everything Buildstrata works with into the developer's own Claude Code setup: the core set for this user and every project on the machine; language and framework plugins and MCP servers so they load only in the project's generated repos. **Ask nothing.** The person asked for an install; questions would turn a one-command setup into a form. Decide from the files, act, and report once at the end.
+Install everything Buildstrata works with into the developer's own Claude Code setup: the core set for this user and every project on the machine; language and framework plugins and MCP servers so they load only in the project's generated repos. **Ask nothing.** The person asked for an install; questions would turn a one-command setup into a form. Decide from the files, act, and report once at the end. The one exception is the project's programs (step 1): installing them changes the machine outside Claude Code, so they are asked once.
 
 ## Files
 
 | File | Use |
 |---|---|
 | `install-set.json` (this folder) | The plan: every item, when it applies (`when`), and how it installs. Generated from `defaults/plugins.yaml`; never edit it here |
+| `scripts/programs.py` | Lists the project's missing programs, and installs them after a yes (step 1). Reads `data/repo-tools.yaml` |
 | `scripts/install.py` | Does the installing. Standard-library Python; uses only Claude Code's own CLI, `git` and each tool's official install command |
 
 ## Steps
 
-1. **Run the script** by its full path, from the folder you are in. It takes several minutes and prints a line per step on stderr, so give the Bash call a 10-minute timeout or run it in the background:
+1. **The project's programs** (ADR 0024), only when there is a `project-profile.yaml` in the folder, and not when bootstrap already ran this step in this conversation (its Step 9): then go to step 2. First, because some plan items install with npm or uv:
+
+   ```bash
+   python3 -I <this skill's folder>/scripts/programs.py --profile project-profile.yaml
+   ```
+
+   It changes nothing and lists the programs the profile's repos need (those in `data/repo-tools.yaml`: uv, Node.js, pnpm, Go, Rust, Docker...) that are missing or too old. Each line says either `runs:` with the command it would run (the vendor's installer, downloaded from a pinned URL and checked against its hash, or the OS package manager's command, pinned where it allows; never sudo), or `☐ yours:` with a step only the person can do. Exit 0: nothing is missing, go on. Exit 1: something is missing (normal, not a failed call). Exit 2: it could not work it out; show its message and go on. It needs PyYAML: if it says so, run it as `uv run --no-project --with pyyaml python3 -I <script> ...`; with no uv or no `python3` either, say the programs could not be checked and that `./setup` (or `make setup`) in each repo names them on macOS, Linux and WSL, and go on.
+
+   Show its output as it is. Ask only when at least one line says `runs:`; with only ☐ lines (Docker always is one), put them on the person's list and go on. Ask once with AskUserQuestion, `Install the missing programs now?`: `Install them`, `Show the commands, I'll run them`, `Skip`. Without AskUserQuestion, print the question and wait; in a run nobody answers, it is Skip.
+   - "Install them": run it again with `--install --yes` (10-minute timeout) and show what it prints. What is still missing and "Open a new terminal" go on the person's list.
+   - "Show the commands": run it again with `--commands`, which prints each as a line to copy (download, check the hash, run), and put them on the person's list. Install nothing.
+   - "Skip": the missing programs go on the person's list. Install nothing.
+
+   Never pass `--yes` without "Install them", and never run a ☐ step. With I11 = mise it installs mise first, then each program through `mise use -g`.
+
+2. **Run the script** by its full path, from the folder you are in. It takes several minutes and prints a line per step on stderr, so give the Bash call a 10-minute timeout or run it in the background:
 
    ```bash
    python3 <this skill's folder>/scripts/install.py
@@ -43,7 +59,7 @@ Install everything Buildstrata works with into the developer's own Claude Code s
    - A marketplace that is already on the machine under the same name but from another repo: do not install from it; report it.
    Kinds `builtin`, `ci`, `ours` and `none` need nothing on the machine; kind `manual` only adds its steps to the end list.
 
-2. **Report.** The script prints the report itself, in the same style as doctor's: a headline (how many steps are left for the person, or the verdict), a Set up meter (what is done out of what this run is about, the person's steps included), the steps only the person can do as a ☐ checklist (loading the plugins with `/reload-plugins` first, whenever a plugin was installed; new skills are picked up by themselves, and a new MCP server is checked in `/mcp`), one row per kind (Plugins, Skills, MCP servers, Tools: ✅ or ❌ with "x of y" and what happened), a 🟡 Optional row, then the optional steps, what failed with its error, and the names (installed, updated, synced from the Claude account and not installed again). Rows and sections with nothing in them are left out. Show it to the person as it is, in a code block, and add at most one or two sentences (for example what to try for a failure). Do not rewrite it or repeat it in your own words: rewriting it is what made install's report slow.
+3. **Report.** The script prints the report itself, in the same style as doctor's: a headline (how many steps are left for the person, or the verdict), a Set up meter (what is done out of what this run is about, the person's steps included), the steps only the person can do as a ☐ checklist (loading the plugins with `/reload-plugins` first, whenever a plugin was installed; new skills are picked up by themselves, and a new MCP server is checked in `/mcp`), one row per kind (Plugins, Skills, MCP servers, Tools: ✅ or ❌ with "x of y" and what happened), a 🟡 Optional row, then the optional steps, what failed with its error, and the names (installed, updated, synced from the Claude account and not installed again). Rows and sections with nothing in them are left out. Show it to the person as it is, in a code block, and add at most one or two sentences (for example what to try for a failure). Do not rewrite it or repeat it in your own words: rewriting it is what made install's report slow.
    - Never run a ☐ or 🟡 step for the person: sign-ins open a browser or ask for secrets, and optional steps are their choice.
    - You cannot run `/reload-plugins` for the person: no tool or command does it. If they ask, say they type it; `/reload-plugins --force` if it says the reload would reset the prompt cache.
    - `--json` prints the same as JSON (`installed`, `updated`, `skipped`, `synced`, `failed` as `{item, error}`, `manual`, `would_install`), for a question the report does not answer.
@@ -53,7 +69,7 @@ To check a machine without changing it, use `buildstrata:doctor` instead.
 ## Rules
 
 - **User level, except language and framework items.** The core set and everything else goes into the user's setup (`--scope user`). Items with a `project` mapping in the plan (language and framework plugins, ADR 0014) are project-only: the script enables their plugins and MCP servers with `--scope local` inside each generated repo that holds the part they serve (backend, web, mobile), so they load there and nowhere else. Two things are still machine-wide: the marketplace is registered user-wide (`claude plugin marketplace add --scope user`; a catalogue, it loads nothing), and a CLI part (a language server) is a program installed once per machine. Claude Code records local-scope plugins in the repo's `.claude/settings.local.json` and local MCP servers in `~/.claude.json`; a pinned skill is a link in the repo's `.claude/skills/`. The script lists the settings file and the links in the repo's git exclude file (`git rev-parse --git-path info/exclude`, so worktrees and submodules work), so none of it is committed. Never write `.mcp.json`, `.claude/settings.json` or plugin lists into a repo by hand.
-- **No questions, no pauses.** A sign-in, a browser step or an admin password goes on the end list; carry on with the rest.
+- **No questions, no pauses**, except step 1's one question. A sign-in, a browser step or an admin password goes on the end list; carry on with the rest.
 - **Re-running is safe** and is how updates happen. Never uninstall or downgrade what the person already has. The script lists leftovers on the end list with their command instead: a plugin an earlier run installed user-wide that is now project-only or retired (Flutter, Expo, NestJS, golang-backend-skills: `claude plugin uninstall <id> --scope user`), and a repo-local plugin the answers no longer call for (`claude plugin uninstall <id> --scope local`, run in that repo).
 - **Only the plan.** Do not install anything that is not in `install-set.json`, and never items with kind `none`. If the person wants something else, that is a change to `defaults/plugins.yaml`, not to this run.
 - A company policy that blocks an install is a failure in the report, not something to work around.

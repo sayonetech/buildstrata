@@ -1,0 +1,26 @@
+{{#if pack.deploy_target set and N4 = Merge to main deploys staging}}
+{{#if N7 = Semantic}}
+{{else}}
+name: Deploy production
+
+# N4: {{N4}}. A person pushes a release tag (`git tag v1.4.0 && git push origin v1.4.0`{{#if N7 = Date}}; with date-based
+# versions, `v2026.12.31`{{/if}}) and that commit goes to production. Limit who may push v* tags with a tag ruleset
+# (docs/deploy.md): this workflow deploys whatever tag it is given.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      ref: ${{ github.sha }}
+{{/if}}
+{{/if}}

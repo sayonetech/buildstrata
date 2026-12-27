@@ -1,0 +1,121 @@
+## Infrastructure ({{#if pack.tf_engine = opentofu}}OpenTofu{{else}}Terraform{{/if}}, {{F2}})
+
+{{#if pack.tf_monorepo set}}This folder{{else}}This repo{{/if}} holds the infrastructure as code (F1 {{F1}}): one root module for every environment ({{pack.tf_envs}}), with what differs in `env/<env>.tfvars` and where each state lives in `env/<env>.{{pack.tf_backend}}.tfbackend`. Every environment runs the same code, and each has its own state and its own CI role.
+
+What it creates in {{pack.tf_region}} (F9 {{F9}}):
+
+{{#if pack.tf_cloud = aws}}
+- a VPC over two availability zones (public, private and database subnets);
+- an ECR repository with immutable tags, for the app image;
+{{#if pack.tf_compute = ec2-caddy}}
+- F3 {{F3}}: one Graviton server (EC2) running the app and Caddy in Docker, with automatic HTTPS once the domain points at it; Session Manager instead of SSH (`compute-ec2-caddy.tf`);
+{{/if}}
+{{#if pack.tf_compute = ecs-fargate}}
+- F3 {{F3}}: a load balancer and one ECS Fargate service (`compute-ecs-fargate.tf`){{#if pack.tf_paas set}}. App Runner is closed to new AWS customers since 2026-04-30, so PaaS on AWS uses this Fargate starter{{/if}};
+{{/if}}
+{{#if pack.tf_compute = eks}}
+- F3 {{F3}}: an EKS cluster with one managed node group, as a **skeleton**: nothing runs on it yet (`compute-eks.tf`);
+{{/if}}
+{{#if pack.tf_compute = lambda}}
+- F3 {{F3}}: the app as one Lambda function (container image) behind an HTTP API, created once an image is pushed (`compute-lambda.tf`);
+{{/if}}
+{{#if pack.tf_db set}}
+- D3 {{D3}}: one RDS instance reachable only from the app; RDS keeps the password in Secrets Manager (`database.tf`);
+{{/if}}
+{{/if}}
+{{#if pack.tf_cloud = gcp}}
+- an Artifact Registry repository for the app image, and the app's service account;
+- the app on Cloud Run (`compute-cloud-run.tf`), answering on its run.app address;
+{{#if pack.tf_db set}}
+- D3 {{D3}}: one Cloud SQL instance; the app reaches it through the Cloud SQL connector (`database.tf`);
+{{/if}}
+{{/if}}
+{{#if pack.tf_cloud = azure}}
+- a resource group, a Log Analytics workspace and a Container Apps environment;
+- the app on Azure Container Apps (`compute-container-apps.tf`);
+{{#if pack.tf_db set}}
+- D3 {{D3}}: one PostgreSQL Flexible Server with Entra ID sign-in only (`database.tf`);
+{{/if}}
+{{/if}}
+{{#if pack.tf_db set}}
+- K4: {{pack.tf_backup_days}} days of backups with point-in-time restore{{#if pack.tf_dr set}}, and a copy of the backups in {{pack.tf_backup_region}}, in the same country{{/if}}. `docs/runbooks/restore.md` has the restore steps;
+{{/if}}
+{{#if pack.tf_secrets set}}
+- F7 {{F7}}: one empty secret per name in `app_secret_names`; a person sets each value, so none is in git or in the state (`secrets.tf`);
+{{/if}}
+{{#if pack.tf_logs set}}
+- F14: logs kept 30 days (`logging.tf`);
+{{/if}}
+{{#if pack.tf_budget set}}
+- F15: a monthly budget with alerts at 80% and 100% (`budget.tf`);
+{{/if}}
+- `bootstrap/`: the state {{#if pack.tf_cloud = azure}}storage account{{else}}bucket{{/if}} and the identities GitHub Actions signs in with (OIDC, no stored keys).
+
+### First day
+
+1. Install {{#if pack.tf_engine = opentofu}}OpenTofu {{pack.tf_version}}{{else}}Terraform {{pack.tf_version}}{{/if}} and TFLint {{pack.tf_tflint}} (`make setup` checks them){{#if I11 = mise}}; with mise, `mise install` reads `{{#if pack.tf_monorepo set}}infra/{{/if}}.tool-versions`{{/if}}.
+2. Once per account, an admin runs the bootstrap: `{{pack.tf_dir}}/bootstrap/README.md`.
+3. `make {{#if pack.tf_monorepo set}}tf-{{/if}}plan ENV=dev`, read the plan, then `make {{#if pack.tf_monorepo set}}tf-{{/if}}apply ENV=dev`. The app's container answers {{pack.tf_health_path}} on port {{pack.tf_port}}.
+
+### Commands
+
+`ENV` picks the environment (dev by default); `TF={{#if pack.tf_engine = opentofu}}terraform{{else}}tofu{{/if}}` runs the other engine. `make help` lists them all.
+
+| Command | What it does |
+|---|---|
+| `make {{#if pack.tf_monorepo set}}tf-{{/if}}plan ENV=staging` | Plans staging's changes into `staging.tfplan` |
+| `make {{#if pack.tf_monorepo set}}tf-{{/if}}apply ENV=staging` | Applies that plan file, nothing else |
+| `make {{#if pack.tf_monorepo set}}tf-{{/if}}check` | Format, validate, TFLint and Trivy, as CI does |
+| `make {{#if pack.tf_monorepo set}}tf-{{/if}}lock` | Refreshes `.terraform.lock.hcl` for Linux and Mac after a provider change |
+| `make {{#if pack.tf_monorepo set}}tf-{{/if}}destroy ENV=dev` | Destroys an environment; it refuses production |
+
+CI (`.github/workflows/infra.yml`) checks every pull request without credentials, plans the non-prod environments on a pull request once the bootstrap's variables are set (prod only after the merge, behind its environment's rules, because a pull request runs its own code), applies {{pack.tf_apply_envs}} on a merge to main{{#if pack.tf_prod set}} and prod on a `v*` tag, behind the `prod` environment's protection rules{{/if}}.
+
+{{#if pack.tf_engine = terraform}}
+Terraform is under the Business Source License 1.1: building and running your own or a client's product is allowed; offering Terraform itself as a competing hosted service is not. The code here is plain HCL, so OpenTofu (MPL-2.0) is a drop-in choice: run with `TF=tofu`.
+{{else}}
+OpenTofu is MPL-2.0. The code is plain HCL that Terraform also runs (`TF=terraform`).
+{{/if}}
+
+### Not generated yet
+
+{{#if pack.tf_compute = eks}}
+- TODO: the cluster is a skeleton. Add the ingress controller, the add-ons and the app's Deployment, Service and Ingress, and pick the Kubernetes version (`compute-eks.tf`).
+{{/if}}
+{{#if pack.tf_compute_todo set}}
+- TODO: F3 is {{F3}}; this starter runs the app on {{#if pack.tf_cloud = gcp}}Cloud Run{{/if}}{{#if pack.tf_cloud = azure}}Container Apps{{/if}}{{#if pack.tf_cloud = aws}}EC2 with Docker{{/if}}. Replace the compute file if that choice stands.
+{{/if}}
+{{#if pack.tf_db_todo set}}
+- TODO: the database (D3 {{D3}}) is not generated for {{F2}}. Add it by hand, with backups that match K4.
+{{/if}}
+{{#if pack.tf_db set}}
+- TODO: the app reads `DATABASE_URL`; build it from the database settings the compute file passes, or read those directly.
+{{/if}}
+{{#if pack.tf_secrets set}}
+- TODO: list the app's secrets in `app_secret_names` (one per secret in the app's `.env.example`), then set each value by hand.
+{{/if}}
+{{#if pack.tf_secrets_todo set}}
+- TODO: secrets (F7 {{F7}}) are not generated; this starter writes {{#if pack.tf_cloud = aws}}AWS Secrets Manager{{/if}}{{#if pack.tf_cloud = gcp}}GCP Secret Manager{{/if}}{{#if pack.tf_cloud = azure}}Azure Key Vault{{/if}} secrets only. Wire {{F7}} into the app by hand.
+{{/if}}
+{{#if pack.tf_logs_todo set}}
+- TODO: logs go to {{F14}} (F14), which the app ships itself; nothing is created here. Set the retention there.
+{{/if}}
+- TODO: DNS and the certificate (A16, `dns.tf`): set `domain_name` once the domain is owned, and uncomment the resources.
+- TODO: uptime checks and alerts on {{pack.tf_health_path}} (K3): the monitoring ADR (F8) picks the tool.
+{{#if pack.tf_budget set}}
+- TODO: the budget amount in each `env/<env>.tfvars` (from the estimate) and the alert emails; no budget exists while `budget_alert_emails` is empty.
+{{/if}}
+{{#if pack.tf_cloud = aws}}
+- TODO: the apply roles in `bootstrap/` allow only the services this starter uses; widen them per service as you add resources (never AdministratorAccess). One AWS account per environment (AWS Organizations) isolates them further.
+{{else}}
+- TODO: the apply identities in `bootstrap/` start with broad rights on their scope; narrow them to the roles the resources need.
+{{/if}}
+{{#if pack.tf_multi_region set}}
+- TODO: F9 is Multi-region. This starter builds one region (the US pair); an active-active design needs its own ADR first.
+{{/if}}
+{{#if pack.tf_preview set}}
+- TODO: preview environments per pull request (F4) are not generated; the F4 environments are.
+{{/if}}
+{{#if N1 != GitHub Actions}}
+- TODO: the infrastructure pipeline for {{N1}} is not generated (only GitHub Actions is). Run `make {{#if pack.tf_monorepo set}}tf-{{/if}}check` on every change and plan/apply with OIDC as `bootstrap/` sets up.
+{{/if}}

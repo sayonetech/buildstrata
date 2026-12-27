@@ -1,0 +1,6 @@
+{
+  // The production build: src/ without the tests, into dist/.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": false, "sourceMap": true },
+  "exclude": ["src/**/*.test.ts"]
+}

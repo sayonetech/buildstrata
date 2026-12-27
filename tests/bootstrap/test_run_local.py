@@ -20,6 +20,21 @@ from packs import extra_commands, load_packs, pack_problems  # noqa: E402
 
 PACKS = load_packs(ROOT / "stack-packs")
 SERVED = [(PACKS["django"], "apps/backend/"), (PACKS["react-vite"], "apps/web/")]
+IMAGE = "ghcr.io/example/toolchain:1@sha256:" + "a" * 64
+# A pack with a dev container, so these tests do not depend on how a shipped pack sets its own up.
+DEVBOX = {
+    "id": "devbox",
+    "toolchain": {"name": "python-uv"},
+    "commands": {"install": ["uv", "sync"], "dev": ["uv", "run", "serve"]},
+    "health": {"path": "/healthz", "port": 8000},
+    "compose": {
+        "image": IMAGE,
+        "cache": ["/app/.venv"],
+        "migrate": ["uv", "run", "migrate"],
+        "dev": ["uv", "run", "serve", "--host", "0.0.0.0"],
+        "env": {"APP_DEBUG": "true"},
+    },
+}
 REPO = {"name": "slotwise", "kind": "apps", "path": "slotwise"}
 PARTS = [("backend", "apps/backend/"), ("web", "apps/web/"), ("mobile", "apps/mobile/")]
 
@@ -67,25 +82,68 @@ class ComposeTest(unittest.TestCase):
 
     def test_full_stack_runs_the_apps_against_the_services(self):
         doc = self.compose()
+        self.assertEqual(doc["name"], "slotwise")  # a fixed project name: stable container and volume names
         self.assertEqual(set(doc["services"]), {"db", "mailpit", "backend", "web"})
         backend = doc["services"]["backend"]
-        self.assertEqual(backend["build"], "apps/backend")
         self.assertEqual(backend["env_file"], [{"path": "apps/backend/.env", "required": False}])
         # localhost in the .env points at the service by name inside Compose
         self.assertEqual(backend["environment"]["DATABASE_URL"], "postgres://slotwise:slotwise@db:5432/slotwise")
         self.assertEqual(backend["environment"]["SMTP_HOST"], "mailpit")
-        self.assertEqual(backend["environment"]["DJANGO_DEBUG"], "true")
         self.assertEqual(set(backend["depends_on"]), {"db", "mailpit"})
         self.assertEqual(doc["services"]["db"]["environment"]["POSTGRES_DB"], "slotwise")
-        self.assertEqual(set(doc["volumes"]), {"db-data"})
+        self.assertIn("db-data", doc["volumes"])
         # local passwords and debug settings: every published port is on this machine only
         for name, service in doc["services"].items():
             for port in service["ports"]:
                 self.assertTrue(port.startswith("127.0.0.1:"), f"{name}: {port}")
 
+    def test_a_dev_container_installs_migrates_and_reloads(self):
+        a = answers()
+        text = run_local.compose_file(
+            REPO, [(DEVBOX, "apps/backend/")], a, "slotwise", run_local.services_for(a, run_local.load_services())
+        )
+        app = yaml.safe_load(text)["services"]["backend"]
+        self.assertEqual(app["image"], IMAGE)
+        self.assertEqual(app["command"], ["sh", "-c", "uv sync && uv run migrate && uv run serve --host 0.0.0.0"])
+        self.assertEqual(app["volumes"], ["./apps/backend:/app", "backend-cache-0:/app/.venv"])  # source live, packages apart
+        self.assertEqual(app["environment"]["APP_DEBUG"], "true")
+        self.assertEqual(app["depends_on"]["db"], {"condition": "service_healthy"})
+        self.assertIn("backend-cache-0", yaml.safe_load(text)["volumes"])
+
+    def test_celery_workers_run_beside_the_app_once_it_is_healthy(self):
+        pack = {
+            **DEVBOX,
+            "compose": {
+                **DEVBOX["compose"],
+                "healthcheck": ["python", "-c", "check"],
+                "workers": [
+                    {"name": "worker", "when": "D8 = Celery + Beat", "command": ["uv", "run", "celery", "worker"]},
+                    {"name": "flower", "when": "D8 = Celery + Beat", "command": ["uv", "run", "celery", "flower"], "port": 5555},
+                    {"name": "jobs", "when": "D8 = River (Go)", "command": ["never"]},
+                ],
+            },
+        }
+        a = answers(D8="Celery + Beat")
+        text = run_local.compose_file(REPO, [(pack, "apps/backend/")], a, "slotwise", run_local.services_for(a, run_local.load_services()))
+        doc = yaml.safe_load(text)["services"]
+        self.assertEqual(doc["backend"]["healthcheck"]["test"], ["CMD", "python", "-c", "check"])
+        self.assertEqual(doc["backend-worker"]["command"], ["uv", "run", "celery", "worker"])
+        self.assertEqual(doc["backend-worker"]["volumes"], ["./apps/backend:/app", "backend-cache-0:/app/.venv"])
+        self.assertEqual(doc["backend-worker"]["depends_on"]["backend"], {"condition": "service_healthy"})
+        self.assertEqual(doc["backend-flower"]["ports"], ["127.0.0.1:5555:5555"])
+        self.assertNotIn("backend-jobs", doc)  # its answer was not given
+        self.assertNotIn("backend-worker", self.compose(D8="None")["services"])
+
     def test_services_only_leaves_the_apps_out(self):
         doc = self.compose(F11="docker-compose for services only (DB, cache), apps run natively")
-        self.assertEqual(set(doc["services"]), {"db", "mailpit"})
+        self.assertEqual(set(doc["services"]), {"db", "mailpit"})  # even apps whose pack has a dev container
+
+    def test_up_starts_the_services_then_the_apps_here_for_services_only(self):
+        a = answers(F11="docker-compose for services only (DB, cache), apps run natively")
+        services = run_local.services_for(a, run_local.load_services())
+        _, make = run_local.compose_make(a, services, SERVED, True)
+        self.assertIn("up: ## Start the services in Docker, then every app on this machine", make)
+        self.assertIn("\tdocker compose up -d --wait db mailpit\n\t$(MAKE) --no-print-directory dev", make)
 
     def test_wanted_only_for_compose_answers(self):
         self.assertTrue(run_local.wants_compose(answers()))
@@ -110,9 +168,16 @@ class MakefileTest(unittest.TestCase):
 
     def test_compose_targets(self):
         a = answers()
-        phony, make = run_local.compose_make(a, run_local.services_for(a, run_local.load_services()))
-        self.assertEqual(phony.split(), ["services", "up", "down", "ps", "logs", "reset"])
+        phony, make = run_local.compose_make(a, run_local.services_for(a, run_local.load_services()), SERVED, True)
+        self.assertEqual(phony.split(), ["up", "services", "down", "rebuild", "ps", "logs", "reset"])
         self.assertIn("docker compose up -d --wait db mailpit", make)
+        self.assertIn("up: ## Start everything in Docker", make)
+
+    def test_up_without_docker_runs_every_app_here(self):
+        a = answers(F10="None", F11="No Docker")
+        phony, make = run_local.compose_make(a, [], SERVED, False)
+        self.assertEqual(phony, "up")
+        self.assertIn("\t$(MAKE) --no-print-directory dev", make)
 
 
 class RunStepsTest(unittest.TestCase):
@@ -124,16 +189,20 @@ class RunStepsTest(unittest.TestCase):
             "**Create the apps",
             "**Dependencies.**",
             "**Settings.**",
-            "**Services.**",
-            "**Database.**",
             "**Run.**",
             "**Check.**",
         ]
         positions = [text.index(o) for o in order]
         self.assertEqual(positions, sorted(positions))
         self.assertIn("`apps/mobile` (React Native (Expo)): Buildstrata does not generate this stack yet", text)
-        self.assertIn("`cp apps/backend/.env.example apps/backend/.env`", text)
+        self.assertIn("`./setup` creates `apps/backend/.env`, `apps/web/.env` from the `.env.example` beside it", text)
         self.assertIn("http://localhost:8025", text)
+        self.assertIn("`make up` starts db, mailpit and every app in Docker", text)
+        # without Docker: services and database steps, then `make up` on this machine
+        a = answers(F10="None", F11="No Docker")
+        text = run_local.run_steps(REPO, PARTS, SERVED, a, [], False)
+        self.assertIn("`make up` starts every app on this machine", text)
+        self.assertLess(text.index("**Database.**"), text.index("**Run.**"))
         numbers = re.findall(r"(?m)^(\d+)\. ", text)
         self.assertEqual(numbers, [str(i) for i in range(1, len(numbers) + 1)])
 

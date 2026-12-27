@@ -1,0 +1,23 @@
+# The bootstrap root: applied once, by a person with admin rights, with local state; then
+# `make {{#if pack.tf_monorepo set}}tf-{{/if}}bootstrap-migrate` moves its state into the storage account it created (README.md here).
+terraform {
+  required_version = "{{pack.tf_required}}"
+
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "{{pack.tf_p_azurerm}}"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "{{pack.tf_p_random}}"
+    }
+  }
+}
+
+provider "azurerm" {
+  features {}
+  subscription_id = var.subscription_id
+  # the state account has shared keys off: Terraform reaches it with Entra ID
+  storage_use_azuread = true
+}

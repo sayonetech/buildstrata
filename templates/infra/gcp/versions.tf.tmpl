@@ -1,0 +1,14 @@
+# Pinned by Buildstrata (data/infra.yaml); `make {{#if pack.tf_monorepo set}}tf-{{/if}}lock` refreshes .terraform.lock.hcl after a change here.
+terraform {
+  required_version = "{{pack.tf_required}}"
+
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "{{pack.tf_p_google}}"
+    }
+  }
+
+  # Partial configuration: env/<env>.gcs.tfbackend fills it in (make {{#if pack.tf_monorepo set}}tf-{{/if}}init ENV=<env>).
+  backend "gcs" {}
+}

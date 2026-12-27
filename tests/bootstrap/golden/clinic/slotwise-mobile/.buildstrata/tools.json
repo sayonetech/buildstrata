@@ -1,6 +1,21 @@
 {
   "tools": [
     {
+      "id": "flutter",
+      "name": "Flutter (with Dart)",
+      "check": [
+        "flutter",
+        "--version"
+      ],
+      "floor": [
+        "3.50.4"
+      ],
+      "floor_is": "",
+      "for": "setup",
+      "part": "",
+      "install": "https://docs.flutter.dev/get-started/install (Flutter 3.50.4 or later; Dart comes with it)"
+    },
+    {
       "id": "lefthook",
       "name": "Lefthook",
       "check": [

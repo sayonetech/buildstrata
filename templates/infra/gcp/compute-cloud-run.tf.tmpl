@@ -1,0 +1,99 @@
+# F3 = {{F3|esc}}: per app, a Cloud Run service <project>-<app>, the name the deploy workflow (deploy.yml in the app
+# repos) deploys to. The deploy sets the image of each release, so Terraform ignores later image changes;
+# app_image_tag only sets the first one, and until then a placeholder answers.
+resource "google_cloud_run_v2_service" "app" {
+  for_each = var.apps
+
+  name                = "${var.project}-${each.key}"
+  location            = var.region
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = local.is_prod
+
+  template {
+    service_account = google_service_account.app.email
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = local.is_prod ? 4 : 2
+    }
+
+    containers {
+      image = var.app_image_tag == "" ? "us-docker.pkg.dev/cloudrun/container/hello" : "${local.registry}/${var.project}-${each.key}:${var.app_image_tag}"
+
+      ports {
+        container_port = var.app_image_tag == "" ? 8080 : each.value.port
+      }
+
+      startup_probe {
+        http_get {
+          path = var.app_image_tag == "" ? "/" : each.value.health_path
+        }
+      }
+{{#if pack.tf_db set}}
+
+      # The apps reach the database through the Cloud SQL socket, signing in as their service account (IAM).
+      env {
+        name  = "DB_SOCKET"
+        value = "/cloudsql/${google_sql_database_instance.db.connection_name}"
+      }
+      env {
+        name  = "DB_NAME"
+        value = google_sql_database.app.name
+      }
+      env {
+        name  = "DB_USER"
+        value = google_sql_user.app.name
+      }
+
+      volume_mounts {
+        name       = "cloudsql"
+        mount_path = "/cloudsql"
+      }
+{{/if}}
+{{#if pack.tf_secrets set}}
+
+      dynamic "env" {
+        for_each = google_secret_manager_secret.app
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = env.value.secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+{{/if}}
+    }
+{{#if pack.tf_db set}}
+
+    volumes {
+      name = "cloudsql"
+      cloud_sql_instance {
+        instances = [google_sql_database_instance.db.connection_name]
+      }
+    }
+{{/if}}
+  }
+
+  lifecycle {
+    # the deploy workflow owns these after the first apply
+    ignore_changes = [client, client_version, template[0].containers[0].image, template[0].containers[0].ports, template[0].containers[0].startup_probe, template[0].labels]
+  }
+{{#if pack.tf_secrets set}}
+
+  # A secret with no value yet stops the service from starting: add each value first (secrets.tf).
+  depends_on = [google_secret_manager_secret_iam_member.app]
+{{/if}}
+}
+
+# Public web apps: anyone may call them. TODO: remove this and put IAP or a load balancer in front of an internal app.
+resource "google_cloud_run_v2_service_iam_member" "public" {
+  for_each = google_cloud_run_v2_service.app
+
+  name     = each.value.name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}

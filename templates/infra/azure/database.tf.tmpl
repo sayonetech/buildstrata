@@ -1,0 +1,59 @@
+{{#if pack.tf_db set}}
+# D3 = {{D3|esc}}: one PostgreSQL Flexible Server with Entra ID sign-in only (no passwords).
+# K4: {{pack.tf_backup_days}} days of backups with point-in-time restore{{#if pack.tf_dr set}}, geo-redundant to the paired region{{/if}}.
+# docs/runbooks/restore.md has the restore steps.
+# TODO: a private endpoint (VNet) once the apps need it. Today the server accepts Azure services only, and only
+# Entra ID identities can sign in. TODO: create the apps' database role in the first migration
+# (pgaadauth_create_principal for the apps' identity).
+resource "azurerm_postgresql_flexible_server" "db" {
+  name                          = local.name
+  resource_group_name           = data.azurerm_resource_group.env.name
+  location                      = var.region
+  version                       = "{{pack.tf_db_azure}}"
+  sku_name                      = var.db_sku_name
+  storage_mb                    = 32768
+  backup_retention_days         = var.backup_retention_days
+  geo_redundant_backup_enabled  = {{#if pack.tf_dr set}}true{{else}}false{{/if}}
+  public_network_access_enabled = true
+
+  authentication {
+    active_directory_auth_enabled = true
+    password_auth_enabled         = false
+    tenant_id                     = data.azurerm_client_config.current.tenant_id
+  }
+
+  dynamic "high_availability" {
+    for_each = local.is_prod ? [1] : []
+    content {
+      mode = "ZoneRedundant"
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [zone, high_availability[0].standby_availability_zone]
+  }
+}
+
+resource "azurerm_postgresql_flexible_server_database" "app" {
+  name      = "app"
+  server_id = azurerm_postgresql_flexible_server.db.id
+}
+
+# Azure services only (the Container Apps): no address on the internet may connect.
+resource "azurerm_postgresql_flexible_server_firewall_rule" "azure" {
+  name             = "azure-services"
+  server_id        = azurerm_postgresql_flexible_server.db.id
+  start_ip_address = "0.0.0.0"
+  end_ip_address   = "0.0.0.0"
+}
+
+resource "azurerm_postgresql_flexible_server_active_directory_administrator" "admin" {
+  count               = var.db_admin == null ? 0 : 1
+  server_name         = azurerm_postgresql_flexible_server.db.name
+  resource_group_name = data.azurerm_resource_group.env.name
+  tenant_id           = data.azurerm_client_config.current.tenant_id
+  object_id           = var.db_admin.object_id
+  principal_name      = var.db_admin.name
+  principal_type      = var.db_admin.type
+}
+{{/if}}

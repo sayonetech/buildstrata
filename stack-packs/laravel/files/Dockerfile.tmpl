@@ -1,0 +1,37 @@
+{{#if F11 = Dockerfile per app}}
+# The app served by FrankenPHP (PHP in a Caddy server, one process), as a user that cannot write the code.
+# https://frankenphp.dev/docs/docker/
+FROM dunglas/frankenphp:1-php8.5@sha256:844173728f930a0d5ce86a2b75255b32966b57842f2a302c63fa2c13db687ffb AS base
+# the database drivers and the OPcache settings for production
+RUN install-php-extensions pdo_pgsql pdo_mysql pcntl \
+    && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+
+# Build stage: Composer and the dependencies, without the dev tools. Only the app goes on to the image.
+FROM base AS build
+COPY --from=composer:2.11.4@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e /usr/bin/composer /usr/bin/composer
+RUN install-php-extensions zip
+WORKDIR /app
+# Dependencies first, so a code change does not install them again.
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction
+COPY . .
+# (its post-autoload-dump script runs `php artisan package:discover`)
+RUN composer dump-autoload --optimize --classmap-authoritative --no-dev
+
+# Run stage: no Composer. FrankenPHP's port-binding capability is dropped (8000 needs none) so it runs as `app`.
+FROM base
+WORKDIR /app
+RUN useradd --system --uid 10001 app \
+    && setcap -r /usr/local/bin/frankenphp \
+    && chown -R app /data/caddy /config/caddy
+COPY --from=build /app /app
+# Laravel writes only its logs, caches and compiled views (storage/, bootstrap/cache/)
+RUN chown -R app storage bootstrap/cache
+USER app
+# The image needs APP_KEY and DATABASE_URL at run time: never bake them in.
+ENV APP_ENV=production APP_DEBUG=false LOG_CHANNEL=stderr PORT={{pack.health_port}} SERVER_NAME=:{{pack.health_port}}
+EXPOSE {{pack.health_port}}
+HEALTHCHECK CMD ["php", "-r", "exit(@file_get_contents('http://127.0.0.1:{{pack.health_port}}{{pack.health_path}}') === false ? 1 : 0);"]
+# Migrations are a release step: php artisan migrate --force
+CMD ["frankenphp", "php-server", "--root", "public/", "--listen", ":{{pack.health_port}}"]
+{{/if}}

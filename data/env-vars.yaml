@@ -29,6 +29,16 @@ groups:
     source: ours
     comment: "F13: one JSON object per log line."
     vars: [LOG_FORMAT=json]
+  - when: pack.id = spring-boot
+    side: server
+    source: sdk
+    comment: "Behind a load balancer set native, so the rate limit counts the client from trusted proxies' headers (none: headers ignored)."
+    vars: [FORWARD_HEADERS_STRATEGY=none]
+  - when: pack.id = nestjs or pack.id = aspnet-core
+    side: server
+    source: ours
+    comment: "The API docs at /api/v1/docs (empty: on outside production), and requests allowed per client per minute."
+    vars: [API_DOCS_ENABLED=, RATE_LIMIT_PER_MINUTE=100]
   - when: C1 = Yes
     side: server
     source: ours
@@ -240,8 +250,8 @@ groups:
   - when: D10 = S3 and F12 includes S3
     side: server
     source: sdk
-    comment: "F12 local S3: current AWS SDKs send S3 calls here (LocalStack; MinIO listens on 9000)."
-    vars: ["AWS_ENDPOINT_URL_S3=http://localhost:4566"]
+    comment: "F12 local S3: current AWS SDKs send S3 calls here (SeaweedFS in docker-compose.yml)."
+    vars: ["AWS_ENDPOINT_URL_S3=http://localhost:8333"]
   - when: D10 = GCS
     side: server
     source: sdk
@@ -311,11 +321,16 @@ groups:
     source: sdk
     comment: "D12 Resend. The SDK reads RESEND_API_KEY."
     vars: [RESEND_API_KEY=]
-  - when: F12 includes Mailpit
+  - when: F12 includes Mailpit and pack.id != laravel
     side: server
     source: ours
     comment: "F12 Mailpit: send mail here locally and read it at http://localhost:8025 (names are our proposal)."
     vars: [SMTP_HOST=localhost, SMTP_PORT=1025]
+  - when: F12 includes Mailpit and pack.id = laravel
+    side: server
+    source: sdk
+    comment: "F12 Mailpit: Laravel's mailer sends here locally; read the mail at http://localhost:8025."
+    vars: [MAIL_MAILER=smtp, MAIL_HOST=localhost, MAIL_PORT=1025]
 
   # ---- E6 push --------------------------------------------------------------------------------------------
   - when: E6 = FCM
@@ -389,16 +404,21 @@ groups:
     vars: ["OTEL_SERVICE_NAME={slug}", "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318", OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf]
 
   # ---- L2 APM ---------------------------------------------------------------------------------------------
-  - when: L2 = Sentry
+  - when: L2 = Sentry or L1 = Sentry or F8 = Sentry
     side: server
     source: sdk
-    comment: "L2 Sentry. The SDKs read these; with no DSN nothing is sent."
+    comment: "Sentry (F8, L1 or L2). The SDKs read these; with no DSN nothing is sent."
     vars: [SENTRY_DSN=, SENTRY_ENVIRONMENT=development]
-  - when: L2 = Sentry
+  - when: L2 = Sentry or L1 = Sentry or F8 = Sentry
     side: browser
     source: ours
-    comment: "L2 Sentry: the DSN is safe in the browser."
+    comment: "Sentry: the DSN is safe in the browser."
     vars: ["{public}SENTRY_DSN="]
+  - when: L2 = Sentry and pack.id = nestjs or L1 = Sentry and pack.id = nestjs or F8 = Sentry and pack.id = nestjs
+    side: server
+    source: ours
+    comment: "Sentry: the share of requests traced (0 to 1)."
+    vars: [SENTRY_TRACES_SAMPLE_RATE=0.1]
   - when: L2 = New Relic
     side: server
     source: sdk

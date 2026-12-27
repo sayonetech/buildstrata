@@ -1,0 +1,22 @@
+# The bootstrap root: applied once, by a person with admin rights, with local state; then
+# `make {{#if pack.tf_monorepo set}}tf-{{/if}}bootstrap-migrate` moves its state into the bucket it created (README.md here).
+terraform {
+  required_version = "{{pack.tf_required}}"
+
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "{{pack.tf_p_google}}"
+    }
+  }
+}
+
+provider "google" {
+  project = var.project_id
+  region  = var.region
+
+  default_labels = {
+    app        = var.project
+    managed_by = "{{pack.tf_engine}}"
+  }
+}

@@ -1,0 +1,89 @@
+import {
+  type ArgumentsHost,
+  Catch,
+  ExceptionFilter,
+  HttpException,
+  HttpStatus,
+  Logger,
+} from '@nestjs/common';
+{{#if F8 = Sentry or L1 = Sentry or L2 = Sentry}}
+import { SentryExceptionCaptured } from '@sentry/nestjs';
+{{/if}}
+import type { Request, Response } from 'express';
+import { STATUS_CODES } from 'node:http';
+
+// API errors as RFC 9457 problem details (application/problem+json), with an error `code` and the `request_id`:
+//   {"type": "about:blank", "title": "Not Found", "status": 404, "detail": "Cannot GET /api/v1/things/9",
+//    "instance": "/api/v1/things/9", "code": "not_found", "request_id": "..."}
+// Throw Nest's HttpExceptions; for your own code pass `{ message, code }`: new ConflictException({ message: '...',
+// code: 'booking_taken' }). List each code your API returns in the docs. https://www.rfc-editor.org/rfc/rfc9457
+export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
+
+const CODES: Record<number, string> = {
+  400: 'bad_request',
+  401: 'unauthorized',
+  403: 'forbidden',
+  404: 'not_found',
+  405: 'method_not_allowed',
+  409: 'conflict',
+  413: 'payload_too_large',
+  415: 'unsupported_media_type',
+  422: 'invalid',
+  429: 'rate_limited',
+};
+
+interface Body {
+  message?: unknown;
+  code?: unknown;
+}
+
+function detailOf(response: string | Body, fallback: string): string {
+  if (typeof response === 'string') return response;
+  const message = response.message;
+  if (Array.isArray(message)) return message.join('; ');
+  return typeof message === 'string' ? message : fallback;
+}
+
+@Catch()
+export class ProblemFilter implements ExceptionFilter {
+  private readonly logger = new Logger(ProblemFilter.name);
+
+{{#if F8 = Sentry or L1 = Sentry or L2 = Sentry}}
+  @SentryExceptionCaptured()
+{{/if}}
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const http = host.switchToHttp();
+    const req = http.getRequest<Request & { id?: unknown }>();
+    const res = http.getResponse<Response>();
+    let status: number = HttpStatus.INTERNAL_SERVER_ERROR;
+    let detail = 'The server could not complete the request.';
+    let code = 'server_error';
+    if (exception instanceof HttpException) {
+      status = exception.getStatus();
+      const response = exception.getResponse() as string | Body;
+      detail = detailOf(response, exception.message);
+      const own = typeof response === 'object' ? response.code : undefined;
+      code =
+        typeof own === 'string'
+          ? own
+          : (CODES[status] ?? (status >= 500 ? 'server_error' : 'error'));
+    }
+    if (status >= 500) {
+      this.logger.error(
+        exception instanceof Error ? exception : String(exception),
+      );
+    }
+    res
+      .status(status)
+      .type(PROBLEM_CONTENT_TYPE)
+      .json({
+        type: 'about:blank',
+        title: STATUS_CODES[status] ?? 'Error',
+        status,
+        detail,
+        instance: req.originalUrl.split('?')[0],
+        code,
+        request_id: typeof req.id === 'string' ? req.id : null,
+      });
+  }
+}

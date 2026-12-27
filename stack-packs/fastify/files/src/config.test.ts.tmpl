@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from './config.ts';
+
+describe('loadConfig', () => {
+  it('has safe defaults for development', () => {
+    expect(loadConfig({})).toMatchObject({
+      env: 'development',
+      host: '0.0.0.0',
+      port: 8000,
+      logLevel: 'info',
+      logFormat: 'text',
+      corsOrigins: [],
+      apiDocsEnabled: true,
+      rateLimit: 100,
+      trustProxy: false,
+    });
+  });
+
+  it('reads the environment', () => {
+    const config = loadConfig({
+      APP_ENV: 'staging',
+      HOST: '127.0.0.1',
+      PORT: '9000',
+      LOG_LEVEL: 'DEBUG',
+      LOG_FORMAT: 'json',
+      CORS_ORIGINS: 'http://localhost:3000, https://app.example.com,',
+      API_DOCS_ENABLED: 'false',
+      RATE_LIMIT_PER_MINUTE: '20',
+      TRUST_PROXY: 'true',
+    });
+    expect(config).toMatchObject({
+      env: 'staging',
+      host: '127.0.0.1',
+      port: 9000,
+      logLevel: 'debug',
+      logFormat: 'json',
+      corsOrigins: ['http://localhost:3000', 'https://app.example.com'],
+      apiDocsEnabled: false,
+      rateLimit: 20,
+      trustProxy: true,
+    });
+  });
+
+  it('turns the API docs off in production unless asked', () => {
+    const env = { NODE_ENV: 'production'{{#if D3 = PostgreSQL or D3 = MySQL}}, DATABASE_URL: 'postgres://db/app'{{/if}} };
+    expect(loadConfig(env)).toMatchObject({
+      env: 'production',
+      apiDocsEnabled: false,
+    });
+    expect(loadConfig({ ...env, API_DOCS_ENABLED: 'yes' }).apiDocsEnabled).toBe(
+      true,
+    );
+  });
+
+  it('stops on every wrong value at once', () => {
+    expect(() =>
+      loadConfig({
+        PORT: 'eighty',
+        LOG_LEVEL: 'loud',
+        RATE_LIMIT_PER_MINUTE: '0',
+      }),
+    ).toThrow(
+      /LOG_LEVEL must be[\s\S]*PORT must be[\s\S]*RATE_LIMIT_PER_MINUTE must be/,
+    );
+  });
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+
+  it('needs the database in production', () => {
+    expect(() => loadConfig({ APP_ENV: 'production' })).toThrow(
+      'DATABASE_URL is required',
+    );
+  });
+{{/if}}
+});

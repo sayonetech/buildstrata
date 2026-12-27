@@ -1,0 +1,60 @@
+# Deploying SlotWise
+
+How this repo reaches its environments, and what to set up once before the first deploy. The day-to-day steps are in
+`docs/runbooks/deploy.md` and `docs/runbooks/rollback.md`.
+
+## How a change reaches production
+
+Deploy flow (N4): Merge to main deploys staging; release tag deploys prod.
+
+- A push to `main` that passes CI deploys to **staging** (`.github/workflows/deploy-main.yml`).
+- Merging the release PR that release-please keeps open makes the release and deploys it to **production**
+  (`.github/workflows/release.yml`). A tag made by release-please cannot start a workflow of its own, so the deploy is a
+  job of the release workflow.
+- Any environment, by hand: `gh workflow run deploy.yml -f environment=<environment> -f ref=<commit, branch or tag>`.
+- Rollback: `gh workflow run rollback.yml -f environment=<environment> -f image_tag=<commit SHA>`, never a down-migration.
+
+Each deploy (`.github/workflows/deploy.yml`) builds every app's image once, tagged with the commit SHA
+(Amazon ECR),
+deploys it to ECS Fargate and waits until the service is stable,
+then calls `/healthz` on the environment's URL. A deploy that fails its smoke check stays red: roll back.
+Two deploys to one environment never run at once.
+
+## Before the first deploy
+
+Until the variables below are set, every deploy job is skipped and stays green, so a new repo's first push passes.
+Tick these off once, in order. Write who did each in `STATE.md`.
+
+- [ ] **Cloud account** (AWS): an account for this project, with separate accounts for staging and production where you can, and a budget alert.
+- [ ] **Infra state** (Terraform): the state is kept remotely (a versioned, encrypted bucket with locking) before the first apply.
+- [ ] **What the infra creates**, with these names (the workflows use them):
+  - an ECR repository per app, `slotwise-<app>`, with **immutable tags**: <app> is each `app` in the list below;
+  - an ECS cluster and, per app, a Fargate service `slotwise-<app>` whose task definition has a container named
+    `<app>`, with the deployment circuit breaker and its rollback turned on;
+  - the apps: `[{"app": "web", "context": ".", "port": 3000, "health_path": "/healthz", "smoke_path": "/healthz", "url_var": "APP_URL"}]`.
+- [ ] **Deploy identity, no keys in GitHub** (OIDC):
+  an IAM role per environment trusted by `token.actions.githubusercontent.com` with audience `sts.amazonaws.com`, allowed
+  to push to the ECR repositories, update the ECS services, register task definitions, run tasks and pass their roles.
+  Scope the trust to the environment. A repo created after 2026-07-15 has IDs in its token's subject:
+  `repo:<owner>@<owner id>/<repo>@<repo id>:environment:<environment>`. Read the IDs with
+  `gh api repos/<owner>/<repo> --jq '.owner.id, .id'`.
+- [ ] **GitHub environments**: `staging`, `production`
+  (`gh api -X PUT repos/<owner>/<repo>/environments/production`). On GitHub Free, Pro or Team, required reviewers
+  and wait timers work only in public repos; branch and tag rules and environment variables need Pro or Team for a
+  private repo. Where production cannot have reviewers, limit who may run deploys and push `v*` tags instead.
+- [ ] **Release PRs**: Settings, Actions, General: allow GitHub Actions to create pull requests (release-please opens
+  one). CI does not run on that PR by itself (a `GITHUB_TOKEN` PR starts no workflow); close and reopen it to run CI.
+- [ ] **Variables** (Settings, Secrets and variables, Actions, Variables). None is a secret: there are no cloud keys.
+  Environment variables need GitHub Pro or Team on a private repo; without them, set the same names on the repository.
+
+| Variable | Where | What |
+|---|---|---|
+| `AWS_REGION` | repository | The AWS region. Setting it turns deploys on |
+| `AWS_ROLE_ARN` | each environment | The role the deploy assumes |
+| `ECS_CLUSTER` | each environment | The ECS cluster name |
+| `APP_URL` | each environment | The environment's https:// address; the smoke check calls it |
+
+- [ ] **Domain and TLS**: a DNS name per environment pointing at the service's load balancer or URL, the same as `APP_URL`.
+- [ ] **Secrets the app reads at run time** (database URL, keys): in the cloud's secret store, given to the app by the
+  infra, never in GitHub or in the image.
+- [ ] **First run**: `gh workflow run deploy.yml -f environment=staging`, then watch it with `gh run watch`.

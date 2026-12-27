@@ -1,0 +1,31 @@
+# Adapted from the Rails application template, Copyright (c) David Heinemeier Hansson (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+# PostgreSQL. https://guides.rubyonrails.org/configuring.html#configuring-a-database
+#
+# DATABASE_URL, when set, wins: Rails merges it into the environment that runs. Without it, development and tests use
+# the Compose database (`make services` starts it): localhost:5432, user and password as below. Tests never read .env;
+# they get a database of their own on that server, which `bin/rails test` creates and wipes.
+<% local = "{{project.slug}}".downcase.gsub(/[^a-z0-9_]/, "_") %>
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  # One connection per Puma thread (config/puma.rb).
+  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+
+local: &local
+  <<: *default
+  host: <%= ENV.fetch("DB_HOST", "localhost") %>
+  port: <%= ENV.fetch("DB_PORT", 5432) %>
+  username: <%= local %>
+  password: <%= local %>
+
+development:
+  <<: *local
+  database: <%= local %>
+
+test:
+  <<: *local
+  database: <%= local %>_test
+
+# Production reads everything from DATABASE_URL.
+production:
+  <<: *default

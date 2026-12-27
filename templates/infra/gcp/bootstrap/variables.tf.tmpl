@@ -1,0 +1,105 @@
+variable "project" {
+  description = "Short name used in every resource name."
+  type        = string
+  default     = "{{project.slug}}"
+}
+
+variable "project_id" {
+  description = "The project that holds the state bucket, the image repository and the CI identities."
+  type        = string
+}
+
+variable "state_admins" {
+  description = "Who administers the state bucket (its policy is set here, so no one else can), like [\"user:you@example.com\"] or a group. Include whoever runs the bootstrap."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.state_admins) > 0
+    error_message = "List at least one state admin, including whoever runs the bootstrap: the bucket's policy replaces every other grant."
+  }
+}
+
+variable "environment_projects" {
+  description = "The project of each environment, one per environment, none of them project_id: each apply identity has project-level roles in its own, so a shared project would let dev's reach production."
+  type        = map(string)
+
+  validation {
+    condition     = length(distinct(values(var.environment_projects))) == length(var.environment_projects) && alltrue([for p in values(var.environment_projects) : p != ""])
+    error_message = "Give each environment its own project: the values must be distinct and not empty."
+  }
+}
+
+variable "region" {
+  description = "Region of the state bucket and the image repository (F9 {{F9|esc}})."
+  type        = string
+  default     = "{{pack.tf_region}}"
+}
+
+variable "environments" {
+  description = "One plan, apply and deploy identity per environment (F4); the names are the GitHub environments'."
+  type        = list(string)
+  default     = [{{pack.tf_env_list}}]
+}
+
+variable "image_count" {
+  description = "How many recent images of each app the repository keeps; enough to roll back."
+  type        = number
+  default     = 30
+}
+
+# The repo whose workflows may use the identities, by its immutable ids: GitHub puts them in the OIDC token's
+# subject for repos created after 2026-07-15. Read them with: gh api repos/<owner>/<repo> --jq '.owner.id, .id'
+variable "github_owner" {
+  description = "The GitHub organisation or user that owns the repo."
+  type        = string
+}
+
+variable "github_owner_id" {
+  description = "The owner's numeric id (gh api repos/<owner>/<repo> --jq .owner.id)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_owner_id))
+    error_message = "github_owner_id is the owner's numeric id; see the comment above."
+  }
+}
+
+variable "github_repo" {
+  description = "The repo name."
+  type        = string
+}
+
+variable "github_repo_id" {
+  description = "The repo's numeric id (gh api repos/<owner>/<repo> --jq .id)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_repo_id))
+    error_message = "github_repo_id is the repo's numeric id; see the comment above."
+  }
+}
+
+variable "deploy_repos" {
+  description = "The repos whose deploy workflows use the deploy identities (the app repos), by name and numeric id. Empty: this repo."
+  type = list(object({
+    repo    = string
+    repo_id = string
+  }))
+  default = []
+
+  validation {
+    condition     = alltrue([for r in var.deploy_repos : can(regex("^[0-9]+$", r.repo_id))])
+    error_message = "Each repo_id is the repo's numeric id (gh api repos/<owner>/<repo> --jq .id)."
+  }
+}
+
+variable "migration_approval_environments" {
+  description = "Environments whose deploy identity also trusts <env>-migrations, the GitHub environment where the deploy workflow's migration job waits for an approval (N6). List one only after that environment has required reviewers and a deployment-branch rule: otherwise a workflow could take the deploy identity there without the approval."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for env in var.migration_approval_environments : contains(var.environments, env)])
+    error_message = "Each entry must be one of the environments."
+  }
+}

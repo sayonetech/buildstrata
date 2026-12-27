@@ -1,0 +1,64 @@
+# Stack conventions
+
+Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: install dependencies (`vendor/`).
+- `{{pack.dev}}`: run the app on port 8000 (`PORT` changes it). PHP reads each file on every request, so a change is
+  live on the next one; a change to `.env` restarts the server.
+- `{{pack.test}}`: tests (PHPUnit).
+- `{{pack.lint}}`: lint (Pint in check mode). `{{pack.format}}`: format.
+- `{{pack.typecheck}}`: type check (PHPStan with Larastan, `phpstan.neon`).
+- `{{pack.migrate}}`: apply the migrations. `{{pack.migration}} create_things_table`: write one.
+- `{{pack.shell}}`: a PHP prompt with the app loaded (Tinker).
+- `php artisan scramble:export`: rewrite `openapi.json` after an API change.
+- `php artisan key:generate`: once, after copying `.env.example` to `.env`.
+{{#if D8 = Laravel queues}}
+- `php artisan queue:work` and `php artisan schedule:work`: the job worker and the scheduler (D8).
+{{/if}}
+
+## Layout
+
+- `bootstrap/app.php`: the app: routes, middleware and error rendering. An API only: no sessions, cookies or views.
+- `config/`: every setting, read from the environment with `env()` (only in `config/`; app code calls `config()`).
+  `.env` is read in development; tests read none (`phpunit.xml` sets their values). A new variable goes into a
+  config file and `.env.example`. `config/api.php` holds the API's own settings.
+- `routes/api.php`: the probes and the API, every route under `/api/v1` (no trailing slash), rate limited
+  (`RATE_LIMIT_PER_MINUTE`). One controller per resource under `app/Http/Controllers/Api/V1/`.
+- `config/database.php`: `DATABASE_URL` picks the database (`postgres://`, `mysql://`); unset, a local SQLite file.
+  Eloquent models in `app/Models/`, migrations in `database/migrations/` (written by `{{pack.migration}}`, reviewed
+  and committed).
+- `app/Http/Problem.php`: errors as RFC 9457 problem details (`application/problem+json`) with `code` and
+  `request_id`. Use `abort(404)`, validation, or `throw new ApiError($status, $detail, 'your_code')`, and list each
+  code in `docs/`.
+- `app/Http/Middleware/RequestId.php`: the request id (`X-Request-ID` in and out, in every log line).
+  `config/logging.php`: logs on stderr, JSON with `LOG_FORMAT=json`, level from `LOG_LEVEL`. Sentry reports errors
+  only when `SENTRY_DSN` is set.
+- `app/Http/Middleware/SecurityHeaders.php`: security headers; HSTS in production only. CORS origins come from
+  `CORS_ORIGINS` (`config/cors.php`).
+{{#if D8 = Laravel queues}}
+- `app/Jobs/`: queued jobs; `routes/console.php`: the schedule. Jobs run inline during tests.
+{{/if}}
+- `tests/`: PHPUnit. `tests/Feature/` calls the app over HTTP (`$this->getJson(...)`) on an in-memory SQLite
+  database unless `DATABASE_URL` is set; add `RefreshDatabase` to a test that needs the tables.
+- `composer.json` and `composer.lock`: dependencies. Add one with `composer require <name>:<version>` (`--dev` for
+  tools) and commit both.
+
+## Health checks and API reference
+
+- `GET {{pack.health_path}}` on port {{pack.health_port}}: `{"status": "ok"}` while the process answers. Docker calls it.
+- `GET /readyz`: the database, the migrations and the cache (when `REDIS_URL` is set); 503 with each check's status
+  when one fails.
+- `GET /api/v1/schema` (OpenAPI 3.1, written by Scramble from the code) and `GET /api/v1/docs` (Scalar): on outside
+  production, in production only with `API_DOCS_ENABLED=true`.
+
+## Rules
+
+- Type every parameter and return: `{{pack.typecheck}}` runs PHPStan at level 8.
+- A new endpoint gets a feature test, as in `tests/Feature/HealthTest.php`; `openapi.json` is rewritten and committed
+  with it.
+- A model change comes with its migration in the same commit.
+- Never call `env()` outside `config/`: it returns null once the config is cached (`php artisan config:cache`).

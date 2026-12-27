@@ -1,0 +1,30 @@
+{{#if pack.tf_budget set}}
+# F15: a monthly budget for this environment's resource group, with e-mail alerts at 80% and 100% of it.
+resource "azurerm_consumption_budget_resource_group" "monthly" {
+  count             = length(var.budget_alert_emails) > 0 ? 1 : 0
+  name              = "${local.name}-monthly"
+  resource_group_id = data.azurerm_resource_group.env.id
+  amount            = var.monthly_budget_usd
+  time_grain        = "Monthly"
+
+  time_period {
+    start_date = formatdate("YYYY-MM-01'T'00:00:00Z", timestamp())
+  }
+
+  notification {
+    operator       = "GreaterThanOrEqualTo"
+    threshold      = 80
+    contact_emails = var.budget_alert_emails
+  }
+
+  notification {
+    operator       = "GreaterThanOrEqualTo"
+    threshold      = 100
+    contact_emails = var.budget_alert_emails
+  }
+
+  lifecycle {
+    ignore_changes = [time_period]
+  }
+}
+{{/if}}

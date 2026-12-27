@@ -1,0 +1,337 @@
+locals {
+  # the OIDC subject prefix in the immutable-id form: repo:<owner>@<owner id>/<repo>@<repo id>
+  github_subject = "repo:${var.github_owner}@${var.github_owner_id}/${var.github_repo}@${var.github_repo_id}"
+  # Pull requests run branch code, and a plan can run code, so a pull request may plan only these environments;
+  # production is planned on main, in a job behind its environment's rules.
+  pr_plannable = [for env in var.environments : env if env != "production"]
+  # the repos the deploy identities trust: the app repos (deploy_repos), or this one
+  deploy_subjects = length(var.deploy_repos) > 0 ? [for r in var.deploy_repos : "repo:${var.github_owner}@${var.github_owner_id}/${r.repo}@${r.repo_id}"] : [local.github_subject]
+
+  # One identity per environment and job. Plan: trusted for pull requests, except production's (only a job in the
+  # production environment). Apply and deploy: only a job in that environment, so its protection rules guard them.
+  identities = merge([
+    for env in var.environments : {
+      "plan-${env}"   = { env = env, name = "${var.project}-tf-plan-${env}" }
+      "apply-${env}"  = { env = env, name = "${var.project}-tf-apply-${env}" }
+      "deploy-${env}" = { env = env, name = "${var.project}-deploy-${env}" }
+    }
+  ]...)
+  # Each identity's federated credentials. The deploy identity is also trusted in <env>-migrations, where the deploy
+  # workflow's migration job waits for an approval (N6), only for the environments in migration_approval_environments.
+  credentials = merge(flatten([
+    for env in var.environments : [
+      {
+        "plan-${env}"  = { id = "plan-${env}", sub = "${local.github_subject}:${contains(local.pr_plannable, env) ? "pull_request" : "environment:${env}"}" }
+        "apply-${env}" = { id = "apply-${env}", sub = "${local.github_subject}:environment:${env}" }
+      },
+      [for i, repo in local.deploy_subjects : merge(
+        { "deploy-${env}-${i}" = { id = "deploy-${env}", sub = "${repo}:environment:${env}" } },
+        contains(var.migration_approval_environments, env) ? { "deploy-${env}-${i}-migrations" = { id = "deploy-${env}", sub = "${repo}:environment:${env}-migrations" } } : {},
+      )],
+    ]
+  ])...)
+
+  key_vault_secrets_user = "4633458b-17de-408a-b874-0445c86b69e6" # built-in role id
+}
+
+data "azurerm_client_config" "current" {}
+
+resource "azurerm_resource_group" "shared" {
+  name     = "${var.project}-shared-rg"
+  location = var.region
+}
+
+# The state: one storage account, shared keys off (Entra ID only), versioned blobs kept 30 days after a delete.
+resource "random_string" "state" {
+  length  = 6
+  special = false
+  upper   = false
+}
+
+# TODO: a private endpoint and default_action = "Deny" once CI runs inside your network; Entra ID roles guard it today.
+#trivy:ignore:AVD-AZU-0012 Entra ID roles guard the state account; network rules come with a private endpoint (TODO above)
+resource "azurerm_storage_account" "state" {
+  name                            = "${substr(replace(var.project, "-", ""), 0, 12)}tf${random_string.state.result}"
+  resource_group_name             = azurerm_resource_group.shared.name
+  location                        = var.region
+  account_tier                    = "Standard"
+  account_replication_type        = "ZRS"
+  min_tls_version                 = "TLS1_2"
+  shared_access_key_enabled       = false
+  allow_nested_items_to_be_public = false
+  default_to_oauth_authentication = true
+
+  lifecycle {
+    prevent_destroy = true # every environment's state is in here
+  }
+
+  blob_properties {
+    versioning_enabled = true
+
+    delete_retention_policy {
+      days = 30
+    }
+
+    container_delete_retention_policy {
+      days = 30
+    }
+  }
+}
+
+resource "azurerm_storage_container" "state" {
+  name                  = "tfstate"
+  storage_account_id    = azurerm_storage_account.state.id
+  container_access_type = "private"
+}
+
+# Two registries. The environments before production share one: the deploy workflow builds each app's image
+# (<project>-<app>:<git sha>) once, there, and promotes it. Production pulls only from its own, into which only
+# production's deploy identity imports an image, by digest, from the shared one: no other environment's deploy can
+# change what production runs. TODO: an `az acr task` with `acr purge` to delete old images (tags are commit SHAs).
+resource "azurerm_container_registry" "images" {
+  name                = var.registry_name
+  resource_group_name = azurerm_resource_group.shared.name
+  location            = var.region
+  sku                 = "Standard"
+  admin_enabled       = false
+
+  lifecycle {
+    prevent_destroy = true # every environment's images are in here
+  }
+}
+
+resource "azurerm_container_registry" "production" {
+  count               = contains(var.environments, "production") ? 1 : 0
+  name                = "${var.registry_name}prod"
+  resource_group_name = azurerm_resource_group.shared.name
+  location            = var.region
+  sku                 = "Standard"
+  admin_enabled       = false
+
+  lifecycle {
+    prevent_destroy = true # production's images are in here
+  }
+}
+
+# Each environment's registry: production's own, the shared one for the others.
+locals {
+  registry_id = { for env in var.environments : env => env == "production" ? azurerm_container_registry.production[0].id : azurerm_container_registry.images.id }
+}
+
+# Each environment's resource group and the identity its apps run as (it pulls their images).
+resource "azurerm_resource_group" "env" {
+  for_each = toset(var.environments)
+  name     = "${var.project}-${each.key}-rg"
+  location = var.region
+}
+
+resource "azurerm_user_assigned_identity" "app" {
+  for_each            = toset(var.environments)
+  name                = "${var.project}-${each.key}-app"
+  resource_group_name = azurerm_resource_group.env[each.key].name
+  location            = var.region
+}
+
+resource "azurerm_role_assignment" "app_pull" {
+  for_each             = toset(var.environments)
+  scope                = local.registry_id[each.key]
+  role_definition_name = "AcrPull"
+  principal_id         = azurerm_user_assigned_identity.app[each.key].principal_id
+}
+
+# The CI identities live in the shared resource group, out of reach of the environments' apply identities.
+resource "azurerm_user_assigned_identity" "ci" {
+  for_each            = local.identities
+  name                = each.value.name
+  resource_group_name = azurerm_resource_group.shared.name
+  location            = var.region
+}
+
+resource "azurerm_federated_identity_credential" "github" {
+  for_each                  = local.credentials
+  name                      = "github-${each.key}"
+  user_assigned_identity_id = azurerm_user_assigned_identity.ci[each.value.id].id
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = "https://token.actions.githubusercontent.com"
+  subject                   = each.value.sub
+}
+
+# The state: each identity reaches only its own environment's blob (<env>.tfstate); listing the container shows blob
+# names only. Plan identities only read it (CI plans with -lock=false, since a lock is a blob lease, a write). Apply
+# identities read and write it through a role with blob data actions only: no container write or delete.
+resource "azurerm_role_definition" "state_writer" {
+  name        = "${var.project}-tfstate-writer"
+  scope       = azurerm_storage_container.state.id
+  description = "Read and write Terraform state blobs; nothing on the container itself."
+
+  permissions {
+    actions = ["Microsoft.Storage/storageAccounts/blobServices/containers/read"]
+    data_actions = [
+      "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read",
+      "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write",
+      "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action",
+      "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete",
+    ]
+  }
+
+  assignable_scopes = [azurerm_storage_container.state.id]
+}
+
+resource "azurerm_role_assignment" "state_write" {
+  for_each           = { for k, v in local.identities : k => v if startswith(k, "apply-") }
+  scope              = azurerm_storage_container.state.id
+  role_definition_id = azurerm_role_definition.state_writer.role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.ci[each.key].principal_id
+  condition_version  = "2.0"
+  condition          = <<-EOT
+    (
+      (
+        !(ActionMatches{'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read'} AND NOT SubOperationMatches{'Blob.List'})
+        AND !(ActionMatches{'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write'})
+        AND !(ActionMatches{'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action'})
+        AND !(ActionMatches{'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete'})
+      )
+      OR
+      (
+        @Resource[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:path] StringEquals '${each.value.env}.tfstate'
+      )
+    )
+  EOT
+}
+
+resource "azurerm_role_assignment" "state_read" {
+  for_each             = { for k, v in local.identities : k => v if startswith(k, "plan-") }
+  scope                = azurerm_storage_container.state.id
+  role_definition_name = "Storage Blob Data Reader"
+  principal_id         = azurerm_user_assigned_identity.ci[each.key].principal_id
+  condition_version    = "2.0"
+  condition            = <<-EOT
+    (
+      (
+        !(ActionMatches{'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read'} AND NOT SubOperationMatches{'Blob.List'})
+      )
+      OR
+      (
+        @Resource[Microsoft.Storage/storageAccounts/blobServices/containers/blobs:path] StringEquals '${each.value.env}.tfstate'
+      )
+    )
+  EOT
+}
+
+# Plan: read everything in its own environment's resource group, and the registry the root reads.
+resource "azurerm_role_assignment" "plan_reader" {
+  for_each             = { for k, v in local.identities : k => v if startswith(k, "plan-") }
+  scope                = azurerm_resource_group.env[each.value.env].id
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.ci[each.key].principal_id
+}
+
+resource "azurerm_role_assignment" "registry_reader" {
+  for_each             = { for k, v in local.identities : k => v if !startswith(k, "deploy-") }
+  scope                = local.registry_id[each.value.env]
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.ci[each.key].principal_id
+}
+
+# Apply: Contributor on its own environment's resource group only (no other group, no subscription), and the right to
+# give one role, Key Vault Secrets User, to one identity, the apps'. Contributor cannot grant any other access.
+# TODO: narrow Contributor to the resource types the root uses, with a custom role, once the root settles.
+resource "azurerm_role_assignment" "apply_contributor" {
+  for_each             = { for k, v in local.identities : k => v if startswith(k, "apply-") }
+  scope                = azurerm_resource_group.env[each.value.env].id
+  role_definition_name = "Contributor"
+  principal_id         = azurerm_user_assigned_identity.ci[each.key].principal_id
+}
+
+resource "azurerm_role_assignment" "apply_grants_secrets_read" {
+  for_each             = { for k, v in local.identities : k => v if startswith(k, "apply-") }
+  scope                = azurerm_resource_group.env[each.value.env].id
+  role_definition_name = "Role Based Access Control Administrator"
+  principal_id         = azurerm_user_assigned_identity.ci[each.key].principal_id
+  condition_version    = "2.0"
+  condition            = <<-EOT
+    (
+      (
+        !(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})
+      )
+      OR
+      (
+        @Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.key_vault_secrets_user}}
+        AND @Request[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAnyValues:GuidEquals {${azurerm_user_assigned_identity.app[each.value.env].principal_id}}
+      )
+    )
+    AND
+    (
+      (
+        !(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})
+      )
+      OR
+      (
+        @Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.key_vault_secrets_user}}
+        AND @Resource[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAnyValues:GuidEquals {${azurerm_user_assigned_identity.app[each.value.env].principal_id}}
+      )
+    )
+  EOT
+}
+
+# Deploy (the app repos' deploy workflow): before production, push images to the shared registry; production's
+# only pulls from the shared registry and imports into its own (az acr import ...@sha256:<digest>). Then point its
+# environment's Container Apps at the image. Its federated credentials trust the repos in deploy_repos, or this one.
+resource "azurerm_role_assignment" "deploy_push" {
+  for_each             = { for k, v in local.identities : k => v if startswith(k, "deploy-") }
+  scope                = azurerm_container_registry.images.id
+  role_definition_name = each.value.env == "production" ? "AcrPull" : "AcrPush"
+  principal_id         = azurerm_user_assigned_identity.ci[each.key].principal_id
+}
+
+resource "azurerm_role_definition" "import" {
+  count       = contains(var.environments, "production") ? 1 : 0
+  name        = "${var.project}-registry-import"
+  scope       = azurerm_container_registry.production[0].id
+  description = "Import images into production's registry; no push."
+
+  permissions {
+    actions = [
+      "Microsoft.ContainerRegistry/registries/read",
+      "Microsoft.ContainerRegistry/registries/importImage/action",
+    ]
+  }
+
+  assignable_scopes = [azurerm_container_registry.production[0].id]
+}
+
+resource "azurerm_role_assignment" "deploy_import" {
+  count              = contains(var.environments, "production") ? 1 : 0
+  scope              = azurerm_container_registry.production[0].id
+  role_definition_id = azurerm_role_definition.import[0].role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.ci["deploy-production"].principal_id
+}
+
+resource "azurerm_role_definition" "deploy" {
+  for_each    = toset(var.environments)
+  name        = "${var.project}-deploy-${each.key}"
+  scope       = azurerm_resource_group.env[each.key].id
+  description = "Update the ${each.key} Container Apps to a new image."
+
+  permissions {
+    actions = [
+      "Microsoft.Resources/subscriptions/resourceGroups/read",
+      "Microsoft.App/containerApps/read",
+      "Microsoft.App/containerApps/write",
+      "Microsoft.App/containerApps/listSecrets/action",
+      "Microsoft.App/containerApps/revisions/read",
+      "Microsoft.App/managedEnvironments/read",
+      "Microsoft.App/managedEnvironments/join/action",
+      "Microsoft.ManagedIdentity/userAssignedIdentities/assign/action",
+    ]
+  }
+
+  assignable_scopes = [azurerm_resource_group.env[each.key].id]
+}
+
+resource "azurerm_role_assignment" "deploy_apps" {
+  for_each           = { for k, v in local.identities : k => v if startswith(k, "deploy-") }
+  scope              = azurerm_resource_group.env[each.value.env].id
+  role_definition_id = azurerm_role_definition.deploy[each.value.env].role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.ci[each.key].principal_id
+}

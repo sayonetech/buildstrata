@@ -1,0 +1,6 @@
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+-- Development data, loaded by `make seed` (com.example.app.seed.Seeder) after the migrations. Write it so a second
+-- run changes nothing: INSERT ... ON CONFLICT DO NOTHING (PostgreSQL) or INSERT IGNORE (MySQL).
+-- The SELECT stands in until there is data to load: a script with no statement is refused.
+SELECT 1;
+{{/if}}

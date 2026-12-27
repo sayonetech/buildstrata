@@ -1,0 +1,68 @@
+# Serves "Express / Fastify" with Fastify: docs/research/2026-12-27-node-web-packs.md says why, and lists every pin
+# (seen on npm 2026-12-27). The API, logging and dev container layer follow docs/research/2026-12-27-api-foundation.md.
+id: fastify
+matches: ["Express / Fastify"]
+toolchain:
+  name: node-pnpm
+  # The first entry is also the Node version generated CI installs. Node runs the TypeScript sources itself
+  # (type stripping, on by default from 22.18), so there is no ts-node or tsx.
+  floor: [22.22.3, 24.15.0]
+  # The one pnpm version: CI installs it, and create.after writes it to package.json as packageManager.
+  pnpm: "12.30.1"
+  check: [node, --version]
+create:
+  kind: generator
+  run:
+    # The official generator gives package.json; its sample app and its tools (ts-node, c8, fastify-cli at run
+    # time) are replaced: src/ comes from this pack, and the dependencies are set below, pinned exactly.
+    - [npx, --yes, fastify-cli@8.0.4, generate, "{name}", --lang=ts, --esm]
+  after:
+    - [npm, pkg, set, packageManager=pnpm@12.30.1]
+    - [npm, pkg, delete, main, directories, description, scripts, dependencies, devDependencies]
+    - [npm, pkg, set, private=true, --json]
+    # Fastify, its OpenAPI generator and Scalar page, CORS, security headers, rate limits; pino is Fastify's logger
+    - [pnpm, add, --save-exact, fastify@5.12.10, "@fastify/cors@11.4.3", "@fastify/helmet@13.2.1", "@fastify/rate-limit@11.3.1", "@fastify/swagger@9.10.0", "@fastify/type-provider-typebox@6.3.1", "@scalar/fastify-api-reference@1.89.0", typebox@1.4.12, --lockfile-only]
+    - [pnpm, add, --save-dev, --save-exact, typescript@7.1.2, "@types/node@22.20.8", vitest@5.1.2, "@vitest/coverage-v8@5.1.2", oxlint@1.99.0, prettier@3.10.3, pino-pretty@13.2.0, --lockfile-only]
+  # Optional dependencies, from the answers. src/health/probes.ts checks each one in /readyz.
+  extras:
+    - when: D3 = PostgreSQL
+      run: [[pnpm, add, --save-exact, pg@8.23.1, --lockfile-only], [pnpm, add, --save-dev, --save-exact, "@types/pg@8.23.1", --lockfile-only]]
+    - when: D3 = MySQL
+      run: [[pnpm, add, --save-exact, mysql2@3.27.0, --lockfile-only]]
+    - when: D5 = Redis
+      run: [[pnpm, add, --save-exact, ioredis@6.2.0, --lockfile-only]]
+    # errors to Sentry, only once SENTRY_DSN is set (src/instrument.ts)
+    - when: F8 = Sentry or L1 = Sentry or L2 = Sentry
+      run: [[pnpm, add, --save-exact, "@sentry/node@11.29.0", --lockfile-only]]
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "dist/**", "src/**", "test/**"]
+commands:
+  install: [pnpm, install]
+  # Node restarts the app when a file it loaded changes. `node --inspect --watch src/server.ts` adds the debugger.
+  dev: [node, --watch, src/server.ts]
+  build: [pnpm, exec, tsc, -p, tsconfig.build.json]
+  test: [pnpm, exec, vitest, run]
+  # A config in a subfolder is not read: the sandbox cannot protect every one of them.
+  lint: [pnpm, exec, oxlint, --disable-nested-config, --deny-warnings]
+  # Only the root .prettierrc is read: no nested config or .editorconfig can change it.
+  format: [pnpm, exec, prettier, --write, --config, .prettierrc, --no-editorconfig, src, vitest.config.ts]
+  typecheck: [pnpm, exec, tsc, --noEmit]
+  # F16: loads seed data; a stub until the app has models (ADR 0018)
+  seed: [node, src/seed.ts]
+# In docker-compose.yml: Node 24 runs the sources with `node --watch`; dependencies stay in volumes.
+compose:
+  image: "node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202"
+  prepare: [[npm, install, --global, pnpm@12.30.1]]
+  cache: [/app/node_modules, /root/.local/share/pnpm]
+  dev: [node, --watch, src/server.ts]
+health:
+  # /readyz also checks the database and the cache (src/health/)
+  path: /healthz
+  port: 8000
+coverage:
+  run: [pnpm, exec, vitest, run, --coverage.enabled, --coverage.reporter=text, --coverage.reporter=lcov, "--coverage.include=src/**/*.ts"]
+  report: coverage/lcov.info
+  format: lcov
+  all: ["src/**/*.ts"]
+  logic: ["src/**/*.service.ts"]
+  # entry points no unit test runs
+  exclude: ["src/server.ts", "src/env.ts", "src/instrument.ts", "src/export-openapi.ts", "src/seed.ts", "**/*.test.ts"]

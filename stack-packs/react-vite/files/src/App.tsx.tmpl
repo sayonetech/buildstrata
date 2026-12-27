@@ -1,0 +1,28 @@
+import { useState } from 'react'
+{{#if C4 = shadcn/ui}}
+import { Button } from '@/components/ui/button'
+{{/if}}
+
+function App() {
+  const [count, setCount] = useState(0)
+
+  return (
+    <main>
+      <h1>Get started</h1>
+      <p>
+        Edit <code>src/App.tsx</code> and save to see the change.
+      </p>
+{{#if C4 = shadcn/ui}}
+      <Button onClick={() => setCount((count) => count + 1)}>
+        Count is {count}
+      </Button>
+{{else}}
+      <button type="button" onClick={() => setCount((count) => count + 1)}>
+        Count is {count}
+      </button>
+{{/if}}
+    </main>
+  )
+}
+
+export default App

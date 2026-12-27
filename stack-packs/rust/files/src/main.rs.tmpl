@@ -1,166 +1,112 @@
-//! Serves GET {{pack.health_path}}. `app healthcheck` checks a running server.
+//! Reads the settings and starts the server; `app healthcheck` checks a running one (the container HEALTHCHECK).
+//! Nothing else lives here, so it is left out of coverage: the app is in the library (`src/lib.rs`).
 
-use std::env;
-use std::io;
 use std::process::ExitCode;
-use std::time::Duration;
 
-use axum::{Router, http::header, routing::get};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::time::timeout;
+use app::app as server;
+use app::config::Config;
+use app::telemetry;
+use tracing_subscriber::Layer;
 
-const DEFAULT_PORT: u16 = {{pack.health_port}};
-
-fn port() -> io::Result<u16> {
-    // to_string_lossy: a value that is not Unicode is refused below, not taken as unset.
-    let value = env::var_os("PORT");
-    parse_port(value.as_ref().map(|v| v.to_string_lossy()).as_deref())
-}
-
-/// Unset or empty means the default; anything else must be a port number.
-fn parse_port(value: Option<&str>) -> io::Result<u16> {
-    match value {
-        None | Some("") => Ok(DEFAULT_PORT),
-        Some(text) => text
-            .parse()
-            .map_err(|_| io::Error::other(format!("invalid PORT: {text:?}"))),
+fn main() -> ExitCode {
+    // In development (APP_ENV unset or development), .env fills in what the environment does not set.
+    if std::env::var("APP_ENV").is_err() || std::env::var("APP_ENV").as_deref() == Ok("development")
+    {
+        match dotenvy::dotenv() {
+            Err(error) if !error.not_found() => {
+                eprintln!(".env: {error}");
+                return ExitCode::FAILURE;
+            }
+            _ => {}
+        }
     }
-}
-
-fn app() -> Router {
-    Router::new().route("{{pack.health_path}}", get(health))
-}
-
-async fn health() -> ([(header::HeaderName, &'static str); 1], &'static str) {
-    (
-        [(header::CONTENT_TYPE, "application/json")],
-        r#"{"status":"ok"}"#,
-    )
-}
-
-/// The container HEALTHCHECK: the runtime image has no shell or curl.
-async fn healthcheck(port: u16) -> io::Result<()> {
-    let request = async {
-        let mut stream = TcpStream::connect(("127.0.0.1", port)).await?;
-        stream.write_all(b"GET {{pack.health_path}} HTTP/1.0\r\n\r\n").await?;
-        let mut response = String::new();
-        stream.read_to_string(&mut response).await?;
-        let status = response.lines().next().unwrap_or_default();
-        if status.split_whitespace().nth(1) == Some("200") {
-            Ok(())
-        } else {
-            Err(io::Error::other(format!("unhealthy: {status:?}")))
+    let config = match Config::from_lookup(|name| std::env::var(name).ok()) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("bad settings: {error}");
+            return ExitCode::FAILURE;
         }
     };
-    timeout(Duration::from_secs(3), request).await?
-}
-
-/// Resolves on Ctrl-C or SIGTERM ("docker stop").
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        tokio::signal::ctrl_c()
-            .await
-            .expect("cannot listen for Ctrl-C");
-    };
-
-    #[cfg(unix)]
-    let terminate = async {
-        use tokio::signal::unix::{SignalKind, signal};
-        signal(SignalKind::terminate())
-            .expect("cannot listen for SIGTERM")
-            .recv()
-            .await;
-    };
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        () = ctrl_c => {}
-        () = terminate => {}
-    }
-}
-
-async fn serve(port: u16) -> io::Result<()> {
-    let listener = TcpListener::bind(("0.0.0.0", port)).await?;
-    println!("listening on port {port}");
-    axum::serve(listener, app())
-        .with_graceful_shutdown(async {
-            shutdown_signal().await;
-            // A half-sent request would otherwise hold the server open until
-            // "docker stop" kills it, 10 seconds after the signal.
-            tokio::spawn(async {
-                tokio::time::sleep(Duration::from_secs(8)).await;
-                eprintln!("shutdown timed out");
-                std::process::exit(1);
-            });
-        })
-        .await
-}
-
-async fn run() -> io::Result<()> {
-    let port = port()?;
-    if env::args().nth(1).as_deref() == Some("healthcheck") {
-        healthcheck(port).await
-    } else {
-        serve(port).await
-    }
-}
-
-#[tokio::main]
-async fn main() -> ExitCode {
-    match run().await {
-        Ok(()) => ExitCode::SUCCESS,
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime,
         Err(error) => {
             eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        return match runtime.block_on(server::healthcheck(config.port)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    // Sentry only with a DSN; set up before the runtime runs anything, as its docs ask. No personal data is sent.
+    let _sentry = config.sentry_dsn.as_deref().map(|dsn| {
+        let mut options = sentry::ClientOptions::new()
+            .environment(config.sentry_environment.clone())
+            .send_default_pii(false);
+        if let Some(release) = sentry::release_name!() {
+            options = options.release(release);
+        }
+        sentry::init((dsn, options))
+    });
+    // Error events become Sentry issues; info and up ride along as breadcrumbs.
+    let sentry_layer = config.sentry_dsn.as_ref().map(|_| {
+        use sentry::integrations::tracing::{BreadcrumbLayer, ErrorLayer};
+        use tracing_subscriber::filter::LevelFilter;
+        vec![
+            ErrorLayer::new().with_filter(LevelFilter::ERROR).boxed(),
+            BreadcrumbLayer::new()
+                .with_filter(LevelFilter::INFO)
+                .boxed(),
+        ]
+        .boxed()
+    });
+    let subscriber = telemetry::subscriber(
+        &config.log_level,
+        config.log_json,
+        std::io::stdout,
+        sentry_layer,
+    );
+    if let Err(error) = tracing::subscriber::set_global_default(subscriber) {
+        eprintln!("{error}");
+        return ExitCode::FAILURE;
+    }
+
+    match runtime.block_on(server::run(&config, shutdown_signal())) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(error, "stopped");
             ExitCode::FAILURE
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
-
-    use super::*;
-
-    #[tokio::test]
-    async fn health_answers_ok() {
-        let request = Request::get("{{pack.health_path}}").body(Body::empty()).unwrap();
-        let response = app().oneshot(request).await.unwrap();
-
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = response.into_body().collect().await.unwrap().to_bytes();
-        assert_eq!(&body[..], br#"{"status":"ok"}"#);
-    }
-
-    #[test]
-    fn port_comes_from_the_value_or_the_default() {
-        assert_eq!(parse_port(Some("9999")).unwrap(), 9999);
-        assert_eq!(parse_port(Some("")).unwrap(), DEFAULT_PORT);
-        assert_eq!(parse_port(None).unwrap(), DEFAULT_PORT);
-    }
-
-    #[test]
-    fn port_that_is_no_number_is_refused() {
-        for text in ["nope", "70000"] {
-            let error = parse_port(Some(text)).unwrap_err().to_string();
-            assert_eq!(error, format!("invalid PORT: {text:?}"));
+/// Resolves on Ctrl-C or SIGTERM (`docker stop`).
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
         }
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
     }
-
-    #[tokio::test]
-    async fn healthcheck_follows_the_server() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let server = tokio::spawn(async move { axum::serve(listener, app()).await });
-
-        assert!(healthcheck(port).await.is_ok());
-        server.abort();
-        let _ = server.await;
-        assert!(healthcheck(port).await.is_err());
-    }
+    tracing::info!("stopping");
 }

@@ -1,0 +1,64 @@
+using Api.Endpoints;
+using Api.Infrastructure;
+
+// `dotnet run -- migrate` applies the migrations and exits (make migrate); `dotnet Api.dll healthcheck` exits 0 once
+// /healthz answers (the image's HEALTHCHECK).
+if (args is ["healthcheck"])
+{
+    return await HealthProbe.RunAsync();
+}
+
+var builder = WebApplication.CreateBuilder(args);
+builder.AddDotEnv();
+builder.AddLogging();
+builder.AddErrorReporting();
+
+// Every backend listens on PORT (default {{pack.health_port}}): on localhost, or on every interface inside a container.
+var port = builder.Configuration["PORT"] ?? "{{pack.health_port}}";
+var host = builder.Configuration["HOST"]
+    ?? (Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true" ? "0.0.0.0" : "localhost");
+builder.WebHost.UseUrls($"http://{host}:{port}");
+
+builder.Services.AddAppDatabase(builder.Configuration);
+builder.Services.AddProblems();
+builder.Services.AddAppHealthChecks(builder.Configuration);
+builder.Services.AddApiDocs();
+builder.Services.AddApiSecurity(builder.Configuration);
+{{#if D8 = Hangfire}}
+builder.Services.AddJobs(builder.Configuration);
+{{/if}}
+
+var app = builder.Build();
+
+if (args is ["migrate"])
+{
+    await app.MigrateDatabaseAsync();
+    return 0;
+}
+{{#if F16 = Seed command}}
+if (args is ["seed"])
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    return await Seed.RunAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), Console.Out);
+}
+{{/if}}
+
+app.UseMiddleware<RequestIdMiddleware>();
+app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+app.UseCors();
+app.UseRateLimiter();
+
+app.MapHealthEndpoints("{{pack.health_path}}");
+app.MapApiDocs(app.Configuration);
+app.MapGroup("/api/v1").RequireRateLimiting(Security.ApiPolicy).MapV1();
+{{#if D8 = Hangfire}}
+app.MapJobs();
+{{/if}}
+
+await app.RunAsync();
+return 0;
+
+/// <summary>The app's entry point, public so the tests can start it (WebApplicationFactory).</summary>
+public partial class Program;

@@ -1,0 +1,28 @@
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+package com.example.app.seed
+
+import org.slf4j.LoggerFactory
+import org.springframework.boot.ApplicationArguments
+import org.springframework.boot.ApplicationRunner
+import org.springframework.context.annotation.Profile
+import org.springframework.core.io.ClassPathResource
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
+import org.springframework.stereotype.Component
+import javax.sql.DataSource
+
+/** `make seed` (the seed profile): runs src/main/resources/db/seed.sql once the migrations are applied. */
+@Component
+@Profile("seed")
+class Seeder(
+    private val dataSource: DataSource,
+) : ApplicationRunner {
+    override fun run(args: ApplicationArguments) {
+        ResourceDatabasePopulator(ClassPathResource("db/seed.sql")).execute(dataSource)
+        LOG.info("seed data loaded from db/seed.sql")
+    }
+
+    private companion object {
+        private val LOG = LoggerFactory.getLogger(Seeder::class.java)
+    }
+}
+{{/if}}

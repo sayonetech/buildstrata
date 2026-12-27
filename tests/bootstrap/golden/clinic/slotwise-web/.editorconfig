@@ -1,4 +1,5 @@
-# https://editorconfig.org
+# https://editorconfig.org: the same whitespace in every editor. Each language matches its own formatter
+# (ruff, gofmt, rustfmt, Prettier, RuboCop, Spotless), so the editor and `make format` never fight.
 root = true
 
 [*]
@@ -9,8 +10,29 @@ indent_size = 2
 insert_final_newline = true
 trim_trailing_whitespace = true
 
+[*.{py,pyi}]
+indent_size = 4
+
+[*.go]
+indent_style = tab
+
+[go.mod]
+indent_style = tab
+
+[*.rs]
+indent_size = 4
+
+[*.{java,kt,kts,cs}]
+indent_size = 4
+
+[*.{php,swift}]
+indent_size = 4
+
 [*.md]
 trim_trailing_whitespace = false
 
-[Makefile]
+[{Makefile,*.mk}]
 indent_style = tab
+
+[*.{bat,cmd,ps1}]
+end_of_line = crlf

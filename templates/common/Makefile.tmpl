@@ -1,21 +1,18 @@
 # {{project.slug}}: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup help{{#if pack.install set}} install{{/if}}{{#if pack.migration set}} migration{{/if}}{{#if pack.shell set}} shell{{/if}}{{#if pack.dev set}} dev{{/if}}{{#if pack.test set}} test{{/if}}{{#if pack.coverage set}} coverage{{/if}}{{#if pack.lint set}} lint{{/if}}{{#if pack.format set}} format{{/if}}{{#if pack.typecheck set}} typecheck{{/if}}{{#if pack.build set}} build{{/if}}{{#if pack.e2e set}} e2e{{/if}}{{#if F16 = Seed command and pack.seed set}} seed{{/if}}{{#if pack.migrate set}} migrate{{/if}}{{#if pack.apps_phony set}} {{pack.apps_phony}}{{/if}}{{#if pack.compose_phony set}} {{pack.compose_phony}}{{/if}}
+.DEFAULT_GOAL := help
+# Where `make setup` installs programs (scripts/check-tools.sh), after your own PATH: a shell started before the
+# install does not have them yet. Open a new terminal, or add these to your shell's PATH, to use them outside make.
+export PATH := $(PATH):$(HOME)/.local/bin:$(HOME)/.cargo/bin:$(HOME)/.local/share/mise/shims:$(HOME)/.local/share/pnpm:$(HOME)/Library/pnpm
+.PHONY: setup help{{#if pack.install set}} install{{/if}}{{#if pack.migration set}} migration{{/if}}{{#if pack.shell set}} shell{{/if}}{{#if pack.dev set}} dev{{/if}}{{#if pack.test set}} test{{/if}}{{#if pack.coverage set}} coverage{{/if}}{{#if pack.lint set}} lint{{/if}}{{#if pack.format set}} format{{/if}}{{#if pack.typecheck set}} typecheck{{/if}}{{#if pack.build set}} build{{/if}}{{#if pack.e2e set}} e2e{{/if}}{{#if F16 = Seed command and pack.seed set}} seed{{/if}}{{#if pack.migrate set}} migrate{{/if}}{{#if pack.apps_phony set}} {{pack.apps_phony}}{{/if}}{{#if pack.compose_phony set}} {{pack.compose_phony}}{{/if}}{{#if pack.infra_phony set}} {{pack.infra_phony}}{{/if}}
 
-setup: ## Check the programs, install the dependencies, the git hooks and the Claude Code plugins
-	@sh scripts/check-tools.sh
-	@echo "Setting up {{project.slug}}"
-{{#if pack.install set}}
-	{{pack.install}}
-{{else}}
-{{#if pack.apps_setup set}}
-{{pack.apps_setup}}
-{{else}}
-	@# TODO: stack setup. Add the install command for this repo's dependencies and tools here.
-{{/if}}
-{{/if}}
-{{#if I9 = Lefthook}}
-	lefthook install
+setup: ## Install the tools, the dependencies, the git hooks and the Claude Code plugins
+	@# ./setup (Windows: .\setup.cmd) installs mise and the tools in mise.toml, then runs mise.toml's setup task:
+	@# the dependencies, .env from .env.example, the git hooks, then scripts/check-tools.sh.
+	@sh ./setup
+{{#if pack.infra_setup set}}
+	@# the infrastructure code's providers and modules, without touching any state (README.md, Infrastructure)
+{{pack.infra_setup}}
 {{/if}}
 	@# The shape of `claude plugin list --json` (a list of objects with `id` and `installPath`) was checked on Claude Code 2.1.333.
 	@# The plugins reference does not document it, so if it changes the lookup finds nothing and the fallback below prints the install commands.
@@ -39,8 +36,8 @@ setup: ## Check the programs, install the dependencies, the git hooks and the Cl
 	fi
 {{#if pack.toolchain = go}}
 	@command -v golangci-lint >/dev/null 2>&1 || { \
-		echo 'golangci-lint is not installed, and `make lint` needs it. Install it, with $$(go env GOPATH)/bin on your PATH:'; \
-		echo '  curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$$(go env GOPATH)/bin" v2.16.0'; \
+		echo 'golangci-lint is not installed, and `make lint` needs it. `make setup YES=1` installs it (pinned, and'; \
+		echo 'checked against its hash), into $$(go env GOPATH)/bin: put that folder on your PATH.'; \
 		exit 1; \
 	}
 {{/if}}
@@ -122,6 +119,10 @@ seed: ## Load the seed data (safe to run twice)
 {{/if}}
 {{#if pack.compose_make set}}
 
-# ---- docker-compose.yml (F10, F11, F12) ----
+# ---- Run the whole project: `make up` ----
 {{pack.compose_make}}
+{{/if}}
+{{#if pack.infra_make set}}
+
+{{pack.infra_make}}
 {{/if}}

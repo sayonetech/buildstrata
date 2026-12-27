@@ -1,0 +1,141 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"app/internal/health"
+	"app/internal/logging"
+)
+
+func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req = req.WithContext(logging.WithRequestID(req.Context(), "req-1"))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func problem(t *testing.T, rec *httptest.ResponseRecorder) Problem {
+	t.Helper()
+	if ct := rec.Header().Get("Content-Type"); ct != ProblemContentType {
+		t.Fatalf("Content-Type = %q, body %s", ct, rec.Body)
+	}
+	var p Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func routes(docs bool, ready map[string]health.Check) http.Handler {
+	return Routes(Options{Logger: slog.New(slog.DiscardHandler), Ready: ready, Docs: docs})
+}
+
+func TestProbes(t *testing.T) {
+	down := map[string]health.Check{"database": func(context.Context) error { return errors.New("down") }}
+	if rec := get(t, routes(false, nil), "{{pack.health_path}}"); rec.Code != 200 || rec.Body.String() != "{\"status\":\"ok\"}\n" {
+		t.Fatalf("healthz: %d %s", rec.Code, rec.Body)
+	}
+	if rec := get(t, routes(false, nil), "/readyz"); rec.Code != 200 {
+		t.Fatalf("readyz: %d %s", rec.Code, rec.Body)
+	}
+	if rec := get(t, routes(false, down), "/readyz"); rec.Code != 503 || !strings.Contains(rec.Body.String(), `"database":"error"`) {
+		t.Fatalf("readyz, database down: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestTheSchemaBuilds(t *testing.T) {
+	rec := get(t, routes(true, nil), Prefix+"/schema?format=json")
+	var doc struct {
+		OpenAPI string `json:"openapi"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil || rec.Code != 200 || !strings.HasPrefix(doc.OpenAPI, "3.1") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := get(t, routes(true, nil), Prefix+"/schema"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "openapi: 3.1") {
+		t.Fatalf("yaml: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestTheDocsPageLoadsThePinnedScalarWithItsHash(t *testing.T) {
+	rec := get(t, routes(true, nil), Prefix+"/docs")
+	page := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(page, `data-url="/api/v1/schema?format=json"`) ||
+		!strings.Contains(page, "@scalar/api-reference@1.89.0/") || !strings.Contains(page, `integrity="sha384-`) {
+		t.Fatalf("%d %s", rec.Code, page)
+	}
+	if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "https://cdn.jsdelivr.net") {
+		t.Fatalf("CSP = %q", rec.Header().Get("Content-Security-Policy"))
+	}
+}
+
+func TestSchemaAndDocsAreOffUnlessEnabled(t *testing.T) {
+	for _, path := range []string{Prefix + "/schema", Prefix + "/docs", "/nowhere"} {
+		rec := get(t, routes(false, nil), path)
+		p := problem(t, rec)
+		if rec.Code != 404 || p.Code != "not_found" || p.Instance != path || p.RequestID != "req-1" {
+			t.Fatalf("%s: %d %+v", path, rec.Code, p)
+		}
+	}
+}
+
+func TestOperationErrorsAreProblems(t *testing.T) {
+	mux := http.NewServeMux()
+	api := newAPI(mux)
+	type input struct {
+		ID int `path:"id" minimum:"1"`
+	}
+	huma.Get(api, Prefix+"/things/{id}", func(context.Context, *input) (*struct{}, error) {
+		return nil, huma.Error404NotFound("No thing with this id.")
+	})
+
+	rec := get(t, mux, Prefix+"/things/0")
+	p := problem(t, rec)
+	if rec.Code != 422 || p.Code != "invalid" || len(p.Errors) != 1 || p.Errors[0].Location != "path.id" || p.RequestID != "req-1" {
+		t.Fatalf("invalid id: %d %+v", rec.Code, p)
+	}
+	rec = get(t, mux, Prefix+"/things/9")
+	if p := problem(t, rec); rec.Code != 404 || p.Detail != "No thing with this id." || p.Instance != Prefix+"/things/9" {
+		t.Fatalf("missing thing: %d %+v", rec.Code, p)
+	}
+}
+
+func TestNewProblem(t *testing.T) {
+	p := NewProblem(http.StatusTooManyRequests, "Slow down.", nil, errors.New("plain"))
+	if p.Code != "too_many_requests" || p.Error() != "Slow down." || p.GetStatus() != 429 || len(p.Errors) != 1 || p.Errors[0].Message != "plain" {
+		t.Fatalf("%+v", p)
+	}
+	if Code(500) != "server_error" || p.ContentType("application/cbor") != "application/cbor" {
+		t.Fatal("codes or content type")
+	}
+	if err, ok := huma.NewError(400, "bad").(*Problem); !ok || err.Code != "bad_request" {
+		t.Fatalf("huma.NewError = %#v", err)
+	}
+}
+
+// openapi.yaml is the committed contract that clients and the api-contract-checker read. Regenerate it after an API
+// change: go run ./cmd/openapi > openapi.yaml
+func TestOpenAPIFileIsCurrent(t *testing.T) {
+	want, err := OpenAPI().YAML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile("../../openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Fatal("openapi.yaml is stale: run `go run ./cmd/openapi > openapi.yaml` and commit it")
+	}
+}

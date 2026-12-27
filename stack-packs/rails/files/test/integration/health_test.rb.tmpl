@@ -1,8 +1,41 @@
 require "test_helper"
 
 class HealthTest < ActionDispatch::IntegrationTest
-  test "health check answers 200" do
+  test "healthz answers ok" do
     get "{{pack.health_path}}"
     assert_response :success
+    assert_equal({ "status" => "ok" }, response.parsed_body)
+  end
+
+  test "readyz answers ok when every check passes" do
+    replacing(Rails, :cache, ActiveSupport::Cache::MemoryStore.new) { get "/readyz" }
+    assert_response :success
+    assert_equal({ "status" => "ok", "checks" => { "database" => "ok", "cache" => "ok", "migrations" => "ok" } }, response.parsed_body)
+  end
+
+  test "readyz says which check failed" do
+    down = ->(*) { raise ActiveRecord::ConnectionNotEstablished, "no database" }
+    replacing(ActiveRecord::Base.connection_pool, :with_connection, down) { get "/readyz" }
+    assert_response :service_unavailable
+    assert_equal "unavailable", response.parsed_body["status"]
+    assert_equal "error", response.parsed_body["checks"]["database"]
+    assert_equal "ok", response.parsed_body["checks"]["cache"]
+  end
+
+  test "readyz fails when the cache keeps nothing" do
+    forgetful = ActiveSupport::Cache::MemoryStore.new
+    replacing(forgetful, :read, nil) do
+      replacing(Rails, :cache, forgetful) { get "/readyz" }
+    end
+    assert_response :service_unavailable
+    assert_equal "no value read back", response.parsed_body["checks"]["cache"]
+  end
+
+  test "readyz reports pending migrations" do
+    migrator = Struct.new(:pending_migrations).new([ :one, :two ])
+    context = Struct.new(:open).new(migrator)
+    replacing(ActiveRecord::Base.connection_pool, :migration_context, context) { get "/readyz" }
+    assert_response :service_unavailable
+    assert_equal "2 pending", response.parsed_body["checks"]["migrations"]
   end
 end

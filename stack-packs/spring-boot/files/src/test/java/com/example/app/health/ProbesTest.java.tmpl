@@ -1,0 +1,38 @@
+package com.example.app.health;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.example.app.AppTest;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+@AppTest
+class ProbesTest {
+
+    @Autowired
+    private MockMvcTester mvc;
+
+    @Test
+    void healthzAnswersWhileTheProcessRuns() {
+        MvcTestResult result = mvc.get().uri("/healthz").exchange();
+
+        assertThat(result).hasStatusOk().bodyJson().isStrictlyEqualTo("{\"status\":\"ok\"}");
+        assertThat(result.getResponse().getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+    }
+
+    @Test
+    void readyzChecksTheServices() {
+        MvcTestResult result = mvc.get().uri("/readyz").exchange();
+
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+        assertThat(result)
+                .hasStatusOk()
+                .bodyJson()
+                .isStrictlyEqualTo("{\"status\":\"ok\",\"checks\":{\"database\":\"ok\",\"migrations\":\"ok\"}}");
+{{else}}
+        assertThat(result).hasStatusOk().bodyJson().isStrictlyEqualTo("{\"status\":\"ok\",\"checks\":{}}");
+{{/if}}
+    }
+}

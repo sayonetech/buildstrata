@@ -1,0 +1,4 @@
+# pnpm runs no dependency's install script unless it is listed here (true runs it, false skips it quietly).
+allowBuilds:
+  # file watcher of Metro's tooling; it ships prebuilt binaries, the script only builds one from source
+  "@parcel/watcher": false

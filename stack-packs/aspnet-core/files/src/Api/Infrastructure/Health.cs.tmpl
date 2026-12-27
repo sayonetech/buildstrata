@@ -1,0 +1,133 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+{{#if D5 = Redis}}
+using StackExchange.Redis;
+{{/if}}
+
+namespace Api.Infrastructure;
+
+/// <summary>
+/// The probes, outside /api/v1 and never rate limited.
+/// - GET {{pack.health_path}} (liveness): the process answers. Checks nothing else, so a slow database never restarts the app.
+/// - GET /readyz (readiness): the database answers, every migration is applied{{#if D5 = Redis}} and the cache answers
+///   (when REDIS_URL is set){{/if}}. 503 with each check's status when one fails.
+/// </summary>
+public static class Health
+{
+    public const string Ready = "ready";
+
+    public static IServiceCollection AddAppHealthChecks(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        services.AddHealthChecks()
+            .AddCheck<DatabaseCheck>("database", tags: [Ready])
+            .AddCheck<MigrationsCheck>("migrations", tags: [Ready]){{#if D5 = Redis}}
+            .AddCheck<CacheCheck>("cache", tags: [Ready]){{/if}};
+{{#if D5 = Redis}}
+        var redis = configuration["REDIS_URL"];
+        if (!string.IsNullOrWhiteSpace(redis))
+        {
+            services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(DatabaseUrl.Redis(redis)));
+            services.AddStackExchangeRedisCache(o => o.Configuration = DatabaseUrl.Redis(redis));
+        }
+        else
+        {
+            services.AddDistributedMemoryCache();
+        }
+{{/if}}
+        return services;
+    }
+
+    public static void MapHealthEndpoints(this IEndpointRouteBuilder app, string livePath)
+    {
+        app.MapGet(livePath, () => TypedResults.Ok(new Dictionary<string, string> { ["status"] = "ok" }))
+            .WithName("healthz").WithTags("health").DisableRateLimiting();
+        app.MapHealthChecks("/readyz", new HealthCheckOptions
+        {
+            Predicate = check => check.Tags.Contains(Ready),
+            ResponseWriter = WriteAsync,
+            ResultStatusCodes =
+            {
+                [HealthStatus.Healthy] = StatusCodes.Status200OK,
+                [HealthStatus.Degraded] = StatusCodes.Status200OK,
+                [HealthStatus.Unhealthy] = StatusCodes.Status503ServiceUnavailable,
+            },
+        }).DisableRateLimiting();
+    }
+
+    static Task WriteAsync(HttpContext context, HealthReport report)
+    {
+        var checks = report.Entries.ToDictionary(e => e.Key, e => e.Value.Description ?? (e.Value.Status == HealthStatus.Healthy ? "ok" : "error"));
+        var body = new Dictionary<string, object>
+        {
+            ["status"] = report.Status == HealthStatus.Unhealthy ? "unavailable" : "ok",
+            ["checks"] = checks,
+        };
+        context.Response.ContentType = "application/json";
+        return context.Response.WriteAsync(JsonSerializer.Serialize(body));
+    }
+}
+
+public sealed class DatabaseCheck(AppDbContext db) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await db.Database.CanConnectAsync(cancellationToken)
+                ? HealthCheckResult.Healthy("ok")
+                : HealthCheckResult.Unhealthy("error");
+        }
+#pragma warning disable CA1031 // a probe reports every failure, whatever it is
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            return HealthCheckResult.Unhealthy("error", e);
+        }
+    }
+}
+
+public sealed class MigrationsCheck(AppDbContext db) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var pending = await db.Database.GetPendingMigrationsAsync(cancellationToken);
+            return pending.Any() ? HealthCheckResult.Unhealthy("pending") : HealthCheckResult.Healthy("ok");
+        }
+#pragma warning disable CA1031 // a probe reports every failure, whatever it is
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            return HealthCheckResult.Unhealthy("error", e);
+        }
+    }
+}
+{{#if D5 = Redis}}
+
+public sealed class CacheCheck(IServiceProvider services) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+    {
+        var redis = services.GetService<IConnectionMultiplexer>();
+        if (redis is null)
+        {
+            return HealthCheckResult.Healthy("not configured");
+        }
+        try
+        {
+            await redis.GetDatabase().PingAsync();
+            return HealthCheckResult.Healthy("ok");
+        }
+#pragma warning disable CA1031 // a probe reports every failure, whatever it is
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            return HealthCheckResult.Unhealthy("error", e);
+        }
+    }
+}
+{{/if}}

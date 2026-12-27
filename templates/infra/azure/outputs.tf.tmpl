@@ -1,0 +1,16 @@
+output "app_urls" {
+  description = "Where each app answers: APP_URL / WEB_URL of the deploy workflow."
+  value       = { for app, ca in azurerm_container_app.app : app => "https://${ca.ingress[0].fqdn}" }
+}
+
+output "resource_group" {
+  description = "This environment's resource group: AZURE_RESOURCE_GROUP of the deploy workflow."
+  value       = data.azurerm_resource_group.env.name
+}
+{{#if pack.tf_db set}}
+
+output "db_host" {
+  description = "The database host."
+  value       = azurerm_postgresql_flexible_server.db.fqdn
+}
+{{/if}}

@@ -1,0 +1,20 @@
+{{#if F16 = Seed command}}
+<?php
+
+namespace Database\Seeders;
+
+use Illuminate\Database\Seeder;
+
+/**
+ * Seed data for local and staging (F16): `make seed` (`php artisan db:seed --force`). Staging gets no real personal
+ * data. Seed code must be safe to run twice: insert only what is missing, for example
+ *     Thing::firstOrCreate(['name' => 'Example']);
+ */
+class DatabaseSeeder extends Seeder
+{
+    public function run(): void
+    {
+        $this->command?->info('No seed data yet: add seed code here once the app has models.');
+    }
+}
+{{/if}}

@@ -1,0 +1,2 @@
+# The Android application id (applicationId in app/build.gradle.kts).
+package_name(ENV.fetch("APP_ID", "com.example.app"))

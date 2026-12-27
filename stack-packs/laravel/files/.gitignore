@@ -1,0 +1,23 @@
+# Secrets: never commit them. .env.example holds names only.
+.env
+.env.*
+!.env.example
+
+# PHP and Laravel
+/vendor/
+/bootstrap/cache/*.php
+/storage/*.key
+/storage/pail
+/public/storage
+/public/hot
+/public/build
+/database/*.sqlite*
+.phpunit.result.cache
+/.phpunit.cache
+/auth.json
+
+# Coverage report (make coverage)
+coverage.xml
+
+*.log
+.DS_Store

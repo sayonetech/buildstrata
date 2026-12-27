@@ -1,4 +1,5 @@
-# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md.
+# Versions and commands come from real runs: docs/research/2026-12-25-stack-packs.md; the API, logging and dev
+# container layer from docs/research/2026-12-27-api-foundation.md and -observability.md (pins seen 2026-12-27).
 id: nestjs
 matches: ["NestJS"]
 toolchain:
@@ -14,11 +15,29 @@ create:
     - [npx, --yes, "@nestjs/cli@12.1.0", new, "{name}", --skip-git, --skip-install, --no-interactive, --no-observe, --skip-skills, --package-manager, pnpm]
   after:
     - [npm, pkg, set, packageManager=pnpm@12.30.1]
-    - [pnpm, install, --lockfile-only]
-  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "dist/**"]
+    # OpenAPI (@nestjs/swagger, Scalar page), rate limits, JSON logs with a request id (pino through nestjs-pino)
+    - [pnpm, add, --save-exact, "@nestjs/swagger@12.2.0", "@nestjs/throttler@6.8.0", "@scalar/nestjs-api-reference@1.2.51", nestjs-pino@5.3.2, pino@10.4.0, pino-http@11.0.0, --lockfile-only]
+    # readable logs while developing
+    - [pnpm, add, --save-dev, --save-exact, pino-pretty@13.2.0, --lockfile-only]
+  # Optional dependencies, from the answers. src/health/probes.ts checks each one in /readyz.
+  extras:
+    - when: D3 = PostgreSQL
+      run: [[pnpm, add, --save-exact, pg@8.23.1, --lockfile-only], [pnpm, add, --save-dev, --save-exact, "@types/pg@8.23.1", --lockfile-only]]
+    - when: D3 = MySQL
+      run: [[pnpm, add, --save-exact, mysql2@3.27.0, --lockfile-only]]
+    - when: D5 = Redis
+      run: [[pnpm, add, --save-exact, ioredis@6.2.0, --lockfile-only]]
+    # errors to Sentry, only once SENTRY_DSN is set (src/instrument.ts)
+    - when: F8 = Sentry or L1 = Sentry or L2 = Sentry
+      run: [[pnpm, add, --save-exact, "@sentry/nestjs@11.29.0", --lockfile-only]]
+  # The starter's hello-world controller and service: src/health/ and src/setup.ts replace them.
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "dist/**", src/app.controller.ts, src/app.controller.spec.ts, src/app.service.ts]
 commands:
   install: [pnpm, install]
-  dev: [pnpm, run, "start:dev"]
+  # nest start --watch: rebuilds and restarts on every save. `pnpm run start:debug` adds the inspector (port 9229).
+  # --no-shell: Nest restarts the app by killing its process tree, which needs `ps`;
+  # the slim image has none, so a shell would leave the old app holding the port.
+  dev: [pnpm, run, "start:dev", --no-shell]
   build: [pnpm, run, build]
   test: [pnpm, run, test]
   # A config in a subfolder is not read: the sandbox cannot protect every one of them.
@@ -28,14 +47,23 @@ commands:
   typecheck: [pnpm, exec, tsc, --noEmit, -p, tsconfig.json]
   # F16: loads seed data; a stub until the app has models (ADR 0018)
   seed: [node, src/seed.ts]
+# In docker-compose.yml: Node 24 runs `nest start --watch` on the mounted source; dependencies stay in volumes.
+compose:
+  image: "node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202"
+  prepare: [[npm, install, --global, pnpm@12.30.1]]
+  cache: [/app/node_modules, /root/.local/share/pnpm]
+  # --no-shell: Nest restarts the app by killing its process tree, which needs `ps`;
+  # the slim image has none, so a shell would leave the old app holding the port.
+  dev: [pnpm, run, "start:dev", --no-shell]
 health:
-  path: /health
-  port: 3000
+  # /readyz also checks the database and the cache (src/health/)
+  path: /healthz
+  port: 8000
 coverage:
   run: [pnpm, exec, vitest, run, --coverage.enabled, --coverage.reporter=text, --coverage.reporter=lcov, "--coverage.include=src/**/*.ts"]
   report: coverage/lcov.info
   format: lcov
   all: ["src/**/*.ts"]
   logic: ["src/**/*.service.ts"]
-  # main.ts and *.module.ts only wire the app; no unit test loads them
-  exclude: ["src/main.ts", "src/**/*.module.ts", "**/*.spec.ts", "**/*.test.ts", "src/seed.ts"]
+  # entry points and module wiring no unit test runs (main.ts, env.ts, instrument.ts, export-openapi.ts, *.module.ts)
+  exclude: ["src/main.ts", "src/env.ts", "src/instrument.ts", "src/export-openapi.ts", "src/**/*.module.ts", "**/*.spec.ts", "**/*.test.ts", "src/seed.ts"]

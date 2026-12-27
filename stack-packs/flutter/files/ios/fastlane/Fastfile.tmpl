@@ -1,0 +1,35 @@
+{{#if E12 = Fastlane + GitHub Actions}}
+# App Store Connect uploads of the archive `flutter build ipa` wrote. Run in ios/ with `bundle exec fastlane <lane>`.
+# Credentials come from the environment (the CI secret store), never from a file in the repo.
+# TODO: code signing. With match: match(type: "appstore", readonly: true, api_key: app_store_key) before the build.
+
+opt_out_usage # no usage analytics
+
+default_platform(:ios)
+
+def app_store_key
+  app_store_connect_api_key(
+    key_id: ENV.fetch("ASC_KEY_ID"),
+    issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+    key_content: ENV.fetch("ASC_KEY_CONTENT")
+  )
+end
+
+def ipa
+  # plain Ruby runs in ios/fastlane/, actions in ios/: pass an absolute path
+  found = Dir["../../build/ios/ipa/*.ipa"].first or UI.user_error!("No build/ios/ipa/*.ipa: run flutter build ipa first")
+  File.expand_path(found)
+end
+
+platform :ios do
+  desc "Upload to TestFlight"
+  lane :beta do
+    upload_to_testflight(api_key: app_store_key, ipa: ipa, skip_waiting_for_build_processing: true)
+  end
+
+  desc "Upload to App Store Connect (not submitted for review)"
+  lane :release do
+    upload_to_app_store(api_key: app_store_key, ipa: ipa, submit_for_review: false, skip_metadata: true, skip_screenshots: true, force: true)
+  end
+end
+{{/if}}

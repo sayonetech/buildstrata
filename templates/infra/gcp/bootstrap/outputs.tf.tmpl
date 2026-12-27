@@ -1,0 +1,34 @@
+output "state_bucket" {
+  description = "Put this in env/*.gcs.tfbackend in place of {{project.slug}}-tfstate-CHANGE_ME."
+  value       = google_storage_bucket.state.name
+}
+
+output "workload_identity_provider" {
+  description = "GitHub repo variable GCP_WORKLOAD_IDENTITY_PROVIDER."
+  value       = google_iam_workload_identity_pool_provider.github.name
+}
+
+output "pr_plan_service_accounts" {
+  description = "GitHub repo variable GCP_PLAN_SERVICE_ACCOUNTS: this JSON, as it is."
+  value       = jsonencode({ for env in local.pr_plannable : env => google_service_account.ci["plan-${env}"].email })
+}
+
+output "production_plan_service_account" {
+  description = "GitHub production environment variable GCP_PLAN_SERVICE_ACCOUNT (empty when there is no production)."
+  value       = contains(var.environments, "production") ? google_service_account.ci["plan-production"].email : ""
+}
+
+output "apply_service_accounts" {
+  description = "GitHub environment variable GCP_APPLY_SERVICE_ACCOUNT, one per environment."
+  value       = { for env in var.environments : env => google_service_account.ci["apply-${env}"].email }
+}
+
+output "deploy_service_accounts" {
+  description = "GitHub environment variable GCP_SERVICE_ACCOUNT of the app repos' deploy workflows, one per environment."
+  value       = { for env in var.environments : env => google_service_account.ci["deploy-${env}"].email }
+}
+
+output "artifact_repository" {
+  description = "GitHub variable GCP_ARTIFACT_REPOSITORY of the deploy workflows."
+  value       = google_artifact_registry_repository.images.repository_id
+}

@@ -1,0 +1,59 @@
+# Stack conventions
+
+A Shopify app from Shopify's app template (React Router 7 on Vite, TypeScript, Prisma session storage, App Bridge and Polaris web components), embedded in the Shopify admin. Paths are relative to this project's folder.
+{{#if P10 = Shopify CLI app template (React Router) for the embedded admin}}
+Long or heavy work (imports, syncs, reports) goes to the project's backend ({{D2}}), which this app calls; keep the Shopify app's own routes quick.
+{{/if}}
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: install dependencies (Prisma generates its client on install). `pnpm-lock.yaml` is committed.
+- `pnpm exec shopify app dev`: the way to run the app inside a development store. The Shopify CLI logs you in to your Partner account, links or creates the app (`shopify.app.toml`), opens a tunnel, sets the app's keys, applies the migrations and starts the server (`shopify.web.toml`).
+- `{{pack.dev}}`: the server alone on `PORT` (default 3000) with live reload, reading `.env`. Use it after `pnpm exec shopify app env pull`, or for `/healthz` and the tests' routes.
+- `{{pack.migrate}}`: apply the Prisma migrations (`prisma/migrations/`) to the session database.
+- `{{pack.test}}`: Vitest, `tests/**/*.test.ts`. The tests sign webhooks with a test secret (`vitest.config.ts`); they need no Partner account and no database.
+- `{{pack.lint}}`: ESLint (`.eslintrc.cjs`, the template's rules).
+- `{{pack.typecheck}}`: React Router's route types, then `tsc --noEmit`.
+- `{{pack.format}}`: Prettier.
+- `{{pack.build}}`: the production build in `build/`; `pnpm run start` serves it. `pnpm exec shopify app deploy` publishes the app's configuration and extensions.
+
+## Layout
+
+- `app/shopify.server.ts`: the Shopify app (keys, API version, session storage). `authenticate.admin` in a loader or action checks the session token of an embedded request; `authenticate.webhook` checks a webhook's signature and answers 401 when it is wrong.
+- `app/routes/`: file routes. `app.*` are the embedded admin pages; `webhooks.*` handle webhooks, each subscribed in `shopify.app.toml`; `auth.*` the install and login flow; `healthz.ts` (alive) and `readyz.ts` (the database answers; 503 when not).
+- `prisma/schema.prisma`: the `Session` table (SQLite by default). `extensions/`: extensions (`pnpm exec shopify app generate extension`).
+- `tests/`: Vitest tests; `tests/helpers.ts` builds signed webhook requests.
+
+## Rules
+
+- Every webhook route calls `authenticate.webhook(request)` first and answers quickly (Shopify retries a slow one). Webhooks can arrive twice and after the app is uninstalled: make handlers idempotent.
+- Keep the access scopes in `shopify.app.toml` to what the app uses; asking for protected customer data needs a request in the Partner Dashboard.
+- The Admin API version is pinned in `shopify.app.toml` and `app/shopify.server.ts` (`ApiVersion.October26`); move both together.
+- Never commit `.env` or the app's secret. Add a package with `pnpm add <name>@<exact version>` and commit `pnpm-lock.yaml`.
+- Run `{{pack.format}}`, `{{pack.lint}}`, `{{pack.typecheck}}` and `{{pack.test}}` before a pull request.
+
+## Not built yet (TODO)
+
+- TODO: link the app: `pnpm exec shopify app config link` (needs your Partner account) fills `client_id` in `shopify.app.toml`.
+- TODO: the template's example page (`app/routes/app._index.tsx`, it creates a product) and its `products/update` event (`app/routes/webhooks.products.update.tsx`) are examples: replace them, then cut `write_products` from the scopes.
+{{#if P12 includes Compliance webhooks}}
+- TODO: the compliance webhooks (`customers/data_request`, `customers/redact`, `shop/redact`) are wired and tested, but the app keeps no customer data yet. When it does, make `customers/data_request` send that data and `customers/redact` and `shop/redact` delete it.
+{{/if}}
+{{#if P12 includes Built for Shopify}}
+- TODO: Built for Shopify checks (performance, design, integration) are not automated; check them before the listing review.
+{{/if}}
+{{#if P1 != Public listing}}
+- TODO: this app is distributed as "{{P1}}": set `distribution` in `app/shopify.server.ts` (`AppDistribution.ShopifyAdmin` for a custom app) and decide whether it keeps the compliance webhooks.
+{{/if}}
+{{#if P3 = Through the platform's billing}}
+- TODO: billing through Shopify (`billing` in `app/shopify.server.ts`, `billing.require` in the admin loaders) is not set up.
+{{/if}}
+{{#if P11 != None}}
+- TODO: the extensions ({{P11}}) are not generated: `pnpm exec shopify app generate extension`. The first one needs `packages: ["extensions/*"]` in `pnpm-workspace.yaml`; pnpm then asks for `minimumReleaseAge` and `trustPolicy` too (the CI's Semgrep rules check them).
+{{/if}}
+- TODO: production database. Prisma uses SQLite in `prisma/dev.sqlite`; point `datasource db` at the project's database before deploying, with a migration.
+- TODO: end-to-end tests inside a development store are not generated.
+
+The app's code started as Shopify's MIT-licensed template; `LICENSE.md` is that template's licence.

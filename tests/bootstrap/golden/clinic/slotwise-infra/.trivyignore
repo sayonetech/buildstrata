@@ -1,0 +1,3 @@
+# Trivy findings this repo accepts. Every line needs a reason and a date, like:
+#   AVD-AWS-0000  # why it does not apply here, who decided, 2027-01-31
+# Prefer an inline `#trivy:ignore:<id>` comment with the reason on the resource itself; it moves with the code.

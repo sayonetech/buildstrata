@@ -1,0 +1,74 @@
+name: Setup command
+
+# One setup command on every system (ADR 0027, #84): generate a repo from the test profile, then run ./setup on
+# Linux and macOS and setup.cmd on Windows, from a home folder with no mise in it. It downloads mise and the pinned
+# tools from the network, so it runs when the files it covers change, weekly, and by hand.
+on:
+  schedule:
+    - cron: "41 5 * * 2"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - skills/bootstrap/scripts/setup_files.py
+      - skills/bootstrap/scripts/generate.py
+      - templates/mise-launcher/**
+      - templates/common/Makefile.tmpl
+      - data/repo-tools.yaml
+      - scripts/pin-mise-launcher.sh
+      - .github/workflows/setup-command.yml
+
+permissions:
+  contents: read
+
+jobs:
+  launchers:
+    name: Launchers match the mise pin
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/pin-mise-launcher.sh --check
+
+  setup:
+    name: Setup on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Generate the test project
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/gen"
+          mkdir -p "$out"
+          uv run --no-project --with pyyaml python3 skills/bootstrap/scripts/generate.py \
+            --profile tests/bootstrap/fixtures/profile-approved.yaml --out "$out" > /dev/null
+          echo "REPO=$out/slotwise-api" >> "$GITHUB_ENV"
+      - name: ./setup (Linux, macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cd "$REPO"
+          ./setup
+          ./setup  # safe to run again
+          test -f .env
+          bin/mise exec -- uv --version
+          bin/mise tasks ls | grep -q '^test'
+      - name: setup.cmd (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          cd /d "%REPO%"
+          call setup.cmd || exit /b 1
+          call setup.cmd || exit /b 1
+          if not exist .env exit /b 1
+          call bin\mise.cmd exec -- uv --version || exit /b 1
+          call bin\mise.cmd tasks ls || exit /b 1

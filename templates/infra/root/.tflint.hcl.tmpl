@@ -1,0 +1,38 @@
+# TFLint (make {{#if pack.tf_monorepo set}}tf-{{/if}}lint). Versions are pinned; `tflint --init` downloads the rulesets.
+plugin "terraform" {
+  enabled = true
+  preset  = "recommended"
+  version = "{{pack.tf_r_terraform}}"
+  source  = "github.com/terraform-linters/tflint-ruleset-terraform"
+}
+{{#if pack.tf_cloud = aws}}
+
+plugin "aws" {
+  enabled = true
+  version = "{{pack.tf_r_aws}}"
+  source  = "github.com/terraform-linters/tflint-ruleset-aws"
+}
+{{/if}}
+{{#if pack.tf_cloud = gcp}}
+
+plugin "google" {
+  enabled = true
+  version = "{{pack.tf_r_google}}"
+  source  = "github.com/terraform-linters/tflint-ruleset-google"
+}
+{{/if}}
+{{#if pack.tf_cloud = azure}}
+
+plugin "azurerm" {
+  enabled = true
+  version = "{{pack.tf_r_azurerm}}"
+  source  = "github.com/terraform-linters/tflint-ruleset-azurerm"
+}
+
+# Off in this root: dev and staging must stay destroyable (make {{#if pack.tf_monorepo set}}tf-{{/if}}destroy), and prevent_destroy cannot depend on
+# the environment. bootstrap/ sets it on the state account and the registry. TODO: a CanNotDelete lock on
+# production's database server and key vault, added by a person with Owner rights (the apply identity cannot).
+rule "azurerm_resources_missing_prevent_destroy" {
+  enabled = false
+}
+{{/if}}

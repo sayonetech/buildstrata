@@ -1,0 +1,38 @@
+import { Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+{{#if F8 = Sentry or L1 = Sentry or L2 = Sentry}}
+import { SentryModule } from '@sentry/nestjs/setup';
+{{/if}}
+import { LoggerModule } from 'nestjs-pino';
+import { ProblemFilter } from './common/problem.filter.js';
+import { CONFIG, type Config } from './config/config.js';
+import { ConfigModule } from './config/config.module.js';
+import { HealthModule } from './health/health.module.js';
+import { loggerParams } from './logger.js';
+
+// Add each feature module to `imports`. Its controllers' routes are served under /api/v1.
+@Module({
+  imports: [
+{{#if F8 = Sentry or L1 = Sentry or L2 = Sentry}}
+    SentryModule.forRoot(),
+{{/if}}
+    ConfigModule,
+    LoggerModule.forRootAsync({
+      inject: [CONFIG],
+      useFactory: (config: Config) => loggerParams(config),
+    }),
+    ThrottlerModule.forRootAsync({
+      inject: [CONFIG],
+      useFactory: (config: Config) => [
+        { ttl: 60_000, limit: config.rateLimit },
+      ],
+    }),
+    HealthModule,
+  ],
+  providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_FILTER, useClass: ProblemFilter },
+  ],
+})
+export class AppModule {}

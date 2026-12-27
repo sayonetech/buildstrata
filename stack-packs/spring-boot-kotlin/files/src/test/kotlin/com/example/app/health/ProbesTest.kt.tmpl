@@ -1,0 +1,34 @@
+package com.example.app.health
+
+import com.example.app.AppTest
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.test.web.servlet.assertj.MockMvcTester
+
+@AppTest
+class ProbesTest(
+    @Autowired private val mvc: MockMvcTester,
+) {
+    @Test
+    fun `healthz answers while the process runs`() {
+        val result = mvc.get().uri("/healthz").exchange()
+
+        assertThat(result).hasStatusOk().bodyJson().isStrictlyEqualTo("""{"status":"ok"}""")
+        assertThat(result.response.getHeader("X-Content-Type-Options")).isEqualTo("nosniff")
+    }
+
+    @Test
+    fun `readyz checks the services`() {
+        val result = mvc.get().uri("/readyz").exchange()
+
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+        assertThat(result)
+            .hasStatusOk()
+            .bodyJson()
+            .isStrictlyEqualTo("""{"status":"ok","checks":{"database":"ok","migrations":"ok"}}""")
+{{else}}
+        assertThat(result).hasStatusOk().bodyJson().isStrictlyEqualTo("""{"status":"ok","checks":{}}""")
+{{/if}}
+    }
+}

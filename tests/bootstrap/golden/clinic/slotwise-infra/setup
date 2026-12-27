@@ -1,0 +1,9 @@
+#!/bin/sh
+# Sets up this repo on macOS, Linux or WSL: installs mise (pinned, checked against its SHA-256, into your home folder),
+# the tools in mise.toml, and the dependencies, then checks the programs. Safe to run again. No sudo, no admin rights.
+# Windows: run .\setup.cmd instead.
+set -eu
+cd "$(dirname "$0")"
+echo "Installing the tools pinned in mise.toml (the first run downloads them; later runs are quick)."
+./bin/mise install
+./bin/mise run setup

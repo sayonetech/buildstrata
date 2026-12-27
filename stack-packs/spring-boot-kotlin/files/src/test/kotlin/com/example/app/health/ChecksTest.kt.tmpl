@@ -1,0 +1,48 @@
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+package com.example.app.health
+
+import org.assertj.core.api.Assertions.assertThatCode
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.flywaydb.core.Flyway
+import org.flywaydb.core.api.MigrationInfo
+import org.flywaydb.core.api.MigrationInfoService
+import org.junit.jupiter.api.Test
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
+import java.sql.Connection
+import javax.sql.DataSource
+
+class ChecksTest {
+    private fun flywayWithPending(count: Int): Flyway {
+        val info = mock(MigrationInfoService::class.java)
+        `when`(info.pending()).thenReturn(Array(count) { mock(MigrationInfo::class.java) })
+        val flyway = mock(Flyway::class.java)
+        `when`(flyway.info()).thenReturn(info)
+        return flyway
+    }
+
+    @Test
+    fun `database fails when the connection does not answer`() {
+        val connection = mock(Connection::class.java)
+        `when`(connection.isValid(2)).thenReturn(false)
+        val dataSource = mock(DataSource::class.java)
+        `when`(dataSource.connection).thenReturn(connection)
+
+        assertThatThrownBy { DatabaseCheck(dataSource).check() }
+            .isInstanceOf(CheckFailed::class.java)
+            .hasMessage("no answer")
+    }
+
+    @Test
+    fun `migrations counts the pending ones`() {
+        assertThatThrownBy { MigrationsCheck(flywayWithPending(2)).check() }
+            .isInstanceOf(CheckFailed::class.java)
+            .hasMessage("2 pending")
+    }
+
+    @Test
+    fun `migrations pass when none is pending`() {
+        assertThatCode { MigrationsCheck(flywayWithPending(0)).check() }.doesNotThrowAnyException()
+    }
+}
+{{/if}}

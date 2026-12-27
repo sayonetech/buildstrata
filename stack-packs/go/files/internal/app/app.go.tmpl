@@ -1,0 +1,119 @@
+// Package app wires the server together from the settings: database, probes, routes and middleware, and runs it
+// until a signal stops it.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+
+	sentryhttp "github.com/getsentry/sentry-go/http"
+
+	"app/internal/api"
+	"app/internal/config"
+	"app/internal/database"
+	"app/internal/health"
+	"app/internal/httpx"
+)
+
+// New returns the app's handler and a function that releases what it opened (the database pool).
+func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (http.Handler, func(), error) {
+	checks := map[string]health.Check{}
+	closeAll := func() {}
+	if cfg.DatabaseURL != "" {
+		if !database.Supported(cfg.DatabaseURL) {
+			scheme := "?"
+			if u, err := url.Parse(cfg.DatabaseURL); err == nil {
+				scheme = u.Scheme
+			}
+			logger.WarnContext(ctx, "DATABASE_URL has no driver in this app: /readyz does not check it", slog.String("scheme", scheme))
+		} else {
+			pool, err := database.Open(ctx, cfg.DatabaseURL)
+			if err != nil {
+				return nil, nil, err
+			}
+			checks["database"] = pool.Ping
+			closeAll = pool.Close
+		}
+	}
+
+	h := api.Routes(api.Options{Logger: logger, Ready: checks, Docs: cfg.APIDocs})
+	h = httpx.CORS(cfg.CORSOrigins, h)
+	h = httpx.SecurityHeaders(!cfg.Development(), h)
+	// Sends panics to Sentry, then panics again for Recover; does nothing while SENTRY_DSN is empty.
+	h = sentryhttp.New(sentryhttp.Options{Repanic: true}).Handle(h)
+	h = httpx.Recover(logger, func(w http.ResponseWriter, r *http.Request) {
+		api.WriteProblem(w, r, http.StatusInternalServerError, "The server could not complete the request.")
+	}, h)
+	h = httpx.AccessLog(logger, h)
+	h = httpx.RequestID(h)
+	return h, closeAll, nil
+}
+
+// Serve listens on port until ctx ends, then finishes the open requests.
+func Serve(ctx context.Context, logger *slog.Logger, port int, h http.Handler) error {
+	// Every interface: in a container, the published port reaches the app through one that is not loopback.
+	var lc net.ListenConfig
+	listener, err := lc.Listen(ctx, "tcp", ":"+strconv.Itoa(port)) //nolint:gosec // G102, on purpose (above)
+	if err != nil {
+		return err
+	}
+	return serve(ctx, logger, listener, h)
+}
+
+func serve(ctx context.Context, logger *slog.Logger, listener net.Listener, h http.Handler) error {
+	srv := &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(listener) }()
+	logger.InfoContext(ctx, "listening", slog.String("address", listener.Addr().String()))
+
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+
+	// Stay under the 10 seconds "docker stop" waits before it kills.
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return err
+	}
+	if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// Healthcheck calls {{pack.health_path}} on this machine: the container HEALTHCHECK ("app healthcheck"), as the
+// runtime image has no shell or curl.
+func Healthcheck(ctx context.Context, port int) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	address := "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(port)) + "{{pack.health_path}}"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return err
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	if err := res.Body.Close(); err != nil {
+		return err
+	}
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("status %d", res.StatusCode)
+	}
+	return nil
+}

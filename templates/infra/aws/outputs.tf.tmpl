@@ -1,0 +1,63 @@
+{{#if pack.tf_compute = ec2-caddy}}
+output "app_url" {
+  description = "Where the app answers (HTTP until var.domain_name is set)."
+  value       = var.domain_name == "" ? "http://${module.server.public_ip}" : "https://${var.domain_name}"
+}
+
+output "server_id" {
+  description = "The server's instance id, for `aws ssm start-session --target`."
+  value       = module.server.id
+}
+{{/if}}
+{{#if pack.tf_compute = ecs-fargate}}
+output "app_urls" {
+  description = "Where each app answers (HTTP until the HTTPS listener exists): APP_URL / WEB_URL of the deploy workflow."
+  value       = { for app, lb in module.alb : app => "http://${lb.dns_name}" }
+}
+
+output "ecs_cluster" {
+  description = "The GitHub environment variable ECS_CLUSTER of the deploy workflow."
+  value       = module.cluster.name
+}
+{{/if}}
+{{#if pack.tf_compute = lambda}}
+output "app_url" {
+  description = "Where the app answers, once an image is deployed."
+  value       = module.api.api_endpoint
+}
+{{/if}}
+{{#if pack.tf_compute = eks}}
+output "cluster_name" {
+  description = "The EKS cluster: aws eks update-kubeconfig --name <this>."
+  value       = module.cluster.cluster_name
+}
+{{/if}}
+{{#if pack.tf_compute != eks}}
+
+output "ecr_repository_urls" {
+  description = "Where the deploy workflow pushes each app's image (bootstrap/ made them)."
+  value       = { for app, repo in data.aws_ecr_repository.app : app => repo.repository_url }
+}
+{{/if}}
+
+output "app_security_group_ids" {
+  description = "The apps' security groups: let them into anything new the apps reach (a cache, a queue)."
+  value       = local.app_security_group_ids
+}
+{{#if pack.tf_db set}}
+
+output "db_endpoint" {
+  description = "The database host and port."
+  value       = module.db.db_instance_endpoint
+}
+
+output "db_instance_id" {
+  description = "The GitHub environment variable DB_INSTANCE_ID of the deploy workflow (snapshotted before migrations)."
+  value       = module.db.db_instance_identifier
+}
+
+output "db_secret_arn" {
+  description = "The ARN of the RDS-managed secret with the master password (never the value)."
+  value       = module.db.db_instance_master_user_secret_arn
+}
+{{/if}}

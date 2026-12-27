@@ -359,6 +359,29 @@ def check_templates(templates: Path | None = None, packs_root: Path | None = Non
         "pack.apps_docker",
     }
     known |= {f"pack.apps_{t}" for t in ("lint", "format", "typecheck", "build", "test", "e2e")}
+    try:  # the Terraform / OpenTofu starter's values (skills/bootstrap/scripts/infra.py, ADR 0025)
+        import infra
+
+        known |= infra.value_names()
+    except (ImportError, OSError, KeyError) as e:
+        err("skills/bootstrap/scripts/infra.py", f"cannot list the infra starter's values: {e}")
+    # deploy.py (ADR 0026): the deploy, rollback and release workflows
+    known |= {"pack.deploy"} | {
+        f"pack.deploy_{n}"
+        for n in (
+            "target",
+            "cloud",
+            "todo",
+            "matrix",
+            "main_app",
+            "smoke_path",
+            "migrate_app",
+            "migrate",
+            "migrate_json",
+            "migrate_todo",
+            "backup",
+        )
+    }
     found = [(templates, p) for p in templates.rglob("*")]
     found += [(packs_root, p) for files in packs_root.glob("*/files") for p in files.rglob("*")]
     for top, f in sorted((t, p) for t, p in found if p.is_file() and p.name != ".DS_Store"):  # generation skips it too
@@ -375,14 +398,14 @@ def check_templates(templates: Path | None = None, packs_root: Path | None = Non
 
 
 def check_packs(root: Path | None = None) -> None:
-    """Every stack-packs/<id>/pack.yaml is valid and serves real D2 / C2 options."""
+    """Every stack-packs/<id>/pack.yaml is valid and serves real D2 / C2 / E2 options."""
     qs = questionnaire()
     if qs is None:
         return
     import packs
 
     try:
-        packs.load_packs(root or ROOT / "stack-packs", {o for qid in ("D2", "C2") for o in qs[qid]["options"]})
+        packs.load_packs(root or ROOT / "stack-packs", {o for qid in ("D2", "C2", "E2") for o in qs[qid]["options"]})
     except packs.PackError as e:
         for p in e.problems:
             err("stack-packs", p)

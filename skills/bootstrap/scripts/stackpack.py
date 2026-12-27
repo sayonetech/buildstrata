@@ -10,7 +10,8 @@ bootstrap shows before approval). It prints `{"repos": [...]}` with one entry pe
 and `commands`, the exact commands `run` would start.
 
 A part with no marker whose folder already has a `pyproject.toml`, `package.json`, `manage.py`, `Gemfile`, `pom.xml`,
-`build.gradle`, `build.gradle.kts`, `go.mod` or `Cargo.toml` is `app-exists`: it is never run. A `template` pack has
+`build.gradle`, `build.gradle.kts`, `go.mod`, `Cargo.toml`, `pubspec.yaml` or `composer.json` is `app-exists`: it is
+never run. A `template` pack has
 nothing to run (generate.py writes its starter), so it is `app-exists` only when generate.py holds that starter back:
 there is an app file, and the manifest lists none of the starter's files for the part. Once the manifest records that
 decision, `plan` follows the record.
@@ -63,11 +64,26 @@ from generate import (  # noqa: E402
     parts_of,
     preflight,
     validate,
+    written,
 )
 from packs import NAME, extra_commands  # noqa: E402
 from questionnaire import confirmed_answers, load_yaml_file  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
+
+
+def _see_installed_programs() -> None:
+    """Programs the install step just put in place (uv, nvm's Node, pnpm, rustup) are in folders a new shell adds
+    to PATH; this process started before that. Use the same search path as that step (ADR 0024), the person's own
+    PATH first, so the plan and the generators find them without a new terminal."""
+    sys.path.insert(0, str(HERE.parents[1] / "install" / "scripts"))
+    try:
+        from programs import search_path  # noqa: PLC0415 (only here: the install skill is optional for tests)
+    except ImportError:
+        return
+    os.environ["PATH"] = search_path()
+
+
 MARKER_FORMAT = 1  # the marker stays in the person's repo: bump this when its keys change meaning
 TIMEOUT = 900
 # never taken from a generator, whatever the pack's `drop` says: the agent setup and CI are our layer, and git hooks
@@ -169,7 +185,7 @@ def entry(repo: dict, out: Path, prefix: str, pack: dict | None, answers: dict |
         item["status"] = "app-exists"
     elif kind != "generator":
         item["status"] = kind
-    elif app_file(out / repo["path"] / prefix):
+    elif app_file(out / repo["path"] / prefix, written(out / repo["path"], prefix)):  # a pack may ship pom.xml
         item["status"] = "app-exists"
     else:
         item["missing"] = toolchain_problems(pack)
@@ -368,9 +384,9 @@ def run_repo(profile: dict, packs: dict, out: Path, name: str) -> int:
         raise GenerateError(f"{repo_dir}: not generated yet; run generate.py first")
     served = [(pack, prefix) for pack, prefix in _served(repo, profile, packs, out) if pack["create"]["kind"] == "generator"]
     unmarked = [(pack, prefix) for pack, prefix in served if not (repo_dir / prefix / MARKER).is_file()]
-    pending = [(pack, prefix) for pack, prefix in unmarked if not app_file(repo_dir / prefix)]
+    pending = [(pack, prefix) for pack, prefix in unmarked if not app_file(repo_dir / prefix, written(repo_dir, prefix))]
     if served and not pending:
-        there = [prefix + app_file(repo_dir / prefix) for _, prefix in unmarked]
+        there = [prefix + app_file(repo_dir / prefix, written(repo_dir, prefix)) for _, prefix in unmarked]
         why = f"the app is already there ({', '.join(there)})" if there else f"already generated ({MARKER} is there)"
         print(f"{name}: {why}", file=sys.stderr)
         return 3
@@ -396,6 +412,7 @@ def run_repo(profile: dict, packs: dict, out: Path, name: str) -> int:
 
 
 def main(argv=None) -> int:
+    _see_installed_programs()
     ap = argparse.ArgumentParser(description="Run a stack pack's project generator, after consent")
     sub = ap.add_subparsers(dest="action", required=True)
     for action in ("plan", "run"):

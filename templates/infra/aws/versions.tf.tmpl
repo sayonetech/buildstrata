@@ -1,0 +1,14 @@
+# Pinned by Buildstrata (data/infra.yaml); `make {{#if pack.tf_monorepo set}}tf-{{/if}}lock` refreshes .terraform.lock.hcl after a change here.
+terraform {
+  required_version = "{{pack.tf_required}}"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "{{pack.tf_p_aws}}"
+    }
+  }
+
+  # Partial configuration: env/<env>.s3.tfbackend fills it in (make {{#if pack.tf_monorepo set}}tf-{{/if}}init ENV=<env>).
+  backend "s3" {}
+}

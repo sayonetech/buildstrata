@@ -1,0 +1,182 @@
+{{#if pack.deploy set}}
+# Deploying {{project.name}}
+
+How this repo reaches its environments, and what to set up once before the first deploy. The day-to-day steps are in
+{{#if K6 set or K1 includes Runbooks}}`docs/runbooks/deploy.md` and `docs/runbooks/rollback.md`{{else}}the workflows below{{/if}}.
+
+{{#if pack.deploy_todo set}}
+- TODO: {{pack.deploy_todo}}
+{{else}}
+## How a change reaches production
+
+{{#if N4 set}}
+Deploy flow (N4): {{N4}}.
+
+{{/if}}
+{{#if N4 = Merge to main deploys staging}}
+{{#if F4 includes staging}}
+- A push to `main` that passes CI deploys to **staging** (`.github/workflows/deploy-main.yml`).
+{{else}}
+- There is no staging environment (F4), so a merge to `main` deploys nothing by itself.
+{{/if}}
+{{#if N7 = Semantic}}
+- Merging the release PR that release-please keeps open makes the release and deploys it to **production**
+  (`.github/workflows/release.yml`). A tag made by release-please cannot start a workflow of its own, so the deploy is a
+  job of the release workflow.
+{{else}}
+- Pushing a `v*` tag deploys that commit to **production** (`.github/workflows/deploy-production.yml`).
+{{/if}}
+{{/if}}
+{{#if N4 = Merge to main deploys prod}}
+- A push to `main` that passes CI deploys to **production** (`.github/workflows/deploy-main.yml`).
+{{/if}}
+{{#if N4 = Manual}}
+- Nothing deploys by itself: run **Deploy** from the Actions tab, or `gh workflow run deploy.yml -f environment=staging`.
+{{/if}}
+- Any environment, by hand: `gh workflow run deploy.yml -f environment=<environment> -f ref=<commit, branch or tag>`.
+- Rollback: `gh workflow run rollback.yml -f environment=<environment> -f image_tag=<commit SHA>`, never a down-migration.
+
+Each deploy (`.github/workflows/deploy.yml`) builds every app's image once, tagged with the commit SHA
+{{#if pack.deploy_migrate_app set}}
+({{#if pack.deploy_cloud = aws}}Amazon ECR{{/if}}{{#if pack.deploy_cloud = gcp}}Artifact Registry{{/if}}{{#if pack.deploy_cloud = azure}}Azure Container Registry{{/if}}), backs up the database and runs the migration in the new image ({{#if N6 set}}N6: {{N6}}{{else}}N6{{/if}}),
+{{else}}
+({{#if pack.deploy_cloud = aws}}Amazon ECR{{/if}}{{#if pack.deploy_cloud = gcp}}Artifact Registry{{/if}}{{#if pack.deploy_cloud = azure}}Azure Container Registry{{/if}}),
+{{/if}}
+{{#if pack.deploy_target = ecs}}
+deploys it to ECS Fargate and waits until the service is stable,
+{{/if}}
+{{#if pack.deploy_target = express}}
+deploys it with ECS Express Mode (App Runner is closed to new customers) and waits until the service is stable,
+{{/if}}
+{{#if pack.deploy_target = ec2}}
+restarts the stack on the EC2 instances through SSM Run Command (no SSH port, no key in GitHub),
+{{/if}}
+{{#if pack.deploy_target = cloudrun}}
+deploys it to Cloud Run,
+{{/if}}
+{{#if pack.deploy_target = aca}}
+deploys it to Azure Container Apps,
+{{/if}}
+{{#if pack.deploy_target = todo}}
+and then stops at a "set this up" step: no deploy step is generated for {{#if F3 set}}{{F3}}{{else}}this compute{{/if}} on {{F2}} yet.
+{{else}}
+then calls `{{pack.deploy_smoke_path}}` on the environment's URL. A deploy that fails its smoke check stays red: roll back.
+{{/if}}
+Two deploys to one environment never run at once.
+{{#if pack.deploy_migrate_todo set}}
+
+- TODO: the migration step says "set this up": back up the database and run the migration in the new image as a
+  one-off task ({{#if pack.deploy_cloud = gcp}}a Cloud Run job, `gcloud run jobs execute --wait`{{/if}}{{#if pack.deploy_cloud = azure}}a Container Apps job, `az containerapp job start`{{/if}}{{#if pack.deploy_cloud = aws}}an ECS task or `docker compose run` on the instances{{/if}}). Until then every deploy stops there.
+{{/if}}
+
+## Before the first deploy
+
+Until the variables below are set, every deploy job is skipped and stays green, so a new repo's first push passes.
+Tick these off once, in order. Write who did each in `STATE.md`.
+
+- [ ] **Cloud account** ({{F2}}): an account for this project{{#if pack.deploy_cloud = aws}}, with separate accounts for staging and production where you can{{/if}}, and a budget alert.
+- [ ] **Infra state**{{#if F1 set}} ({{F1}}){{/if}}: the state is kept remotely (a versioned, encrypted bucket with locking) before the first apply.
+- [ ] **What the infra creates**, with these names (the workflows use them):
+{{#if pack.deploy_cloud = aws}}
+  - an ECR repository per app, `{{project.slug}}-<app>`, with **immutable tags**: <app> is each `app` in the list below;
+{{/if}}
+{{#if pack.deploy_cloud = gcp}}
+  - an Artifact Registry Docker repository (`GCP_ARTIFACT_REPOSITORY`); images are named `{{project.slug}}-<app>`;
+{{/if}}
+{{#if pack.deploy_cloud = azure}}
+  - an Azure Container Registry (`AZURE_ACR_NAME`); images are named `{{project.slug}}-<app>`;
+{{/if}}
+{{#if pack.deploy_target = ecs}}
+  - an ECS cluster and, per app, a Fargate service `{{project.slug}}-<app>` whose task definition has a container named
+    `<app>`, with the deployment circuit breaker and its rollback turned on;
+{{/if}}
+{{#if pack.deploy_target = express}}
+  - an ECS cluster, a task execution role and an infrastructure role; the first deploy creates each Express service
+    `{{project.slug}}-<app>`{{#if pack.deploy_migrate set}} (run the first deploy before there are migrations, or create the services first: the migration task copies the service's task definition){{/if}};
+{{/if}}
+{{#if pack.deploy_target = ec2}}
+  - per environment, EC2 instances tagged `App={{project.slug}}` and `Environment=<environment>`, with the SSM agent, an
+    instance profile that allows SSM and pulling from ECR, Docker with Compose, and Caddy for TLS;
+  - on each instance, `/opt/{{project.slug}}/docker-compose.yml`, whose images are `${REGISTRY}/{{project.slug}}-<app>:${IMAGE_TAG}`
+    and whose services are named after the apps; the deploy writes `release.env` with those two values beside it;
+{{/if}}
+{{#if pack.deploy_target = cloudrun}}
+  - per app, a Cloud Run service `{{project.slug}}-<app>` in `GCP_REGION`;
+{{/if}}
+{{#if pack.deploy_target = aca}}
+  - per app, a Container App `{{project.slug}}-<app>` in `AZURE_RESOURCE_GROUP`, allowed to pull from the registry;
+{{/if}}
+{{#if pack.deploy_backup = rds}}
+  - the {{D3}} database on RDS (its instance identifier is `DB_INSTANCE_ID`);
+{{/if}}
+  - the apps: `{{pack.deploy_matrix}}`.
+- [ ] **Deploy identity, no keys in GitHub** (OIDC):
+{{#if pack.deploy_cloud = aws}}
+  an IAM role per environment trusted by `token.actions.githubusercontent.com` with audience `sts.amazonaws.com`, allowed
+  to push to the ECR repositories{{#if pack.deploy_target = ecs or pack.deploy_target = express}}, update the ECS services, register task definitions, run tasks and pass their roles{{/if}}{{#if pack.deploy_target = ec2}} and send SSM commands to the tagged instances{{/if}}{{#if pack.deploy_backup = rds}}, and create RDS snapshots{{/if}}.
+{{/if}}
+{{#if pack.deploy_cloud = gcp}}
+  a Workload Identity Federation pool and provider for GitHub, and a service account per environment allowed to push
+  to Artifact Registry and deploy Cloud Run.
+{{/if}}
+{{#if pack.deploy_cloud = azure}}
+  an app registration (or managed identity) per environment with a federated credential for GitHub, allowed to push
+  to the registry and update the Container Apps.
+{{/if}}
+  Scope the trust to the environment. A repo created after 2026-07-15 has IDs in its token's subject:
+  `repo:<owner>@<owner id>/<repo>@<repo id>:environment:<environment>`. Read the IDs with
+  `gh api repos/<owner>/<repo> --jq '.owner.id, .id'`.
+- [ ] **GitHub environments**: {{#if F4 includes QA}}`qa`, {{/if}}{{#if F4 includes staging}}`staging`, {{/if}}`production`{{#if pack.deploy_migrate_app set and N6 = Manual}}, and `<environment>-migrations` for each (the approval before a migration: give it required reviewers){{/if}}
+  (`gh api -X PUT repos/<owner>/<repo>/environments/production`). On GitHub Free, Pro or Team, required reviewers
+  and wait timers work only in public repos; branch and tag rules and environment variables need Pro or Team for a
+  private repo. Where production cannot have reviewers, limit who may run deploys and push `v*` tags instead.
+{{#if N4 = Merge to main deploys staging}}
+{{#if N7 = Semantic}}
+{{else}}
+- [ ] **Tag ruleset**: only release owners may create `v*` tags, since a `v*` tag deploys to production.
+{{/if}}
+{{/if}}
+{{#if N7 = Semantic}}
+- [ ] **Release PRs**: Settings, Actions, General: allow GitHub Actions to create pull requests (release-please opens
+  one). CI does not run on that PR by itself (a `GITHUB_TOKEN` PR starts no workflow); close and reopen it to run CI.
+{{/if}}
+- [ ] **Variables** (Settings, Secrets and variables, Actions, Variables). None is a secret: there are no cloud keys.
+  Environment variables need GitHub Pro or Team on a private repo; without them, set the same names on the repository.
+
+| Variable | Where | What |
+|---|---|---|
+{{#if pack.deploy_cloud = aws}}
+| `AWS_REGION` | repository | The AWS region. Setting it turns deploys on |
+| `AWS_ROLE_ARN` | each environment | The role the deploy assumes |
+{{#if pack.deploy_target = ecs or pack.deploy_target = express}}
+| `ECS_CLUSTER` | each environment | The ECS cluster name |
+{{/if}}
+{{#if pack.deploy_target = express}}
+| `ECS_EXECUTION_ROLE_ARN`, `ECS_INFRASTRUCTURE_ROLE_ARN` | each environment | The two roles ECS Express Mode needs |
+{{/if}}
+{{#if pack.deploy_backup = rds}}
+| `DB_INSTANCE_ID` | each environment | The RDS instance to snapshot before each migration |
+{{/if}}
+{{/if}}
+{{#if pack.deploy_cloud = gcp}}
+| `GCP_PROJECT_ID` | repository | The project. Setting it turns deploys on |
+| `GCP_REGION`, `GCP_ARTIFACT_REPOSITORY` | repository | Where the images go |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | repository | `projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>` |
+| `GCP_SERVICE_ACCOUNT` | each environment | The service account the deploy acts as |
+{{/if}}
+{{#if pack.deploy_cloud = azure}}
+| `AZURE_SUBSCRIPTION_ID` | repository | The subscription. Setting it turns deploys on |
+| `AZURE_TENANT_ID`, `AZURE_ACR_NAME`, `AZURE_RESOURCE_GROUP` | repository | The tenant, the registry and the resource group |
+| `AZURE_CLIENT_ID` | each environment | The identity the deploy logs in as |
+{{/if}}
+| `APP_URL` | each environment | The environment's https:// address{{#if pack.deploy_matrix includes WEB_URL}} of the API{{/if}}; the smoke check calls it |
+{{#if pack.deploy_matrix includes WEB_URL}}
+| `WEB_URL` | each environment | The web app's https:// address |
+{{/if}}
+
+- [ ] **Domain and TLS**: a DNS name per environment pointing at {{#if pack.deploy_target = ec2}}the instances (Caddy gets the certificate){{else}}the service's load balancer or URL{{/if}}, the same as `APP_URL`.
+- [ ] **Secrets the app reads at run time** (database URL, keys): in the cloud's secret store, given to the app by the
+  infra, never in GitHub or in the image.
+- [ ] **First run**: `gh workflow run deploy.yml -f environment={{#if F4 includes staging}}staging{{else}}production{{/if}}`, then watch it with `gh run watch`.
+{{/if}}
+{{/if}}

@@ -1,0 +1,56 @@
+{{#if E12 = Fastlane + GitHub Actions}}
+# Store upload lanes. Run `pnpm exec expo prebuild --no-install` first: it makes android/ and ios/.
+# Credentials come from the environment (the CI secret store), never from a file in the repo.
+# Actions run from the app folder; plain Ruby here runs in fastlane/.
+
+opt_out_usage # no usage analytics
+
+def app_store_key
+  app_store_connect_api_key(
+    key_id: ENV.fetch("ASC_KEY_ID"),
+    issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+    key_content: ENV.fetch("ASC_KEY_CONTENT")
+  )
+end
+
+def ios_build(api_key)
+  workspace = Dir["../ios/*.xcworkspace"].first or UI.user_error!("No ios/*.xcworkspace: run expo prebuild, then pod install in ios/")
+  # TODO: code signing. With match: match(type: "appstore", readonly: true, api_key: api_key)
+  build_app(workspace: File.join("ios", File.basename(workspace)), scheme: File.basename(workspace, ".xcworkspace"), export_method: "app-store")
+end
+
+def android_bundle
+  # TODO: release signing. Set the upload key in android/app/build.gradle (or with an Expo config plugin).
+  gradle(project_dir: "android", task: "bundle", build_type: "Release")
+end
+
+platform :ios do
+  desc "Build and upload to TestFlight"
+  lane :beta do
+    api_key = app_store_key
+    ios_build(api_key)
+    upload_to_testflight(api_key: api_key, skip_waiting_for_build_processing: true)
+  end
+
+  desc "Build and upload to App Store Connect (not submitted for review)"
+  lane :release do
+    api_key = app_store_key
+    ios_build(api_key)
+    upload_to_app_store(api_key: api_key, submit_for_review: false, skip_metadata: true, skip_screenshots: true, force: true)
+  end
+end
+
+platform :android do
+  desc "Build and upload to the Play internal track"
+  lane :beta do
+    android_bundle
+    upload_to_play_store(track: "internal", json_key_data: ENV.fetch("PLAY_JSON_KEY"), skip_upload_metadata: true, skip_upload_images: true, skip_upload_screenshots: true)
+  end
+
+  desc "Build and upload to Play production as a draft"
+  lane :release do
+    android_bundle
+    upload_to_play_store(track: "production", release_status: "draft", json_key_data: ENV.fetch("PLAY_JSON_KEY"), skip_upload_metadata: true, skip_upload_images: true, skip_upload_screenshots: true)
+  end
+end
+{{/if}}

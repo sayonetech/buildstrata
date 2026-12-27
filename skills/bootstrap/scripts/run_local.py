@@ -29,9 +29,13 @@ MANIFESTS = {
     "python-uv": "pyproject.toml",
     "node-pnpm": "package.json",
     "ruby-bundler": "Gemfile",
-    "java-maven": "pom.xml",
+    "java-maven": "mvnw",  # the pack writes pom.xml; the generator adds the wrapper
     "go": "go.mod",
     "rust-cargo": "Cargo.toml",
+    "flutter": "pubspec.yaml",
+    "php-composer": "composer.json",
+    "dotnet": "Api.slnx",
+    "native-mobile": "scripts/native.sh",  # template pack: android/ or ios/ may be deleted (E3), this one stays
 }
 # repo-wide targets, in the order the Makefile lists them; dev runs every app at once
 TARGETS = ("install", "dev", "test", "lint", "format", "typecheck", "build", "e2e", "migrate", "migration", "seed", "shell")
@@ -108,7 +112,7 @@ def apps_make(served: list[tuple[dict, str]], answers: dict) -> tuple[str, str, 
     """(.PHONY names, `make setup` lines, targets) for a repo with several apps. Each app's commands run in its
     own folder; a repo-wide target runs every app that has that command."""
     by_target: dict[str, list[str]] = {}
-    setup, blocks = [], []
+    setup, blocks, alone = [], [], []
     for pack, prefix in served:
         kind, folder = _name(prefix.split("/")[1]), prefix.rstrip("/")
         manifest = MANIFESTS.get(pack["toolchain"]["name"])
@@ -120,7 +124,10 @@ def apps_make(served: list[tuple[dict, str]], answers: dict) -> tuple[str, str, 
             )
         lines = []
         for target, cmd in app_commands(pack, answers).items():
-            by_target.setdefault(target, []).append(f"{kind}-{target}")
+            if target == "dev" and not pack.get("health"):  # a mobile app's dev server needs a device and a terminal of its own
+                alone.append(f"{kind}-{target}")
+            else:
+                by_target.setdefault(target, []).append(f"{kind}-{target}")
             lines.append(f"{kind}-{target}:\n\tcd {folder} && {_make(cmd)}")
         blocks.append(f"# {folder} ({pack['id']})\n" + "\n\n".join(lines))
     wide = []
@@ -135,25 +142,40 @@ def apps_make(served: list[tuple[dict, str]], answers: dict) -> tuple[str, str, 
             continue
         else:
             wide.append(f"{target}: {' '.join(names)} ## {about}")
-    phony = sorted({n for names in by_target.values() for n in names} | set(by_target))
+    phony = sorted({n for names in by_target.values() for n in names} | set(by_target) | set(alone))
     return " ".join(phony), "\n".join(setup), "\n\n".join(blocks + wide)
 
 
-def compose_make(answers: dict, services: list[dict]) -> tuple[str, str]:
-    """(.PHONY names, targets) for docker-compose.yml: start the backing services, the whole stack, stop."""
-    names = " ".join(s["name"] for s in services)
+def compose_make(answers: dict, services: list[dict], served: list[tuple[dict, str]], compose: bool) -> tuple[str, str]:
+    """(.PHONY names, targets) to run the whole project. With Docker (F10/F11), `make up` starts every service and
+    app in Compose, each app with its dev server and live reload; without it, `make up` runs every app's dev server
+    on this machine. Either way, one command."""
     out = []
-    if names:
-        out.append(
-            f"services: ## Start {names} in Docker for make dev, and wait until they are ready\n\tdocker compose up -d --wait {names}"
-        )
+    if not compose:
+        if any(p["commands"].get("dev") for p, _ in served):
+            out.append("up: ## Run every app on this machine (no Docker was chosen; Ctrl-C stops them)\n\t$(MAKE) --no-print-directory dev")
+        return " ".join(t.split(":", 1)[0] for t in out), "\n\n".join(out)
+    names = " ".join(s["name"] for s in services)
     if full_stack(answers):
-        out.append("up: ## Run every app and service in containers, built from each app's Dockerfile\n\tdocker compose up --build")
+        out.append(
+            "up: ## Start everything in Docker (services, then each app with live reload); Ctrl-C stops it\n\tdocker compose up --build"
+        )
+    elif any(p["commands"].get("dev") for p, _ in served):  # F11: services in Docker, apps on this machine
+        wait = f"\tdocker compose up -d --wait {names}\n" if names else ""
+        out.append(
+            f"up: ## Start the services in Docker, then every app on this machine; Ctrl-C stops the apps\n"
+            f"{wait}\t$(MAKE) --no-print-directory dev"
+        )
+    if names:
+        out.append(f"services: ## Start only {names} in Docker, for apps you run with make dev\n\tdocker compose up -d --wait {names}")
     out.append("down: ## Stop the containers (their data is kept)\n\tdocker compose down")
+    out.append(
+        "rebuild: ## Rebuild the containers from scratch and start them in the background\n"
+        "\tdocker compose down\n\tdocker compose up -d --build --wait"
+    )
     out.append("ps: ## Show the containers and whether they are healthy\n\tdocker compose ps")
     out.append("logs: ## Follow the containers' logs\n\tdocker compose logs -f")
-    if any(s.get("volume") for s in services):
-        out.append("reset: ## Stop the containers and delete their data, the database included\n\tdocker compose down -v")
+    out.append("reset: ## Stop the containers and delete their data (database, caches), then start clean\n\tdocker compose down -v")
     phony = [t.split(":", 1)[0] for t in out]
     return " ".join(phony), "\n\n".join(out)
 
@@ -182,22 +204,98 @@ def app_env(kind: str, pack: dict, answers: dict, fields: dict, services: list[d
     return env
 
 
+def _app_service(name: str, folder: str, pack: dict, answers: dict, env: dict, services: list[dict], volumes: list[str]) -> list[str]:
+    """One app in Compose. A pack with a dev container (`compose.image`) runs its toolchain image on the mounted
+    source: install, migrate, then the dev server with live reload. Otherwise the app's Dockerfile is built (F11)."""
+    spec = pack.get("compose") or {}
+    port = pack["health"]["port"]
+    out = [f"  {name}:"]
+    if spec.get("image"):
+        steps = [" ".join(argv) for argv in spec.get("prepare", [])]
+        steps += [command(pack, "install")] if pack["commands"].get("install") else []
+        if spec.get("migrate"):
+            steps.append(" ".join(spec["migrate"]))
+        steps.append(" ".join(spec["dev"]))
+        # init: a tiny init runs as PID 1 and passes `docker compose down`'s SIGTERM on, so the app stops at once
+        out += [
+            f"    image: {spec['image']}",
+            "    init: true",
+            "    working_dir: /app",
+            f"    command: [sh, -c, {_quote(' && '.join(steps))}]",
+        ]
+        out += ["    volumes:", f"      - ./{folder}:/app" if folder != "." else "      - .:/app"]
+        for i, path in enumerate(spec.get("cache", [])):
+            vol = f"{name}-cache-{i}"
+            volumes.append(vol)
+            out.append(f"      - {vol}:{path}")
+    else:
+        out.append(f"    build: {folder}")
+    out += _app_env_lines(folder, env)
+    out += ["    ports:", f"      - {_quote(f'127.0.0.1:{port}:{port}')}"]  # this machine only
+    if spec.get("healthcheck"):
+        test = ", ".join(_quote(a) for a in spec["healthcheck"])
+        out += ["    healthcheck:", f"      test: [CMD, {test}]", "      interval: 5s", "      timeout: 5s", "      retries: 60"]
+    out += _depends(services)
+    return out
+
+
+def _app_env_lines(folder: str, env: dict) -> list[str]:
+    out = ["    env_file:", f"      - path: {folder}/.env", "        required: false"]
+    if env:
+        out.append("    environment:")
+        out += [f"      {k}: {_quote(v)}" for k, v in sorted(env.items())]
+    return out
+
+
+def _depends(services: list[dict], app: str = "") -> list[str]:
+    names = [s["name"] for s in services] + ([app] if app else [])
+    if not names:
+        return []
+    out = ["    depends_on:"]
+    for n in names:
+        out += [f"      {n}:", "        condition: service_healthy"]
+    return out
+
+
+def _worker_services(name: str, folder: str, pack: dict, answers: dict, env: dict, services: list[dict]) -> list[str]:
+    """The app's other processes the answers ask for (D8: a Celery worker, beat and Flower), as Compose services:
+    the same dev container image, source and caches as the app, started once the app is healthy."""
+    spec = pack.get("compose") or {}
+    values = {**answers, "pack.id": pack["id"]}
+    out = []
+    for w in spec.get("workers", []):
+        if not evaluate(w["when"], values):
+            continue
+        out += [f"  {name}-{w['name']}:", f"    image: {spec['image']}", "    init: true", "    working_dir: /app"]
+        out.append(f"    command: [{', '.join(_quote(a) for a in w['command'])}]")
+        out += ["    volumes:", f"      - ./{folder}:/app" if folder != "." else "      - .:/app"]
+        out += [f"      - {name}-cache-{i}:{path}" for i, path in enumerate(spec.get("cache", []))]
+        out += _app_env_lines(folder, env)
+        if w.get("port"):
+            wport = w["port"]
+            out += ["    ports:", f"      - {_quote(f'127.0.0.1:{wport}:{wport}')}"]
+        out += _depends(services, name)
+    return out
+
+
 def compose_file(repo: dict, served: list[tuple[dict, str]], answers: dict, slug: str, services: list[dict]) -> str:
-    """docker-compose.yml for this repo."""
+    """docker-compose.yml for this repo: the backing services, then every app this repo holds."""
     db = env_example.db_name(slug)
     groups = env_example.load_groups()
     fields = {"slug": slug, "db": db}
     out = [
-        f"# {slug}: local services{' and apps' if full_stack(answers) else ''} (F10, F11, F12). Written by Buildstrata.",
-        "# `make services` starts the services for apps you run with `make dev`;"
-        + (" `make up` runs everything in containers." if full_stack(answers) else ""),
+        f"# {slug}: everything `make up` starts (F10, F11, F12). Written by Buildstrata.",
+        "# Services wait until they are healthy, then each app installs, migrates and starts with live reload.",
         "# Images are pinned by digest, like the Dockerfiles. Local use only: the passwords here are not secrets.",
+        f"name: {_name(slug)}",
         "services:",
     ]
     volumes = []
     for s in services:
         out.append(f"  {s['name']}:")
         out.append(f"    image: {s['image']}")
+        if s.get("command"):
+            out.append(f"    command: [{', '.join(_quote(a) for a in s['command'])}]")
         if s["environment"]:
             out.append("    environment:")
             out += [f"      {k}: {_quote(_fill(v, db))}" for k, v in s["environment"].items()]
@@ -209,27 +307,18 @@ def compose_file(repo: dict, served: list[tuple[dict, str]], answers: dict, slug
             out.append(f"      - {s['name']}-data:{s['volume']}")
         test = ", ".join(_quote(_fill(a, db)) for a in s["healthcheck"])
         out += ["    healthcheck:", f"      test: [CMD, {test}]", "      interval: 5s", "      timeout: 5s", "      retries: 20"]
-    if full_stack(answers):
-        for pack, prefix in served:
-            kind = prefix.split("/")[1] if prefix else repo["kind"]
-            folder = prefix.rstrip("/") or "."
-            name = _name(kind)
-            port = pack["health"]["port"]
-            out.append(f"  {name}:")
-            out.append(f"    build: {folder}")
-            out.append("    env_file:")
-            out.append(f"      - path: {folder}/.env")
-            out.append("        required: false")
-            env = app_env(kind, pack, answers, fields, services, groups)
-            if env:
-                out.append("    environment:")
-                out += [f"      {k}: {_quote(v)}" for k, v in sorted(env.items())]
-            out.append("    ports:")
-            out.append(f"      - {_quote(f'127.0.0.1:{port}:{port}')}")  # debug settings: this machine only
-            if services and kind == "backend":
-                out.append("    depends_on:")
-                for s in services:
-                    out += [f"      {s['name']}:", "        condition: service_healthy"]
+    for pack, prefix in served:
+        kind = prefix.split("/")[1] if prefix else repo["kind"]
+        folder = prefix.rstrip("/") or "."
+        if "health" not in pack:  # a mobile app is not a server: it runs on a device or an emulator
+            out.append(f"  # {_name(kind)}: a mobile app, run on a device or an emulator with its dev command")
+            continue
+        if not full_stack(answers):  # F11: services only, apps run on this machine
+            out.append(f"  # {_name(kind)}: runs on this machine with `make dev` (F11)")
+            continue
+        env = app_env(kind, pack, answers, fields, services, groups)
+        out += _app_service(_name(kind), folder, pack, answers, env, services, volumes)
+        out += _worker_services(_name(kind), folder, pack, answers, env, services)
     if volumes:
         out.append("volumes:")
         out += [f"  {v}:" for v in volumes]
@@ -253,8 +342,8 @@ def run_steps(
     packs = {prefix: pack for pack, prefix in served}
     apps = repo["kind"] == "apps"
     steps = [
-        "1. **Programs.** `make setup` checks for the programs below and stops with how to get any that are missing"
-        " (`.buildstrata/tools.json` lists them)."
+        "1. **Programs.** `./setup` (Windows: `.\\setup.cmd`; or `make setup`) installs the tools pinned in `mise.toml`,"
+        " then checks for the programs below (`.buildstrata/tools.json` lists them) and names what only you can install."
     ]
     create = []
     for kind, prefix in parts:
@@ -276,44 +365,52 @@ def run_steps(
     if create:
         steps.append("2. **Create the apps that are not there yet.**\n" + "\n".join(create))
     steps.append(
-        f"{len(steps) + 1}. **Dependencies.** `make setup` installs each app's dependencies"
+        f"{len(steps) + 1}. **Dependencies.** `./setup` installs each app's dependencies"
         + ("" if not apps else " (an app not created yet is named and skipped)")
         + "."
     )
-    env_files = [f"`cp {p}.env.example {p}.env`" for _, p in served]
+    env_files = [f"`{p}.env`" for _, p in served]
     if env_files:
         steps.append(
-            f"{len(steps) + 1}. **Settings.** Copy the example settings and fill in what is empty: "
+            f"{len(steps) + 1}. **Settings.** `./setup` creates "
             + ", ".join(env_files)
-            + ". `.env` is never committed."
+            + " from the `.env.example` beside it when there is none (it never overwrites one): fill in what is empty."
+            " `.env` is never committed."
         )
-    if compose and services:
-        names = ", ".join(s["name"] for s in services)
-        mail = " Mailpit shows the mail the apps send at http://localhost:8025." if any(s["name"] == "mailpit" for s in services) else ""
-        steps.append(f"{len(steps) + 1}. **Services.** `make services` starts {names} in Docker and waits until they are ready.{mail}")
     has = lambda t: any(p["commands"].get(t) for p, _ in served)  # noqa: E731
-    if has("migrate") or (has("seed") and seeds(answers)):
-        parts_ = ["`make migrate` creates the tables"] if has("migrate") else []
+    urls = ", ".join(
+        f"{(p.rstrip('/') or 'the app')} on http://localhost:{pk['health']['port']}{pk['health']['path']}"
+        for pk, p in served
+        if pk.get("health")
+    )
+    mail = " Mailpit shows the mail the apps send at http://localhost:8025." if any(s["name"] == "mailpit" for s in services) else ""
+    if compose and served and full_stack(answers):
+        names = ", ".join(s["name"] for s in services)
+        steps.append(
+            f"{len(steps) + 1}. **Run.** `make up` starts "
+            + (f"{names} and " if names else "")
+            + f"{'every app' if apps else 'the app'} in Docker. Each app waits for the services, installs, applies its"
+            f" migrations and starts with live reload: {urls}.{mail} `make logs` follows them, `make down` stops them,"
+            " `make reset` also deletes their data."
+        )
         if has("seed") and seeds(answers):
-            parts_.append("`make seed` loads the seed data (safe to run twice)")
-        steps.append(f"{len(steps) + 1}. **Database.** " + ", then ".join(parts_) + ".")
-    urls = ", ".join(f"{(p.rstrip('/') or 'the app')} on http://localhost:{pk['health']['port']}{pk['health']['path']}" for pk, p in served)
-    if has("dev"):
-        steps.append(f"{len(steps) + 1}. **Run.** `make dev` starts {'every app' if apps else 'the app'}: {urls}.")
+            steps.append(f"{len(steps) + 1}. **Seed data.** `make seed` loads it (safe to run twice).")
+    else:
+        if compose and services:
+            names = ", ".join(s["name"] for s in services)
+            steps.append(f"{len(steps) + 1}. **Services.** `make services` starts {names} in Docker and waits until they are ready.{mail}")
+        if has("migrate") or (has("seed") and seeds(answers)):
+            parts_ = ["`make migrate` creates the tables"] if has("migrate") else []
+            if has("seed") and seeds(answers):
+                parts_.append("`make seed` loads the seed data (safe to run twice)")
+            steps.append(f"{len(steps) + 1}. **Database.** " + ", then ".join(parts_) + ".")
+        if has("dev"):
+            steps.append(f"{len(steps) + 1}. **Run.** `make up` starts {'every app' if apps else 'the app'} on this machine: {urls}.")
     checks = [f"`make {t}`" for t in ("test", "lint", "typecheck", "e2e") if has(t)]
     if checks:
         steps.append(f"{len(steps) + 1}. **Check.** " + ", ".join(checks) + " run what CI runs.")
     if apps:
         steps.append("\nEach repo-wide target also has a per-app form, such as `make backend-test`.")
-    if compose and full_stack(answers):
-        migrate = [
-            f"`docker compose run --rm {_name(p.split('/')[1] if p else repo['kind'])} {' '.join(pk['compose']['migrate'])}`"
-            for pk, p in served
-            if (pk.get("compose") or {}).get("migrate")
-        ]
-        steps.append(
-            "\nTo run everything in containers instead: `make up` builds each app's image and starts it with the services"
-            + (f"; apply the migrations there with {', '.join(migrate)}" if migrate else "")
-            + ". `make down` stops it all."
-        )
+    if compose and served and full_stack(answers):
+        steps.append("\nTo run the apps on this machine instead: `make services` starts only the services, then `make dev`.")
     return "\n".join(steps)

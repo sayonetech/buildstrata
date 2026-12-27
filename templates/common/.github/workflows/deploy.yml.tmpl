@@ -1,0 +1,393 @@
+{{#if pack.deploy_target set}}
+name: Deploy
+
+# Builds each app's image once, backs up the database and migrates (N6), deploys ({{F2}}{{#if F3 set}}, {{F3}}{{/if}}), then checks the app.
+# Called by deploy-main.yml and release.yml; run it by hand from the Actions tab. How it works and what to set before the
+# first run: docs/deploy.md. When it goes wrong: docs/runbooks/rollback.md.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: The GitHub environment to deploy to
+        type: string
+        required: true
+      ref:
+        description: The commit, branch or tag to deploy (empty is the commit that started the run)
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: The environment to deploy to
+        type: choice
+        options:
+{{#if F4 includes QA}}
+          - qa
+{{/if}}
+{{#if F4 includes staging}}
+          - staging
+{{/if}}
+          - production
+      ref:
+        description: The commit, branch or tag to deploy (empty is the branch you run it from)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# Two deploys to one environment never interleave, and a running one is never cancelled. rollback.yml shares the group.
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  # A new repo has no cloud settings yet: every job below is skipped, green, until they are set (docs/deploy.md).
+  config:
+    name: Check the deploy settings
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0 # the default branch's history, to check what production may run
+          persist-credentials: false
+      - name: Check the settings
+        id: check
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+{{#if pack.deploy_cloud = aws}}
+          SETTING: ${{ vars.AWS_REGION }}
+          SETTING_NAME: AWS_REGION
+{{/if}}
+{{#if pack.deploy_cloud = gcp}}
+          SETTING: ${{ vars.GCP_PROJECT_ID }}
+          SETTING_NAME: GCP_PROJECT_ID
+{{/if}}
+{{#if pack.deploy_cloud = azure}}
+          SETTING: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          SETTING_NAME: AZURE_SUBSCRIPTION_ID
+{{/if}}
+        run: |
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          # Production runs only what is on the default branch: a manual run cannot ship a branch nobody merged.
+          if [ "$ENVIRONMENT" = production ] && ! git merge-base --is-ancestor "$sha" "origin/${DEFAULT_BRANCH:-main}"; then
+            echo "::error title=Not on ${DEFAULT_BRANCH:-main}::Production deploys only commits on ${DEFAULT_BRANCH:-main}; $sha is not. Merge it first."
+            exit 1
+          fi
+          if [ -z "$SETTING" ]; then
+            echo "::notice title=Deploy skipped::The repository variable $SETTING_NAME is not set. Follow docs/deploy.md to turn deploys on."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build ${{ matrix.app }}
+    needs: config
+    if: needs.config.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        include: {{pack.deploy_matrix}}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.config.outputs.sha }}
+          persist-credentials: false
+{{#if pack.deploy_cloud = aws}}
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+        id: registry
+      # Tags are commit SHAs and never move (ECR tag immutability): a commit built once is deployed as built.
+      - name: Is this commit built already?
+        id: image
+        env:
+          REPOSITORY: {{project.slug}}-${{ matrix.app }}
+          TAG: ${{ needs.config.outputs.sha }}
+        run: |
+          if aws ecr describe-images --repository-name "$REPOSITORY" --image-ids imageTag="$TAG" > /dev/null 2>&1; then
+            echo "::notice::$REPOSITORY:$TAG is in the registry already; deploying it as built"
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          fi
+{{/if}}
+{{#if pack.deploy_cloud = gcp}}
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        id: auth
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ vars.GCP_REGION }}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+{{/if}}
+{{#if pack.deploy_cloud = azure}}
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Log in to the registry
+        env:
+          ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
+        run: |
+          az acr login --name "$ACR_NAME"
+{{/if}}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+{{#if pack.deploy_cloud = aws}}
+        if: steps.image.outputs.built != 'true'
+{{/if}}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+{{#if pack.deploy_cloud = aws}}
+        if: steps.image.outputs.built != 'true'
+{{/if}}
+        with:
+          context: ${{ matrix.context }}
+          push: true
+{{#if pack.deploy_cloud = aws}}
+          tags: ${{ steps.registry.outputs.registry }}/{{project.slug}}-${{ matrix.app }}:${{ needs.config.outputs.sha }}
+{{/if}}
+{{#if pack.deploy_cloud = gcp}}
+          tags: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REPOSITORY }}/{{project.slug}}-${{ matrix.app }}:${{ needs.config.outputs.sha }}
+{{/if}}
+{{#if pack.deploy_cloud = azure}}
+          tags: ${{ vars.AZURE_ACR_NAME }}.azurecr.io/{{project.slug}}-${{ matrix.app }}:${{ needs.config.outputs.sha }}
+{{/if}}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+      - name: Image
+        env:
+          APP: ${{ matrix.app }}
+          TAG: ${{ needs.config.outputs.sha }}
+        run: |
+          echo "- $APP: \`$TAG\` (the tag rollback.yml takes to come back to this release)" >> "$GITHUB_STEP_SUMMARY"
+{{#if pack.deploy_migrate_app set}}
+
+  # N6{{#if N6 set}}: {{N6}}{{/if}}.
+  # The migration runs once, in the new image, before any app moves. Migrations only add (expand); a later release
+  # removes what no release reads any more (contract). So rollback never runs a down-migration.
+  migrate:
+    name: Back up and migrate
+    needs: [config, build]
+    if: needs.config.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+{{#if N6 = Manual}}
+    # The approval step: give this environment required reviewers (docs/deploy.md says which GitHub plans allow it).
+    environment: ${{ inputs.environment }}-migrations
+{{else}}
+    environment: ${{ inputs.environment }}
+{{/if}}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+{{#if pack.deploy_migrate set}}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.config.outputs.sha }}
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+        id: registry
+{{#if pack.deploy_backup = rds}}
+      # The waiter polls every 30 s for up to 30 minutes. Delete old pre-deploy-* snapshots now and then (runbook).
+      - name: Back up the database (RDS snapshot)
+        env:
+          DB_INSTANCE_ID: ${{ vars.DB_INSTANCE_ID }}
+          SHA: ${{ needs.config.outputs.sha }}
+        run: |
+          if [ -z "$DB_INSTANCE_ID" ]; then
+            echo "::error::Set the DB_INSTANCE_ID variable (the RDS instance). No migration runs without a backup."
+            exit 1
+          fi
+          snapshot="pre-deploy-${SHA:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          aws rds create-db-snapshot --db-instance-identifier "$DB_INSTANCE_ID" --db-snapshot-identifier "$snapshot" > /dev/null
+          aws rds wait db-snapshot-available --db-snapshot-identifier "$snapshot"
+          echo "- Backup: RDS snapshot \`$snapshot\`" >> "$GITHUB_STEP_SUMMARY"
+{{else}}
+      - name: Back up the database
+        env:
+          MESSAGE: "set this up: back up the {{D3|esc}} database here before the migration; no migration runs without a backup"
+        run: |
+          printf '%s\n' "$MESSAGE" >&2
+          exit 1
+{{/if}}
+      - name: Migrate in the new image
+        env:
+          REGISTRY: ${{ steps.registry.outputs.registry }}
+          TAG: ${{ needs.config.outputs.sha }}
+          ENVIRONMENT: ${{ inputs.environment }}
+{{#if pack.deploy_target = ec2}}
+        run: |
+          scripts/deploy/ec2.sh migrate
+{{else}}
+          CLUSTER: ${{ vars.ECS_CLUSTER }}
+        run: |
+          scripts/deploy/ecs-migrate.sh
+{{/if}}
+{{else}}
+      - name: Back up and migrate
+        env:
+          MESSAGE: "set this up: back up the {{D3|esc}} database, then run the {{pack.deploy_migrate_app}} migration in the new image as a one-off task, before the deploy"
+        run: |
+          printf '%s\n' "$MESSAGE" >&2
+          exit 1
+{{/if}}
+{{/if}}
+
+  deploy:
+{{#if pack.deploy_target = ec2}}
+    name: Deploy
+{{else}}
+    name: Deploy ${{ matrix.app }}
+{{/if}}
+{{#if pack.deploy_migrate_app set}}
+    needs: [config, build, migrate]
+{{else}}
+    needs: [config, build]
+{{/if}}
+    if: needs.config.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+{{#if pack.deploy_target = ec2}}
+{{else}}
+    strategy:
+      matrix:
+        include: {{pack.deploy_matrix}}
+{{/if}}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.config.outputs.sha }}
+          persist-credentials: false
+{{#if pack.deploy_cloud = aws}}
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+        id: registry
+{{/if}}
+{{#if pack.deploy_target = ecs}}
+      # The service's task definition with the new image; ECS replaces the tasks and waits until they are healthy.
+      # Turn the deployment circuit breaker with rollback on in the infra code: a failed rollout then undoes itself.
+      - name: Current task definition
+        env:
+          CLUSTER: ${{ vars.ECS_CLUSTER }}
+          SERVICE: {{project.slug}}-${{ matrix.app }}
+        run: |
+          current=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --query 'services[0].taskDefinition' --output text)
+          aws ecs describe-task-definition --task-definition "$current" --query taskDefinition > "$RUNNER_TEMP/task-definition.json"
+      - uses: aws-actions/amazon-ecs-render-task-definition@312c0ac6c469114106a46ec75c89d84f232c0ddc # v1.9.2
+        id: render
+        with:
+          task-definition: ${{ runner.temp }}/task-definition.json
+          container-name: ${{ matrix.app }}
+          image: ${{ steps.registry.outputs.registry }}/{{project.slug}}-${{ matrix.app }}:${{ needs.config.outputs.sha }}
+      - uses: aws-actions/amazon-ecs-deploy-task-definition@9063232df05ea8445e5f7a43715a5e9b8a5cfa9f # v2.6.5
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          cluster: ${{ vars.ECS_CLUSTER }}
+          service: {{project.slug}}-${{ matrix.app }}
+          wait-for-service-stability: true
+{{/if}}
+{{#if pack.deploy_target = express}}
+      # ECS Express Mode (AWS's answer to "PaaS" since App Runner closed to new customers): creates or updates the
+      # service, its load balancer and scaling, and waits until it is stable.
+      - uses: aws-actions/amazon-ecs-deploy-express-service@fac9328e4cb23fdf572526b66626700cae2dfa39 # v1.3.0
+        with:
+          service-name: {{project.slug}}-${{ matrix.app }}
+          cluster: ${{ vars.ECS_CLUSTER }}
+          image: ${{ steps.registry.outputs.registry }}/{{project.slug}}-${{ matrix.app }}:${{ needs.config.outputs.sha }}
+          execution-role-arn: ${{ vars.ECS_EXECUTION_ROLE_ARN }}
+          infrastructure-role-arn: ${{ vars.ECS_INFRASTRUCTURE_ROLE_ARN }}
+          container-port: ${{ matrix.port }}
+          health-check-path: ${{ matrix.health_path }}
+{{/if}}
+{{#if pack.deploy_target = ec2}}
+      # SSM Run Command on the instances tagged App={{project.slug}} and Environment=<environment>: no SSH port, no key in
+      # GitHub. The instances pull from ECR with their own role (docs/deploy.md).
+      - name: Deploy to the instances
+        env:
+          REGISTRY: ${{ steps.registry.outputs.registry }}
+          TAG: ${{ needs.config.outputs.sha }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          scripts/deploy/ec2.sh release
+{{/if}}
+{{#if pack.deploy_target = cloudrun}}
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/deploy-cloudrun@2028e2d7d30a78c6910e0632e48dd561b064884d # v3.0.1
+        with:
+          service: {{project.slug}}-${{ matrix.app }}
+          region: ${{ vars.GCP_REGION }}
+          image: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REPOSITORY }}/{{project.slug}}-${{ matrix.app }}:${{ needs.config.outputs.sha }}
+{{/if}}
+{{#if pack.deploy_target = aca}}
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      # The pinned azure/login and the Azure CLI, instead of container-apps-deploy-action (only a floating v2 tag).
+      - name: Deploy to Azure Container Apps
+        env:
+          APP: {{project.slug}}-${{ matrix.app }}
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          IMAGE: ${{ vars.AZURE_ACR_NAME }}.azurecr.io/{{project.slug}}-${{ matrix.app }}:${{ needs.config.outputs.sha }}
+        run: |
+          az containerapp update --name "$APP" --resource-group "$RESOURCE_GROUP" --image "$IMAGE" --output none
+{{/if}}
+{{#if pack.deploy_target = todo}}
+      - name: Set this up
+        env:
+          MESSAGE: "set this up: the image is built and pushed, but no deploy step is generated for {{#if F3 set}}{{F3|esc}}{{else}}this compute (F3){{/if}} on {{F2|esc}}; add it here, then a smoke check"
+        run: |
+          printf '%s\n' "$MESSAGE" >&2
+          exit 1
+{{else}}
+      - name: Smoke check
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          WEB_URL: ${{ vars.WEB_URL }}
+{{#if pack.deploy_target = ec2}}
+          URL_VAR: APP_URL
+          SMOKE_PATH: {{pack.deploy_smoke_path}}
+{{else}}
+          URL_VAR: ${{ matrix.url_var }}
+          SMOKE_PATH: ${{ matrix.smoke_path }}
+{{/if}}
+        run: |
+          scripts/deploy/smoke.sh
+{{/if}}
+{{/if}}

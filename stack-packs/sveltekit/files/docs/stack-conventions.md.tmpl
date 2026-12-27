@@ -1,0 +1,52 @@
+# Stack conventions
+
+Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: install dependencies (it also runs `svelte-kit sync`, which writes the route types).
+- `{{pack.dev}}`: run the app with hot reload on port {{pack.health_port}}.
+- `{{pack.test}}`: unit tests (Vitest, in Node).
+- `{{pack.lint}}`: lint (ESLint with typescript-eslint and eslint-plugin-svelte).
+- `{{pack.format}}`: format (Prettier, with its Svelte plugin; `prettier.config.js`).
+- `{{pack.typecheck}}`: type check the TypeScript and the `.svelte` files (svelte-check).
+- `{{pack.build}}`: production build, into `build/` (a Node server: `node build`).
+- `{{pack.e2e}}`: end-to-end smoke test (Playwright) against the production build.
+
+## Settings
+
+- `src/env.ts` lists every environment variable the app reads, with its default and a check (`defineEnvVars`). Import
+  a public one from `$app/env/public` and a server-only one from `$app/env/private`: SvelteKit refuses a private one in
+  browser code.
+- `PUBLIC_API_URL`: the backend's address, `http://localhost:8000` when unset. A public value reaches the browser:
+  never put a secret in one. It is read when the server starts, so one image serves every environment.
+- Vite reads `.env` in development. Tests do not read it.
+
+## Layout
+
+- `src/routes/`: one folder per URL. `+page.svelte` is the page (the first one says "Get started"), `+page.ts` loads
+  its data, `+server.ts` answers other requests (`src/routes/healthz/+server.ts`).
+- `src/lib/api.ts`: the one way to call the backend: `api<T>(path, init)`. It sends and reads JSON and throws
+  `ApiError` with the backend's problem+json body on an error. In a `load` function pass its `fetch`:
+  `api<T>(path, { fetch })`.
+- `src/lib/`: shared code, imported as `#lib/...`.
+- `src/**/*.test.ts`: Vitest tests, in Node. `e2e/`: Playwright tests.
+- Components use Svelte 5 runes (`$state`, `$props`, `$derived`).
+{{#if C4 = Tailwind only}}
+- Tailwind CSS: `src/app.css` imports it and `src/routes/+layout.svelte` imports that file; the Vite plugin is in
+  `vite.config.ts`.
+{{/if}}
+
+## Health check
+
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}` (`src/routes/healthz/+server.ts`), in development, in
+`vite preview` and from the Docker image, which runs the Node server on the same port.
+
+## Rules
+
+- Run `{{pack.format}}`, `{{pack.lint}}` and `{{pack.typecheck}}` before a pull request.
+- Call the backend only through `src/lib/api.ts`.
+- Add a dependency with `pnpm add --save-exact` and commit `pnpm-lock.yaml`. A dependency that needs its install
+  script is listed in `pnpm-workspace.yaml` (`allowBuilds`).

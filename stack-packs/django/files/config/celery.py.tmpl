@@ -1,0 +1,17 @@
+{{#if D8 = Celery}}
+"""The Celery app (D8). Worker: `celery -A config worker -l info`; schedule: `celery -A config beat -l info`.
+
+Settings are the CELERY_* names in config/settings/base.py; tasks live in each app's tasks.py.
+https://docs.celeryq.dev/en/stable/django/first-steps-with-django.html
+"""
+
+import os
+
+from celery import Celery
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.production")
+
+app = Celery("config")
+app.config_from_object("django.conf:settings", namespace="CELERY")
+app.autodiscover_tasks()
+{{/if}}

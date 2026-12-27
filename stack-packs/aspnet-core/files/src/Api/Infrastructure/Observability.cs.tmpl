@@ -1,0 +1,117 @@
+using Microsoft.Extensions.Logging.Console;
+
+namespace Api.Infrastructure;
+
+/// <summary>
+/// Logs on the console: one JSON object per line with LOG_FORMAT=json (the request id in its scopes), plain text
+/// otherwise; the level from LOG_LEVEL (debug, info, warning, error). Errors go to Sentry only when SENTRY_DSN is set.
+/// </summary>
+public static class Observability
+{
+    public static void AddLogging(this WebApplicationBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        var logging = builder.Logging;
+        logging.ClearProviders();
+        if (string.Equals(builder.Configuration["LOG_FORMAT"], "json", StringComparison.OrdinalIgnoreCase))
+        {
+            logging.AddJsonConsole(o =>
+            {
+                o.IncludeScopes = true;
+                o.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
+                o.UseUtcTimestamp = true;
+            });
+        }
+        else
+        {
+            logging.AddSimpleConsole(o =>
+            {
+                o.IncludeScopes = true;
+                o.SingleLine = true;
+                o.ColorBehavior = LoggerColorBehavior.Default;
+            });
+        }
+        logging.SetMinimumLevel(Level(builder.Configuration["LOG_LEVEL"]));
+        // the framework's own chatter stays at warning unless debugging
+        logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
+        logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
+    }
+
+    public static LogLevel Level(string? name) => name?.Trim().ToUpperInvariant() switch
+    {
+        "DEBUG" => LogLevel.Debug,
+        "WARNING" or "WARN" => LogLevel.Warning,
+        "ERROR" => LogLevel.Error,
+        "CRITICAL" => LogLevel.Critical,
+        _ => LogLevel.Information,
+    };
+
+    public static void AddErrorReporting(this WebApplicationBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        var dsn = builder.Configuration["SENTRY_DSN"];
+        if (string.IsNullOrWhiteSpace(dsn))
+        {
+            return;
+        }
+        builder.WebHost.UseSentry(o =>
+        {
+            o.Dsn = dsn;
+            o.Environment = builder.Configuration["SENTRY_ENVIRONMENT"] ?? builder.Environment.EnvironmentName;
+            o.TracesSampleRate = double.TryParse(
+                builder.Configuration["SENTRY_TRACES_SAMPLE_RATE"],
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var rate) ? rate : 0;
+            o.SendDefaultPii = false;
+        });
+    }
+}
+
+/// <summary>X-Request-ID in and out: kept when the caller sends a sane one, made otherwise; in every log line.</summary>
+public sealed class RequestIdMiddleware(RequestDelegate next, ILogger<RequestIdMiddleware> logger)
+{
+    public const string Header = "X-Request-ID";
+
+    public async Task InvokeAsync(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var given = context.Request.Headers[Header].ToString();
+        var id = IsSane(given) ? given : Guid.NewGuid().ToString("N");
+        context.TraceIdentifier = id;
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers[Header] = id;
+            return Task.CompletedTask;
+        });
+        using (logger.BeginScope(new Dictionary<string, object> { ["request_id"] = id }))
+        {
+            await next(context);
+        }
+    }
+
+    public static bool IsSane(string? id) =>
+        !string.IsNullOrEmpty(id) && id.Length <= 128 && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+}
+
+/// <summary>Exits 0 once the app answers on /healthz (`dotnet Api.dll healthcheck`, the image's HEALTHCHECK).</summary>
+public static class HealthProbe
+{
+    public static async Task<int> RunAsync()
+    {
+        var port = Environment.GetEnvironmentVariable("PORT") ?? "{{pack.health_port}}";
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+        try
+        {
+            using var response = await client.GetAsync(new Uri($"http://127.0.0.1:{port}/healthz"));
+            return response.IsSuccessStatusCode ? 0 : 1;
+        }
+        catch (HttpRequestException)
+        {
+            return 1;
+        }
+        catch (TaskCanceledException)
+        {
+            return 1;
+        }
+    }
+}

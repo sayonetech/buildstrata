@@ -1,0 +1,51 @@
+# The Xcode project, as XcodeGen 2.49.1 builds it (https://github.com/yonaskolb/XcodeGen): `xcodegen generate`
+# writes App.xcodeproj and App/Info.plist, which are not committed (.gitignore). `sh scripts/native.sh` runs it before each Xcode step.
+name: App
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Where the backend is: Info.plist's API_URL. `sh scripts/native.sh` passes API_URL from .env; the simulator
+    # reaches the backend on this computer as localhost.
+    API_URL: "http://localhost:8000"
+packages:
+  AppCore:
+    path: AppCore
+targets:
+  App:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: AppCore
+    settings:
+      base:
+        # TODO: your own store id (docs/stack-conventions.md)
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.app
+    info:
+      path: App/Info.plist
+      properties:
+        API_URL: $(API_URL)
+        # TODO: the name people see
+        CFBundleDisplayName: App
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        # Plain http:// to localhost only (the backend on this computer); every other address needs https://.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+schemes:
+  App:
+    build:
+      targets:
+        App: all
+    test:
+      gatherCoverageData: true
+      targets:
+        - package: AppCore/AppCoreTests

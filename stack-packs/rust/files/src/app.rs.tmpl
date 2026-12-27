@@ -1,0 +1,477 @@
+//! The app: its routes and middleware, and the server that runs them.
+
+use std::future::{Future, IntoFuture};
+use std::io;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::routing::get;
+use sqlx::PgPool;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tower_http::catch_panic::CatchPanicLayer;
+
+use crate::config::Config;
+use crate::health::{self, Check};
+use crate::{api, middleware};
+
+/// What handlers share: take it with `State(state): State<AppState>`.
+#[derive(Clone, Debug, Default)]
+pub struct AppState {
+    /// The database pool, when `DATABASE_URL` is a PostgreSQL URL.
+    pub db: Option<PgPool>,
+}
+
+/// How the app is put together; [`build`] fills it from the config.
+#[derive(Default)]
+pub struct Options {
+    /// Run by `/readyz`.
+    pub checks: Vec<(&'static str, Check)>,
+    /// Serve the schema and the reference page.
+    pub docs: bool,
+    /// Send Strict-Transport-Security (servers behind HTTPS).
+    pub hsts: bool,
+    /// The browser origins allowed to call the API.
+    pub cors_origins: Vec<String>,
+    /// Report errors to Sentry (its client is set up in `main`).
+    pub sentry: bool,
+}
+
+/// The app's routes, inside the middleware.
+pub fn router(state: AppState, mut options: Options) -> Router {
+    let checks = Arc::new(std::mem::take(&mut options.checks));
+    let routes = api::router(options.docs)
+        .route("{{pack.health_path}}", get(health::live))
+        .route("/readyz", get(move || health::ready(Arc::clone(&checks))))
+        .fallback(api::not_found)
+        .method_not_allowed_fallback(api::method_not_allowed);
+    layers(routes, state, &options)
+}
+
+/// `routes` inside the middleware every request goes through (outermost first): request id and access log, CORS,
+/// security headers, Sentry, panic recovery.
+fn layers(routes: Router<AppState>, state: AppState, options: &Options) -> Router {
+    let mut router = routes.layer(CatchPanicLayer::custom(middleware::panic_problem));
+    if options.sentry {
+        // Router layers wrap from the bottom up: the hub layer must be the outer one.
+        router = router
+            .layer(sentry::integrations::tower::SentryHttpLayer::new().enable_transaction())
+            .layer(sentry::integrations::tower::NewSentryLayer::new_from_top());
+    }
+    router = router.layer(axum::middleware::from_fn_with_state(
+        options.hsts,
+        middleware::security_headers,
+    ));
+    if let Some(cors) = middleware::cors(&options.cors_origins) {
+        router = router.layer(cors);
+    }
+    router
+        .layer(axum::middleware::from_fn(middleware::request_id))
+        .with_state(state)
+}
+
+/// The app for this config. A `DATABASE_URL` that is not PostgreSQL is left alone (with a warning): `/readyz`
+/// then checks nothing.
+pub fn build(config: &Config) -> Result<Router, String> {
+    let mut state = AppState::default();
+    let mut checks = Vec::new();
+    if let Some(url) = &config.database_url {
+        if health::supported(url) {
+            let pool = health::database(url)?;
+            checks.push(("database", health::ping(pool.clone())));
+            state.db = Some(pool);
+        } else {
+            tracing::warn!(
+                "DATABASE_URL is not a PostgreSQL URL: /readyz does not check the database"
+            );
+        }
+    }
+    Ok(router(
+        state,
+        Options {
+            checks,
+            docs: config.api_docs,
+            hsts: !config.development(),
+            cors_origins: config.cors_origins.clone(),
+            sentry: config.sentry_dsn.is_some(),
+        },
+    ))
+}
+
+/// How long requests in flight get to finish after the stop signal. `docker stop` kills at 10 seconds.
+pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(8);
+
+/// Serves until `shutdown` resolves, then lets requests in flight finish, for `grace` at most.
+pub async fn serve(
+    listener: TcpListener,
+    router: Router,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+    grace: Duration,
+) -> io::Result<()> {
+    let (stopping, stopped) = tokio::sync::oneshot::channel();
+    let server = axum::serve(listener, router).with_graceful_shutdown(async move {
+        shutdown.await;
+        let _ = stopping.send(());
+    });
+    tokio::select! {
+        result = server.into_future() => result,
+        () = async {
+            match stopped.await {
+                Ok(()) => tokio::time::sleep(grace).await,
+                Err(_) => std::future::pending().await,
+            }
+        } => {
+            tracing::warn!("shutdown timed out: requests still in flight were dropped");
+            Ok(())
+        }
+    }
+}
+
+/// Builds the app, listens on the configured port and serves until `shutdown` resolves.
+pub async fn run(
+    config: &Config,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), String> {
+    let router = build(config)?;
+    let listener = TcpListener::bind(("0.0.0.0", config.port))
+        .await
+        .map_err(|e| format!("cannot listen on port {}: {e}", config.port))?;
+    tracing::info!(port = config.port, env = config.env, "listening");
+    serve(listener, router, shutdown, SHUTDOWN_GRACE)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The container HEALTHCHECK (`app healthcheck`): the runtime image has no shell or curl.
+pub async fn healthcheck(port: u16) -> io::Result<()> {
+    let request = async {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await?;
+        stream.write_all(b"GET {{pack.health_path}} HTTP/1.0\r\n\r\n").await?;
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await?;
+        let status = response.lines().next().unwrap_or_default();
+        if status.split_whitespace().nth(1) == Some("200") {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!("unhealthy: {status:?}")))
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(3), request).await?
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode, header};
+    use axum::response::Response;
+    use http_body_util::BodyExt;
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+
+    use super::*;
+
+    fn config(pairs: &[(&str, &str)]) -> Config {
+        let map: HashMap<&str, &str> = pairs.iter().copied().collect();
+        Config::from_lookup(|name| map.get(name).map(|v| (*v).to_owned())).unwrap()
+    }
+
+    async fn send(app: &Router, request: Request<Body>) -> (Response, Value) {
+        let response = app.clone().oneshot(request).await.unwrap();
+        let (parts, body) = response.into_parts();
+        let bytes = body.collect().await.unwrap().to_bytes();
+        let value = serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into()));
+        (Response::from_parts(parts, Body::empty()), value)
+    }
+
+    fn get_request(path: &str) -> Request<Body> {
+        Request::get(path).body(Body::empty()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn probes() {
+        let app = build(&config(&[])).unwrap();
+        let (response, body) = send(&app, get_request("{{pack.health_path}}")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(body, json!({"status": "ok"}));
+        assert!(response.headers().contains_key("x-request-id"));
+        assert_eq!(
+            response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+            "nosniff"
+        );
+        assert!(
+            response
+                .headers()
+                .contains_key(header::STRICT_TRANSPORT_SECURITY)
+        );
+        assert_eq!(
+            send(&app, get_request("/readyz")).await.1,
+            json!({"status": "ok"})
+        );
+    }
+
+    #[tokio::test]
+    async fn readiness_checks_the_database() {
+        let app = build(&config(&[(
+            "DATABASE_URL",
+            "postgres://u:p@127.0.0.1:1/app?connect_timeout=1",
+        )]))
+        .unwrap();
+        let (response, body) = send(&app, get_request("/readyz")).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            body,
+            json!({"status": "unavailable", "checks": {"database": "error"}})
+        );
+
+        let other = build(&config(&[("DATABASE_URL", "mysql://db/app")])).unwrap();
+        assert_eq!(
+            send(&other, get_request("/readyz")).await.1,
+            json!({"status": "ok"})
+        );
+        assert!(
+            build(&config(&[(
+                "DATABASE_URL",
+                "postgres://u:p@db:notaport/app"
+            )]))
+            .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn unknown_routes_answer_problems_with_the_request_id() {
+        let app = build(&config(&[("APP_ENV", "development")])).unwrap();
+        let request = Request::get("/nope?q=1")
+            .header("x-request-id", "req-1")
+            .body(Body::empty())
+            .unwrap();
+        let (response, body) = send(&app, request).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/problem+json"
+        );
+        assert_eq!(response.headers()["x-request-id"], "req-1");
+        assert!(
+            !response
+                .headers()
+                .contains_key(header::STRICT_TRANSPORT_SECURITY)
+        );
+        assert_eq!(body["instance"], "/nope");
+        assert_eq!(body["request_id"], "req-1");
+        assert_eq!(body["code"], "not_found");
+
+        let post = Request::post("{{pack.health_path}}").body(Body::empty()).unwrap();
+        let (response, body) = send(&app, post).await;
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(body["code"], "method_not_allowed");
+    }
+
+    #[tokio::test]
+    async fn docs_follow_the_setting() {
+        let app = build(&config(&[("APP_ENV", "development")])).unwrap();
+        let (response, body) = send(&app, get_request("/api/v1/schema")).await;
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/yaml");
+        assert!(body.as_str().unwrap().starts_with("openapi: 3.1"));
+        let (response, body) = send(&app, get_request("/api/v1/schema?format=json")).await;
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        assert_eq!(body["info"]["title"], "{{project.slug}} API");
+        let (response, body) = send(&app, get_request("/api/v1/docs")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            response.headers()[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap()
+                .contains("cdn.jsdelivr.net")
+        );
+        assert!(
+            body.as_str()
+                .unwrap()
+                .contains("<title>{{project.slug}} API</title>")
+        );
+
+        let off = build(&config(&[])).unwrap();
+        assert_eq!(
+            send(&off, get_request("/api/v1/docs")).await.0.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn cors_lets_listed_origins_in() {
+        let app = build(&config(&[("CORS_ORIGINS", "https://app.example.com")])).unwrap();
+        let request = Request::get("{{pack.health_path}}")
+            .header("origin", "https://app.example.com")
+            .body(Body::empty())
+            .unwrap();
+        let (response, _) = send(&app, request).await;
+        assert_eq!(
+            response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+            "https://app.example.com"
+        );
+        let request = Request::get("{{pack.health_path}}")
+            .header("origin", "https://evil.example.com")
+            .body(Body::empty())
+            .unwrap();
+        assert!(
+            !send(&app, request)
+                .await
+                .0
+                .headers()
+                .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+        );
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Booking {
+        #[allow(dead_code)]
+        seats: u32,
+    }
+
+    async fn create(crate::problem::JsonBody(_): crate::problem::JsonBody<Booking>) -> StatusCode {
+        StatusCode::CREATED
+    }
+
+    async fn boom() -> StatusCode {
+        panic!("boom")
+    }
+
+    fn test_app(sentry: bool) -> Router {
+        let routes = Router::new()
+            .route("/bookings", axum::routing::post(create))
+            .route("/boom", get(boom));
+        layers(
+            routes,
+            AppState::default(),
+            &Options {
+                sentry,
+                ..Options::default()
+            },
+        )
+    }
+
+    fn post_json(body: &str) -> Request<Body> {
+        Request::post("/bookings")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_owned()))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn json_input_errors_are_problems() {
+        let app = test_app(false);
+        assert_eq!(
+            send(&app, post_json(r#"{"seats": 2}"#)).await.0.status(),
+            StatusCode::CREATED
+        );
+        let (response, body) = send(&app, post_json(r#"{"seats": "two"}"#)).await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["code"], "invalid");
+        assert_eq!(body["errors"][0]["location"], "body");
+        assert_eq!(body["instance"], "/bookings");
+        assert_eq!(
+            send(&app, post_json("{")).await.0.status(),
+            StatusCode::BAD_REQUEST
+        );
+        let plain = Request::post("/bookings").body(Body::from("{}")).unwrap();
+        assert_eq!(
+            send(&app, plain).await.0.status(),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+    }
+
+    #[tokio::test]
+    async fn a_panic_answers_500() {
+        let (response, body) = send(&test_app(true), get_request("/boom")).await;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body["code"], "server_error");
+        assert!(body["request_id"].is_string());
+    }
+
+    #[tokio::test]
+    async fn serves_until_shutdown() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let app = build(&config(&[])).unwrap();
+        let server = tokio::spawn(serve(
+            listener,
+            app,
+            async {
+                let _ = stopped.await;
+            },
+            Duration::from_secs(1),
+        ));
+
+        assert!(healthcheck(port).await.is_ok());
+        stop.send(()).unwrap();
+        server.await.unwrap().unwrap();
+        assert!(healthcheck(port).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn shutdown_does_not_wait_forever() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(serve(
+            listener,
+            build(&config(&[])).unwrap(),
+            async {
+                let _ = stopped.await;
+            },
+            Duration::from_millis(100),
+        ));
+        // A client that sends half a request holds its connection open.
+        let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        client
+            .write_all(b"GET {{pack.health_path}} HTTP/1.1\r\n")
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        stop.send(()).unwrap();
+        server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn healthcheck_refuses_an_unhealthy_answer() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let app = Router::new().route(
+            "{{pack.health_path}}",
+            get(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        assert!(
+            healthcheck(port)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("503")
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn run_stops_on_shutdown_and_reports_a_taken_port() {
+        let config = config(&[("PORT", "0")]);
+        run(&config, async {}).await.unwrap();
+
+        let taken = TcpListener::bind(("0.0.0.0", 0)).await.unwrap();
+        let port = taken.local_addr().unwrap().port().to_string();
+        let busy = super::tests::config(&[("PORT", &port)]);
+        let error = run(&busy, std::future::pending()).await.unwrap_err();
+        assert!(error.contains("cannot listen"), "{error}");
+        assert!(
+            run(
+                &super::tests::config(&[("DATABASE_URL", "postgres://u:p@db:notaport/app")]),
+                async {}
+            )
+            .await
+            .is_err()
+        );
+    }
+}

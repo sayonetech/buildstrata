@@ -1,11 +1,9 @@
 {{#if pack.coverage set}}
-# Read whenever simplecov is loaded, which Bundler does in every process. Only `make coverage` and CI's coverage run set
-# COVERAGE, so nothing else starts it. The coverage gate reads coverage/.resultset.json (#54).
-if ENV["COVERAGE"]
-  SimpleCov.start do
-    enable_coverage :line
-    track_files "{app,lib}/**/*.rb"
-    add_filter "/test/"
-  end
+# Settings only, read whenever simplecov is loaded. test/test_helper.rb starts it when COVERAGE is set, which only
+# `make coverage` and CI's coverage run do. The coverage gate reads coverage/.resultset.json (#54).
+SimpleCov.configure do
+  enable_coverage :line
+  # Every file here counts, loaded by a test or not; nothing else is reported.
+  cover "{app,lib}/**/*.rb"
 end
 {{/if}}

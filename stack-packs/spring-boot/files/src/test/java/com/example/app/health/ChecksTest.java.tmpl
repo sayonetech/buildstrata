@@ -1,0 +1,52 @@
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+package com.example.app.health;
+
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.sql.Connection;
+import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
+import org.flywaydb.core.api.MigrationInfoService;
+import org.junit.jupiter.api.Test;
+
+class ChecksTest {
+
+    @Test
+    void databaseFailsWhenTheConnectionDoesNotAnswer() throws Exception {
+        Connection connection = mock(Connection.class);
+        when(connection.isValid(2)).thenReturn(false);
+        DataSource dataSource = mock(DataSource.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+
+        assertThatThrownBy(new DatabaseCheck(dataSource)::check)
+                .isInstanceOf(CheckFailed.class)
+                .hasMessage("no answer");
+    }
+
+    @Test
+    void migrationsCountsThePendingOnes() {
+        MigrationInfoService info = mock(MigrationInfoService.class);
+        when(info.pending()).thenReturn(new MigrationInfo[] {mock(MigrationInfo.class), mock(MigrationInfo.class)});
+        Flyway flyway = mock(Flyway.class);
+        when(flyway.info()).thenReturn(info);
+
+        assertThatThrownBy(new MigrationsCheck(flyway)::check)
+                .isInstanceOf(CheckFailed.class)
+                .hasMessage("2 pending");
+    }
+
+    @Test
+    void migrationsPassWhenNoneIsPending() {
+        MigrationInfoService info = mock(MigrationInfoService.class);
+        when(info.pending()).thenReturn(new MigrationInfo[0]);
+        Flyway flyway = mock(Flyway.class);
+        when(flyway.info()).thenReturn(info);
+
+        assertThatCode(new MigrationsCheck(flyway)::check).doesNotThrowAnyException();
+    }
+}
+{{/if}}

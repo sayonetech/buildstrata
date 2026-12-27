@@ -1,0 +1,22 @@
+# Live reload for development (air, https://github.com/air-verse/air): rebuilds and restarts the server when a .go
+# file changes. The dev container runs it (make up); on your machine: go install github.com/air-verse/air@v1.68.0,
+# then air. The build goes to /tmp, so nothing is written into this folder.
+root = "."
+tmp_dir = "/tmp/air"
+
+[build]
+  cmd = "go build -o /tmp/air/app ."
+  entrypoint = ["/tmp/air/app"]
+  include_ext = ["go", "html", "yaml"]
+  exclude_dir = ["tmp", "vendor", ".git", ".claude", ".github", "docs"]
+  exclude_regex = ["_test\\.go$"]
+  delay = 200
+  # SIGINT first, so the server finishes its requests
+  send_interrupt = true
+  kill_delay = "9s"
+
+[log]
+  time = false
+
+[misc]
+  clean_on_exit = true

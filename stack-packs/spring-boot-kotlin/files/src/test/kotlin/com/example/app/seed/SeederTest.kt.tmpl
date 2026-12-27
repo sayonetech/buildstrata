@@ -1,0 +1,20 @@
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+package com.example.app.seed
+
+import com.example.app.AppTest
+import org.assertj.core.api.Assertions.assertThatCode
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.DefaultApplicationArguments
+import javax.sql.DataSource
+
+@AppTest
+class SeederTest(
+    @Autowired private val dataSource: DataSource,
+) {
+    @Test
+    fun `the seed script runs`() {
+        assertThatCode { Seeder(dataSource).run(DefaultApplicationArguments()) }.doesNotThrowAnyException()
+    }
+}
+{{/if}}

@@ -1,0 +1,82 @@
+# Stack conventions
+
+Flutter (stable SDK, Dart 3) with Material. Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: install dependencies (writes `pubspec.lock`; commit it).
+- `{{pack.dev}}`: run the app on an emulator, simulator or device, with the settings from `.env`. Press `r` for hot reload, `R` for hot restart.
+- `{{pack.test}}`: unit and widget tests in `test/`. `flutter test --coverage` writes `coverage/lcov.info`.
+- `{{pack.lint}}`: the Dart analyzer with `flutter_lints` (`analysis_options.yaml`); it is also the type check.
+- `{{pack.format}}`: `dart format`.
+- `flutter build appbundle` (Android, needs the Android SDK) and `flutter build ipa` (iOS, needs Xcode on macOS): store builds. Add `--dart-define-from-file=.env.production` or similar for each build's settings.
+
+## Layout
+
+- `lib/main.dart`: starts the app. `lib/src/app.dart`: the `MaterialApp`. `lib/src/screens/`: screens.
+- `lib/src/config.dart`: where the backend is. `lib/src/api/api_client.dart`: `ApiClient` calls it (package `http`) and throws `ApiException` with the backend's problem document (RFC 9457) on an error status. Pass a `MockClient` (`package:http/testing.dart`) in tests.
+- `test/`: tests; they import the app as `package:app/...` (the Dart package is named `app`).
+- `android/`, `ios/`: the native projects, committed.
+{{#if E12 = Fastlane + GitHub Actions}}
+- `android/fastlane/`, `ios/fastlane/`: the store upload lanes (E12). See "Release" below.
+{{/if}}
+
+## Settings and the backend
+
+`{{pack.dev}}` reads `.env` (copy `.env.example`) and builds its values into the app with `--dart-define-from-file`; the code reads them with `String.fromEnvironment`. They can be unpacked from the app: never put a secret in one. Tests do not read `.env`.
+
+`API_URL` is the backend, `http://localhost:8000` by default, which the iOS simulator reaches. The Android emulator reaches this computer at `http://10.0.2.2:8000`; a phone needs this computer's address on the local network. Plain `http://` needs a debug-only exception on Android (`android:usesCleartextTraffic` in `android/app/src/debug/AndroidManifest.xml`) and on iOS (`NSAppTransportSecurity` in `ios/Runner/Info.plist`); production uses `https://`.
+
+## Rules
+
+- Add a package with `flutter pub add <name>` and commit `pubspec.lock`.
+- Run `{{pack.format}}`, `{{pack.lint}}` and `{{pack.test}}` before a pull request.
+{{#if E12 = Fastlane + GitHub Actions}}
+
+## Release (Fastlane)
+
+As the Flutter deployment guide sets it up, each platform folder has its own `Gemfile` and `fastlane/`. `android/fastlane/Fastfile` has `beta` (Play internal track) and `release` (Play production, as a draft); `ios/fastlane/Fastfile` has `beta` (TestFlight) and `release` (App Store Connect, not submitted for review). Build first, then upload:
+
+```sh
+flutter build appbundle
+cd android && bundle install && bundle exec fastlane beta
+flutter build ipa
+cd ios && bundle install && bundle exec fastlane beta
+```
+
+They read the store credentials from the environment, never from a file in the repo: `PLAY_JSON_KEY` (a Google Play service account key, as JSON) for Android; `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_CONTENT` (an App Store Connect API key) for iOS. `APP_ID` is the store id.
+{{/if}}
+
+## Not built yet (TODO)
+
+- TODO: set your own store id. `flutter create` used `com.example.app`: change `applicationId` in `android/app/build.gradle.kts`, `PRODUCT_BUNDLE_IDENTIFIER` in `ios/Runner.xcodeproj/project.pbxproj`, and the name people see (`android:label`, `CFBundleDisplayName`).
+{{#if E3 != iOS + Android}}
+- TODO: the app was created for iOS and Android; this project wants {{E3}}, so delete the other platform's folder.
+{{/if}}
+{{#if E12 = Fastlane + GitHub Actions}}
+- TODO: store credentials and signing. Create the App Store Connect API key and the Play service account and keep them in the CI secret store; set the Android upload key (`android/key.properties`, never committed) and iOS code signing (`match`, see `ios/fastlane/Fastfile`). The CI job that runs the lanes on a tag is not generated.
+{{/if}}
+{{#if E12 != Fastlane + GitHub Actions}}
+- TODO: build and release automation ({{E12}}) is not generated.
+{{/if}}
+{{#if E8 != Single build}}
+- TODO: build flavours ({{E8}}) are not generated: add Android product flavours and iOS schemes, or one `.env` file per flavour passed with `--dart-define-from-file`.
+{{/if}}
+{{#if E6 != None}}
+- TODO: push notifications ({{E6}}) are not set up.
+{{/if}}
+{{#if E5 != None}}
+- TODO: offline support ({{E5}}) is not built.
+{{/if}}
+{{#if E7 set}}
+- TODO: state management ({{E7}}) is not set up; the screen uses a plain `FutureBuilder`.
+{{/if}}
+{{#if E10 != None}}
+- TODO: deep links ({{E10}}) and a router (such as `go_router`) are not set up.
+{{/if}}
+{{#if E11 = Shorebird (Flutter)}}
+- TODO: over-the-air updates with Shorebird are not set up.
+{{/if}}
+- TODO: integration tests on a device (`integration_test`) are not generated.

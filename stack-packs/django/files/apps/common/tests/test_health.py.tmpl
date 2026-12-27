@@ -1,0 +1,36 @@
+from unittest import mock
+
+import pytest
+from django.test import Client
+
+
+def test_healthz() -> None:
+    response = Client().get("{{pack.health_path}}")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+@pytest.mark.django_db
+def test_readyz_when_everything_answers() -> None:
+    response = Client().get("/readyz")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "checks": {"database": "ok", "cache": "ok", "migrations": "ok"}}
+
+
+@pytest.mark.django_db
+def test_readyz_says_which_check_failed() -> None:
+    with mock.patch("apps.common.views.cache.set", side_effect=ConnectionError("no cache")):
+        response = Client().get("/readyz")
+    assert response.status_code == 503
+    assert response.json()["status"] == "unavailable"
+    assert response.json()["checks"]["cache"] == "error"
+    assert response.json()["checks"]["database"] == "ok"
+
+
+@pytest.mark.django_db
+def test_readyz_reports_pending_migrations() -> None:
+    with mock.patch("apps.common.views.MigrationExecutor") as executor:
+        executor.return_value.migration_plan.return_value = [("app", "0002")]
+        response = Client().get("/readyz")
+    assert response.status_code == 503
+    assert response.json()["checks"]["migrations"] == "1 pending"

@@ -1,0 +1,112 @@
+# The Terraform / OpenTofu starter's pins and maps (ADR 0025). One place: the templates under templates/infra/ read
+# these through `pack.tf_*` values (skills/bootstrap/scripts/infra.py), never as literals of their own.
+# Facts and sources: docs/research/2026-12-27-infra-starter.md (versions, action SHAs, module constraints and the
+# region map, all seen 2026-12-27). A maintainer refreshes the versions; the shipped starter is checked with
+# `init -backend=false` + `validate` in tests/bootstrap/test_infra.py.
+
+engines:
+  # F1 option -> the binary the Makefile and CI call, its pinned version and the setup action
+  Terraform:
+    id: terraform
+    binary: terraform
+    version: 1.17.3
+    action: hashicorp/setup-terraform
+    action_tag: v4.0.1
+    action_sha: dfe3c3f87815947d99a8997f908cb6525fc44e9e
+    version_input: terraform_version
+    wrapper_input: terraform_wrapper
+    mise: terraform
+  OpenTofu:
+    id: opentofu
+    binary: tofu
+    version: 1.13.13
+    action: opentofu/setup-opentofu
+    action_tag: v2.0.2
+    action_sha: a1320f892987e89d278cc92dc5adc984fb93aca4
+    version_input: tofu_version
+    wrapper_input: tofu_wrapper
+    mise: opentofu
+
+# The RDS module 7.2.2 needs 1.11.1 (write-only attributes); both engines accept the same constraint.
+required_version: ">= 1.11.1, < 2.0.0"
+
+tflint:
+  version: 0.66.0
+  rulesets: {terraform: 0.17.0, aws: 0.50.0, google: 0.41.0, azurerm: 0.33.0}
+trivy:
+  version: 0.77.0
+
+providers:
+  aws: "~> 6.75"
+  google: "~> 8.12"
+  azurerm: "~> 5.16"
+  random: "~> 3.9"
+
+# Exact module versions. The Azure Verified Modules in the note (containerapp 0.10.0, postgresql flexible 0.3.0,
+# vnet 0.23.0) are not used: postgresql flexible 0.3.0 needs azurerm ~> 4.12, which conflicts with azurerm ~> 5.16
+# (its terraform.tf, read 2026-12-27), so the Azure starter uses plain azurerm resources. The GCP starter also uses
+# plain google resources (Cloud Run v2, Cloud SQL): one Cloud Run service and one instance need no module, and the
+# modules' google-beta dependency is avoided.
+modules:
+  vpc: 6.9.0
+  rds: 7.2.2
+  ecs: 7.9.0
+  alb: 10.5.1
+  ecr: 3.2.1
+  ec2_instance: 6.4.1
+  eks: 21.31.0
+  lambda: 8.13.4
+  apigateway_v2: 6.1.1
+  s3_bucket: 5.18.0
+
+# Database engine versions, from the RDS module's own examples at 7.2.2 (complete-postgres, complete-mysql).
+# Cloud SQL and Azure take the same major version.
+databases:
+  PostgreSQL: {engine: postgres, version: "17", family: postgres17, port: 5432, gcp: POSTGRES_17, azure: "17"}
+  MySQL: {engine: mysql, version: "8.0", family: mysql8.0, port: 3306, gcp: MYSQL_8_0}
+
+actions:
+  checkout: {repo: actions/checkout, tag: v7.0.1, sha: 3d3c42e5aac5ba805825da76410c181273ba90b1}
+  setup_tflint: {repo: terraform-linters/setup-tflint, tag: v6.3.2, sha: 6ffdbaa3be476b3431f7275c26966ef32ff60337}
+  trivy: {repo: aquasecurity/trivy-action, tag: v0.36.0, sha: ed142fd0673e97e23eac54620cfb913e5ce36c25}
+  aws_credentials: {repo: aws-actions/configure-aws-credentials, tag: v6.3.3, sha: 789683517d297d8e6dae7a179e3ab5483a61a739}
+  gcp_auth: {repo: google-github-actions/auth, tag: v3.1.0, sha: 9f7340860df7cdfaba9f643d21e26ff0024a5e77}
+  azure_login: {repo: azure/login, tag: v3.1.1, sha: dd104cccd42cbd608de2c6d3d0c5822097a29b4e}
+
+# F9 -> [primary, backup copy] per cloud (research note, Finding 5). Patient or personal data stays in the country,
+# backup included: India never maps to Singapore or a US region. Multi-region starts from the US pair (TODO + ADR).
+regions:
+  India: {aws: [ap-south-1, ap-south-2], gcp: [asia-south1, asia-south2], azure: [centralindia, southindia]}
+  US: {aws: [us-east-1, us-west-2], gcp: [us-central1, us-east1], azure: [eastus2, centralus]}
+  EU: {aws: [eu-central-1, eu-west-1], gcp: [europe-west3, europe-west1], azure: [westeurope, northeurope]}
+  Multi-region: {aws: [us-east-1, us-west-2], gcp: [us-central1, us-east1], azure: [eastus2, centralus]}
+
+# F4 -> the environments, in apply order. The names are the GitHub environments the app repos' deploy workflows use
+# (qa, staging, production: templates/common/docs/deploy.md.tmpl), so one GitHub environment holds the
+# infrastructure roles and the deploy role, and the Environment tag the deploy looks for is the same name.
+environments:
+  "dev + prod": [dev, production]
+  "dev + staging + prod": [dev, staging, production]
+  "dev + QA + staging + prod": [dev, qa, staging, production]
+  "+ preview env per PR": [dev, staging, production]
+
+# F3 -> the AWS compute file (compute-<id>.tf). PaaS on AWS means App Runner, which is closed to new customers
+# (Finding 3), so it falls back to Fargate. GCP always gets Cloud Run, Azure Container Apps (lighter starters).
+compute:
+  "Containers (ECS Fargate / Cloud Run / ACA)": ecs-fargate
+  "VMs with Docker (EC2 + Caddy)": ec2-caddy
+  "Kubernetes (EKS / GKE / AKS)": eks
+  "Serverless functions": lambda
+  "PaaS (App Runner / App Service)": ecs-fargate
+
+# Decided project-wide: every stack pack answers its health check here.
+app:
+  port: 8000
+  health_path: /healthz
+  # The reverse proxy of the EC2 option (F3 = VMs with Docker). TODO for a maintainer: pin it by digest like the
+  # stack packs' base images (ADR 0011); the major tag is what the research note names.
+  caddy_image: "caddy:2"
+  # Docker Compose v2 on the EC2 server (the deploy runs `docker compose` there; AL2023 has no package for it).
+  # The server checks the download against the release's published .sha256. TODO for a maintainer: confirm the
+  # current release (github.com/docker/compose/releases) and bump; this one is known to exist.
+  compose_version: "2.29.7"

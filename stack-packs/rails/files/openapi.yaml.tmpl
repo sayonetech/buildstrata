@@ -1,0 +1,81 @@
+# The API description (OpenAPI 3.1), written by hand: change it first, then the code (spec-first). The contract tests
+# (test/test_helper.rb) check every request the tests make against it, and fail when a described response is never
+# reached. Served at /api/v1/schema, with a reference page at /api/v1/docs. New operations go under /api/v1/; every
+# error answers with a Problem (RFC 9457), as app/controllers/concerns/problem_details.rb writes it.
+openapi: 3.1.0
+info:
+  title: "{{project.name|esc}} API"
+  version: 1.0.0
+paths:
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Liveness
+      description: The process answers. Checks nothing else.
+      tags: [probes]
+      responses:
+        "200":
+          description: Alive.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    const: ok
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Readiness
+      description: The database answers, the cache works and every migration is applied.
+      tags: [probes]
+      responses:
+        "200":
+          description: Ready to serve.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+        "503":
+          description: A check failed; `checks` says which.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+components:
+  schemas:
+    Readiness:
+      type: object
+      required: [status, checks]
+      properties:
+        status:
+          enum: [ok, unavailable]
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+    Problem:
+      description: An error, as RFC 9457 problem details (application/problem+json).
+      type: object
+      required: [type, title, status, code, request_id]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: What went wrong, for code to match on (not_found, invalid, rate_limited, server_error).
+        request_id:
+          type: string
+          description: The X-Request-Id of the request, also in the logs.
+        errors:
+          type: object
+          description: For `invalid`, the message of each field.

@@ -1,0 +1,13 @@
+{{#if D8 = Celery}}
+from django.conf import settings
+
+from apps.common.tasks import heartbeat
+
+
+def test_the_example_task_runs() -> None:
+    assert heartbeat.delay().get() == "ok"  # eager in tests: no broker
+
+
+def test_beat_schedules_it() -> None:
+    assert settings.CELERY_BEAT_SCHEDULE["heartbeat"]["task"] == "apps.common.tasks.heartbeat"
+{{/if}}

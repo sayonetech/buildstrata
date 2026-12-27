@@ -9,9 +9,9 @@ from pathlib import Path
 
 # Run as `uv run python scripts/seed.py` from the app folder: the project is one level up.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings_dev")
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.local")
 
-import django  # noqa: E402
+import django
 
 django.setup()
 

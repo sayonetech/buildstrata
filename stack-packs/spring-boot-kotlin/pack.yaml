@@ -1,0 +1,58 @@
+# Spring Boot in Kotlin (#22): the spring-boot pack's app, written in Kotlin and built with Maven.
+# Research and pins: docs/research/2026-12-27-kotlin-spring.md.
+id: spring-boot-kotlin
+matches: ["Spring Boot"]
+# Picked over the spring-boot pack when the language (D1) is Kotlin (packs.pack_for).
+when: "D1 = Kotlin"
+toolchain:
+  name: java-maven
+  # Java 25 is the newest LTS, and what the project is generated for. The Kotlin compiler comes from Maven (pom.xml).
+  floor: ["25"]
+  check: [java, -version]
+create:
+  kind: generator
+  cwd: project
+  # The generator brings the Maven wrapper (mvnw, .mvn/wrapper). The pack's own pom.xml, sources, tests and settings
+  # are written first and win over the generator's files of the same name.
+  run:
+    # An unknown bootVersion is not refused by start.spring.io: it fails at the first Maven run.
+    - [curl, -fsSL, --proto, "=https", --tlsv1.2, -G, "https://start.spring.io/starter.zip", -d, type=maven-project, -d, language=kotlin, -d, bootVersion=4.2.1, -d, javaVersion=25, -d, "dependencies=web,actuator", -d, groupId=com.example, -d, artifactId=app, -d, packageName=com.example.app, -o, starter.zip]
+  after:
+    - [unzip, -q, starter.zip]
+  # AppApplicationTests: the pack's tests start the app (src/test/kotlin/com/example/app/AppTest.kt)
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", HELP.md, starter.zip, src/test/kotlin/com/example/app/AppApplicationTests.kt]
+commands:
+  install: [./mvnw, -B, -q, "dependency:go-offline"]
+  # the app with the dev profile (.env read) and live reload: DevTools restarts it when scripts/dev.sh recompiles
+  dev: [sh, scripts/dev.sh]
+  build: [./mvnw, -B, -q, -DskipTests, package]
+  # the tests start their own database in Docker when the project has one (Testcontainers)
+  test: [./mvnw, -B, test]
+  # ktlint (through Spotless) is both: lint checks its rules and the layout, format fixes what it can
+  lint: [./mvnw, -B, -q, "spotless:check"]
+  format: [./mvnw, -B, -q, "spotless:apply"]
+  # the Kotlin compiler is the type checker: main and test code from clean, every warning an error (pom.xml profile)
+  typecheck: [./mvnw, -B, -q, -DskipTests, -Pwarnings-as-errors, clean, test-compile]
+  # Flyway applies the migrations when the app starts; these start it without the web server and exit
+  migrate: [./mvnw, -B, -q, "spring-boot:run", "-Dspring-boot.run.profiles=dev,migrate"]
+  seed: [./mvnw, -B, -q, "spring-boot:run", "-Dspring-boot.run.profiles=dev,seed"]
+# In docker-compose.yml (F11): the JDK image of the Dockerfile's build stage, the app folder mounted at /app, Maven's
+# downloads and the build output in volumes. scripts/dev.sh recompiles on save and DevTools restarts the app.
+# Pinned 2026-12-25: `docker buildx imagetools inspect eclipse-temurin:25-jdk` (the spring-boot pack's image).
+compose:
+  image: "eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677"
+  cache: [/root/.m2, /app/target]
+  dev: [sh, scripts/dev.sh]
+health:
+  # /readyz also checks the database and the migrations (src/main/kotlin/com/example/app/health/)
+  path: /healthz
+  port: 8000
+coverage:
+  # JaCoCo reads the bytecode, so it measures Kotlin as it does Java, in the jacoco format check_coverage.py reads
+  run: [./mvnw, -B, "org.jacoco:jacoco-maven-plugin:0.8.16:prepare-agent", test, "org.jacoco:jacoco-maven-plugin:0.8.16:report"]
+  report: target/site/jacoco/jacoco.xml
+  format: jacoco
+  prefix: src/main/kotlin/
+  all: ["src/main/kotlin/**/*.kt"]
+  logic: ["src/main/kotlin/**/*Service.kt", "src/main/kotlin/**/service/**/*.kt", "src/main/kotlin/**/domain/**/*.kt"]
+  exclude: ["src/main/kotlin/**/*Application.kt"]

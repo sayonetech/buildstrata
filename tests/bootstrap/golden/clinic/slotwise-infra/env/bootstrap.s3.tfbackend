@@ -1,0 +1,7 @@
+# The bootstrap root's own state, after `make bootstrap-migrate` moved it into the bucket.
+# TODO: replace CHANGE_ME with the AWS account id once `make bootstrap` has made the bucket (its output state_bucket).
+bucket       = "slotwise-tfstate-CHANGE_ME"
+key          = "bootstrap/terraform.tfstate"
+region       = "ap-south-1"
+use_lockfile = true
+encrypt      = true

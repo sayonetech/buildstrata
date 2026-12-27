@@ -1,0 +1,8 @@
+# pnpm runs no dependency's install script unless it is listed here (true runs it, false skips it quietly).
+engineStrict: true
+allowBuilds:
+  esbuild: true
+# Agent skills a dependency ships: none are installed (vue-router offers some).
+permissions:
+  vue-router:
+    skills: false

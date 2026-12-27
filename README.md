@@ -34,7 +34,7 @@ Then, once per machine:
 /buildstrata:install
 ```
 
-This installs the plugins and tools Buildstrata works with into your own Claude Code setup (user level, so they work in every project). Language and framework skills (the official ones for your stack, such as Go's language server or the Spring, .NET or Svelte plugins) go only into the project's own repos, so they do not load in your other projects. It asks no questions, skips whatever is already installed, and ends with a short list of the sign-ins only you can do. Run it again any time to update.
+This installs the plugins and tools Buildstrata works with into your own Claude Code setup (user level, so they work in every project). Language and framework skills (the official ones for your stack, such as Go's language server or the Spring, .NET or Svelte plugins) go only into the project's own repos, so they do not load in your other projects. It asks one question only when the project's programs (Node.js, uv, pnpm...) are missing, installs them after that yes, skips whatever is already installed, and ends with a short list of the sign-ins only you can do. Run it again any time to update.
 
 ### Check a machine
 
@@ -87,7 +87,7 @@ Buildstrata reads your documents, pre-fills every answer it can, and asks the re
 
 Local git repositories, one per part of the project (backend, web, mobile, infrastructure, or a single repo), each started as a git repo. After the documents are filled in, the skill makes the first commit (`chore: bootstrap from buildstrata`). Every repo gets a `CLAUDE.md`, the `.claude/` setup (settings, hooks, project skills, agents), docs folders, CI, a pull request template and the engineering-practice files your answers call for: CODEOWNERS, `.editorconfig`, dependency updates (Renovate or Dependabot), runbooks and a handover guide. The workspace folder keeps `project-profile.yaml`, the source of truth for all of it. Nothing is pushed anywhere until you say so.
 
-For FastAPI, Django, Rails, Spring Boot, NestJS, Next.js and React + Vite, bootstrap can also start the app. It shows the exact generator commands, which run third-party code from the network, and runs them only after you agree. For Go and Rust (Axum) it writes our own starter instead, so no generator runs. It installs nothing; `make setup` does that. Other stacks start by hand for now.
+For FastAPI, Django, Rails, Spring Boot, NestJS, Next.js and React + Vite, bootstrap can also start the app. It shows the exact generator commands, which run third-party code from the network, and runs them only after you agree. For Go and Rust (Axum) it writes our own starter instead, so no generator runs. Before that it lists the programs the generators need that are missing (uv, Node.js, pnpm...) and installs them only after one yes. Other stacks start by hand for now.
 
 ### Re-running or updating a project
 

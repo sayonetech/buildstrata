@@ -1,0 +1,7 @@
+# Where production's state lives: `make init ENV=production` passes this file to init.
+# TODO: replace CHANGE_ME with the AWS account id once `make bootstrap` has made the bucket (its output state_bucket).
+bucket       = "slotwise-tfstate-CHANGE_ME"
+key          = "production/terraform.tfstate"
+region       = "ap-south-1"
+use_lockfile = true
+encrypt      = true

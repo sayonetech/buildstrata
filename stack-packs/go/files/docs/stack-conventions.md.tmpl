@@ -7,42 +7,67 @@ Paths are relative to this project's folder. Go {{pack.go_version}} or newer is 
 Run them in this folder.
 
 - `{{pack.install}}`: download dependencies.
-- `{{pack.dev}}`: start the app on port {{pack.health_port}} (`PORT` changes it).
-- `{{pack.test}}`: tests.
-- `{{pack.lint}}`: lint with golangci-lint.
-- `{{pack.format}}`: format.
+- `{{pack.dev}}`: start the app on port {{pack.health_port}} (`PORT` changes it). `make up` runs it in Docker with live reload ([air](https://github.com/air-verse/air), `.air.toml`); for live reload on your machine, `go install github.com/air-verse/air@v1.68.0`, then `air`.
+- `{{pack.test}}`: tests, with the race detector and coverage.
+- `{{pack.lint}}`: lint with golangci-lint (`.golangci.yml`: the standard linters plus gosec, errorlint, sloglint and others).
+- `{{pack.format}}`: format with gofumpt, a stricter gofmt (through golangci-lint).
 - `{{pack.typecheck}}`: `go vet`.
 - `{{pack.build}}`: compile.
+- `go run ./cmd/openapi > openapi.yaml`: write the OpenAPI document after an API change (a test fails while the committed file is stale).
 
 These commands need `go.mod` and, for the same lint rules as a new project, `.golangci.yml` in this folder.
 
-This page describes the starter. If your app was here before Buildstrata, it kept its own code and got no starter, `go.mod` or `.golangci.yml`: check the commands and the sections below against your app, and the Dockerfile too if Buildstrata added one.
+This page describes the starter. If your app was here before Buildstrata, it kept its own code and got no starter, `go.mod`, `.golangci.yml` or `.air.toml`: check the commands and the sections below against your app, and the Dockerfile too if Buildstrata added one.
 
 ## The linter
 
-Install the golangci-lint release binary, at the version CI uses (`go install` is not supported by the project):
+golangci-lint v2.16.0, the version CI uses: `make setup YES=1` installs it (pinned, checked against its hash), into `$(go env GOPATH)/bin`.
 
-```sh
-curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
-```
-
-Put `$(go env GOPATH)/bin` on your `PATH`. `.golangci.yml` holds the settings; it starts with the default linters.
+Put `$(go env GOPATH)/bin` on your `PATH`. It formats too (`golangci-lint fmt`), so there is no separate gofumpt to install.
 
 ## Layout
 
-- `main.go`: the server, its routes and the shutdown.
-- `main_test.go`: tests. The first one calls `GET {{pack.health_path}}` in-process (`httptest`) and checks status 200 and the body.
-- `go.mod`: the module is named `app`. Rename it to the repo's URL before publishing it as a library.
+- `main.go`: reads the settings and starts the server; nothing else, so it is left out of coverage.
+- `internal/config/`: every environment variable the app reads, checked at startup (D17). A bad value stops the app with a message naming it.
+- `internal/app/`: wires the app (database, probes, routes, middleware) and runs the server with a graceful shutdown.
+- `internal/api/`: the routes. `routes.go` registers the operations of `/api/v1`; `problem.go` is the error format.
+- `internal/httpx/`: the middleware: request id, access log, panic recovery, security headers, CORS.
+- `internal/logging/`: the logger and its masking.
+- `internal/health/`, `internal/database/`: the probes and the PostgreSQL pool.
+- `cmd/openapi/`: prints the OpenAPI document. `cmd/seed/`: seed data (`make seed`), when the project has one.
+- Tests sit next to the code (`*_test.go`) and call handlers in-process with `httptest`.
+- `go.mod`: the module is named `app`. Rename it to the repo's URL before publishing it as a library (then change `module-path` in `.golangci.yml`).
 
-## Router
+## Settings
 
-The app starts on the standard library's `net/http` router, with no framework. Gin, Echo and chi are the usual choices if it grows out of that: choosing one is your first decision, recorded as an ADR.
+Read from the environment by `internal/config` (and nowhere else). In development (`APP_ENV` unset or `development`) the app also reads this folder's `.env`, copied from `.env.example`; the real environment wins over it, and tests never read it.
+
+- `APP_ENV`: `development`, `test`, `staging` or `production`. Unset means production: no API docs, and HSTS on.
+- `PORT` (default {{pack.health_port}}), `LOG_LEVEL` (`debug`, `info`, `warn`, `error`; default `info`), `LOG_FORMAT` (`json` for JSON lines).
+- `DATABASE_URL`: PostgreSQL (`postgres://...`). The pool (pgx) connects on first use; `/readyz` checks it. `internal/app` opens it: pass it on to the code that needs it (sqlc and GORM both work on pgx). Another database needs its own driver in `internal/database`.
+- `CORS_ORIGINS`: the browser origins allowed to call the API, comma-separated; empty, same origin only.
+- `API_DOCS_ENABLED`: `true` serves the schema and docs on a server too.
+- `SENTRY_DSN`, `SENTRY_ENVIRONMENT`: errors and panics go to Sentry only when the DSN is set, without user data.
+
+## API
+
+- [Huma](https://huma.rocks) v2 on the standard library's router, under `/api/v1`. An operation is a Go function with typed input and output (see `internal/api/routes.go`): Huma validates the request against the types and writes the OpenAPI 3.1 document from them. Huma has adapters for chi, Gin and Echo if the team picks a router later (an ADR).
+- The OpenAPI document is served at `/api/v1/schema` (YAML; `?format=json` for JSON), and a Scalar reference page at `/api/v1/docs`, both only when the docs are on. The page loads Scalar pinned with its hash (`internal/api/docs.html`); change both together. `openapi.yaml` is the committed copy that clients and reviewers read.
+- Errors are RFC 9457 problem details (`application/problem+json`) with `code` and `request_id` (`internal/api/problem.go`). Return `huma.Error404NotFound("...")` and friends from an operation; outside Huma, `api.WriteProblem`. Validation errors are 422 with code `invalid` and an `errors` list. List each `code` your API returns in the docs.
+- Every answer has security headers (`internal/httpx`): `Content-Security-Policy: default-src 'none'`, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and HSTS outside development.
+- Not in the starter: rate limiting (add it in front of the API, or per client with `golang.org/x/time/rate`) and authentication.
+
+## Logging
+
+`log/slog`, one line per record on stdout: text, or JSON with `LOG_FORMAT=json`, at `LOG_LEVEL`. One line per request (method, path without the query string, status, duration); the probes log at debug level. Every line logged with the request's context (`slog.InfoContext(ctx, ...)`) has the `request_id`: `X-Request-ID`, kept from the caller when it is 1 to 255 letters, digits, `_`, `-` or `@`, else a new UUID, and sent back in the response. Values whose key contains `passw`, `email`, `secret`, `token`, `_key`, `phone`, `cookie`, `authorization` and a few more are written as `[REDACTED]` (`internal/logging`); the message text is not scanned, so log ids, not personal data.
 
 ## Health check
 
-`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status":"ok"}`. `app healthcheck` calls it and exits 0 on a 200; Docker uses it, because the image has no shell or curl.
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status":"ok"}` while the process answers. `GET /readyz` also checks the database when `DATABASE_URL` is set, and answers 503 with each check's status when one fails: use it to decide when to send traffic. `app healthcheck` calls `{{pack.health_path}}` and exits 0 on a 200; the Docker image uses it, because it has no shell or curl.
 
 ## Rules
 
-- A new endpoint gets a test (`httptest`).
+- A new endpoint gets a test (`httptest`), and `openapi.yaml` is regenerated.
+- Log with the request's context, and log ids, not personal data.
+- Settings come from the environment: a new variable goes in `internal/config` with a safe default, and in `.env.example`.
 - Keep secrets in environment variables.

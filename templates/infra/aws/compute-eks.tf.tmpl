@@ -1,0 +1,42 @@
+# F3 = Kubernetes (EKS). A SKELETON: the cluster and one managed node group, nothing running on it yet.
+# TODO: the ingress controller (AWS Load Balancer Controller), the add-ons you need, and the app's Deployment,
+# Service and Ingress (Helm or manifests); the health check is {{pack.tf_health_path}} on port {{pack.tf_port}}.
+# TODO: pick kubernetes_version from the EKS supported versions; the module's default is used until then.
+locals {
+  app_security_group_ids = [module.cluster.node_security_group_id]
+}
+
+# the nodes pull images and reach AWS APIs through NAT (the module's node security group)
+#trivy:ignore:AVD-AWS-0104
+module "cluster" {
+  source  = "terraform-aws-modules/eks/aws"
+  version = "{{pack.tf_m_eks}}"
+
+  name                               = local.name
+  iam_role_permissions_boundary      = local.permissions_boundary
+  node_iam_role_permissions_boundary = local.permissions_boundary
+  vpc_id                             = module.network.vpc_id
+  subnet_ids                         = module.network.private_subnets
+
+  # who may run kubectl: the identity that applies this; add the team's roles with access_entries
+  enable_cluster_creator_admin_permissions = true
+
+  addons = {
+    coredns                = {}
+    eks-pod-identity-agent = { before_compute = true }
+    kube-proxy             = {}
+    vpc-cni                = { before_compute = true }
+  }
+
+  eks_managed_node_groups = {
+    default = {
+      iam_role_name                 = "${local.name}-node" # the apply role may only make IAM names under <project>-<env>-
+      iam_role_permissions_boundary = local.permissions_boundary
+      ami_type                      = "AL2023_ARM_64_STANDARD"
+      instance_types                = ["t4g.medium"]
+      min_size                      = 1
+      max_size                      = 3
+      desired_size                  = local.is_prod ? 2 : 1
+    }
+  }
+}

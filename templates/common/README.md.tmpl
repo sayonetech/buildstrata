@@ -8,17 +8,26 @@
 
 ## Getting started
 
-Run `make setup` once after cloning. It first checks that the programs this repo needs are installed, and stops with how to get any that are missing (`.buildstrata/tools.json` lists them). Then it installs this repo's dependencies{{#if I9 = Lefthook}} and git hooks{{/if}}, then the Claude Code plugins the workflow uses. If Claude Code or Buildstrata is missing, it prints the commands that install them and carries on.
+Set the repo up once after cloning, with the command for your system:
+
+```
+macOS, Linux, WSL:  ./setup        (or make setup)
+Windows:            .\setup.cmd    (PowerShell or Command Prompt)
+```
+
+It installs mise into your home folder (a pinned version, checked against its SHA-256; no admin rights, nothing in your shell's files), then the tools pinned in `mise.toml`, this repo's dependencies, `.env` from `.env.example` when there is none{{#if I9 = Lefthook}}, the git hooks{{/if}}, and checks the programs (`.buildstrata/tools.json` lists them). What only you can install, such as Docker, it names with the command or link. `make setup` then also installs the Claude Code plugins the workflow uses; if Claude Code or Buildstrata is missing, it prints the commands that install them. Safe to run again.
+
+Every command in this README also runs without make: `bin/mise run test` (Windows: `bin\mise run test`), and `bin/mise tasks` lists them.
 
 Before the first pull request, put the real owner in `CODEOWNERS` (it names a placeholder): Buildstrata does not know your GitHub users or teams.
 
 {{#if pack.id set}}
 ## Start the app
 
-`make setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}. `make test` runs the first test.{{#if F16 = Seed command and pack.seed set}} `make seed` loads the seed data.{{/if}}
+`./setup` installs the dependencies. `make dev` then runs the app, {{#if pack.health_port set}}which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}{{else}}{{#if pack.id = expo}}which starts the Expo dev server (open it in Expo Go, an iOS simulator or an Android emulator){{/if}}{{#if pack.id = flutter}}which runs it with hot reload on an emulator, simulator or device (copy `.env.example` to `.env` first){{/if}}. On the Android emulator the backend on this computer is http://10.0.2.2:8000, not localhost (`.env.example`){{/if}}. `make test` runs the first test.{{#if F16 = Seed command and pack.seed set}} `make seed` loads the seed data.{{/if}}
 {{#if pack.toolchain = go}}
 
-Install golangci-lint too: `make lint` needs it, and `make setup` stops at its end until it is there. `docs/stack-conventions.md` has the command.
+`make lint` also needs golangci-lint: `./setup` installs it (`mise.toml` pins it).
 {{/if}}
 {{#if pack.id = rails}}
 
@@ -30,7 +39,7 @@ The tests need PostgreSQL. `docs/stack-conventions.md` says how to point `DATABA
 {{/if}}
 {{#if J1 = Auto}}
 
-The hooks run the format, lint and test commands outside Claude Code's Bash sandbox, so the sandbox also blocks sandboxed commands from writing those files (`sandbox.filesystem.denyWrite`), and Claude asks before it runs a command outside the sandbox. A command that changes one of them{{#if pack.toolchain != java-maven}}, such as `{{#if pack.toolchain = python-uv}}uv add{{/if}}{{#if pack.toolchain = node-pnpm}}pnpm add{{/if}}{{#if pack.toolchain = ruby-bundler}}bundle add{{/if}}{{#if pack.toolchain = go}}go get{{/if}}{{#if pack.toolchain = rust-cargo}}cargo add{{/if}}`,{{/if}} fails inside the sandbox and needs your approval to run outside it. On Linux and WSL2 the sandbox ignores wildcards inside a path, so a config file in a subfolder is covered by the question before an edit, not by the sandbox.
+The hooks run the format, lint and test commands outside Claude Code's Bash sandbox, so the sandbox also blocks sandboxed commands from writing those files (`sandbox.filesystem.denyWrite`), and Claude asks before it runs a command outside the sandbox. A command that changes one of them{{#if pack.toolchain != java-maven and pack.toolchain != native-mobile}}, such as `{{#if pack.toolchain = python-uv}}uv add{{/if}}{{#if pack.toolchain = node-pnpm}}pnpm add{{/if}}{{#if pack.toolchain = ruby-bundler}}bundle add{{/if}}{{#if pack.toolchain = go}}go get{{/if}}{{#if pack.toolchain = rust-cargo}}cargo add{{/if}}{{#if pack.toolchain = flutter}}flutter pub add{{/if}}{{#if pack.toolchain = dotnet}}dotnet add package{{/if}}{{#if pack.toolchain = php-composer}}composer require{{/if}}`,{{/if}} fails inside the sandbox and needs your approval to run outside it. On Linux and WSL2 the sandbox ignores wildcards inside a path, so a config file in a subfolder is covered by the question before an edit, not by the sandbox.
 {{/if}}
 
 {{/if}}
@@ -101,11 +110,37 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 - `docs/superpowers/`: specs, plans, research and verification notes for each feature.
 - `project-profile.yaml`: the answers this repo was generated from.
 
+{{#if pack.deploy set}}
+## Deploy
+
+{{#if pack.deploy_todo set}}
+- TODO: {{pack.deploy_todo}}
+{{else}}
+`docs/deploy.md` says how a change reaches each environment and lists what to set up once before the first deploy; until then the deploy jobs are skipped.{{#if K6 set or K1 includes Runbooks}} Day to day: `docs/runbooks/deploy.md` and `docs/runbooks/rollback.md`.{{/if}}
+{{/if}}
+
+{{/if}}
+{{#if pack.infra_section set}}
+{{pack.infra_section}}
+
+{{/if}}
+{{#if pack.infra_todo set}}
+## Infrastructure
+
+- TODO: {{pack.infra_todo}}
+
+{{/if}}
+{{#if N1 = GitHub Actions and N3 includes Claude review or N1 = GitHub Actions and N3 includes Claude code review}}
+## Pull request review
+
+Claude reviews every ready pull request (`.github/workflows/claude-review.yml`). Turn it on once: install the Claude GitHub App (`/install-github-app` in Claude Code) and add the repository secret `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`. Until then the review is skipped. It is not a required check: pull requests from forks get no review.
+
+{{/if}}
 ## Licence
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
 {{#if pack.id set or pack.parts set}}
-{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST or N2 includes Unit tests and pack.coverage_todo set or pack.parts set and I11 = mise or pack.parts set and I11 = asdf or I11 = asdf and pack.toolchain = python-uv or I11 = asdf and pack.toolchain = ruby-bundler or I11 = asdf and pack.toolchain = java-maven or F12 includes MinIO or F12 includes LocalStack or F12 includes Stripe CLI or F12 includes Firebase emulators or pack.parts set and E1 = Yes or D17 = Typed config or F16 = Seed command or G6 != None or H10 != None}}
+{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST or N2 includes Unit tests and pack.coverage_todo set or pack.parts set and I11 = mise or pack.parts set and I11 = asdf or I11 = asdf and pack.toolchain = python-uv or I11 = asdf and pack.toolchain = ruby-bundler or I11 = asdf and pack.toolchain = java-maven or F12 includes LocalStack or F12 includes Stripe CLI or F12 includes Firebase emulators or pack.parts set and E1 = Yes or D17 = Typed config or F16 = Seed command or G6 != None or H10 != None}}
 
 ## Not generated yet
 
@@ -134,15 +169,15 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 - TODO: `.tool-versions` (I11) is not generated for a repo with several apps. The versions this repo needs are in `.buildstrata/tools.json`.
 {{/if}}
 {{#if pack.id set and I11 = asdf}}
-{{#if pack.toolchain = python-uv or pack.toolchain = ruby-bundler or pack.toolchain = java-maven}}
-- TODO: `.tool-versions` (I11) is not generated: asdf reads only exact versions, and this stack's minimum is {{#if pack.toolchain = python-uv}}Python {{pack.python_version}}{{/if}}{{#if pack.toolchain = ruby-bundler}}Ruby {{pack.ruby_version}}{{/if}}{{#if pack.toolchain = java-maven}}Java {{pack.java_version}}{{/if}}. Add the exact version you use, for example from `asdf list all {{#if pack.toolchain = python-uv}}python{{/if}}{{#if pack.toolchain = ruby-bundler}}ruby{{/if}}{{#if pack.toolchain = java-maven}}java{{/if}}`.
+{{#if pack.toolchain = python-uv or pack.toolchain = ruby-bundler or pack.toolchain = java-maven or pack.toolchain = dotnet}}
+- TODO: `.tool-versions` (I11) is not generated: asdf reads only exact versions, and this stack's minimum is {{#if pack.toolchain = python-uv}}Python {{pack.python_version}}{{/if}}{{#if pack.toolchain = ruby-bundler}}Ruby {{pack.ruby_version}}{{/if}}{{#if pack.toolchain = java-maven}}Java {{pack.java_version}}{{/if}}{{#if pack.toolchain = dotnet}}.NET {{pack.dotnet_version}}{{/if}}. Add the exact version you use, for example from `asdf list all {{#if pack.toolchain = python-uv}}python{{/if}}{{#if pack.toolchain = ruby-bundler}}ruby{{/if}}{{#if pack.toolchain = java-maven}}java{{/if}}{{#if pack.toolchain = dotnet}}dotnet{{/if}}`.
 {{/if}}
 {{/if}}
-{{#if F12 includes MinIO or F12 includes LocalStack or F12 includes Stripe CLI or F12 includes Firebase emulators}}
-- TODO: of the local stand-ins (F12), only Mailpit is in `docker-compose.yml` so far; add the others ({{F12}}) by hand.
+{{#if F12 includes LocalStack or F12 includes Stripe CLI or F12 includes Firebase emulators}}
+- TODO: of the local stand-ins (F12), Mailpit and SeaweedFS are in `docker-compose.yml`; add the others ({{F12}}) by hand.
 {{/if}}
-{{#if pack.parts set and E1 = Yes}}
-- TODO: the mobile app ({{E2}}) is not generated: Buildstrata has no mobile stack pack yet. Create it in `apps/mobile/` (Run it locally, step 2).
+{{#if pack.parts set and E1 = Yes and E2 != Flutter and E2 != React Native (Expo)}}
+- TODO: the mobile app ({{E2}}) is not generated: Buildstrata has no stack pack for it yet. Create it in `apps/mobile/` (Run it locally, step 2).
 {{/if}}
 {{#if D17 = Typed config}}
 - TODO: the config module that checks the variables in `.env.example` at startup, and a CI check that `.env.example` lists every variable the code reads (D17), are not generated. Keep `.env.example` current by hand until then.

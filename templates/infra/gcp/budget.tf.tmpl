@@ -1,0 +1,45 @@
+{{#if pack.tf_budget set}}
+# F15: a monthly budget for this environment's project, with e-mail alerts at 80% and 100%. Created once
+# billing_account and budget_alert_emails are set; the person who applies needs Billing Account Costs Manager on it.
+data "google_project" "this" {}
+
+resource "google_monitoring_notification_channel" "budget" {
+  for_each     = toset(var.billing_account == "" ? [] : var.budget_alert_emails)
+  display_name = "${local.name} budget: ${each.value}"
+  type         = "email"
+
+  labels = {
+    email_address = each.value
+  }
+}
+
+resource "google_billing_budget" "monthly" {
+  count           = var.billing_account != "" && length(var.budget_alert_emails) > 0 ? 1 : 0
+  billing_account = var.billing_account
+  display_name    = "${local.name} monthly"
+
+  budget_filter {
+    projects = ["projects/${data.google_project.this.number}"]
+  }
+
+  amount {
+    specified_amount {
+      currency_code = "USD"
+      units         = tostring(var.monthly_budget_usd)
+    }
+  }
+
+  threshold_rules {
+    threshold_percent = 0.8
+  }
+
+  threshold_rules {
+    threshold_percent = 1.0
+  }
+
+  all_updates_rule {
+    monitoring_notification_channels = [for c in google_monitoring_notification_channel.budget : c.id]
+    disable_default_iam_recipients   = true
+  }
+}
+{{/if}}

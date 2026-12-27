@@ -7,40 +7,56 @@ Paths are relative to this project's folder.
 Run them in this folder.
 
 - `{{pack.install}}`: install dependencies.
-- `{{pack.dev}}`: run the app.
-- `{{pack.test}}`: tests (they need a database, see below).
+- `{{pack.dev}}`: run the app on port 8000, or `PORT`. Code changes load on the next request; a change to `config/` or the `Gemfile` needs a restart.
+- `{{pack.test}}`: tests (they need PostgreSQL, see Database).
 - `{{pack.lint}}`: lint (RuboCop, the Rails omakase style).
 - `{{pack.format}}`: fix what RuboCop can.
 - `{{pack.typecheck}}`: Rails has no type checker here; this loads every file and fails when a class or module name does not match its file.
-- `{{pack.migrate}}`: apply database migrations.
+- `{{pack.migrate}}`: apply database migrations. Make one with `bin/rails generate migration <Name>`.
+- `bin/rails db:seed`: load `db/seeds.rb` (keep it safe to run twice).
+- `bin/brakeman` and `bin/bundler-audit`: security checks of the code and of the gems, on your machine.
+
+## Environment
+
+`config/initializers/dotenv.rb` loads this folder's `.env` (copied from `.env.example`) in development only; a variable already set in the shell wins. Tests and production never read it. A new variable goes in `.env.example` with a safe value.
 
 ## Database
 
-PostgreSQL. `config/database.yml` uses the local server by default; `DATABASE_URL` overrides it:
+PostgreSQL. `config/database.yml` uses the local server (`DB_HOST`, `DB_PORT`, default `localhost:5432`, the user and password named after the project), which is the Compose database: `make services` starts it. `DATABASE_URL` overrides it.
 
-```sh
-export DATABASE_URL=postgres://USER:PASSWORD@localhost:5432/DATABASE
-bin/rails db:prepare
-```
-
-A URL that names an existing database is used by both development and tests (tests rewrite its contents, so give them one of their own). With a URL that names no database, run `bin/rails db:prepare` for development and `RAILS_ENV=test bin/rails db:create` for tests. Without a reachable database `{{pack.test}}` fails and `{{pack.health_path}}` answers 500 in development. Keep the URL out of git.
+The tests never use the development database: with `DATABASE_URL` set they use the database of the same name plus `_test`, and `TEST_DATABASE_URL` picks another outright. The first run creates it. Without a reachable server the tests stop with a message saying so, and in development every request answers 500 until it is up (Rails checks for pending migrations on each request). Keep URLs with passwords out of git.
 
 ## Layout
 
-- `app/`: models, controllers, jobs and mailers (API only).
-- `config/routes.rb`: routes.
-- `test/`: Minitest. `test/integration/health_test.rb` is the first one.
-- `Gemfile` and `Gemfile.lock`: dependencies. Add one with `bundle add <name>` and commit both.
+- `app/controllers/health_controller.rb`: the probes.
+- `app/controllers/api/v1/`: the API. Controllers inherit `Api::V1::BaseController` (problem details, rate limit). Routes go in the `api/v1` namespace in `config/routes.rb`.
+- `app/controllers/concerns/problem_details.rb`: the API error format.
+- `config/initializers/`: logging, Sentry, CORS, `.env` and the probes' HTTPS exemption.
+- `openapi.yaml`: the API description, written first.
+- `test/`: Minitest. `test/integration/` checks the probes, the request id, the error format and the docs.
+- `Gemfile` and `Gemfile.lock`: dependencies. Add one with `bundle add <name> --version=<version>` and commit both.
 - CI and the Docker image run Ruby {{pack.ruby_version}}, so the lock must resolve on it. Bundler resolves for the Ruby that runs it: on a newer Ruby it can lock a gem that {{pack.ruby_version}} cannot install. `test/gems_ruby_test.rb` fails when that happens; run `bundle update <gem>` on Ruby {{pack.ruby_version}}, or raise the Ruby in CI and the `Dockerfile`.
+
+## API
+
+- Spec first: describe an endpoint in `openapi.yaml` (OpenAPI 3.1), then write it. Every request an integration test makes is checked against the description (openapi_first), and the run lists the operations and responses no test reached (`coverage/openapi_coverage.html`); in CI a gap fails the run.
+- `/api/v1/schema` serves `openapi.yaml` (`?format=json` for JSON) and `/api/v1/docs` a Scalar reference page. Both are on in development and tests, and off on a server unless `API_DOCS_ENABLED=true`. The page loads Scalar pinned with its hash (`app/controllers/api/v1/docs_controller.rb`); change both together.
+- Errors are RFC 9457 problem details (`application/problem+json`) with `code` and `request_id`. Raise `ActiveRecord::RecordNotFound`, `ActionController::ParameterMissing` or `ActiveRecord::RecordInvalid` and the concern answers 404, 400 or 422; anything else is a 500 that hides its message. Add a `code` to `openapi.yaml` when you add one.
+- Rate limit: `RATE_LIMIT_PER_MINUTE` requests a minute per client (default 300), counted in `Rails.cache`; 429 past it.
+- CORS: `CORS_ORIGINS`, comma-separated; empty, same origin only.
+
+## Logging
+
+`LOG_LEVEL` sets the level. `LOG_FORMAT=json` gives one JSON object per line, and one line per request (lograge). Every request has an id (`X-Request-Id`, kept from the caller, else a new UUID, and sent back in the response) on each of its lines. Log ids, not personal data: `config/initializers/filter_parameter_logging.rb` masks the usual fields. Errors go to Sentry only when `SENTRY_DSN` is set.
 
 ## Health check
 
-`GET {{pack.health_path}}` on port {{pack.health_port}} returns 200 when the app has booted. Docker calls it, and the first test asks for it.
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}` while the process answers. `GET /readyz` also checks the database, the cache and that every migration is applied, and answers 503 with each check's status when one fails: use it to decide when to send traffic. `test/integration/health_test.rb` checks both, and the Dockerfile calls `{{pack.health_path}}`; change them together.
 
 ## Deploying
 
 - Set `SECRET_KEY_BASE` (the output of `bin/rails secret`) in the server's environment; production does not start without it. The generator's `config/master.key` and `config/credentials.yml.enc` were left out of the repo. If you want encrypted credentials, run `bin/rails credentials:edit` and keep the key out of git.
-- Set `DATABASE_URL`.
-- The Solid gems (database-backed cache, jobs and Action Cable) were left out. `config/cable.yml` names Redis for Action Cable in production: before you use it, uncomment `gem "redis"` in the `Gemfile`, run `bundle install` and set `REDIS_URL`.
+- Set `DATABASE_URL`, then run `bin/rails db:migrate` before the new version takes traffic.
+- The Solid gems (database-backed cache, jobs and Action Cable) were left out, so production uses Rails' default cache, files in `tmp/cache` on each server (the rate limit counts per server), until you set `config.cache_store` in `config/environments/production.rb`. `config/cable.yml` names Redis for Action Cable in production: before you use it, uncomment `gem "redis"` in the `Gemfile`, run `bundle install` and set `REDIS_URL`.
 - The image has no libvips, so it logs a warning at start. Add it to the `Dockerfile` if you process images with Active Storage.
-- Production redirects to HTTPS and expects TLS to end at a proxy in front of it.
+- Production redirects plain HTTP to HTTPS, except the probes, and expects TLS to end at a proxy in front of it.

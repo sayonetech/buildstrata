@@ -1207,8 +1207,8 @@ sections:
       - id: "F12"
         question: "Local stand-ins for cloud services (multi-select)"
         type: "multi"
-        options: ["Mailpit (email)", "MinIO or LocalStack S3 (file storage)", "LocalStack (SQS / SNS / other AWS)", "Stripe CLI / webhook tunnel", "Firebase emulators", "None"]
-        default: "Mailpit (email), MinIO or LocalStack S3 (file storage)"
+        options: ["Mailpit (email)", "SeaweedFS S3 (file storage)", "LocalStack (SQS / SNS / other AWS)", "Stripe CLI / webhook tunnel", "Firebase emulators", "None"]
+        default: "Mailpit (email), SeaweedFS S3 (file storage)"
         ask_when: "Always"
         ask_if: "always"
         drives: "docker-compose services, .env.example pointing at them"

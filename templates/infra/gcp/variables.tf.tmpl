@@ -1,0 +1,112 @@
+variable "project" {
+  description = "Short name used in every resource name."
+  type        = string
+  default     = "{{project.slug}}"
+}
+
+variable "project_id" {
+  description = "The GCP project this environment lives in (one per environment). Set in env/<env>.tfvars."
+  type        = string
+}
+
+variable "artifact_project_id" {
+  description = "The project that holds the image repository bootstrap/ made (its project_id). Empty: project_id."
+  type        = string
+  default     = ""
+}
+
+variable "environment" {
+  description = "Which environment this state is (F4). Set in env/<env>.tfvars."
+  type        = string
+
+  validation {
+    condition     = contains([{{pack.tf_env_list}}], var.environment)
+    error_message = "environment must be one of: {{pack.tf_envs}}."
+  }
+}
+
+variable "region" {
+  description = "Primary region (F9 {{F9|esc}})."
+  type        = string
+  default     = "{{pack.tf_region}}"
+}
+{{#if pack.tf_dr set}}
+
+variable "backup_region" {
+  description = "Region that holds the database backups (K4); in the same country as region."
+  type        = string
+  default     = "{{pack.tf_backup_region}}"
+}
+{{/if}}
+
+variable "apps" {
+  description = "The apps the deploy workflows deploy (deploy.yml in the app repos), by name: the port each listens on and its health check."
+  type = map(object({
+    port        = number
+    health_path = string
+  }))
+  default = {
+{{pack.tf_apps_hcl}}
+  }
+}
+
+variable "app_image_tag" {
+  description = "The image tag the first apply starts (a git SHA the deploy workflow pushed). Empty: a placeholder; after that the deploy workflow sets it."
+  type        = string
+  default     = ""
+}
+{{#if pack.tf_db set}}
+
+variable "db_version" {
+  description = "Cloud SQL version (D3 {{D3|esc}})."
+  type        = string
+  default     = "{{pack.tf_db_gcp}}"
+}
+
+variable "db_tier" {
+  description = "Cloud SQL machine tier."
+  type        = string
+  default     = "db-f1-micro"
+}
+
+variable "backup_retention_days" {
+  description = "How many daily backups are kept (K4); point-in-time restore keeps up to 7 days of logs."
+  type        = number
+  default     = {{pack.tf_backup_days}}
+}
+{{/if}}
+{{#if pack.tf_budget set}}
+
+variable "billing_account" {
+  description = "The billing account id (XXXXXX-XXXXXX-XXXXXX). Empty: no budget is created."
+  type        = string
+  default     = ""
+}
+
+variable "monthly_budget_usd" {
+  description = "Monthly cost budget in USD (F15); alerts at 80% and 100%."
+  type        = number
+}
+
+variable "budget_alert_emails" {
+  description = "Who gets the budget alerts. No budget is created while this is empty."
+  type        = list(string)
+  default     = []
+}
+{{/if}}
+{{#if pack.tf_secrets set}}
+
+variable "app_secret_names" {
+  description = "One secret per name, created without a value; a person adds each value (never in git or state)."
+  type        = list(string)
+  # TODO: one entry per secret in the apps' .env.example (API keys, signing keys).
+  default = ["APP_SECRET_KEY"]
+}
+{{/if}}
+
+# tflint-ignore: terraform_unused_declarations # read once dns.tf is set up (A16)
+variable "domain_name" {
+  description = "The app's domain (A16). Empty: no domain mapping yet (dns.tf)."
+  type        = string
+  default     = ""
+}

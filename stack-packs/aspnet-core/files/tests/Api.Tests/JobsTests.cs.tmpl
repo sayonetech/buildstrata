@@ -1,0 +1,27 @@
+{{#if D8 = Hangfire}}
+using Api.Infrastructure;
+using Hangfire;
+using Hangfire.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Api.Tests;
+
+public class JobsTests(AppFactory app) : IClassFixture<AppFactory>
+{
+    [Fact]
+    public void The_schedule_lists_the_heartbeat()
+    {
+        using var connection = app.Services.GetRequiredService<JobStorage>().GetConnection();
+        Assert.Contains("heartbeat", connection.GetRecurringJobs().Select(j => j.Id));
+    }
+
+    [Fact]
+    public void Jobs_can_be_enqueued_and_run()
+    {
+        var jobs = app.Services.GetRequiredService<IBackgroundJobClient>();
+        Assert.False(string.IsNullOrEmpty(jobs.Enqueue<Heartbeat>(h => h.Run())));
+        new Heartbeat(NullLogger<Heartbeat>.Instance).Run();
+    }
+}
+{{/if}}

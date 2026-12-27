@@ -1,0 +1,67 @@
+{{#if pack.deploy set and K6 set or pack.deploy set and K1 includes Runbooks}}
+# Deploy runbook: {{project.name}}
+
+| Runbook info | |
+|---|---|
+| Purpose and outcome | A release reaches an environment, migrated, and answers its smoke check; or it is stopped before users see a fault |
+| Tools | GitHub Actions (`deploy.yml`{{#if pack.deploy_target set}}, `rollback.yml`{{/if}}), the `gh` CLI{{#if F2 set}}, the {{F2}} console{{/if}}, {{#if F8 set}}{{F8}}{{else}}the monitoring tool{{/if}} |
+| Permissions | Write access to this repo to start a deploy; the `production` environment's reviewers or rules where the plan allows them (`docs/deploy.md`); no cloud keys: the workflow signs in with OIDC |
+| Owner | The person who decides releases, and a backup: write their names here |
+| Escalation | The incident lead in `incident.md`; the cloud provider's support for a platform fault |
+| Last tried | Never: try it on staging, by someone other than its author, and write the date here |
+
+{{#if pack.deploy_todo set}}
+- TODO: {{pack.deploy_todo}} Write the steps here once there is a deploy job.
+
+{{/if}}
+## Before
+
+1. CI is green on the commit you will ship, and the release-check skill (`.claude/skills/release-check/`) is done.
+2. Each migration in the release only adds (expand). Nothing the running release reads is removed or renamed in this
+   release; that comes in a later one (contract). Otherwise a rollback breaks.
+3. The release notes say what changes for users.
+4. Someone who can roll back is around for the next hour. Not on a Friday evening.
+
+## Steps
+
+{{#if N4 = Merge to main deploys staging}}
+{{#if F4 includes staging}}
+1. Merge to `main`. When CI passes, **Deploy main** deploys to staging. Check the feature there.
+{{else}}
+1. There is no staging environment: check the feature locally and in review.
+{{/if}}
+{{#if N7 = Semantic}}
+2. Merge the release PR release-please keeps open. **Release** makes the release and deploys it to production.
+{{else}}
+2. Tag the commit: `git tag v<version> <commit> && git push origin v<version>`. **Deploy production** deploys it.
+{{/if}}
+{{/if}}
+{{#if N4 = Merge to main deploys prod}}
+1. Merge to `main`. When CI passes, **Deploy main** deploys to production. Every merge is a release.
+{{/if}}
+{{#if N4 = Manual}}
+1. Run `gh workflow run deploy.yml -f environment=staging -f ref=<commit>` and check the feature on staging.
+2. Run it again with `-f environment=production`.
+{{/if}}
+3. Watch the run: `gh run watch`. The jobs are: build the images (tagged with the commit SHA){{#if pack.deploy_migrate_app set}}, back up the database and migrate{{#if N6 = Manual}} (waits for approval on `<environment>-migrations`){{/if}}{{/if}}, deploy, smoke check. The run's summary lists the image tag{{#if pack.deploy_backup = rds}} and the RDS snapshot (`pre-deploy-<sha>-<run>`){{/if}}.
+4. Write the image tag of this release and of the one before into the release notes: the one before is the rollback.
+
+## Verify
+
+1. The smoke check passed{{#if pack.deploy_smoke_path set}} (`{{pack.deploy_smoke_path}}` on `APP_URL`){{/if}}.
+2. Open the main flow yourself, as a user would.
+3. For 15 minutes, watch the error rate and latency in {{#if F8 set}}{{F8}}{{else}}the monitoring tool{{/if}} against the hour before.
+
+## If it fails
+
+- **Build or migration failed**: nothing was deployed. Fix forward with a new commit.{{#if pack.deploy_backup = rds}} The snapshot stays; delete it once the fix is out.{{/if}}
+- **Deploy or smoke check failed, or errors rose after it**: roll back now (`rollback.md`), then find the cause.
+- **Data is wrong**: this is an incident (`incident.md`). Restoring a backup is the last resort, in `rollback.md`.
+
+## After
+
+1. Update `STATE.md` and the release notes.
+{{#if pack.deploy_backup = rds}}
+2. Now and then, delete `pre-deploy-*` snapshots older than the last few releases (RDS keeps a limited number per region).
+{{/if}}
+{{/if}}

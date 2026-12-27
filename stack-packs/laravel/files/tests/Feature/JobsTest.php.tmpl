@@ -1,0 +1,27 @@
+{{#if D8 = Laravel queues}}
+<?php
+
+namespace Tests\Feature;
+
+use App\Jobs\Heartbeat;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
+use Tests\TestCase;
+
+class JobsTest extends TestCase
+{
+    public function test_the_job_is_queued(): void
+    {
+        Queue::fake();
+        Heartbeat::dispatch();
+        Queue::assertPushed(Heartbeat::class);
+    }
+
+    public function test_the_job_runs(): void
+    {
+        $log = Log::spy();
+        (new Heartbeat)->handle();
+        $log->shouldHaveReceived('info')->with('heartbeat')->once();
+    }
+}
+{{/if}}

@@ -1,0 +1,112 @@
+name: Rollback
+
+# N8: Redeploy the previous image in one step; migrations stay backward compatible (expand, then contract).
+# Puts an image that was deployed before back on an environment, then checks the app. There is no migration step on
+# purpose: migrations only add (expand) and a later release removes what no release reads (contract), so the previous
+# image runs on the current schema. Restore a backup only for lost data (docs/runbooks/rollback.md).
+#
+#   gh workflow run rollback.yml -f environment=production -f image_tag=<commit SHA of the release before>
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: The environment to roll back
+        type: choice
+        options:
+          - staging
+          - production
+      image_tag:
+        description: The image tag to put back (the commit SHA of a release deployed before; see the runbook)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# The same group as deploy.yml: a rollback waits for a running deploy and is never interleaved with one.
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  config:
+    name: Check the settings and the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Check
+        id: check
+        env:
+          TAG: ${{ inputs.image_tag }}
+          SETTING: ${{ vars.AWS_REGION }}
+          SETTING_NAME: AWS_REGION
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^[A-Za-z0-9._-]{1,128}$'; then
+            echo "::error::Not an image tag: $TAG"
+            exit 1
+          fi
+          if [ -z "$SETTING" ]; then
+            echo "::error::The repository variable $SETTING_NAME is not set, so nothing was ever deployed from here (docs/deploy.md)."
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+  rollback:
+    name: Roll back ${{ matrix.app }}
+    needs: config
+    if: needs.config.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        include: [{"app": "backend", "context": ".", "port": 8000, "health_path": "/healthz", "smoke_path": "/readyz", "url_var": "APP_URL"}]
+    steps:
+      # The scripts come from the branch this runs from; the image is the one named, built from its own commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+        id: registry
+      - name: The image is in the registry
+        env:
+          REPOSITORY: slotwise-${{ matrix.app }}
+          TAG: ${{ inputs.image_tag }}
+        run: |
+          aws ecr describe-images --repository-name "$REPOSITORY" --image-ids imageTag="$TAG" > /dev/null
+      - name: Current task definition
+        env:
+          CLUSTER: ${{ vars.ECS_CLUSTER }}
+          SERVICE: slotwise-${{ matrix.app }}
+        run: |
+          current=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --query 'services[0].taskDefinition' --output text)
+          aws ecs describe-task-definition --task-definition "$current" --query taskDefinition > "$RUNNER_TEMP/task-definition.json"
+      - uses: aws-actions/amazon-ecs-render-task-definition@312c0ac6c469114106a46ec75c89d84f232c0ddc # v1.9.2
+        id: render
+        with:
+          task-definition: ${{ runner.temp }}/task-definition.json
+          container-name: ${{ matrix.app }}
+          image: ${{ steps.registry.outputs.registry }}/slotwise-${{ matrix.app }}:${{ inputs.image_tag }}
+      - uses: aws-actions/amazon-ecs-deploy-task-definition@9063232df05ea8445e5f7a43715a5e9b8a5cfa9f # v2.6.5
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          cluster: ${{ vars.ECS_CLUSTER }}
+          service: slotwise-${{ matrix.app }}
+          wait-for-service-stability: true
+      - name: Smoke check
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          WEB_URL: ${{ vars.WEB_URL }}
+          URL_VAR: ${{ matrix.url_var }}
+          SMOKE_PATH: ${{ matrix.smoke_path }}
+        run: |
+          scripts/deploy/smoke.sh

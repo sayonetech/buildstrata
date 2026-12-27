@@ -456,16 +456,15 @@ class Doctor:
             sys.path.insert(0, str(PLUGIN / "skills" / "bootstrap" / "scripts"))
             import generate  # noqa: E402  (needs PyYAML, like the profile itself)
             import repo_tools  # noqa: E402
-            from questionnaire import confirmed_answers  # noqa: E402
 
             packs = generate.load_stack_packs(PLUGIN)
-            answers = confirmed_answers(self.profile)
             wanted: dict[tuple, tuple[dict, list[str]]] = {}
             for repo in self.profile.get("repos") or []:
                 if not isinstance(repo, dict) or not repo.get("kind"):
                     continue
                 label = str(repo.get("path") or repo.get("name") or repo["kind"])
-                for t in repo_tools.tools_for(generate.packs_of(repo, self.profile, packs), answers):
+                values = generate.tool_answers(repo, self.profile, PLUGIN, packs)  # as generate works them out
+                for t in repo_tools.tools_for(generate.packs_of(repo, self.profile, packs), values):
                     wanted.setdefault((t["id"], tuple(t["floor"])), (t, []))[1].append(label)
         except Exception as e:  # noqa: BLE001  (a profile mid-way through the questionnaire may not resolve yet)
             self.add("tools", UNKNOWN, f"could not work out the programs the project needs ({type(e).__name__}); not checked")

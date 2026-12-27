@@ -1,0 +1,44 @@
+# Secrets: never commit them. .env.example holds names only.
+.env
+.env.*
+!.env.example
+# Signing keys and store credentials (Android keystore and its key.properties, App Store and Play keys)
+*.jks
+*.keystore
+**/key.properties
+*.p8
+*.p12
+*.mobileprovision
+*.pem
+*.key
+
+.DS_Store
+*.log
+
+# Android (Gradle and Android Studio)
+.gradle/
+.kotlin/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+.idea/
+*.iml
+
+# iOS: XcodeGen writes the project and Info.plist from ios/project.yml
+ios/App.xcodeproj/
+ios/App/Info.plist
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcworkspace/xcuserdata/
+
+# Fastlane
+**/fastlane/report.xml
+**/fastlane/Preview.html
+**/fastlane/screenshots
+**/fastlane/test_output
+**/vendor/bundle/
+**/.bundle/

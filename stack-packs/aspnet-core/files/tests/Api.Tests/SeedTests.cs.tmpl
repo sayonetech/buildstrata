@@ -1,0 +1,20 @@
+{{#if F16 = Seed command}}
+using Api.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Api.Tests;
+
+public class SeedTests(AppFactory app) : IClassFixture<AppFactory>
+{
+    [Fact]
+    public async Task Seeding_runs_twice()
+    {
+        await app.MigrateAsync();
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        using var output = new StringWriter();
+        Assert.Equal(0, await Seed.RunAsync(db, output));
+        Assert.Equal(0, await Seed.RunAsync(db, output));
+    }
+}
+{{/if}}

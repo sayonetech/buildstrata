@@ -1,12 +1,15 @@
 # slotwise: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
-.PHONY: setup help
+.DEFAULT_GOAL := help
+# Where `make setup` installs programs (scripts/check-tools.sh), after your own PATH: a shell started before the
+# install does not have them yet. Open a new terminal, or add these to your shell's PATH, to use them outside make.
+export PATH := $(PATH):$(HOME)/.local/bin:$(HOME)/.cargo/bin:$(HOME)/.local/share/mise/shims:$(HOME)/.local/share/pnpm:$(HOME)/Library/pnpm
+.PHONY: setup help install dev test coverage lint format typecheck up
 
-setup: ## Check the programs, install the dependencies, the git hooks and the Claude Code plugins
-	@sh scripts/check-tools.sh
-	@echo "Setting up slotwise"
-	@# TODO: stack setup. Add the install command for this repo's dependencies and tools here.
-	lefthook install
+setup: ## Install the tools, the dependencies, the git hooks and the Claude Code plugins
+	@# ./setup (Windows: .\setup.cmd) installs mise and the tools in mise.toml, then runs mise.toml's setup task:
+	@# the dependencies, .env from .env.example, the git hooks, then scripts/check-tools.sh.
+	@sh ./setup
 	@# The shape of `claude plugin list --json` (a list of objects with `id` and `installPath`) was checked on Claude Code 2.1.333.
 	@# The plugins reference does not document it, so if it changes the lookup finds nothing and the fallback below prints the install commands.
 	@path=$$(claude plugin list --json 2>/dev/null | python3 -c 'import json,sys; print(next((p["installPath"] for p in json.load(sys.stdin) if p.get("id") == "buildstrata@buildstrata" and p.get("installPath")), ""))' 2>/dev/null); \
@@ -30,3 +33,30 @@ setup: ## Check the programs, install the dependencies, the git hooks and the Cl
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+install: ## Install the dependencies
+	flutter pub get
+
+dev: ## Run the app
+	flutter run --dart-define-from-file=.env
+
+test: ## Run the tests
+	flutter test
+
+# Runs the tests with coverage, then fails below the target, as CI does (.buildstrata/coverage.json).
+coverage: ## Run the tests with coverage and fail below the target
+	flutter test --coverage
+	python3 -I scripts/check-coverage.py
+
+lint: ## Lint the code
+	flutter analyze
+
+format: ## Format the code
+	dart format lib test
+
+typecheck: ## Type-check the code
+	flutter analyze
+
+# ---- Run the whole project: `make up` ----
+up: ## Run every app on this machine (no Docker was chosen; Ctrl-C stops them)
+	$(MAKE) --no-print-directory dev

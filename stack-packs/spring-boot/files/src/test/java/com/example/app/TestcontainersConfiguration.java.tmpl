@@ -1,0 +1,43 @@
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+// Adapted from the TestcontainersConfiguration start.spring.io writes (Apache-2.0); see
+// stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+package com.example.app;
+
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
+{{#if D3 = PostgreSQL}}
+import org.testcontainers.postgresql.PostgreSQLContainer;
+{{/if}}
+{{#if D3 = MySQL}}
+import org.testcontainers.mysql.MySQLContainer;
+{{/if}}
+import org.testcontainers.utility.DockerImageName;
+
+/**
+ * The tests' own database: a fresh container per test run (Docker must be running), never the development one. The
+ * image is the one docker-compose.yml runs, pinned by digest.
+ */
+@TestConfiguration(proxyBeanMethods = false)
+class TestcontainersConfiguration {
+
+{{#if D3 = PostgreSQL}}
+    @Bean
+    @ServiceConnection
+    PostgreSQLContainer postgresContainer() {
+        return new PostgreSQLContainer(DockerImageName.parse(
+                        "postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc")
+                .asCompatibleSubstituteFor("postgres"));
+    }
+{{/if}}
+{{#if D3 = MySQL}}
+    @Bean
+    @ServiceConnection
+    MySQLContainer mysqlContainer() {
+        return new MySQLContainer(DockerImageName.parse(
+                        "mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea")
+                .asCompatibleSubstituteFor("mysql"));
+    }
+{{/if}}
+}
+{{/if}}

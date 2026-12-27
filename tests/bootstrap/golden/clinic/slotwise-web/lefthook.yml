@@ -4,6 +4,9 @@ min_version: 1.10.0
 
 pre-commit:
   jobs:
+    - name: format
+      run: 'pnpm exec prettier --write --no-error-on-unmatched-pattern app components lib hooks store tests e2e next.config.ts playwright.config.ts vitest.config.mts eslint.config.mjs'
+      stage_fixed: true
     - name: lint
       run: 'pnpm run lint'
     - name: secret-scan

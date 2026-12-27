@@ -1,0 +1,71 @@
+{{#if D8 = Hangfire}}
+using Hangfire;
+{{#if D3 = PostgreSQL}}
+using Hangfire.PostgreSql;
+{{/if}}
+
+namespace Api.Infrastructure;
+
+/// <summary>
+/// Background jobs and the schedule (D8, Hangfire). The job server runs inside the app process, so `make dev` and
+/// the dev container run jobs too. Jobs are stored in the database DATABASE_URL names{{#if D3 = MySQL}} (in memory
+/// for MySQL: Hangfire's MySQL storage is a third-party package this pack does not add){{/if}}; unset, in memory.
+/// Enqueue one: `jobs.Enqueue&lt;Heartbeat&gt;(h => h.Run())` with an injected IBackgroundJobClient.
+/// The dashboard is at /hangfire in development (local requests only).
+/// </summary>
+public static class Jobs
+{
+    public static IServiceCollection AddJobs(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var url = configuration["DATABASE_URL"];
+        services.AddHangfire(config =>
+        {
+            config.UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings();
+            var kind = string.IsNullOrWhiteSpace(url) ? DatabaseKind.Sqlite : DatabaseUrl.Parse(url).Kind;
+{{#if D3 = PostgreSQL}}
+            if (kind == DatabaseKind.Postgres)
+            {
+                config.UsePostgreSqlStorage(o => o.UseNpgsqlConnection(DatabaseUrl.Parse(url!).Connection));
+                return;
+            }
+{{/if}}
+{{#if D3 = SQL Server}}
+            if (kind == DatabaseKind.SqlServer)
+            {
+                config.UseSqlServerStorage(DatabaseUrl.Parse(url!).Connection);
+                return;
+            }
+{{/if}}
+            config.UseInMemoryStorage();
+        });
+        if (!string.Equals(configuration["JOBS_SERVER"], "false", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddHangfireServer();
+        }
+        services.AddTransient<Heartbeat>();
+        return services;
+    }
+
+    public static void MapJobs(this WebApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        if (app.Environment.IsDevelopment())
+        {
+            app.MapHangfireDashboard("/hangfire");
+        }
+        // The schedule: one entry per recurring job, by id (updating it in place).
+        app.Services.GetRequiredService<IRecurringJobManager>()
+            .AddOrUpdate<Heartbeat>("heartbeat", h => h.Run(), Cron.Hourly());
+    }
+}
+
+/// <summary>An example job: logs that the job server runs. Replace it with real work.</summary>
+public sealed partial class Heartbeat(ILogger<Heartbeat> logger)
+{
+    public void Run() => LogBeat(logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job server heartbeat")]
+    static partial void LogBeat(ILogger logger);
+}
+{{/if}}

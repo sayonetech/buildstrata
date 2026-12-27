@@ -1,0 +1,20 @@
+# Play uploads of the bundle `flutter build appbundle` wrote. Run in android/ with `bundle exec fastlane <lane>`.
+# Credentials come from the environment (the CI secret store), never from a file in the repo.
+
+opt_out_usage # no usage analytics
+
+AAB = "../build/app/outputs/bundle/release/app-release.aab"
+
+default_platform(:android)
+
+platform :android do
+  desc "Upload to the Play internal track"
+  lane :beta do
+    upload_to_play_store(track: "internal", aab: AAB, json_key_data: ENV.fetch("PLAY_JSON_KEY"), skip_upload_metadata: true, skip_upload_images: true, skip_upload_screenshots: true)
+  end
+
+  desc "Upload to Play production as a draft"
+  lane :release do
+    upload_to_play_store(track: "production", release_status: "draft", aab: AAB, json_key_data: ENV.fetch("PLAY_JSON_KEY"), skip_upload_metadata: true, skip_upload_images: true, skip_upload_screenshots: true)
+  end
+end

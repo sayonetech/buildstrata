@@ -1,0 +1,41 @@
+// Adapted from create-next-app, Copyright (c) 2025 Vercel, Inc. (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+import type { Metadata } from "next";
+import { Geist, Geist_Mono } from "next/font/google";
+import type { ReactNode } from "react";
+import "./globals.css";
+{{#if C5 = TanStack Query}}
+import { Providers } from "./providers";
+{{/if}}
+
+const geistSans = Geist({
+  variable: "--font-geist-sans",
+  subsets: ["latin"],
+});
+
+const geistMono = Geist_Mono({
+  variable: "--font-geist-mono",
+  subsets: ["latin"],
+});
+
+export const metadata: Metadata = {
+  title: "{{project.name}}",
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{ children: ReactNode }>) {
+  return (
+    <html
+      lang="en"
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+    >
+{{#if C5 = TanStack Query}}
+      <body className="min-h-full flex flex-col">
+        <Providers>{children}</Providers>
+      </body>
+{{else}}
+      <body className="min-h-full flex flex-col">{children}</body>
+{{/if}}
+    </html>
+  );
+}

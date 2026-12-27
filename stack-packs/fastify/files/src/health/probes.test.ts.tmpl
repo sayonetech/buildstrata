@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+{{#if D3 = PostgreSQL or D3 = MySQL or D5 = Redis}}
+import { loadConfig } from '../config.ts';
+{{/if}}
+import { createProbes, notConfigured } from './probes.ts';
+
+describe('createProbes', () => {
+  it('fails a check whose setting is missing', async () => {
+    await expect(notConfigured('DATABASE_URL')()).rejects.toThrow(
+      'DATABASE_URL is not set',
+    );
+  });
+{{#if D3 = PostgreSQL or D3 = MySQL or D5 = Redis}}
+
+  it('checks only what is configured, and reports a missing setting', async () => {
+    const probes = createProbes(loadConfig({}));
+    for (const check of Object.values(probes.checks)) {
+      await expect(check()).rejects.toThrow('is not set');
+    }
+    await probes.close();
+  });
+
+  it('fails a check when the service does not answer', async () => {
+    // Port 9 (discard) is closed on a test machine: the connection is refused at once.
+    const probes = createProbes(
+      loadConfig({
+{{#if D3 = PostgreSQL}}
+        DATABASE_URL: 'postgres://user:pass@127.0.0.1:9/db',
+{{/if}}
+{{#if D3 = MySQL}}
+        DATABASE_URL: 'mysql://user:pass@127.0.0.1:9/db',
+{{/if}}
+{{#if D5 = Redis}}
+        REDIS_URL: 'redis://127.0.0.1:9/0',
+{{/if}}
+      }),
+    );
+    expect(Object.keys(probes.checks).length).toBeGreaterThan(0);
+    for (const check of Object.values(probes.checks)) {
+      await expect(check()).rejects.toThrow();
+    }
+    await probes.close();
+  });
+{{else}}
+
+  it('has nothing to check', async () => {
+    const probes = createProbes();
+    expect(probes.checks).toEqual({});
+    await probes.close();
+  });
+{{/if}}
+});

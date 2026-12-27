@@ -1,6 +1,7 @@
-# slotwise: local services and apps (F10, F11, F12). Written by Buildstrata.
-# `make services` starts the services for apps you run with `make dev`; `make up` runs everything in containers.
+# slotwise: everything `make up` starts (F10, F11, F12). Written by Buildstrata.
+# Services wait until they are healthy, then each app installs, migrates and starts with live reload.
 # Images are pinned by digest, like the Dockerfiles. Local use only: the passwords here are not secrets.
+name: slotwise
 services:
   db:
     image: postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
@@ -39,16 +40,29 @@ services:
       timeout: 5s
       retries: 20
   backend:
-    build: .
+    image: ghcr.io/astral-sh/uv:0.14-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6
+    init: true
+    working_dir: /app
+    command: [sh, -c, "uv sync && uv run alembic upgrade head && uv run fastapi dev --host 0.0.0.0 --port 8000 --entrypoint app.main:app"]
+    volumes:
+      - .:/app
+      - backend-cache-0:/app/.venv
     env_file:
       - path: ./.env
         required: false
     environment:
+      APP_ENV: "development"
       DATABASE_URL: "postgres://slotwise:slotwise@db:5432/slotwise"
       REDIS_URL: "redis://cache:6379/0"
       SMTP_HOST: "mailpit"
+      UV_LINK_MODE: "copy"
     ports:
       - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: [CMD, "/app/.venv/bin/python", "scripts/healthcheck.py"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
     depends_on:
       db:
         condition: service_healthy
@@ -56,6 +70,87 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+  backend-worker:
+    image: ghcr.io/astral-sh/uv:0.14-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6
+    init: true
+    working_dir: /app
+    command: ["uv", "run", "celery", "-A", "app.worker", "worker", "-l", "info"]
+    volumes:
+      - .:/app
+      - backend-cache-0:/app/.venv
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      APP_ENV: "development"
+      DATABASE_URL: "postgres://slotwise:slotwise@db:5432/slotwise"
+      REDIS_URL: "redis://cache:6379/0"
+      SMTP_HOST: "mailpit"
+      UV_LINK_MODE: "copy"
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+  backend-beat:
+    image: ghcr.io/astral-sh/uv:0.14-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6
+    init: true
+    working_dir: /app
+    command: ["uv", "run", "celery", "-A", "app.worker", "beat", "-l", "info"]
+    volumes:
+      - .:/app
+      - backend-cache-0:/app/.venv
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      APP_ENV: "development"
+      DATABASE_URL: "postgres://slotwise:slotwise@db:5432/slotwise"
+      REDIS_URL: "redis://cache:6379/0"
+      SMTP_HOST: "mailpit"
+      UV_LINK_MODE: "copy"
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+  backend-flower:
+    image: ghcr.io/astral-sh/uv:0.14-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6
+    init: true
+    working_dir: /app
+    command: ["uv", "run", "celery", "-A", "app.worker", "flower", "--port=5555", "--address=0.0.0.0"]
+    volumes:
+      - .:/app
+      - backend-cache-0:/app/.venv
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      APP_ENV: "development"
+      DATABASE_URL: "postgres://slotwise:slotwise@db:5432/slotwise"
+      REDIS_URL: "redis://cache:6379/0"
+      SMTP_HOST: "mailpit"
+      UV_LINK_MODE: "copy"
+    ports:
+      - "127.0.0.1:5555:5555"
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
 volumes:
   db-data:
   cache-data:
+  backend-cache-0:
