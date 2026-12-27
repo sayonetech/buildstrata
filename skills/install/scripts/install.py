@@ -307,18 +307,25 @@ def short(text: str) -> str:
 WARNING = re.compile(r"not installed|not yet set|run /plugin|warning", re.IGNORECASE)
 
 
-def warning_step(key: str, plugin_id: str, warning: str) -> str:
-    """The person's step for a plugin Claude Code installed but says is not ready. Settings it lacks get plain words
-    (the trial showed Claude Code's own message, which reads like an error); any other message is kept whole, never
-    cut (#51)."""
-    unset = re.search(r"(\d+) userConfig options? not yet set", warning)
-    if unset:
-        n = int(unset.group(1))
-        return (
-            f"{short_name(key)} needs {n} setting{'s' * (n != 1)} before you use it: run /plugin configure {plugin_id},"
-            " then restart Claude Code once (it applies settings on restart)"
-        )
-    return f"{key}: installed, but Claude Code says: {warning}"
+UNSET = re.compile(r"(\d+) userConfig options? not yet set[^.]*(?:\.|$)")
+
+
+def warning_steps(key: str, plugin_id: str, warning: str) -> list[str]:
+    """The person's steps for a plugin Claude Code installed but says is not ready. Settings it lacks get plain words
+    (the trial showed Claude Code's own message, which reads like an error). Anything else it says is kept whole as a
+    step of its own, never cut (#51)."""
+    unset = UNSET.search(warning)
+    if not unset:
+        return [f"{key}: installed, but Claude Code says: {warning}"]
+    n = int(unset.group(1))
+    steps = [
+        f"{short_name(key)} needs {n} setting{'s' * (n != 1)} before you use it: run /plugin configure {plugin_id}"
+        " and restart Claude Code if it says the setting applies on restart"
+    ]
+    rest = (warning[: unset.start()] + warning[unset.end() :]).strip()
+    if WARNING.search(rest):  # another warning in the same message (review of #77)
+        steps.append(f"{key}: installed, but Claude Code also says: {rest}")
+    return steps
 
 
 def install_warning(output: str) -> str:
@@ -539,7 +546,8 @@ class Installer:
                 p = claude("plugin", "install", plugin_id, "--scope", scope, "--json", cwd=cwd)
                 self.done(key, p.returncode == 0, short(p.stdout or p.stderr))
                 if p.returncode == 0 and (warning := install_warning(p.stdout)):
-                    self.manual(warning_step(key, plugin_id, warning))
+                    for step in warning_steps(key, plugin_id, warning):
+                        self.manual(step)
                 if p.returncode == 0:
                     if scope == "user":
                         self.plugins.add(plugin_id)
@@ -963,7 +971,7 @@ def render(r: dict, profile: str | None, colour: bool = False, dry_run: bool = F
     optional = [re.sub(r"^Optional[,:]?\s*", "", m) for m in r["manual"] if m.startswith("Optional")]
     new = r["installed"] + r["updated"]
     if new and not dry:  # loading what was installed is the person's first step: no tool can type it (#77)
-        load = "Load them now: type /reload-plugins. No restart needed."
+        load = "Load them now: type /reload-plugins (/reload-plugins --force if it says it would reset the cache). No restart needed."
         if any(kind_of(k) == "MCP servers" for k in new):
             load += " MCP servers added with `claude mcp add` load after Claude Code restarts."
         if any(k.endswith("]") for k in new):  # project-only keys end in " [repo]"
@@ -1000,7 +1008,7 @@ def render(r: dict, profile: str | None, colour: bool = False, dry_run: bool = F
     # 2. the meter: what is done out of what this run is about, the person's steps included
     if not dry and done_n + failed_n + len(steps):
         total = done_n + failed_n + len(steps)
-        filled = round(METER * done_n / total)
+        filled = min(METER - 1, max(1 if done_n else 0, round(METER * done_n / total))) if done_n < total else METER
         out += ["", f"Set up  {paint('ok', '▓' * filled)}{'░' * (METER - filled)}  {done_n} of {total}"]
     # 3. the person's steps, as a checklist
     if steps:

@@ -80,7 +80,9 @@ class InstallerTest(unittest.TestCase):
         for empty in ("none", "Updated", "Failed", "Already there", "❌"):
             self.assertNotIn(empty, text)
         # loading the plugins is step 1, as a checklist; no tool can type /reload-plugins, and no restart is needed
-        self.assertIn("  ☐ 1   Load them now: type /reload-plugins. No restart needed.\n  ☐ 2   ctx: run /mcp", text)
+        self.assertIn("☐ 1   Load them now: type /reload-plugins (/reload-plugins --force if it says", text)
+        self.assertIn("No restart needed.", text)
+        self.assertLess(text.index("☐ 1"), text.index("☐ 2   ctx: run /mcp"))
         self.assertLess(text.index("☐ 2   ctx: run /mcp"), text.index("• memory: run its installer"))
         self.assertIn("  Plugins     ✅  1 of 1     1 installed", text)
         self.assertIn("  Optional    🟡  1", text)
@@ -345,11 +347,18 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("shopify-ai-toolkit@claude-plugins-official", r["installed"])
         step = (
             "shopify-ai-toolkit needs 1 setting before you use it: run /plugin configure"
-            " shopify-ai-toolkit@claude-plugins-official, then restart Claude Code once (it applies settings on restart)"
+            " shopify-ai-toolkit@claude-plugins-official and restart Claude Code if it says the setting applies on restart"
         )
         self.assertIn(step, r["manual"])  # a missing setting is said in plain words
-        other = install.warning_step("p@m", "p@m", "warning: " + "y" * 400)
-        self.assertEqual(other, "p@m: installed, but Claude Code says: warning: " + "y" * 400)  # any other: whole (#51)
+        other = install.warning_steps("p@m", "p@m", "warning: " + "y" * 400)
+        self.assertEqual(other, ["p@m: installed, but Claude Code says: warning: " + "y" * 400])  # any other: whole (#51)
+        # review of #77: another warning in the same message is kept as its own step
+        both = install.warning_steps("p@m", "p@m", "1 userConfig option not yet set. Warning: hooks need jq")
+        self.assertEqual(len(both), 2, both)
+        self.assertEqual(both[1], "p@m: installed, but Claude Code also says: Warning: hooks need jq")
+        real = "Successfully installed plugin: p@m (scope: user) 2 userConfig options not yet set — run /plugin configure p@m."
+        self.assertEqual(len(install.warning_steps("p@m", "p@m", real)), 1)
+        self.assertIn("needs 2 settings", install.warning_steps("p@m", "p@m", real)[0])
 
     def test_install_warning_reads_message_or_text(self):
         sys.path.insert(0, str(SCRIPT.parent))

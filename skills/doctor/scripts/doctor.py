@@ -245,7 +245,8 @@ class Doctor:
         if p is None or p.returncode != 0:
             return None
         try:
-            rows = json.loads(p.stdout or "[]")
+            # one malformed row is skipped, not the whole list (review of #77)
+            rows = [r for r in json.loads(p.stdout or "[]") if isinstance(r, dict) and isinstance(r.get("id"), str)]
             # synced from the person's claude.ai account and turned on: the plugin loads already (#76)
             self.synced = {r["id"].split("@")[0]: r for r in rows if r.get("scope") == "synced" and r.get("enabled") is not False}
             return {r["id"]: r for r in rows if r.get("scope", "user") == "user"}
@@ -289,7 +290,7 @@ class Doctor:
             wrong = self.inst.wrong_marketplace(mp)
             if d is None and name in self.synced:  # loads already, whatever the marketplace (ADR 0020, review of #77)
                 v = str(self.synced[name].get("version") or "unknown")
-                self.add(key, OK, f"synced from your Claude account, version {v}")
+                self.add(key, OK, f"synced from your Claude account (matched by name), version {v}")
             elif wrong:
                 self.add(
                     key,
@@ -867,8 +868,16 @@ def by_area(rows: list[dict]) -> dict[str, list[dict]]:
     return out
 
 
+def cells(done: int, total: int, width: int = METER) -> int:
+    """Filled cells: full only when everything is done, and none only when nothing is (review of #77: 59 of 60
+    rounded to a full bar)."""
+    if not total or done >= total:
+        return width
+    return min(width - 1, max(1 if done else 0, round(width * done / total)))
+
+
 def meter(ok: int, total: int) -> tuple[str, str]:
-    filled = round(METER * ok / total) if total else METER
+    filled = cells(ok, total)
     return "▓" * filled, "░" * (METER - filled)
 
 

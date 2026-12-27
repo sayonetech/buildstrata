@@ -760,7 +760,7 @@ class TrialFixesTest(unittest.TestCase):
         self.write(PLAN, {**GOOD, "plugins": [synced]})
         _, checks = self.doctor()
         line = checks["superpowers@claude-plugins-official"]
-        self.assertEqual((line["status"], line["detail"]), ("OK", "synced from your Claude account, version unknown"))
+        self.assertEqual((line["status"], line["detail"]), ("OK", "synced from your Claude account (matched by name), version unknown"))
         self.assertNotIn("superpowers@claude-plugins-official is current", checks)  # the sync keeps it current
         self.write(PLAN, {**GOOD, "plugins": [{**synced, "enabled": False}]})
         _, checks = self.doctor()
@@ -799,6 +799,10 @@ class TrialFixesTest(unittest.TestCase):
         prose = [{"check": "tool:go", "status": "Needs fixing", "detail": "not found", "fix": "install Go 1.24 from go.dev."}]
         self.assertTrue(doctor.render(prose, None).startswith("Next step: install Go 1.24 from go.dev. It fixes"))
         self.assertNotIn("checks", doctor.render([], None))  # nothing checked: no "0 of 0" meter
+        # review of #77: full only when nothing is left, empty only when nothing is done
+        self.assertEqual(doctor.cells(59, 60), doctor.METER - 1)
+        self.assertEqual(doctor.cells(1, 60), 1)
+        self.assertEqual((doctor.cells(0, 5), doctor.cells(5, 5), doctor.cells(0, 0)), (0, doctor.METER, doctor.METER))
         dotted = [{"check": "x@m", "status": "Optional", "detail": "ends in a period.", "fix": "do it"}]
         self.assertNotIn("..", doctor.render(dotted, None))
         self.assertTrue(all(len(line) <= doctor.WIDTH for line in text.splitlines()), text)
