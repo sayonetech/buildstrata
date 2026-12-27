@@ -19,7 +19,7 @@ from pathlib import Path, PurePath
 TEMPLATES = (".example", ".sample", ".template", ".dist")
 ENV_FILE = re.compile(r"^\.env(\..+)?$")
 SAMPLES = (".env", ".env.local", ".env.prod", ".env.production", ".env.development.local")  # what a glob may reach
-SKIP_DIRS = {".git", "node_modules", ".venv", "vendor", "target", "build", "dist", ".mypy_cache", ".ruff_cache"}
+SKIP_DIRS = {".git"}  # only what a search never reads; node_modules, build and the rest can be searched
 
 
 def real_env(name: str) -> bool:
@@ -44,17 +44,44 @@ def expand_braces(pattern: str) -> list[str]:
         for p in parts:
             m = re.search(r"\{([^{}]*)\}", p)
             out += [p[: m.start()] + alt + p[m.end() :] for alt in m.group(1).split(",")] if m else [p]
-        if out == parts:
+        if out == parts or len(out) > 512:
             break
         parts = out
     return parts
 
 
+def split_globs(pattern: str) -> list[str] | None:
+    """Split a glob list on commas and spaces outside braces; None for nested or unbalanced braces."""
+    out, cur, depth = [], "", 0
+    for ch in pattern.strip():
+        if ch == "{":
+            depth += 1
+            if depth > 1:
+                return None
+        elif ch == "}":
+            depth -= 1
+            if depth < 0:
+                return None
+        elif depth == 0 and (ch == "," or ch.isspace()):
+            if cur:
+                out.append(cur)
+            cur = ""
+            continue
+        cur += ch
+    if depth:
+        return None
+    return out + ([cur] if cur else [])
+
+
 def blocked_glob(pattern: str, names: tuple[str, ...] = ()) -> bool:
     """A search glob that could match a real env file (`.env*`, `**/.env*`, `{.env,x}`, `.env.staging`...),
-    or one of `names` (the real env files actually present). A negated glob (`!*.md`) fails closed."""
-    for g in re.split(r"[\s,]+(?![^{]*\})", pattern.strip()):
-        if g.startswith("!"):
+    or one of `names` (the real env files actually present). A negated glob (`!*.md`), an escape, a class, or
+    nested or unbalanced braces fail closed: fnmatch and ripgrep read those differently."""
+    globs = split_globs(pattern)
+    if globs is None:
+        return True
+    for g in globs:
+        if g.startswith("!") or "\\" in g or "[" in g:
             return True
         for p in expand_braces(g):
             last = (p.replace("\\", "/").rsplit("/", 1)[-1] or p).casefold()
@@ -75,16 +102,26 @@ def tree_envs(folder: str) -> list[str]:
     return found
 
 
-def command_names_env(command: str) -> bool:
-    try:
-        words = shlex.split(command, comments=False, posix=True)
-    except ValueError:  # unparsable: fall back to a plain scan, failing closed
-        words = re.split(r"[\s;&|<>()'\"`=]+", command)
-    for w in words:
-        for piece in re.split(r"[;&|<>()`=,]+", w):
-            if piece and (blocked_path(piece) or ("*" in piece or "?" in piece or "{" in piece) and blocked_glob(piece)):
+def word_names_env(word: str) -> bool:
+    """A shell word, braces expanded, names a real env file or a shell glob (`*`, `?`, `[...]`) that matches one."""
+    for w in expand_braces(word):
+        for piece in re.split(r"[\s;&|<>()'\"`=,:$]+", w.replace("\\", "")):
+            last = piece.rsplit("/", 1)[-1] or piece
+            if piece and blocked_path(piece):
+                return True
+            if any(c in last for c in "*?[") and any(fnmatch.fnmatchcase(s, last.casefold()) for s in SAMPLES):
                 return True
     return False
+
+
+def command_names_env(command: str) -> bool:
+    """A tripwire, not a wall: a command that builds the name at run time (`cat "$X"`, `printf`-built names) still passes.
+    Checks each shell word and the raw text, so quoted `bash -c`, `python -c` and `git show HEAD:<file>` are seen."""
+    try:
+        words = shlex.split(command, comments=False, posix=True)
+    except ValueError:  # unparsable: the raw text below is still scanned
+        words = []
+    return any(word_names_env(w) for w in [*words, command])
 
 
 def deny(why: str) -> None:
