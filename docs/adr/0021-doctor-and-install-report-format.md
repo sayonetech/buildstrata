@@ -1,6 +1,6 @@
 # 0021. doctor and install reports: next step first, a meter, the person's steps as a checklist
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-12-27
 
