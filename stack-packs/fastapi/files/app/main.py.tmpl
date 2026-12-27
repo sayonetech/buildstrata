@@ -3,6 +3,8 @@
 create_app builds it from the settings, so a test can build one with its own: `create_app(Settings(...))`.
 """
 
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -14,12 +16,18 @@ from app.security import SecurityHeadersMiddleware
 from app.settings import Settings, get_settings
 
 TITLE = "{{project.name|esc}} API"
+logger = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings)
     init_sentry(settings)
+    if settings.app_env == "development" and not settings.database_url:
+        # Say so: the services in Docker (make up) may run a database this process is not using.
+        logger.warning(
+            "DATABASE_URL is not set, so the app uses %s. Set it to use another database.", settings.sqlalchemy_url
+        )
     app = FastAPI(
         title=TITLE,
         version="1.0.0",

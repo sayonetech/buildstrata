@@ -1608,13 +1608,16 @@ class CiTemplatesTest(unittest.TestCase):
         sh("lefthook", "install")
         (repo / "leak.txt").write_text("k = AKIA" + "IOSFODNN7EXAMPLE\n")
         sh("git", "add", "leak.txt")
-        blocked = sh("git", "commit", "-m", "x")
+        blocked = sh("git", "commit", "-m", "chore: x")
         self.assertNotEqual(blocked.returncode, 0, blocked.stdout)
         self.assertIn("aws access key id", blocked.stdout + blocked.stderr)
         sh("git", "reset", "-q")
         (repo / "ok.txt").write_text("fine\n")
         sh("git", "add", "ok.txt")
-        self.assertEqual(sh("git", "commit", "-m", "y").returncode, 0)
+        free_form = sh("git", "commit", "-m", "y")  # I2 = Conventional Commits: the commit-msg job (#96)
+        self.assertNotEqual(free_form.returncode, 0, free_form.stdout)
+        self.assertIn("type(scope): summary", free_form.stdout + free_form.stderr)
+        self.assertEqual(sh("git", "commit", "-m", "chore: y").returncode, 0)
 
     def test_no_lefthook_file_for_other_choices(self):
         for choice in ("Husky + lint-staged", "pre-commit (Python)", "None"):

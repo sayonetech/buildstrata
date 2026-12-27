@@ -97,6 +97,17 @@ class ComposeTest(unittest.TestCase):
             for port in service["ports"]:
                 self.assertTrue(port.startswith("127.0.0.1:"), f"{name}: {port}")
 
+    def test_every_app_with_a_dev_container_has_a_healthcheck(self):
+        """#96: `up --wait` must wait for the app to answer, not just for its container to start."""
+        doc = self.compose()
+        web = doc["services"]["web"]["healthcheck"]["test"]  # react-vite: a Node image, no check of its own
+        self.assertEqual(web[:3], ["CMD", "node", "-e"])
+        self.assertIn("http://127.0.0.1:5173/healthz", web[3])
+        self.assertIn("healthcheck", doc["services"]["backend"])  # django names its own
+        health = {"path": "/healthz", "port": 8000}
+        self.assertEqual(run_local.default_healthcheck("golang:1@sha256:x", health)[0], "curl")
+        self.assertEqual(run_local.default_healthcheck("eclipse-temurin:25-jdk", health), [])
+
     def test_a_dev_container_installs_migrates_and_reloads(self):
         a = answers()
         text = run_local.compose_file(
@@ -161,6 +172,18 @@ class MakefileTest(unittest.TestCase):
         self.assertIn("migrate", phony.split())
         self.assertIn("if [ -f apps/web/package.json ]", setup)
         self.assertTrue(all(line.startswith("\t") for line in setup.splitlines()))
+
+    def test_hooks_check_each_app_on_its_own(self):
+        """#96: one app's broken toolchain must not block a change to another, so hooks run per app."""
+        values = run_local.apps_hooks(SERVED)
+        self.assertEqual(values["pack.apps_lint_dirs"], "backend=apps/backend web=apps/web")
+        self.assertEqual(values["pack.apps_format_dirs"], "backend=apps/backend web=apps/web")
+        jobs = yaml.safe_load("jobs:\n" + values["pack.apps_lefthook"])["jobs"]
+        self.assertIn({"name": "web-lint", "glob": "apps/web/**", "run": "make web-lint"}, jobs)
+        self.assertIn({"name": "backend-format", "glob": "apps/backend/**", "run": "make backend-format", "stage_fixed": True}, jobs)
+        _, _, make = run_local.apps_make(SERVED, answers())
+        for job in jobs:  # every job runs a target the Makefile has
+            self.assertIn(f"\n{job['run'].split()[1]}:", "\n" + make)
 
     def test_no_seed_without_f16(self):
         _, _, make = run_local.apps_make(SERVED, answers(F16="None"))

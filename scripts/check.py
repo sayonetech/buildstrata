@@ -357,6 +357,9 @@ def check_templates(templates: Path | None = None, packs_root: Path | None = Non
         "pack.apps_e2e_setup",
         "pack.apps_e2e_dir",
         "pack.apps_docker",
+        "pack.apps_format_dirs",  # run_local.apps_hooks: the hooks check only the apps a change touches (#96)
+        "pack.apps_lint_dirs",
+        "pack.apps_lefthook",
     }
     known |= {f"pack.apps_{t}" for t in ("lint", "format", "typecheck", "build", "test", "e2e")}
     try:  # the Terraform / OpenTofu starter's values (skills/bootstrap/scripts/infra.py, ADR 0025)

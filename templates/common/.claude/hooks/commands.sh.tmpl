@@ -29,6 +29,14 @@ LINT_CMD="make lint"
 LINT_CMD=""
 {{/if}}
 {{/if}}
+{{#if pack.apps_format_dirs set}}
+# app=folder: the format hook formats only the app of the file just edited (`make <app>-format`).
+FORMAT_APPS="{{pack.apps_format_dirs}}"
+{{/if}}
+{{#if pack.apps_lint_dirs set}}
+# app=folder: the Stop hook lints only the apps this branch changed (`make <app>-lint`).
+LINT_APPS="{{pack.apps_lint_dirs}}"
+{{/if}}
 {{#if pack.test set}}
 TEST_CMD="{{pack.test}}"
 {{else}}

@@ -457,6 +457,7 @@ def plan_repo(
             local["pack.apps_phony"], local["pack.apps_setup"], local["pack.apps_make"] = run_local.apps_make(served, answers_)
             local["pack.apps_seed"] = "yes" if any(p["commands"].get("seed") for p, _ in served) else ""
             local.update(apps_ci_values(served, profile, templates, answers_))
+            local.update(run_local.apps_hooks(served))
         local["pack.compose_phony"], local["pack.compose_make"] = run_local.compose_make(answers_, services, served, bool(compose))
         repo_values = {**(repo_values or {}), **{k: v for k, v in local.items() if v}}
     if deploy := deploy_values(repo, served, answers_):  # ADR 0026: deploy, rollback and release workflows
