@@ -12,7 +12,7 @@ In the group 1 walkthrough (issue #76), on a machine signed in to claude.ai, doc
 
 1. **doctor**: a plan plugin with no user-scope copy, but a synced copy of the same name that is turned on, is ✅ "synced from your Claude account, version X". It gets no "is current" line: the sync updates it.
 2. **install**: such a plugin is not installed again. The report lists it under "From your Claude account", and the JSON report under `synced`.
-3. A synced copy that is turned off counts as missing: install installs the marketplace copy as before.
+3. A synced copy that is turned off counts as missing: install installs the marketplace copy as before. One the organization requires (`requiredByOrganization`) loads even when turned off, so it counts as there.
 
 ## Options considered
 

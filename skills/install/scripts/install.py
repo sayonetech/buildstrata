@@ -116,7 +116,11 @@ def synced_plugins(rows: list[dict]) -> set[str]:
     """Names of the plugins synced from the person's claude.ai account and turned on (`name@synced`, #76). A
     marketplace copy of the same name would load in its place (Claude Code docs, plugins/loading, "Name conflicts"),
     so install leaves these alone rather than adding a second copy the account did not ask for."""
-    return {x["id"].split("@")[0] for x in rows if x.get("scope") == "synced" and x.get("enabled") is not False}
+    return {
+        x["id"].split("@")[0]
+        for x in rows
+        if x.get("scope") == "synced" and (x.get("enabled") is not False or x.get("requiredByOrganization"))
+    }
 
 
 def same_dir(a, b) -> bool:
@@ -970,13 +974,15 @@ def render(r: dict, profile: str | None, colour: bool = False, dry_run: bool = F
     steps = [m for m in r["manual"] if not m.startswith("Optional")]
     optional = [re.sub(r"^Optional[,:]?\s*", "", m) for m in r["manual"] if m.startswith("Optional")]
     new = r["installed"] + r["updated"]
-    if new and not dry:  # loading what was installed is the person's first step: no tool can type it (#77)
+    if not dry and any(kind_of(k) == "Plugins" for k in new):
+        # loading new plugins is the person's first step: no tool can type it (#77); only plugins need it
         load = "Load them now: type /reload-plugins (/reload-plugins --force if it says it would reset the cache). No restart needed."
-        if any(kind_of(k) == "MCP servers" for k in new):
-            load += " MCP servers added with `claude mcp add` load after Claude Code restarts."
         if any(k.endswith("]") for k in new):  # project-only keys end in " [repo]"
             load += " In each repo, open Claude Code there, or type /reload-plugins in a session already open in it."
         steps = [load] + steps
+    if not dry and any(kind_of(k) == "MCP servers" for k in new):
+        added = ", ".join(short_name(k) for k in new if kind_of(k) == "MCP servers")
+        steps.append(f"Check that /mcp lists {added}; if one is missing, restart Claude Code.")
 
     # 1. the headline
     names = ", ".join(

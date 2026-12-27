@@ -750,6 +750,7 @@ class TrialFixesTest(unittest.TestCase):
         _, checks = self.doctor()
         line = checks["Memory"]
         self.assertEqual(line["status"], "Optional")
+        self.assertEqual(line["detail"], "set up by hand, only if you want it")  # stable for --json readers (review of #77)
         self.assertTrue(line["fix"].startswith("memory: run its installer"), line["fix"])
         self.assertIn("1 more step", line["fix"])
         self.assertEqual(checks["Browser extension"]["status"], "Could not check")
@@ -765,6 +766,14 @@ class TrialFixesTest(unittest.TestCase):
         self.write(PLAN, {**GOOD, "plugins": [{**synced, "enabled": False}]})
         _, checks = self.doctor()
         self.assertEqual(checks["superpowers@claude-plugins-official"]["status"], "Needs fixing")
+        # one the organization requires loads even when turned off (ADR 0020)
+        self.write(PLAN, {**GOOD, "plugins": [{**synced, "enabled": False, "requiredByOrganization": True}]})
+        _, checks = self.doctor()
+        self.assertEqual(checks["superpowers@claude-plugins-official"]["status"], "OK")
+        # an answer that is not a list is no answer: Not checked, never "not installed" (review of #77)
+        self.write(PLAN, {**GOOD, "plugins": {"error": "something went wrong"}})
+        _, checks = self.doctor()
+        self.assertEqual(checks["superpowers@claude-plugins-official"]["status"], "Could not check")
         # its hooks run from its own folder, so they are checked too
         hooks = self.home / "synced-sp" / "hooks"
         hooks.mkdir(parents=True)

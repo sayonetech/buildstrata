@@ -160,7 +160,7 @@
         "context7"
       ],
       "after_install": [
-        "context7 (up-to-date library docs): after /reload-plugins, run /mcp, pick context7 and sign in in the browser. No API key"
+        "context7 (up-to-date library docs): after /reload-plugins, run /mcp, pick context7 and sign in through your browser. No API key is needed"
       ]
     },
     {

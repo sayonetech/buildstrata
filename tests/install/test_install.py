@@ -89,6 +89,13 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("Installed skills: x, y", text)
         strip = lambda t: re.sub(r"\033\[[0-9;]*m", "", t)  # noqa: E731
         self.assertEqual(strip(install.render(report, None, colour=True)), text)  # colour wraps where plain does
+        # review of #77: only plugins need /reload-plugins; skills are picked up live; an MCP server is checked in /mcp
+        quiet = install.render({**report, "installed": ["cli:tool", "skills:x"], "manual": []}, None)
+        self.assertNotIn("reload-plugins", quiet)
+        self.assertTrue(quiet.startswith("Done: 1 skill and 1 tool installed. Nothing failed."), quiet)
+        mcp_only = install.render({**report, "installed": ["mcp:sentry"], "manual": []}, None)
+        self.assertNotIn("reload-plugins", mcp_only)
+        self.assertIn("Check that /mcp lists sentry; if one is missing, restart Claude Code.", mcp_only)
         done = install.render({**report, "installed": [], "skipped": ["a@m"], "manual": []}, None)
         self.assertTrue(done.startswith("Done: 1 plugin already there. Nothing failed."), done)
         self.assertNotIn("/reload-plugins", done)  # nothing new to load

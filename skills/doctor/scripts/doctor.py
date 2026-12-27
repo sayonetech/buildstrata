@@ -246,9 +246,16 @@ class Doctor:
             return None
         try:
             # one malformed row is skipped, not the whole list (review of #77)
-            rows = [r for r in json.loads(p.stdout or "[]") if isinstance(r, dict) and isinstance(r.get("id"), str)]
+            data = json.loads(p.stdout or "[]")
+            if not isinstance(data, list):  # an error object, say: not an answer (review of #77)
+                return None
+            rows = [r for r in data if isinstance(r, dict) and isinstance(r.get("id"), str)]
             # synced from the person's claude.ai account and turned on: the plugin loads already (#76)
-            self.synced = {r["id"].split("@")[0]: r for r in rows if r.get("scope") == "synced" and r.get("enabled") is not False}
+            self.synced = {
+                r["id"].split("@")[0]: r
+                for r in rows
+                if r.get("scope") == "synced" and (r.get("enabled") is not False or r.get("requiredByOrganization"))
+            }
             return {r["id"]: r for r in rows if r.get("scope", "user") == "user"}
         except (ValueError, KeyError, TypeError, AttributeError):
             return None
@@ -738,8 +745,8 @@ class Doctor:
                     )
                     first = re.sub(r"^Optional[,:]?\s*", "", steps[0]) if steps else ""
                     first = re.sub(rf"^{re.escape(short(item['name']))}(\s*\([^)]*\))?:\s*", "", first)  # its name is already shown
-                    purpose = re.search(rf"^Optional[,:]?\s*{re.escape(short(item['name']))}\s*\(([^)]*)\)", steps[0] if steps else "")
-                    self.add(item["name"], OPTIONAL, purpose.group(1) if purpose else "set up by hand, only if you want it", first + more)
+                    # `detail` stays the same for every optional item: --json consumers may match it (review of #77)
+                    self.add(item["name"], OPTIONAL, "set up by hand, only if you want it", first + more)
                 else:
                     self.add(item["name"], UNKNOWN, "set up by hand; doctor cannot see it", "; ".join(steps)[:400])
 
