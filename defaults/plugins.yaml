@@ -1287,7 +1287,7 @@ items:
       upstream: https://github.com/thedotmack/claude-mem
       license: Apache-2.0
       after_install:
-      - 'Optional, claude-mem (memory across sessions): install it with its own installer, which also sets up the `claude-mem` command and Bun that its hooks need: `CLAUDE_MEM_ONLINE_OPTIN=false npx claude-mem@17.20.9 install`. A plugin install alone leaves its hooks failing'
+      - 'Optional, claude-mem (memory across sessions): run its own installer, `CLAUDE_MEM_ONLINE_OPTIN=false npx claude-mem@17.20.9 install`. It also sets up the `claude-mem` command and Bun its hooks need, which a plugin install alone does not'
       - 'Optional, claude-mem, once installed: turn off anonymous analytics with `npx claude-mem telemetry disable`, turn off self-update by setting CLAUDE_MEM_AUTO_UPDATE to false in ~/.claude-mem/settings.json, and keep Cloud Sync off (it is opt-in; do not start the trial)'
   - id: 71
     category: "Infrastructure"

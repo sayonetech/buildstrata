@@ -753,27 +753,64 @@ class TrialFixesTest(unittest.TestCase):
         self.assertIn("1 more step", line["fix"])
         self.assertEqual(checks["Browser extension"]["status"], "Could not check")
 
+    def test_a_plugin_synced_from_the_claude_account_counts_as_there(self):
+        """#76: `name@synced` (scope synced) loads already; one turned off does not."""
+        synced = {"id": "superpowers@synced", "scope": "synced", "enabled": True, "version": "unknown"}
+        self.write(PLAN, {**GOOD, "plugins": [synced]})
+        _, checks = self.doctor()
+        line = checks["superpowers@claude-plugins-official"]
+        self.assertEqual((line["status"], line["detail"]), ("OK", "synced from your Claude account, version unknown"))
+        self.assertNotIn("superpowers@claude-plugins-official is current", checks)  # the sync keeps it current
+        self.write(PLAN, {**GOOD, "plugins": [{**synced, "enabled": False}]})
+        _, checks = self.doctor()
+        self.assertEqual(checks["superpowers@claude-plugins-official"]["status"], "Needs fixing")
+        # its hooks run from its own folder, so they are checked too
+        hooks = self.home / "synced-sp" / "hooks"
+        hooks.mkdir(parents=True)
+        (hooks / "hooks.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "nope-not-here x"}]}]}}))
+        self.write(PLAN, {**GOOD, "plugins": [{**synced, "installPath": str(hooks.parent)}]})
+        _, checks = self.doctor()
+        self.assertEqual(checks["hooks: superpowers@synced"]["status"], "Needs fixing")
+
     def test_the_report_gives_the_verdict_and_leaves_out_empty_sections(self):
         doctor = load_doctor(self)
         doctor.version_of_buildstrata = lambda: "9.9.9"
         ok = [{"check": "claude", "status": "OK", "detail": "version 2.1.358"}, {"check": "a@m", "status": "OK", "detail": "x"}]
         text = doctor.render(ok, None)
-        self.assertIn("Ready: nothing to fix.", text)
+        self.assertTrue(text.startswith("Nothing to fix."), text)
+        self.assertIn("▓" * doctor.METER + "  2 of 2 checks", text)
         self.assertIn("claude 2.1.358", text)
-        for empty in ("❌", "🟡", "⚪", "none", "Not checked", "Optional"):
+        for empty in ("❌", "🟡", "⚪", "none", "Not checked", "Optional", "To fix"):
             self.assertNotIn(empty, text)
         fixes = [{"check": f"p{i}@m", "status": "Needs fixing", "detail": "not installed", "fix": "/buildstrata:install"} for i in range(3)]
         text = doctor.render(ok + fixes, "project-profile.yaml")
-        self.assertIn("Not ready: 3 to fix.", text)
+        self.assertTrue(text.startswith("Next step: run /buildstrata:install. It fixes all 3 problems below."), text)
+        self.assertIn("2 of 5 checks", text)  # the meter counts what is in place out of what should be
+        self.assertIn("Plugins     ❌  1 of 4    3 not installed yet", text)
+        self.assertIn("not installed: p0, p1, p2", text)  # the names, together, below the scoreboard
         self.assertEqual(text.count("/buildstrata:install"), 1, text)  # one fix shared by three lines is said once
         self.assertNotIn("\033[", text)  # no colour codes unless asked for
         self.assertIn("\033[31m", doctor.render(ok + fixes, None, colour=True))
         self.assertTrue(all(len(line) <= doctor.WIDTH for line in text.splitlines()), text)
-        # the header says what was checked: never "the core set" for an answers run (review of #73)
+        # optional and unchecked items never count against the meter
+        extra = [
+            {"check": "mcp:plugin:c7:c7", "status": "Optional", "detail": "sign in when you first use it", "fix": "run /mcp"},
+            {"check": "a@m is current", "status": "Could not check", "detail": "no refresh"},
+        ]
+        text = doctor.render(ok + extra, None)
+        self.assertIn("2 of 2 checks", text)
+        self.assertIn("Optional    🟡  1         c7", text)
+        self.assertIn("Not checked ⚪  1         whether 1 plugins are the newest", text)
+        # different fixes: a numbered list, the biggest first
+        mixed = fixes + [{"check": "sign-in: gh", "status": "Needs fixing", "detail": "not signed in", "fix": "gh auth login"}]
+        text = doctor.render(ok + mixed, None)
+        self.assertIn("Next steps:\n  1. /buildstrata:install (fixes 3)\n  2. gh auth login (fixes 1)", text)
+        self.assertIn("gh: not signed in", text)
+        # the footer says what was checked: never "the core set" for an answers run (review of #73)
         self.assertIn("with the answers passed in", doctor.render(ok, "answers"))
         self.assertIn("reading other.yaml needs PyYAML", doctor.render(ok, "core:other.yaml"))
         long = [{"check": "cli:gh", "status": "OK", "detail": "x"}]
-        self.assertIn("CLIs          gh", doctor.render(long, None))
+        self.assertIn("CLIs        ✅  1 of 1    gh", doctor.render(long, None))
         self.assertTrue(all(len(name) < doctor.LABEL for name, _ in doctor.AREAS))  # every area name fits its column
 
 

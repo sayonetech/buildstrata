@@ -103,6 +103,25 @@ class InstallerTest(unittest.TestCase):
         mcp = install.render({**failed, "updated": ["mcp:sentry"]}, None)
         self.assertIn("1 MCP server updated", mcp)
 
+    def test_a_plugin_synced_from_the_claude_account_is_not_installed_again(self):
+        """#76: a plugin synced from claude.ai (`name@synced`) loads already, and a marketplace copy would take its
+        place; install leaves it alone and says why. One that is turned off is installed as usual."""
+        self.state.mkdir()
+        (self.state / "project-plugins").write_text("superpowers@synced synced /nowhere\n")
+        p, report = self.run_installer()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("superpowers@claude-plugins-official", report["synced"])
+        self.assertFalse(any(c.startswith("plugin install superpowers@") for c in self.calls()), self.calls())
+        text = install.render(report, None)
+        self.assertIn("superpowers: synced from claude.ai, so not installed again", text)
+        self.assertIn("synced from your Claude account", text.split("\n")[2])  # in the verdict too
+        rows = [
+            {"id": "a@synced", "scope": "synced", "enabled": True},
+            {"id": "b@synced", "scope": "synced", "enabled": False},
+            {"id": "c@m", "scope": "user"},
+        ]
+        self.assertEqual(install.synced_plugins(rows), {"a"})
+
     def test_one_item_with_plugin_and_mcp_installs_both(self):
         plan = {
             "version": 1,

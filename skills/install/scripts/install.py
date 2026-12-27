@@ -112,6 +112,13 @@ def installed_plugins(rows: list[dict] | None = None) -> set[str]:
     return {x["id"] for x in (plugin_rows() if rows is None else rows) if x.get("scope", "user") == "user"}
 
 
+def synced_plugins(rows: list[dict]) -> set[str]:
+    """Names of the plugins synced from the person's claude.ai account and turned on (`name@synced`, #76). A
+    marketplace copy of the same name would load in its place (Claude Code docs, plugins/loading, "Name conflicts"),
+    so install leaves these alone rather than adding a second copy the account did not ask for."""
+    return {x["id"].split("@")[0] for x in rows if x.get("scope") == "synced" and x.get("enabled") is not False}
+
+
 def same_dir(a, b) -> bool:
     try:
         return Path(a).resolve() == Path(b).resolve()
@@ -330,9 +337,18 @@ class Installer:
         repo_mode: bool = False,
     ):
         self.plan, self.include, self.dry_run, self.answers = plan, include, dry_run, answers or {}
-        self.report = {"installed": [], "updated": [], "skipped": [], "failed": [], "manual": [], "would_install": []}
+        self.report = {
+            "installed": [],
+            "updated": [],
+            "skipped": [],
+            "synced": [],
+            "failed": [],
+            "manual": [],
+            "would_install": [],
+        }
         rows = plugin_rows() if plugins is None else []
         self.plugins = installed_plugins(rows) if plugins is None else plugins
+        self.synced = synced_plugins(rows)
         # project-only plugins already enabled for one folder: (plugin id, folder) from the local and project scopes
         self.project_plugins = [(x["id"], x.get("projectPath")) for x in rows if x.get("scope") in ("local", "project")]
         self.targets = targets or []
@@ -466,7 +482,7 @@ class Installer:
         groups = item["plugins"]
         if groups and isinstance(groups[0], str):
             groups = [{"marketplace": item["marketplace"], "plugins": groups}]
-        return any(f"{n}@{g['marketplace']['name']}" in self.plugins for g in groups for n in g["plugins"])
+        return any(f"{n}@{g['marketplace']['name']}" in self.plugins or n in self.synced for g in groups for n in g["plugins"])
 
     def wrong_marketplace(self, mp: dict) -> str:
         """Why a marketplace already on this machine under this name must not be used, or ''."""
@@ -517,6 +533,11 @@ class Installer:
                     self.manual(f"{key}: updated, but Claude Code says: {warning}")
                 return p.returncode == 0, short(p.stdout or p.stderr)
 
+            if scope == "user" and plugin_id not in self.plugins and name in self.synced and key not in self.seen:
+                self.seen.add(key)  # synced from the person's Claude account: it loads already (#76)
+                progress("synced from your Claude account", key)
+                self.report["synced"].append(key)
+                continue
             if scope == "user":
                 already = plugin_id in self.plugins
             else:
@@ -917,7 +938,16 @@ def render(r: dict, profile: str | None, colour: bool = False, dry_run: bool = F
         profile, f"with {profile}"
     )
     out = [f"Buildstrata {plugin_version()} {'would set up' if dry else 'set up'} this machine {where}.", ""]
-    done = [f"{count(r[k])} {w}" for k, w in (("installed", "installed"), ("updated", "updated"), ("skipped", "already there")) if r[k]]
+    done = [
+        f"{count(r[k])} {w}"
+        for k, w in (
+            ("installed", "installed"),
+            ("updated", "updated"),
+            ("skipped", "already there"),
+            ("synced", "synced from your Claude account"),
+        )
+        if r.get(k)
+    ]
     if dry:
         verdict = (
             f"Dry run: {count(r['would_install'])} would be installed." if r.get("would_install") else "Dry run: nothing new to install."
@@ -936,6 +966,9 @@ def render(r: dict, profile: str | None, colour: bool = False, dry_run: bool = F
             out += block(key, label, by_kind(r[field]))
     if r["skipped"]:
         out += block("ok", "Already there", [f"{len(r['skipped'])} item{'s' * (len(r['skipped']) != 1)}, left as they are"])
+    if r.get("synced"):
+        names = ", ".join(short_name(k) for k in r["synced"])
+        out += block("ok", "From your Claude account", [f"{names}: synced from claude.ai, so not installed again"])
     for f in r["failed"]:
         out += block("failed", "Failed", [f"{f['item']}: {f['error']}"])
     steps = [m for m in r["manual"] if not m.startswith("Optional")]
