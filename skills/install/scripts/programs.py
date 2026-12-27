@@ -71,10 +71,13 @@ def node_version(path: str) -> tuple[int, ...] | None:
     exe = shutil.which("node", path=path)
     if not exe:
         return None
-    try:
-        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10).stdout
-    except (OSError, subprocess.SubprocessError):
-        return None
+    # from an empty folder, like check(): a shim (mise's, first on the search path) must not read a repo's tool
+    # config from the current folder and act on it
+    with tempfile.TemporaryDirectory() as empty:
+        try:
+            out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10, cwd=empty, stdin=subprocess.DEVNULL).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
     return version_of(out)
 
 
@@ -84,6 +87,13 @@ def search_path() -> str:
     # the person's own PATH first: what their terminal runs is what counts; the install folders only find what
     # was installed but is not on PATH yet
     path = os.environ.get("PATH", "")
+    shims = HOME / ".local/share/mise/shims"
+    if shims.is_dir() and any(shims.iterdir()):
+        # #102: a tool installed with mise (the programs step's Java 25) was hidden by an older one on PATH, such as
+        # macOS's Java 21. A shim exists only for what was installed with mise on purpose, and it follows each
+        # repo's mise.toml, so the shims go first.
+        path = os.pathsep.join([str(shims), *[p for p in path.split(os.pathsep) if p and p != str(shims)]])
+        extra = [e for e in extra if e != str(shims)]
     newest = nvm[-1] if nvm and nvm[-1].is_dir() else None
     if newest is not None:
         have = node_version(path)
@@ -198,10 +208,14 @@ def run_one(cmd, env: dict, windows: bool) -> int:
     """A plain command runs in the shell. A script is downloaded, checked against its pinned hash and only then run:
     never a download piped straight into a shell (scripts/build_install_set.py refuses those for the same reason)."""
     shell = ["powershell", "-NoProfile", "-Command"] if windows else ["sh", "-c"]
-    if isinstance(cmd, dict) and "archive" in cmd:  # unpacked under the home folder; the line checks the hash first
-        return subprocess.run(["sh", "-c", runnable(cmd, os_key())], env=env, stdin=subprocess.DEVNULL, check=False).returncode
-    if not isinstance(cmd, dict):
-        return subprocess.run([*shell, cmd], env=env, stdin=subprocess.DEVNULL, check=False).returncode
+    # every install runs from an empty folder: with MISE_YES set, a mise shim run inside a repo could otherwise
+    # trust and act on that repo's mise.toml
+    with tempfile.TemporaryDirectory() as neutral:
+        if isinstance(cmd, dict) and "archive" in cmd:  # unpacked under the home folder; the line checks the hash first
+            line = runnable(cmd, os_key())
+            return subprocess.run(["sh", "-c", line], env=env, stdin=subprocess.DEVNULL, check=False, cwd=neutral).returncode
+        if not isinstance(cmd, dict):
+            return subprocess.run([*shell, cmd], env=env, stdin=subprocess.DEVNULL, check=False, cwd=neutral).returncode
     with tempfile.TemporaryDirectory() as tmp:
         script = Path(tmp) / "install.sh"
         try:
@@ -216,9 +230,9 @@ def run_one(cmd, env: dict, windows: bool) -> int:
         script.write_bytes(body)
         run_env = {**env, **{k: str(v) for k, v in (cmd.get("env") or {}).items()}}
         line = f'sh "{script}" {cmd.get("args", "")}'
-        code = subprocess.run(["sh", "-c", line], env=run_env, stdin=subprocess.DEVNULL, check=False).returncode
-    if code == 0 and cmd.get("then"):
-        code = subprocess.run(["sh", "-c", cmd["then"]], env=env, stdin=subprocess.DEVNULL, check=False).returncode
+        code = subprocess.run(["sh", "-c", line], env=run_env, stdin=subprocess.DEVNULL, check=False, cwd=tmp).returncode
+        if code == 0 and cmd.get("then"):
+            code = subprocess.run(["sh", "-c", cmd["then"]], env=env, stdin=subprocess.DEVNULL, check=False, cwd=tmp).returncode
     return code
 
 

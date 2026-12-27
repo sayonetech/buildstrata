@@ -1,7 +1,7 @@
 # slotwise: everything `make up` starts (F10, F11, F12). Written by Buildstrata.
 # Services wait until they are healthy, then each app installs, migrates and starts with live reload.
 # Images are pinned by digest, like the Dockerfiles. Local use only: the passwords here are not secrets.
-name: slotwise
+name: slotwise-api
 services:
   db:
     image: postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc

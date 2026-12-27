@@ -448,7 +448,8 @@ def plan_repo(
         if any(coverage_wanted(p.split("/")[1], answers, targets) for _, p in served):
             repo_values["pack.coverage_todo"] = "yes"
     answers_ = confirmed_answers(profile)
-    services = run_local.services_for(answers_, run_local.load_services())
+    # a web or mobile repo of a multi-repo project uses the API, not the database, mail or S3 (#102)
+    services = [] if repo["kind"] in ("web", "mobile") else run_local.services_for(answers_, run_local.load_services())
     # a mobile app (a pack without `health`) is not a server: a repo of only mobile apps gets no Compose file
     compose = any("health" in p for p, _ in served) and run_local.wants_compose(answers_)
     if served:

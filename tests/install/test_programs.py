@@ -92,6 +92,33 @@ class PlanTest(unittest.TestCase):
         self.node(self.bin, "27.0.0")  # the person's own Node is the newest: their PATH order stays
         self.assertEqual(programs.search_path().split(os.pathsep)[0], str(self.bin))
 
+    def test_mise_shims_go_before_an_older_tool_on_path(self):
+        """#102: the Java 25 that the programs step installed with mise was hidden by macOS's Java 21 on PATH."""
+        self.assertNotIn(".local/share/mise/shims", programs.search_path())  # no mise yet: PATH as it is
+        shims = self.tmp / ".local/share/mise/shims"
+        shims.mkdir(parents=True)
+        self.assertNotIn(str(shims), programs.search_path().split(os.pathsep)[:1])  # empty folder: nothing installed
+        (shims / "java").write_text("#!/bin/sh\n")
+        path = programs.search_path().split(os.pathsep)
+        self.assertEqual(path[0], str(shims))
+        self.assertEqual(path.count(str(shims)), 1)
+
+    def test_versions_and_installs_run_from_an_empty_folder(self):
+        """With mise's shims first and MISE_YES set, a tool run inside a repo could trust that repo's mise.toml."""
+        seen = []
+
+        def record(args, **k):
+            seen.append(k.get("cwd"))
+            return programs.subprocess.CompletedProcess(args, 0, stdout="v22.17.1\n")
+
+        self.node(self.bin, "22.17.1")
+        with mock.patch.object(programs.subprocess, "run", record):
+            programs.node_version(str(self.bin))
+            programs.run_one("echo hi", {}, windows=False)
+        self.assertEqual(len(seen), 2)
+        for cwd in seen:
+            self.assertTrue(cwd and Path(cwd) != Path.cwd(), seen)
+
     def test_a_person_step_where_only_sudo_would_do(self):
         steps = {s["id"]: s for s in self.plan(os_key="linux")["steps"]}
         self.assertNotIn("command", steps["go"])

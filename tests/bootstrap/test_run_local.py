@@ -15,6 +15,7 @@ for _name in [n for n in os.environ if n.startswith("GIT_") and n != "GIT_EXEC_P
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "skills" / "bootstrap" / "scripts"))
 
+import env_example  # noqa: E402
 import run_local  # noqa: E402
 from packs import extra_commands, load_packs, pack_problems  # noqa: E402
 
@@ -106,7 +107,38 @@ class ComposeTest(unittest.TestCase):
         self.assertIn("healthcheck", doc["services"]["backend"])  # django names its own
         health = {"path": "/healthz", "port": 8000}
         self.assertEqual(run_local.default_healthcheck("golang:1@sha256:x", health)[0], "curl")
-        self.assertEqual(run_local.default_healthcheck("eclipse-temurin:25-jdk", health), [])
+        java = run_local.default_healthcheck("eclipse-temurin:25-jdk", health)  # #102: no curl or wget there
+        self.assertEqual(java[:2], ["bash", "-c"])
+        self.assertIn("/dev/tcp/127.0.0.1/8000", java[2])
+        self.assertIn("GET /healthz HTTP/1.0\\r\\n\\r\\n", java[2])
+        self.assertEqual(run_local.default_healthcheck("python:3@sha256:x", {"path": "/", "port": 1}), [])
+
+    def test_each_repo_of_a_project_has_its_own_compose_project(self):
+        """#102: two repos named their Compose project after the project, so one repo's reset deleted the other's
+        database volume."""
+        a = answers()
+        services = run_local.services_for(a, run_local.load_services())
+        names = {
+            yaml.safe_load(run_local.compose_file(repo, SERVED, a, "slotwise", services))["name"]
+            for repo in ({"name": "slotwise-api", "kind": "backend"}, {"name": "Slotwise-Web", "kind": "web"})
+        }
+        self.assertEqual(names, {"slotwise-api", "slotwise-web"})
+
+    def test_spring_gets_its_database_user_and_password_in_compose(self):
+        """#102: Compose gave Spring the database URL only; without a .env the app had no password and stopped."""
+        pack = {"id": "spring-boot", "compose": {}, "health": {"path": "/healthz", "port": 8000}}
+        a = answers()
+        env = run_local.app_env(
+            "backend",
+            pack,
+            a,
+            {"slug": "slotwise", "db": "slotwise"},
+            run_local.services_for(a, run_local.load_services()),
+            env_example.load_groups(),
+        )
+        self.assertEqual(env["SPRING_DATASOURCE_URL"], "jdbc:postgresql://db:5432/slotwise")
+        self.assertEqual(env["SPRING_DATASOURCE_USERNAME"], "slotwise")
+        self.assertEqual(env["SPRING_DATASOURCE_PASSWORD"], "slotwise")
 
     def test_a_dev_container_installs_migrates_and_reloads(self):
         a = answers()

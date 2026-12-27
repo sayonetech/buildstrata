@@ -32,10 +32,10 @@ Before the first pull request, put the real owner in `CODEOWNERS` (it names a pl
    - `this folder` (Next.js (React)): if there is no `package.json` there, the app was not created. Run `/buildstrata:bootstrap` again in the workspace folder (the one with the workspace's `project-profile.yaml`): it offers the project generator again; answer yes. Install what it says is missing first.
 3. **Dependencies.** `./setup` installs each app's dependencies.
 4. **Settings.** `./setup` creates `.env` from the `.env.example` beside it when there is none (it never overwrites one): fill in what is empty. `.env` is never committed.
-5. **Run.** `make up` starts db, cache, mailpit and the app in Docker. Each app waits for the services, installs, applies its migrations and starts with live reload: the app on http://localhost:3000/healthz. Mailpit shows the mail the apps send at http://localhost:8025. `make logs` follows them, `make down` stops them, `make reset` also deletes their data.
+5. **Run.** `make up` starts the app in Docker. Each app installs, applies its migrations and starts with live reload: the app on http://localhost:3000/healthz. `make logs` follows them, `make down` stops them, `make reset` also deletes their data.
 6. **Check.** `make test`, `make lint`, `make typecheck`, `make e2e` run what CI runs.
 
-To run the apps on this machine instead: `make services` starts only the services, then `make dev`.
+To run the app on this machine instead: `make dev`.
 
 ## Base images
 

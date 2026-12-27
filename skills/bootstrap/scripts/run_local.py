@@ -218,6 +218,9 @@ def app_env(kind: str, pack: dict, answers: dict, fields: dict, services: list[d
         for name in s.get("env_host", []):
             if name in values and LOCALHOST.search(values[name]):
                 env[name] = LOCALHOST.sub(s["name"], values[name])
+        for name in s.get("env_with", []):  # #102: without these Spring had a URL and no password
+            if name in values:
+                env[name] = values[name]
     return env
 
 
@@ -258,6 +261,7 @@ def _app_service(name: str, folder: str, pack: dict, answers: dict, env: dict, s
 
 # Dev images that have curl (the full Debian images), for packs that name no healthcheck of their own.
 CURL_IMAGES = ("golang:", "rust:", "ruby:")
+BASH_IMAGES = ("eclipse-temurin:",)
 
 
 def default_healthcheck(image: str, health: dict) -> list[str]:
@@ -268,6 +272,10 @@ def default_healthcheck(image: str, health: dict) -> list[str]:
         return ["node", "-e", f"fetch('{url}').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
     if image.startswith(CURL_IMAGES):
         return ["curl", "-fsS", "-o", "/dev/null", url]
+    if image.startswith(BASH_IMAGES):  # #102: no curl or wget, but bash's /dev/tcp
+        port, path = health["port"], health["path"]
+        probe = f'exec 3<>/dev/tcp/127.0.0.1/{port} && printf "GET {path} HTTP/1.0\\r\\n\\r\\n" >&3 && head -n 1 <&3 | grep -q " 200 "'
+        return ["bash", "-c", probe]
     return []
 
 
@@ -319,7 +327,8 @@ def compose_file(repo: dict, served: list[tuple[dict, str]], answers: dict, slug
         f"# {slug}: everything `make up` starts (F10, F11, F12). Written by Buildstrata.",
         "# Services wait until they are healthy, then each app installs, migrates and starts with live reload.",
         "# Images are pinned by digest, like the Dockerfiles. Local use only: the passwords here are not secrets.",
-        f"name: {_name(slug)}",
+        # the repo's name, not the project's: two repos of one project must never share volumes (#102)
+        f"name: {_name(str(repo.get('name') or slug).lower())}",
         "services:",
     ]
     volumes = []
@@ -421,8 +430,8 @@ def run_steps(
         steps.append(
             f"{len(steps) + 1}. **Run.** `make up` starts "
             + (f"{names} and " if names else "")
-            + f"{'every app' if apps else 'the app'} in Docker. Each app waits for the services, installs, applies its"
-            f" migrations and starts with live reload: {urls}.{mail} `make logs` follows them, `make down` stops them,"
+            + f"{'every app' if apps else 'the app'} in Docker. Each app {'waits for the services, ' if names else ''}installs,"
+            f" applies its migrations and starts with live reload: {urls}.{mail} `make logs` follows them, `make down` stops them,"
             " `make reset` also deletes their data."
         )
         if has("seed") and seeds(answers):
@@ -444,5 +453,9 @@ def run_steps(
     if apps:
         steps.append("\nEach repo-wide target also has a per-app form, such as `make backend-test`.")
     if compose and served and full_stack(answers):
-        steps.append("\nTo run the apps on this machine instead: `make services` starts only the services, then `make dev`.")
+        steps.append(
+            "\nTo run the apps on this machine instead: `make services` starts only the services, then `make dev`."
+            if services
+            else f"\nTo run {'the apps' if apps else 'the app'} on this machine instead: `make dev`."  # no services (#102)
+        )
     return "\n".join(steps)

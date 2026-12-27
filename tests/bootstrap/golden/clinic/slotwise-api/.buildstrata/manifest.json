@@ -73,7 +73,7 @@
     "app/worker.py": "3f4b55a7e240ef38fc70fd5613ff83b4391f787da5750ceade58b1c4965751d6",
     "bin/mise": "c4218a59488c3fe3d75b3c0f7cfd0704501e1b5732f5eb84038b7c1949f022d3",
     "bin/mise.cmd": "f64a31bc4df14f990fcae807aa524b28fb135b42b384cd5f07fc887313458233",
-    "docker-compose.yml": "36cc369aa40785d3bda9a1558e0677f7bd5a7295c662966e12d37791d2d3a89c",
+    "docker-compose.yml": "b0827eed550df8a941daec2cd4dd6d55ea8ae45249bee7d19442809e50c8f8bb",
     "docs/REQUIREMENTS.md": "f785bd522ab395980b752e3131b3c6f9a21d206eb7ceda770571a3c58712f052",
     "docs/adr/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "docs/adr/0001-architecture-style.md": "499189a382f18f7ac6ac1bfbfd864531183c9ee718dc8d4295ac0d7641193e23",
