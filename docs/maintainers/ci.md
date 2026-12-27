@@ -9,7 +9,10 @@ Everything runs on GitHub: checks, releases and supply-chain scoring. All action
 | [`claude-review.yml`](../../.github/workflows/claude-review.yml) | Pull request opened, marked ready or reopened (not drafts, not forks) | Claude reviews the PR with Superpowers' `requesting-code-review` skill and posts inline comments for Critical and Important issues plus one summary. A setup step with no Claude secret gathers the diff; Claude gets read-only tools and the comment tools, no shell. Advice only: it never approves or pushes. Needs the `CLAUDE_CODE_OAUTH_TOKEN` secret |
 | [`stack-packs.yml`](../../.github/workflows/stack-packs.yml) | Weekly, by hand, and PRs that change `stack-packs/**`, the scripts that load and run a pack, the smoke test or the workflow | **Smoke test** per stack pack (see [below](#stack-pack-smoke-tests)) | No |
 | [`release.yml`](../../.github/workflows/release.yml) | Pushes to `main` | release-please (see [releasing.md](releasing.md)) | No |
+| [`pins.yml`](../../.github/workflows/pins.yml) | Monthly (the 2nd), by hand | **Pins that moved**: runs `scripts/pin-base-images.py --check` and `scripts/pin-cli-versions.py --check` and keeps one issue, labelled `pins-behind`, that lists what moved (ADR 0031). Changes no file | No |
 | [`scorecard.yml`](../../.github/workflows/scorecard.yml) | Pushes to `main`, weekly | OpenSSF Scorecard; results in the Security tab | No |
+
+A scheduled workflow stops by itself: GitHub turns off `schedule` triggers in a public repository after 60 days without activity. If `stack-packs.yml`, `scorecard.yml` or `pins.yml` has not run for a while, turn it back on in the Actions tab.
 
 ## Running the same checks locally
 
