@@ -188,12 +188,22 @@ class DryRunTest(unittest.TestCase):
 
     def run_preview(self, *extra):
         out = io.StringIO()
+        self.saw_programs = mock.Mock()  # the real one changes this process's PATH
         with (
             redirect_stdout(out),
             mock.patch.object(preview, "generate", lambda *a, **k: generate.generate(a[0], a[1], a[2], MINI, **k)),
+            mock.patch.object(preview, "_see_installed_programs", self.saw_programs),
         ):
             code = preview.main(["--profile", str(self.profile), "--out", str(self.ws), "--root", str(ROOT), *extra])
         return code, out.getvalue()
+
+    def test_preview_searches_the_programs_where_the_plan_does(self):
+        """#103: the preview saw only the older Node on PATH and said the web app could not be generated, while the
+        plan, which also looks in the install folders, said ready a minute later."""
+        self.make_real_draft()
+        with mock.patch.object(preview, "machine_part", lambda _p: {"would_install": [], "skipped": [], "manual": [], "failed": []}):
+            self.run_preview()
+        self.saw_programs.assert_called_once_with()
 
     def test_preview_writes_nothing_and_fits_one_screen(self):
         self.make_real_draft()

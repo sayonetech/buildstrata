@@ -26,7 +26,7 @@ repos:                           # derived before the summary (Approval, below),
 
 - `value` is option text copied exactly from `../../data/questionnaire.yaml`. Anything else is `value: "Other"` with the typed text in `other`. Text questions hold the person's words.
 - Multi-select answers are lists, even with one item.
-- Never write an answer for a question whose `ask_if` is false, and never one the person did not give, confirm or accept as a default. Exception: a question with `ask_if: never` ("Default, not asked") always gets its default, whatever B11 says, written with `source: default` at SKILL.md Step 6 (the value is in `unasked` in `defaults/house-defaults.yaml`, the same text as the question's `default`); the end summary shows it and the person may change it there (`source: user`).
+- Never write an answer for a question whose `ask_if` is false, and never one the person did not give, confirm or accept as a default. Exception: a question with `ask_if: never` ("Default, not asked") gets its default when its `applies_if`, if any, holds, whatever B11 says, written with `source: default` at SKILL.md Step 6 (the value is in `unasked` in `defaults/house-defaults.yaml`, the same text as the question's `default`); the end summary shows it and the person may change it there (`source: user`).
 
 ## Sources
 

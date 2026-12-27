@@ -538,6 +538,11 @@ class SummaryTest(unittest.TestCase):
         self.assertTrue({"P4", "P5", "P12"} <= {e["id"] for e in shopify["not_asked"]})
         slack = qn.summary(REAL, ans("A12", ["Slack app"]), REAL_DEFAULTS)
         self.assertNotIn("P12", {e["id"] for e in slack["not_asked"]})
+        # #103: Step 6 had already written P12 with source default, so it was listed under the house defaults
+        written = ans("A12", ["Standalone (our own web / mobile app)"])
+        written["answers"]["P12"] = {"value": ["Session token auth, expiring offline tokens"], "source": "default"}
+        s = qn.summary(REAL, written, REAL_DEFAULTS)
+        self.assertNotIn("P12", {e["id"] for key in ("default", "not_asked") for e in s[key]})
 
     def test_summary_shows_the_typed_text_not_other(self):
         # #95 item 2: F4 showed "Other"; the detail typed with a listed choice was hidden too

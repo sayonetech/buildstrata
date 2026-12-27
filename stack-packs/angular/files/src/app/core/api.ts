@@ -47,6 +47,10 @@ export class Api {
     return this.http.put<T>(this.url(path), body).pipe(catchError(toApiError));
   }
 
+  patch<T>(path: string, body: unknown): Observable<T> {
+    return this.http.patch<T>(this.url(path), body).pipe(catchError(toApiError));
+  }
+
   delete<T>(path: string): Observable<T> {
     return this.http.delete<T>(this.url(path)).pipe(catchError(toApiError));
   }

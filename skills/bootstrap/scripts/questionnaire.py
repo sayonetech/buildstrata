@@ -388,13 +388,15 @@ def summary(qs: list[dict], profile: dict, defaults: dict, workspace=None) -> di
         return {"id": qid, "question": by_id[qid]["question"], "value": value}
 
     listed = set()
+    confirmed = confirmed_answers(profile)
     for q in qs:
         answer = answers.get(q["id"])
+        if answer and q.get("applies_if") and not evaluate(q["applies_if"], confirmed):
+            continue  # #103: a never-asked default an older run wrote for a kind of project this is not
         if isinstance(answer, dict) and answer.get("source") in group:
             out[group[answer["source"]]].append(entry(q["id"], shown_value(answer)))
             listed.add(q["id"])
     unasked = defaults.get("unasked") or {}
-    confirmed = confirmed_answers(profile)
     for q in qs:
         if q.get("ask_if") != "never" or q["id"] in listed:
             continue  # already shown with who answered it (#95)

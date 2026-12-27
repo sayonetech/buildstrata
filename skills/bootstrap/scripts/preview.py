@@ -38,6 +38,7 @@ sys.path.insert(0, str(HERE))
 import yaml  # noqa: E402
 from generate import DEFAULT_ROOT, MANIFEST, GenerateError, generate  # noqa: E402
 from render import RenderError  # noqa: E402
+from stackpack import _see_installed_programs  # noqa: E402
 from stackpack import load as load_packs_for_plan  # noqa: E402
 from stackpack import plan as stack_plan  # noqa: E402
 
@@ -257,6 +258,9 @@ def main(argv=None) -> int:
     ap.add_argument("--full", action="store_true", help="list every file of every repo")
     ap.add_argument("--json", action="store_true", help="print the structured preview as JSON")
     args = ap.parse_args(argv)
+    # the same search path as `stackpack.py plan` and the programs step: the preview saw macOS's or Homebrew's older
+    # Node and said the web app could not be generated, while the plan a minute later said ready (#102, #103)
+    _see_installed_programs()
     profile, out, root = Path(args.profile), Path(args.out), Path(args.root)
     if args.json:
         p = preview(profile, out, root)
