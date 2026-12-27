@@ -75,7 +75,8 @@ func schema(doc *huma.OpenAPI) http.HandlerFunc {
 			WriteProblem(w, r, http.StatusInternalServerError, "The schema could not be built.")
 			return
 		}
-		_, _ = w.Write(body) // the client hung up: nothing to do
+		// JSON the handler encoded, served as application/json, not HTML
+		_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
 	}
 }
 
@@ -88,5 +89,6 @@ func docs(w http.ResponseWriter, _ *http.Request) {
 		"style-src 'self' 'unsafe-inline' https://fonts.scalar.com; font-src 'self' https://fonts.scalar.com; "+
 		"img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(docsPage) // the client hung up: nothing to do
+	// a constant page built into the binary: no input reaches it
+	_, _ = w.Write(docsPage) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
 }

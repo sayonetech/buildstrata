@@ -1,8 +1,7 @@
 # Adapted from the Angular CLI 22.3.2 (ng new) templates, Copyright (c) 2010-2026 Google LLC (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
-packages:
-  - '.'
-
 engineStrict: true
+# No dependency of a dependency from a git URL or a tarball.
+blockExoticSubdeps: true
 # pnpm runs no dependency's install script unless it is listed here (true runs it, false skips it quietly). These
 # ship prebuilt binaries; the scripts only build them from source.
 allowBuilds:

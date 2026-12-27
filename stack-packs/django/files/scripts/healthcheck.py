@@ -13,6 +13,8 @@ URL = "http://127.0.0.1:8000/healthz"
 
 def main() -> int:
     try:
+        # the app on this container's loopback, over plain HTTP on purpose; the URL is built here, not read from input
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected, python.lang.security.audit.insecure-transport.urllib.insecure-urlopen.insecure-urlopen
         with urllib.request.urlopen(URL, timeout=3) as response:
             return 0 if response.status == 200 else 1
     except OSError:

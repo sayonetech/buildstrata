@@ -1748,6 +1748,9 @@ class ShippedPacksTest(unittest.TestCase):
             "fastapi": [f"PORT={port['fastapi']}", "RATE_LIMIT=100/minute", "RATE_LIMIT_STORAGE_URL=memory://", "API_DOCS_ENABLED="],
             "react-vite": [],
             "fastify": [f"PORT={port['fastify']}"],
+            "aspnet-core": [f"PORT={port['aspnet-core']}", "LOG_LEVEL=info", "LOG_FORMAT=text", "CORS_ORIGINS=http://localhost:3000"],
+            "laravel": ["APP_ENV=local", "APP_KEY=", "APP_DEBUG=true", f"PORT={port['laravel']}"],  # key: php artisan key:generate
+            "spring-boot-kotlin": [f"PORT={port['spring-boot-kotlin']}"],
             "sveltekit": [],
             "nuxt": [],
             "angular": [],

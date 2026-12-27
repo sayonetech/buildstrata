@@ -40,7 +40,8 @@ module Api
       end
 
       def show
-        render html: PAGE.html_safe # a constant: no user input reaches it
+        # a constant: no user input reaches it
+        render html: PAGE.html_safe # nosemgrep: ruby.rails.security.audit.xss.avoid-html-safe.avoid-html-safe
       end
 
       private

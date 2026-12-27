@@ -27,7 +27,10 @@ def test_docs_page(client: TestClient) -> None:
     response = client.get("/api/v1/docs")
     assert response.status_code == 200
     assert SCALAR in response.text
-    assert "cdn.jsdelivr.net" in response.headers["Content-Security-Policy"]
+    directives = dict(
+        d.strip().split(" ", 1) for d in response.headers["Content-Security-Policy"].split(";") if d.strip()
+    )
+    assert "https://cdn.jsdelivr.net" in directives["script-src"].split()
 
 
 def test_no_docs_on_a_server_by_default() -> None:

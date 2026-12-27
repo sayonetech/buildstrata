@@ -110,7 +110,7 @@
     "scripts/check-tools.sh": "06f2e86ad55f3f54ee43aa495ad30af9dad58c5cdffe02c206743ff73c2e14e6",
     "scripts/deploy/ecs-migrate.sh": "66fa1ac417de99599368a9977d809be1e630dc1947b8056ede45b069ee0d1b1d",
     "scripts/deploy/smoke.sh": "24baddd7e591e5ab05f23bc23b0d938faf08fbbffbf4e7adc62365efc4f948a6",
-    "scripts/healthcheck.py": "73b7cf252abcaf7d3121846ff171907d010bb0a30ba5cb285a5569811d0f3da0",
+    "scripts/healthcheck.py": "068b342c018207777ff5ed2c22f94ba9ac7d54c872acc8e68ee2f9f6a30780d7",
     "scripts/openapi.py": "ce2bbc34a80ffcd37c4ac38a79dd244c52ae96ee9dca582400aedc352e440832",
     "scripts/seed.py": "521b5522467279fbc7c68ca9cf806c9e6acb28888139eaabb6d278bc0d2291b9",
     "scripts/shell.py": "0a16fa0a5bd8527373bf5b1309c2056215eb9e284f45158a8401149aa3e07762",
@@ -120,7 +120,7 @@
     "tests/conftest.py": "0960954c3d3a779cfbda0ad4d8b45fe9bd14e19acf6f2325fcd20363e4075ab1",
     "tests/test_health.py": "2ef24150caa76e29287e7e2dac23e740b77db3593faccb43066c4312b44035e4",
     "tests/test_middleware.py": "3bf47a4bd8bc427ebf1ea1d70697576e3ab5ce1992ed07b4c0d75b6f5fb54a3e",
-    "tests/test_openapi.py": "d1a8d7021c1857258d0da52efa642a48ccdc9c880ff9dea5a3954e8a32108e4c",
+    "tests/test_openapi.py": "e977e88987bdbf4987d9baf6e65c9d3a4b6b5394b5a390bbbb92b7eb818237f5",
     "tests/test_problems.py": "3d3814c8c7b492a2ebd052faf7b73d28b97f51ed104c1684e0aee6832d8f5655",
     "tests/test_settings.py": "3cd2834292fc3cbfc53e49f7171f6117cd05425778ba452388f705f194c4dfae",
     "tests/test_worker.py": "d3013bdcfa2ce65d3d382bf819bb2afe44fee727476c8e13719f93386b776bbb"

@@ -49,7 +49,7 @@ jobs:
         run: |
           out="$RUNNER_TEMP/gen"
           mkdir -p "$out"
-          uv run --no-project --with pyyaml python3 skills/bootstrap/scripts/generate.py \
+          uv run --no-project --with pyyaml python skills/bootstrap/scripts/generate.py \
             --profile tests/bootstrap/fixtures/profile-approved.yaml --out "$out" > /dev/null
           echo "REPO=$out/slotwise-api" >> "$GITHUB_ENV"
       - name: ./setup (Linux, macOS)

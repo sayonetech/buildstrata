@@ -6,8 +6,10 @@ ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 
 # Project files first, so a code change does not restore again.
 COPY global.json Directory.Build.props Api.slnx ./
-COPY src/Api/Api.csproj src/Api/packages.lock.json src/Api/
-RUN dotnet restore src/Api/Api.csproj --locked-mode
+# The lock file appears on the first restore (`make install`) and is committed; until then, restore without it.
+COPY src/Api/Api.csproj src/Api/packages.lock.jso[n] src/Api/
+RUN if [ -f src/Api/packages.lock.json ]; then dotnet restore src/Api/Api.csproj --locked-mode; \
+    else dotnet restore src/Api/Api.csproj; fi
 COPY . .
 RUN dotnet publish src/Api/Api.csproj --configuration Release --no-restore --output /app
 
