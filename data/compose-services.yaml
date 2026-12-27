@@ -4,7 +4,8 @@
 # `when` is an expression of skills/bootstrap/scripts/conditions.py over the answers. `{db}` is the project slug as
 # a database, user and password name, the same one .env.example uses (data/env-vars.yaml).
 # `env_host` rewrites, for an app running in Compose, the variable that points at this service: its localhost
-# becomes the service's name.
+# becomes the service's name. `env_with` passes on, unchanged, what goes with that variable (a user and password
+# kept apart from the URL), so an app starts in Compose without its .env.
 services:
   - name: db
     when: D3 = PostgreSQL
@@ -14,6 +15,7 @@ services:
     volume: /var/lib/postgresql
     healthcheck: [pg_isready, -U, "{db}", -d, "{db}"]
     env_host: [DATABASE_URL, SPRING_DATASOURCE_URL]
+    env_with: [SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD]
   - name: db
     when: D3 = MySQL
     image: "mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea"
@@ -22,6 +24,7 @@ services:
     volume: /var/lib/mysql
     healthcheck: [mysqladmin, ping, -h, 127.0.0.1, -u, "{db}", "-p{db}"]
     env_host: [DATABASE_URL, SPRING_DATASOURCE_URL]
+    env_with: [SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD]
   - name: db
     when: D3 = MongoDB
     image: "mongo:8.0@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c"

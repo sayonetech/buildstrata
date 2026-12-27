@@ -89,7 +89,7 @@ Section A comes through the loop. Then:
 
 At `{"done": true}` with B11 = "Yes, use the defaults", write the `b11` block now, all at once, as `references/profile.md` (House defaults) says. Only bootstrap writes it in a bootstrap run. Never I5, H8 or a `no_default` id: those are asked through the loop.
 
-Whatever B11 says, write every question whose `ask_if` is `never` ("Default, not asked") that has no answer yet: its default with `source: default` (`references/profile.md`, Values). The summary shows them and the person may change them there.
+Whatever B11 says, write every question whose `ask_if` is `never` ("Default, not asked") that has no answer yet and whose `applies_if`, if it has one, holds (P12 only for a Shopify app): its default with `source: default` (`references/profile.md`, Values). The summary shows them and the person may change them there.
 
 ## Step 7: Summary
 

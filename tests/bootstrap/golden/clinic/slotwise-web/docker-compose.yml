@@ -1,44 +1,8 @@
 # slotwise: everything `make up` starts (F10, F11, F12). Written by Buildstrata.
 # Services wait until they are healthy, then each app installs, migrates and starts with live reload.
 # Images are pinned by digest, like the Dockerfiles. Local use only: the passwords here are not secrets.
-name: slotwise
+name: slotwise-web
 services:
-  db:
-    image: postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
-    environment:
-      POSTGRES_USER: "slotwise"
-      POSTGRES_PASSWORD: "slotwise"
-      POSTGRES_DB: "slotwise"
-    ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - db-data:/var/lib/postgresql
-    healthcheck:
-      test: [CMD, "pg_isready", "-U", "slotwise", "-d", "slotwise"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-  cache:
-    image: valkey/valkey:9@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
-    ports:
-      - "127.0.0.1:6379:6379"
-    volumes:
-      - cache-data:/data
-    healthcheck:
-      test: [CMD, "valkey-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-  mailpit:
-    image: axllent/mailpit:v1.35@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
-    ports:
-      - "127.0.0.1:1025:1025"
-      - "127.0.0.1:8025:8025"
-    healthcheck:
-      test: [CMD, "/mailpit", "readyz"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
   web:
     image: node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
     init: true
@@ -54,16 +18,12 @@ services:
         required: false
     ports:
       - "127.0.0.1:3000:3000"
-    depends_on:
-      db:
-        condition: service_healthy
-      cache:
-        condition: service_healthy
-      mailpit:
-        condition: service_healthy
+    healthcheck:
+      test: [CMD, "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
 volumes:
-  db-data:
-  cache-data:
   web-cache-0:
   web-cache-1:
   web-cache-2:

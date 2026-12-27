@@ -16,7 +16,7 @@ from conditions import evaluate, parse
 
 # `health` is left out only by a mobile app pack (E2): a mobile app is not a server.
 TOP_KEYS = ("id", "matches", "toolchain", "create", "commands")
-OPTIONAL_TOP_KEYS = ("health", "coverage", "compose", "when")
+OPTIONAL_TOP_KEYS = ("health", "coverage", "compose", "when", "bundle")
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 COVERAGE_FORMATS = ("cobertura", "lcov", "jacoco", "go", "simplecov")  # what check_coverage.py reads
 TOOLCHAINS = (
@@ -57,10 +57,12 @@ VALUE_NAMES = (
     "go_version",
     "rust_version",
     "flutter_version",
+    "flutter_commit",
     "php_version",
     "dotnet_version",
     "health_path",
     "health_port",
+    "bundle_dir",  # a web pack's client build folder (H10, ADR 0030)
     # set only when the repo has a coverage gate (coverage_values)
     "coverage",
     "coverage_min",
@@ -144,8 +146,13 @@ def _coverage(value, where: str, out: list[str]) -> None:
 
 
 def _toolchain(value, where: str, out: list[str]) -> None:
-    if not _keys(value, where, ("name", "floor", "check"), ("pnpm",), out):
+    if not _keys(value, where, ("name", "floor", "check"), ("pnpm", "commit"), out):
         return
+    if value.get("name") == "flutter":
+        if not (isinstance(value.get("commit"), str) and re.fullmatch(r"[0-9a-f]{40}", value["commit"])):
+            out.append(f"{where}.commit: a flutter pack needs the full commit SHA of its floor tag, so CI checks the clone")
+    elif "commit" in value:
+        out.append(f"{where}.commit: only a flutter pack has it")
     if value.get("name") == "node-pnpm":
         if not (isinstance(value.get("pnpm"), str) and VERSION.fullmatch(value["pnpm"])):
             out.append(f"{where}.pnpm: a node-pnpm pack needs the exact pnpm version, such as '10.0.0'")
@@ -315,6 +322,13 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
             out.append(f"{who}: health.port: must be a port number")
         if "port_arg" in health:
             _port_arg(health["port_arg"], f"{who}: health.port_arg", out)
+    if "bundle" in pack:
+        bundle = pack["bundle"]
+        # the folder the browser's JavaScript is built into, relative to the app; no `..`, no absolute path
+        if not (
+            isinstance(bundle, str) and bundle and not bundle.startswith("/") and SAFE.fullmatch(bundle) and ".." not in bundle.split("/")
+        ):
+            out.append(f"{who}: bundle: must be a relative folder such as dist/assets")
     if "coverage" in pack:
         _coverage(pack["coverage"], f"{who}: coverage", out)
     if "compose" in pack:
@@ -465,6 +479,10 @@ def pack_values(pack: dict) -> dict[str, str]:
         values[f"pack.{FLOOR_VALUES[toolchain]}"] = pack["toolchain"]["floor"][0]
     if toolchain == "node-pnpm":
         values["pack.pnpm_version"] = pack["toolchain"]["pnpm"]
+    if toolchain == "flutter":
+        values["pack.flutter_commit"] = pack["toolchain"]["commit"]
+    if "bundle" in pack:
+        values["pack.bundle_dir"] = pack["bundle"]
     values.update({f"pack.{n}": command(pack, n) for n in COMMANDS if pack["commands"].get(n)})
     return values
 

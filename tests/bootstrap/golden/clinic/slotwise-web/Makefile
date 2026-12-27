@@ -4,7 +4,7 @@
 # Where `make setup` installs programs (scripts/check-tools.sh), after your own PATH: a shell started before the
 # install does not have them yet. Open a new terminal, or add these to your shell's PATH, to use them outside make.
 export PATH := $(PATH):$(HOME)/.local/bin:$(HOME)/.cargo/bin:$(HOME)/.local/share/mise/shims:$(HOME)/.local/share/pnpm:$(HOME)/Library/pnpm
-.PHONY: setup help install dev test coverage lint format typecheck build e2e up services down rebuild ps logs reset
+.PHONY: setup help install dev test coverage lint format typecheck build e2e up down rebuild ps logs reset
 
 setup: ## Install the tools, the dependencies, the git hooks and the Claude Code plugins
 	@# ./setup (Windows: .\setup.cmd) installs mise and the tools in mise.toml, then runs mise.toml's setup task:
@@ -66,9 +66,6 @@ e2e: ## Run the end-to-end tests
 # ---- Run the whole project: `make up` ----
 up: ## Start everything in Docker (services, then each app with live reload); Ctrl-C stops it
 	docker compose up --build
-
-services: ## Start only db cache mailpit in Docker, for apps you run with make dev
-	docker compose up -d --wait db cache mailpit
 
 down: ## Stop the containers (their data is kept)
 	docker compose down

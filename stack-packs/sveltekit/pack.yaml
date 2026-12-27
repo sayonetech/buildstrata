@@ -45,6 +45,8 @@ compose:
   prepare: [[npm, install, --global, pnpm@12.30.1]]
   cache: [/app/node_modules, /app/.svelte-kit, /root/.local/share/pnpm]
   dev: [pnpm, run, dev, --host, 0.0.0.0, --port, "5173", --strictPort]
+# The folder the build writes the browser's JavaScript to: the JS bundle size job measures it (H10, ADR 0030).
+bundle: .svelte-kit/output/client
 health:
   path: /healthz
   port: 5173

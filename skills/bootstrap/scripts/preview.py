@@ -10,7 +10,8 @@ Three parts, each on its own so one that cannot run never hides the others:
            there before Buildstrata (a `.buildstrata-new` copy goes beside each), and the stale ones, or that nothing
            would change.
   commands `stackpack.py plan --draft`: the project generators that would be offered after approval (a repo is
-           offered when a part is `ready` and none is `toolchain-missing`), and the parts that would not be, with why.
+           offered when a part is `ready`; a `toolchain-missing` part is skipped, as `stackpack.py run` does, and does
+           not hold the others back), and the parts that would not be, with why.
   machine  `install.py --dry-run --profile`: what the installer would add, what is already there (a real run checks
            those for updates), and what it could not resolve. `claude mcp list` health-checks the MCP servers
            configured on this machine, which starts them.
@@ -37,6 +38,7 @@ sys.path.insert(0, str(HERE))
 import yaml  # noqa: E402
 from generate import DEFAULT_ROOT, MANIFEST, GenerateError, generate  # noqa: E402
 from render import RenderError  # noqa: E402
+from stackpack import _see_installed_programs  # noqa: E402
 from stackpack import load as load_packs_for_plan  # noqa: E402
 from stackpack import plan as stack_plan  # noqa: E402
 
@@ -105,9 +107,8 @@ def commands_part(profile_path: Path, root: Path, out: Path) -> dict:
         by_repo.setdefault(e["name"], []).append(e)
     offered, other = [], []
     for parts in by_repo.values():
-        offer = any(e["status"] == "ready" for e in parts) and not any(e["status"] == "toolchain-missing" for e in parts)
         for e in parts:
-            if offer and e["status"] == "ready":
+            if e["status"] == "ready":  # a part whose toolchain is missing is skipped by `run`, not a reason to wait
                 offered.append(e)
             elif e["status"] not in ("no-pack", "none", "template"):
                 other.append(e)
@@ -217,8 +218,6 @@ def commands_text(c: dict) -> list[str]:
         where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e.get("prefix") else "")
         if e["status"] == "toolchain-missing":
             why = "; ".join(e.get("missing") or [])
-        elif e["status"] == "ready":
-            why = "waits for the missing toolchain of another part in this repo"
         else:
             why = ""
         lines.append(f"  Not offered: {where} ({e.get('pack')}, {e['status']}){': ' + why if why else ''}")
@@ -259,6 +258,9 @@ def main(argv=None) -> int:
     ap.add_argument("--full", action="store_true", help="list every file of every repo")
     ap.add_argument("--json", action="store_true", help="print the structured preview as JSON")
     args = ap.parse_args(argv)
+    # the same search path as `stackpack.py plan` and the programs step: the preview saw macOS's or Homebrew's older
+    # Node and said the web app could not be generated, while the plan a minute later said ready (#102, #103)
+    _see_installed_programs()
     profile, out, root = Path(args.profile), Path(args.out), Path(args.root)
     if args.json:
         p = preview(profile, out, root)

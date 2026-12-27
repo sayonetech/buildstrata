@@ -51,6 +51,8 @@ compose:
   dev: [pnpm, exec, ng, serve, --host, 0.0.0.0, --port, "4200"]
   env:
     NG_CLI_ANALYTICS: "false"
+# The folder the build writes the browser's JavaScript to: the JS bundle size job measures it (H10, ADR 0030).
+bundle: dist/app/browser
 health:
   path: /healthz
   port: 4200

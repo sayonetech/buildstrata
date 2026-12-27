@@ -7,6 +7,8 @@ toolchain:
   name: flutter
   # The latest stable SDK (Dart 3.14.4). It is also the generator: `flutter create` has no version of its own.
   floor: ["3.50.4"]
+  # the commit behind the 3.50.4 tag (git ls-remote, 2026-12-27): CI clones the tag and checks it is this commit
+  commit: "fd84ba6db81a704a5cc59ea539c3ecc244c930b3"
   check: [flutter, --version]
 create:
   kind: generator

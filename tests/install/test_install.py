@@ -171,6 +171,9 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("shopify-ai-toolkit@claude-plugins-official", r["installed"])
         self.assertIn("mcp:shopify-dev-mcp", r["installed"])
+        # #98: the progress line names what was installed, not the raw --json result of `claude plugin install`
+        self.assertIn("installed: shopify-ai-toolkit@claude-plugins-official\n", p.stderr)
+        self.assertNotIn('{"ok"', p.stderr)
 
     def test_plugins_from_several_marketplaces(self):
         plan = {

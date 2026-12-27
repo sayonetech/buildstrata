@@ -174,6 +174,86 @@ class HooksTest(unittest.TestCase):
         self.assertEqual(run('{"stop_hook_active":false,"last_assistant_message":"set flag to true"}').returncode, 2)
         self.assertEqual(run('{"stop_hook_active": true}').returncode, 0)
 
+    def apps_repo(self, name):
+        """A repo of two apps (#96): web's toolchain is broken, backend's works; each target logs that it ran."""
+        tmp = Path(self._tmp.name) / name
+        shutil.copytree(self.repo / ".claude", tmp / ".claude")
+        (tmp / ".claude/hooks/commands.sh").write_text(
+            'FORMAT_CMD="make format"\nLINT_CMD="make lint"\nTEST_CMD=""\n'
+            'FORMAT_APPS="backend=apps/backend web=apps/web"\nLINT_APPS="backend=apps/backend web=apps/web"\n'
+        )
+        (tmp / "Makefile").write_text(
+            "backend-lint backend-format:\n\techo $@ >> ran.log\n"
+            "web-lint web-format:\n\techo $@ >> ran.log; echo web-toolchain-broken >&2; exit 1\n"
+        )
+        for app in ("backend", "web"):
+            (tmp / "apps" / app).mkdir(parents=True)
+            (tmp / "apps" / app / "a.txt").write_text("1\n")
+        git = lambda *a: subprocess.run(["git", "-C", str(tmp), *a], check=True, capture_output=True)  # noqa: E731
+        git("init", "-q")
+        git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "start")
+        git("add", "-A")
+        git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "apps")
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(tmp)}
+
+        def run(script, stdin):
+            return subprocess.run(
+                ["bash", str(tmp / ".claude/hooks" / script)], input=stdin, capture_output=True, text=True, cwd=tmp, env=env
+            )
+
+        def ran():
+            log = tmp / "ran.log"
+            out = log.read_text().split() if log.exists() else []
+            log.unlink(missing_ok=True)
+            return out
+
+        return tmp, run, ran
+
+    def test_commit_msg_check_follows_conventional_commits(self):
+        """#96: lefthook's commit-msg runs scripts/check-commit-msg.py when I2 is Conventional Commits."""
+        script = self.repo / "scripts" / "check-commit-msg.py"
+        self.assertIn("commit-msg:", (self.repo / "lefthook.yml").read_text())
+        msg = Path(self._tmp.name) / "COMMIT_EDITMSG"
+        for text, ok in (
+            ("feat(api): add the health endpoint", True),
+            ("fix!: drop the v0 routes", True),
+            ("Merge branch 'main' into feat/x", True),
+            ("fixup! feat: x", True),
+            ("# a comment git adds\nchore: bump", True),
+            ("added stuff", False),
+            ("Feat: capital type", False),
+            ("docs:no space", False),
+            ("", False),
+        ):
+            with self.subTest(text=text):
+                msg.write_text(text + "\n\nbody\n")
+                p = subprocess.run([sys.executable, "-I", str(script), str(msg)], capture_output=True, text=True)
+                self.assertEqual(p.returncode == 0, ok, p.stderr)
+
+    @unittest.skipUnless(HAVE_BASH and shutil.which("make"), "bash or make is not installed")
+    def test_apps_repo_hooks_check_only_the_apps_a_change_touches(self):
+        tmp, run, ran = self.apps_repo("apps")
+        # Stop with nothing changed: nothing to lint, so web's broken toolchain does not block
+        self.assertEqual(run("lint.sh", "{}").returncode, 0)
+        self.assertEqual(ran(), [])
+        # a backend change lints only the backend
+        (tmp / "apps/backend/a.txt").write_text("2\n")
+        p = run("lint.sh", "{}")
+        self.assertEqual((p.returncode, ran()), (0, ["backend-lint"]), p.stderr)
+        # a web change too: web's failure is sent back to Claude
+        (tmp / "apps/web/new.txt").write_text("new\n")
+        p = run("lint.sh", "{}")
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("web-toolchain-broken", p.stderr)
+        self.assertEqual(sorted(ran()), ["backend-lint", "web-lint"])
+        # format: only the edited file's app; an edit outside the apps formats nothing
+        edit = lambda path: json.dumps({"tool_input": {"file_path": str(tmp / path)}})  # noqa: E731
+        self.assertEqual((run("format.sh", edit("apps/backend/a.txt")).returncode, ran()), (0, ["backend-format"]))
+        self.assertEqual((run("format.sh", edit("README.md")).returncode, ran()), (0, []))
+        p = run("format.sh", edit("apps/web/new.txt"))
+        self.assertEqual((p.returncode, ran()), (2, ["web-format"]), "a failing formatter is shown to Claude")
+        self.assertIn("web-toolchain-broken", p.stderr)
+
     @unittest.skipUnless(HAVE_BASH, "bash is not installed")
     def test_stop_hooks_let_the_stop_through_when_python3_is_missing(self):
         # Without python3 the guard cannot read stop_hook_active, so a failing command would block every stop: a loop.

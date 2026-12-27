@@ -51,6 +51,9 @@ run 2 "blocks a negated class with a ]"        Bash  command   'cat .[!]x]nv'
 run 2 "blocks a ? where the dot goes"          Bash  command   'cat .env?staging'
 run 2 "blocks two ? before a suffix"           Bash  command   'cat .en??staging'
 run 2 "blocks a class where the dot goes"      Bash  command   'cat .env[.]qa'
+run 2 "blocks a class with an escaped space"   Bash  command   'cat .en[v\ ]'
+run 2 "blocks a class with an escaped ;"       Bash  command   'cat .en[v\;]'
+run 2 "blocks a class with a quoted ("         Bash  command   'cat .en[v"("]'
 run 0 "allows a glob of the template"          Bash  command   'cat .en?.example'
 run 0 "allows a dot-led glob of another name"  Bash  command   'ls .git*'
 run 2 "blocks classes that span a command"     Bash  command   "python3 -c \"a=[]; print(open('$E').read()); b=[]\""
@@ -67,6 +70,9 @@ run 2 "blocks nested braces"                   Grep  glob      "{$E,{a,b}}"
 run 0 "allows a brace glob of sources"         Grep  glob      '*.{ts,tsx}'
 many="a$(printf ',%s' {1..9})"  # three lists of ten alternatives: 1000 expansions, past the cap
 run 2 "blocks a brace glob past the cap"       Grep  glob      "{$many}{$many}{$many,$E}"
+# a hook that fails must block, not let the call through
+set +e; echo 'not json' | python3 -I "$HOOK" >/dev/null 2>&1; got=$?; set -e
+if [[ "$got" == 2 ]]; then echo "  [PASS] blocks when the hook itself fails"; else echo "  [FAIL] blocks when the hook itself fails (exit $got)"; fail=1; fi
 # a symlink to a real env file, and a folder that holds one
 tmp=$(mktemp -d); : > "$tmp/$E"; : > "$tmp/$E.qa"; ln -s "$tmp/$E" "$tmp/settings.txt"; mkdir "$tmp/clean"; : > "$tmp/clean/a.py"
 run 2 "blocks a symlink to an env file"        Read  file_path "$tmp/settings.txt"

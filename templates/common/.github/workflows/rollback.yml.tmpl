@@ -46,6 +46,8 @@ jobs:
         id: check
         env:
           TAG: ${{ inputs.image_tag }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 {{#if pack.deploy_cloud = aws}}
           SETTING: ${{ vars.AWS_REGION }}
           SETTING_NAME: AWS_REGION
@@ -59,7 +61,14 @@ jobs:
           SETTING_NAME: AZURE_SUBSCRIPTION_ID
 {{/if}}
         run: |
-          if ! printf '%s' "$TAG" | grep -Eq '^[A-Za-z0-9._-]{1,128}$'; then
+          # Production rolls back only with this workflow and its scripts as they are on the default branch: run from
+          # another branch, an edited script would run with the production role. The environment's deployment-branch
+          # rule is the real guard (docs/deploy.md); this check stops the mistake early.
+          if [ "$ENVIRONMENT" = production ] && [ "$GITHUB_REF" != "refs/heads/${DEFAULT_BRANCH:-main}" ]; then
+            echo "::error title=Not on ${DEFAULT_BRANCH:-main}::Roll production back from ${DEFAULT_BRANCH:-main}, not $GITHUB_REF."
+            exit 1
+          fi
+          if ! [[ "$TAG" =~ ^[A-Za-z0-9._-]{1,128}$ ]]; then
             echo "::error::Not an image tag: $TAG"
             exit 1
           fi

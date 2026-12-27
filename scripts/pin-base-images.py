@@ -9,6 +9,8 @@ digest of its tag, which covers every platform. This script reads each tag's cur
 
   scripts/pin-base-images.py           rewrite the pins that moved
   scripts/pin-base-images.py --check   print the pins that moved, change nothing, exit 1 if any did
+
+It exits 2 when it cannot check (no docker, an image it cannot inspect), so a caller can tell that from moved pins.
 """
 
 from __future__ import annotations
@@ -29,16 +31,22 @@ FROM = re.compile(
 DIGEST = re.compile(r"^Digest:\s+(sha256:[0-9a-f]{64})\s*$", re.M)
 
 
+def fail(message: str) -> None:
+    """Stop with exit 2: the check could not run (exit 1 means pins moved)."""
+    print(message, file=sys.stderr)
+    sys.exit(2)
+
+
 def index_digest(image: str) -> str:
     """The digest of `image`'s image index: the first `Digest:` line, before the per-platform manifests."""
     if not shutil.which("docker"):
-        raise SystemExit("pin-base-images: docker is not installed (the script runs `docker buildx imagetools inspect`)")
+        fail("pin-base-images: docker is not installed (the script runs `docker buildx imagetools inspect`)")
     done = subprocess.run(["docker", "buildx", "imagetools", "inspect", image], capture_output=True, text=True, check=False)
     if done.returncode != 0:
-        raise SystemExit(f"pin-base-images: cannot inspect {image}: {done.stderr.strip()}")
+        fail(f"pin-base-images: cannot inspect {image}: {done.stderr.strip()}")
     found = DIGEST.search(done.stdout)
     if not found:
-        raise SystemExit(f"pin-base-images: no Digest: line for {image}")
+        fail(f"pin-base-images: no Digest: line for {image}")
     return found.group(1)
 
 

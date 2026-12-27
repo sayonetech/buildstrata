@@ -1028,10 +1028,9 @@ def render(lines: list[dict], profile: str | None, colour: bool = False) -> str:
     details: list[str] = []
     if any(len(rows) > 1 or len(units(rows[0])) > 1 for rows in by_area(fixes).values()):
         details.append("To fix")
+        # every problem, also one its scoreboard row already names: the header points here for all of them (#98)
         for area in [a for a, _ in AREAS] + ["Other"]:
             bad = [x for x in fixes if area_of(x["check"]) == area]
-            if len(bad) == 1 and len(units(bad[0])) == 1:
-                continue  # its scoreboard row already says it in full
             for text in grouped(bad):
                 details += wrap(f"{area}, {text}", "    ", "  ")
     for title, rows in (

@@ -44,6 +44,14 @@ describe('Api', () => {
     expect(await created).toEqual({ id: 2 });
   });
 
+  it('patches', async () => {
+    const patched = firstValueFrom(api.patch('/api/v1/things/2', { done: true }));
+    const req = http.expectOne({ method: 'PATCH', url: 'http://api.test/api/v1/things/2' });
+    expect(req.request.body).toEqual({ done: true });
+    req.flush({ id: 2 });
+    expect(await patched).toEqual({ id: 2 });
+  });
+
   it('puts and deletes', async () => {
     const put = firstValueFrom(api.put('/api/v1/things/2', { name: 'b' }));
     http.expectOne({ method: 'PUT', url: 'http://api.test/api/v1/things/2' }).flush({ id: 2 });

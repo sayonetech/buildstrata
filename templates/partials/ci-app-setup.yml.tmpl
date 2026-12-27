@@ -50,6 +50,11 @@
       - name: Install Flutter ({{pack.dir}})
         run: |
           git clone --depth 1 --branch "{{pack.flutter_version}}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          # a tag can be moved; the commit it pointed to when the pack was pinned cannot
+          if [ "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" != "{{pack.flutter_commit}}" ]; then
+            echo "::error title=Flutter tag moved::{{pack.flutter_version}} is no longer commit {{pack.flutter_commit}}; check the release before trusting it."
+            false # fails the step; a stack check never says exit here
+          fi
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
 {{/if}}
 {{#if pack.toolchain = rust-cargo}}

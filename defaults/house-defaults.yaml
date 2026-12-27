@@ -83,13 +83,7 @@ b11_fitting:
 
 # Defaults that are never asked; shown in the end summary where the developer can change them.
 unasked:
-  K4: Daily backups, 7-day point-in-time restore, restore test each quarter (lose at most 24 h, back in 4 h)
-  A17: 30 days of warranty fixes
-  D15: Version in the URL (/v1) + 6-month deprecation notice before breaking changes
   D16: RFC 9457 problem details with an error code and request id
-  G9: None of the client's production data; secrets always blocked
-  F15: Monthly budget with alerts at 80% and 100%
-  M5: Warn at 20% over the phase's hours
   I10: 'Main protected: PRs only, required checks, no force push + CODEOWNERS'
   K6: Severity levels, incident runbook and postmortem template in docs/
   H11: Acceptance criteria pass, tests added, docs + CHANGELOG updated, browser check passed, issue linked

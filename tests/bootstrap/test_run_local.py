@@ -15,6 +15,7 @@ for _name in [n for n in os.environ if n.startswith("GIT_") and n != "GIT_EXEC_P
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "skills" / "bootstrap" / "scripts"))
 
+import env_example  # noqa: E402
 import run_local  # noqa: E402
 from packs import extra_commands, load_packs, pack_problems  # noqa: E402
 
@@ -97,6 +98,48 @@ class ComposeTest(unittest.TestCase):
             for port in service["ports"]:
                 self.assertTrue(port.startswith("127.0.0.1:"), f"{name}: {port}")
 
+    def test_every_app_with_a_dev_container_has_a_healthcheck(self):
+        """#96: `up --wait` must wait for the app to answer, not just for its container to start."""
+        doc = self.compose()
+        web = doc["services"]["web"]["healthcheck"]["test"]  # react-vite: a Node image, no check of its own
+        self.assertEqual(web[:3], ["CMD", "node", "-e"])
+        self.assertIn("http://127.0.0.1:5173/healthz", web[3])
+        self.assertIn("healthcheck", doc["services"]["backend"])  # django names its own
+        health = {"path": "/healthz", "port": 8000}
+        self.assertEqual(run_local.default_healthcheck("golang:1@sha256:x", health)[0], "curl")
+        java = run_local.default_healthcheck("eclipse-temurin:25-jdk", health)  # #102: no curl or wget there
+        self.assertEqual(java[:2], ["bash", "-c"])
+        self.assertIn("/dev/tcp/127.0.0.1/8000", java[2])
+        self.assertIn("GET /healthz HTTP/1.0\\r\\n\\r\\n", java[2])
+        self.assertEqual(run_local.default_healthcheck("python:3@sha256:x", {"path": "/", "port": 1}), [])
+
+    def test_each_repo_of_a_project_has_its_own_compose_project(self):
+        """#102: two repos named their Compose project after the project, so one repo's reset deleted the other's
+        database volume."""
+        a = answers()
+        services = run_local.services_for(a, run_local.load_services())
+        names = {
+            yaml.safe_load(run_local.compose_file(repo, SERVED, a, "slotwise", services))["name"]
+            for repo in ({"name": "slotwise-api", "kind": "backend"}, {"name": "Slotwise-Web", "kind": "web"})
+        }
+        self.assertEqual(names, {"slotwise-api", "slotwise-web"})
+
+    def test_spring_gets_its_database_user_and_password_in_compose(self):
+        """#102: Compose gave Spring the database URL only; without a .env the app had no password and stopped."""
+        pack = {"id": "spring-boot", "compose": {}, "health": {"path": "/healthz", "port": 8000}}
+        a = answers()
+        env = run_local.app_env(
+            "backend",
+            pack,
+            a,
+            {"slug": "slotwise", "db": "slotwise"},
+            run_local.services_for(a, run_local.load_services()),
+            env_example.load_groups(),
+        )
+        self.assertEqual(env["SPRING_DATASOURCE_URL"], "jdbc:postgresql://db:5432/slotwise")
+        self.assertEqual(env["SPRING_DATASOURCE_USERNAME"], "slotwise")
+        self.assertEqual(env["SPRING_DATASOURCE_PASSWORD"], "slotwise")
+
     def test_a_dev_container_installs_migrates_and_reloads(self):
         a = answers()
         text = run_local.compose_file(
@@ -161,6 +204,18 @@ class MakefileTest(unittest.TestCase):
         self.assertIn("migrate", phony.split())
         self.assertIn("if [ -f apps/web/package.json ]", setup)
         self.assertTrue(all(line.startswith("\t") for line in setup.splitlines()))
+
+    def test_hooks_check_each_app_on_its_own(self):
+        """#96: one app's broken toolchain must not block a change to another, so hooks run per app."""
+        values = run_local.apps_hooks(SERVED)
+        self.assertEqual(values["pack.apps_lint_dirs"], "backend=apps/backend web=apps/web")
+        self.assertEqual(values["pack.apps_format_dirs"], "backend=apps/backend web=apps/web")
+        jobs = yaml.safe_load("jobs:\n" + values["pack.apps_lefthook"])["jobs"]
+        self.assertIn({"name": "web-lint", "glob": "apps/web/**", "run": "make web-lint"}, jobs)
+        self.assertIn({"name": "backend-format", "glob": "apps/backend/**", "run": "make backend-format", "stage_fixed": True}, jobs)
+        _, _, make = run_local.apps_make(SERVED, answers())
+        for job in jobs:  # every job runs a target the Makefile has
+            self.assertIn(f"\n{job['run'].split()[1]}:", "\n" + make)
 
     def test_no_seed_without_f16(self):
         _, _, make = run_local.apps_make(SERVED, answers(F16="None"))

@@ -2,6 +2,8 @@
 # Every single/multi question lists its options exactly; 'Other' is always allowed.
 # option_if (ADR 0014): an option is offered only when its condition holds, or while a question it names is still
 # to be answered. Options not listed are always offered. One option left: it is filled in (source: implied).
+# applies_if: only on a question that is never asked; its default is listed in the approval summary only when the
+# condition holds (P12 only for a Shopify app).
 # Edit here, not in skills: skills cite question ids, this file holds the wording.
 sections:
   - id: "R"
@@ -59,11 +61,11 @@ sections:
         drives: "How estimate.yaml is parsed and how phases map to Superpowers plans"
         prefill: "Yes"
       - id: "R8"
-        question: "Team on the project (names, roles, hours per week)"
+        question: "Team on the project (roles, and how many of each)"
         type: "text"
         ask_when: "Always"
         ask_if: "always"
-        drives: "Capacity check against the estimate, owners in ROADMAP.md, reviewers for H8"
+        drives: "Team size (I7); later, the roles for the capacity check and the roadmap"
         prefill: "Partly"
   - id: "A"
     title: "Project basics"
@@ -640,6 +642,7 @@ sections:
         default: "RFC 9457 problem details with an error code and request id"
         ask_when: "Default, not asked"
         ask_if: "never"
+        applies_if: "B4 set"
         drives: "Error handler and error code catalogue in docs/"
         prefill: "- (default)"
       - id: "D17"
@@ -988,6 +991,7 @@ sections:
         default: "Pin a version, review each quarter (reminder in ROADMAP.md)"
         ask_when: "Default, not asked"
         ask_if: "never"
+        applies_if: "A12 != Standalone"
         drives: "API version in config, upgrade checklist"
         prefill: "- (default)"
       - id: "P5"
@@ -997,6 +1001,7 @@ sections:
         default: "Listing text and screenshots, Privacy policy and data use answers, Test account and demo video for reviewers, Review checklist run before submit"
         ask_when: "Default, not asked"
         ask_if: "never"
+        applies_if: "A12 != Standalone"
         drives: "docs/platform/review-checklist.md and a release phase in ROADMAP.md"
         prefill: "- (default)"
       - id: "P10"
@@ -1024,6 +1029,7 @@ sections:
         default: "Compliance webhooks (customers/data_request, customers/redact, shop/redact), app/uninstalled cleanup, Session token auth, expiring offline tokens, Least access scopes + protected customer data request, Built for Shopify checks"
         ask_when: "Default, not asked"
         ask_if: "never"
+        applies_if: "A12 includes Shopify"
         drives: "Webhook handlers and tests, scopes in shopify.app.toml, rules in CLAUDE.md, Shopify Dev MCP"
         prefill: "- (default)"
       - id: "P20"

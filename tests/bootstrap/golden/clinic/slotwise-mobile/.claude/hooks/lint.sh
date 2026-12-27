@@ -13,6 +13,19 @@ if [ -z "$LINT_CMD" ]; then
   exit 0
 fi
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
+if [ -n "${LINT_APPS:-}" ] && git rev-parse --git-dir >/dev/null 2>&1; then
+  # A repo of several apps: lint only the apps this branch changed (uncommitted, new, or committed since it left
+  # the default branch), so one app's broken toolchain never blocks work on another. No app changed: no lint.
+  base=$(git merge-base HEAD origin/HEAD 2>/dev/null || git rev-parse --verify -q HEAD || true)
+  changed=$( { [ -n "$base" ] && git diff --name-only "$base"; git ls-files --others --exclude-standard; } 2>/dev/null)
+  LINT_CMD=""
+  for app in $LINT_APPS; do
+    if printf '%s\n' "$changed" | grep -q "^${app#*=}/"; then
+      LINT_CMD="${LINT_CMD:+$LINT_CMD && }make ${app%%=*}-lint"
+    fi
+  done
+  [ -n "$LINT_CMD" ] || exit 0
+fi
 if ! out=$(bash -c "$LINT_CMD" 2>&1); then
   printf '%s\n' "$out" >&2
   exit 2

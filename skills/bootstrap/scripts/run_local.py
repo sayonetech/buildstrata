@@ -146,6 +146,23 @@ def apps_make(served: list[tuple[dict, str]], answers: dict) -> tuple[str, str, 
     return " ".join(phony), "\n".join(setup), "\n\n".join(blocks + wide)
 
 
+def apps_hooks(served: list[tuple[dict, str]]) -> dict[str, str]:
+    """An apps repo's hooks check only the apps a change touches (#96): for format and lint, the apps that have the
+    command as `name=folder` pairs (commands.sh), and one Lefthook job per app, run only when its files are staged."""
+    out: dict[str, str] = {}
+    jobs = []
+    for target in ("format", "lint"):
+        pairs = [(_name(prefix.split("/")[1]), prefix.rstrip("/")) for pack, prefix in served if pack["commands"].get(target)]
+        out[f"pack.apps_{target}_dirs"] = " ".join(f"{name}={folder}" for name, folder in pairs)
+        for name, folder in pairs:
+            job = [f"    - name: {name}-{target}", f'      glob: "{folder}/**"', f"      run: make {name}-{target}"]
+            if target == "format":
+                job.append("      stage_fixed: true")
+            jobs.append("\n".join(job))
+    out["pack.apps_lefthook"] = "\n".join(jobs)
+    return out
+
+
 def compose_make(answers: dict, services: list[dict], served: list[tuple[dict, str]], compose: bool) -> tuple[str, str]:
     """(.PHONY names, targets) to run the whole project. With Docker (F10/F11), `make up` starts every service and
     app in Compose, each app with its dev server and live reload; without it, `make up` runs every app's dev server
@@ -201,6 +218,9 @@ def app_env(kind: str, pack: dict, answers: dict, fields: dict, services: list[d
         for name in s.get("env_host", []):
             if name in values and LOCALHOST.search(values[name]):
                 env[name] = LOCALHOST.sub(s["name"], values[name])
+        for name in s.get("env_with", []):  # #102: without these Spring had a URL and no password
+            if name in values:
+                env[name] = values[name]
     return env
 
 
@@ -232,11 +252,31 @@ def _app_service(name: str, folder: str, pack: dict, answers: dict, env: dict, s
         out.append(f"    build: {folder}")
     out += _app_env_lines(folder, env)
     out += ["    ports:", f"      - {_quote(f'127.0.0.1:{port}:{port}')}"]  # this machine only
-    if spec.get("healthcheck"):
-        test = ", ".join(_quote(a) for a in spec["healthcheck"])
+    if check := spec.get("healthcheck") or default_healthcheck(spec.get("image") or "", pack["health"]):
+        test = ", ".join(_quote(a) for a in check)
         out += ["    healthcheck:", f"      test: [CMD, {test}]", "      interval: 5s", "      timeout: 5s", "      retries: 60"]
     out += _depends(services)
     return out
+
+
+# Dev images that have curl (the full Debian images), for packs that name no healthcheck of their own.
+CURL_IMAGES = ("golang:", "rust:", "ruby:")
+BASH_IMAGES = ("eclipse-temurin:",)
+
+
+def default_healthcheck(image: str, health: dict) -> list[str]:
+    """A check of the app's health path from inside its dev container, so `docker compose up --wait` (`make rebuild`)
+    returns only once the app answers, not when the container starts (#96). Empty when the image has no tool for it."""
+    url = f"http://127.0.0.1:{health['port']}{health['path']}"
+    if image.startswith("node:"):  # Node 18+ has fetch
+        return ["node", "-e", f"fetch('{url}').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+    if image.startswith(CURL_IMAGES):
+        return ["curl", "-fsS", "-o", "/dev/null", url]
+    if image.startswith(BASH_IMAGES):  # #102: no curl or wget, but bash's /dev/tcp
+        port, path = health["port"], health["path"]
+        probe = f'exec 3<>/dev/tcp/127.0.0.1/{port} && printf "GET {path} HTTP/1.0\\r\\n\\r\\n" >&3 && head -n 1 <&3 | grep -q " 200 "'
+        return ["bash", "-c", probe]
+    return []
 
 
 def _app_env_lines(folder: str, env: dict) -> list[str]:
@@ -287,7 +327,8 @@ def compose_file(repo: dict, served: list[tuple[dict, str]], answers: dict, slug
         f"# {slug}: everything `make up` starts (F10, F11, F12). Written by Buildstrata.",
         "# Services wait until they are healthy, then each app installs, migrates and starts with live reload.",
         "# Images are pinned by digest, like the Dockerfiles. Local use only: the passwords here are not secrets.",
-        f"name: {_name(slug)}",
+        # the repo's name, not the project's: two repos of one project must never share volumes (#102)
+        f"name: {_name(str(repo.get('name') or slug).lower())}",
         "services:",
     ]
     volumes = []
@@ -389,8 +430,8 @@ def run_steps(
         steps.append(
             f"{len(steps) + 1}. **Run.** `make up` starts "
             + (f"{names} and " if names else "")
-            + f"{'every app' if apps else 'the app'} in Docker. Each app waits for the services, installs, applies its"
-            f" migrations and starts with live reload: {urls}.{mail} `make logs` follows them, `make down` stops them,"
+            + f"{'every app' if apps else 'the app'} in Docker. Each app {'waits for the services, ' if names else ''}installs,"
+            f" applies its migrations and starts with live reload: {urls}.{mail} `make logs` follows them, `make down` stops them,"
             " `make reset` also deletes their data."
         )
         if has("seed") and seeds(answers):
@@ -412,5 +453,9 @@ def run_steps(
     if apps:
         steps.append("\nEach repo-wide target also has a per-app form, such as `make backend-test`.")
     if compose and served and full_stack(answers):
-        steps.append("\nTo run the apps on this machine instead: `make services` starts only the services, then `make dev`.")
+        steps.append(
+            "\nTo run the apps on this machine instead: `make services` starts only the services, then `make dev`."
+            if services
+            else f"\nTo run {'the apps' if apps else 'the app'} on this machine instead: `make dev`."  # no services (#102)
+        )
     return "\n".join(steps)

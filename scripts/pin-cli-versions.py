@@ -11,6 +11,8 @@ it is held there on purpose, and its comment says why. Homebrew, winget and rust
 
   scripts/pin-cli-versions.py           rewrite the pins that moved
   scripts/pin-cli-versions.py --check   print the pins that moved, change nothing, exit 1 if any did
+
+It exits 2 when it cannot check (a registry it cannot reach or read), so a caller can tell that from moved pins.
 """
 
 from __future__ import annotations
@@ -87,7 +89,11 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true", help="change nothing; exit 1 if a pin moved")
     args = ap.parse_args(argv)
     text = SOURCE.read_text(encoding="utf-8")
-    new, moved = refresh(text)
+    try:
+        new, moved = refresh(text)
+    except (OSError, ValueError, KeyError) as error:  # a registry down, or an answer we cannot read
+        print(f"pin-cli-versions: cannot check: {error}", file=sys.stderr)
+        return 2
     for line in moved:
         print(line)
     if not moved:

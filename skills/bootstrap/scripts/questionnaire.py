@@ -174,9 +174,24 @@ def recommended_for(q: dict, defaults: dict, offered: list[str] | None = None):
     options = list(q.get("options") or []) if offered is None else offered
     if q["type"] == "multi":
         house = (defaults.get("b11") or {}).get(q["id"])
-        return list(house) if isinstance(house, list) and house and all(v in options for v in house) else None
+        if isinstance(house, list) and house:
+            return list(house) if all(v in options for v in house) else None
+        return default_options(q, options)
     default = q.get("default")
     return default if default in options else None
+
+
+def default_options(q: dict, options: list[str]):
+    """A multi-choice default written as one line of its options ("Mailpit (email), SeaweedFS S3 (file storage)")
+    as the list of those options, in option order; None when the line is not made only of options (#95)."""
+    default = q.get("default")
+    if not isinstance(default, str) or not default.strip():
+        return None
+    picked = [o for o in options if o != "Other" and o in default]
+    rest = default
+    for o in sorted(picked, key=len, reverse=True):
+        rest = rest.replace(o, "", 1)
+    return picked if picked and not rest.replace(",", "").strip() else None
 
 
 def build_question(q: dict, profile: dict, defaults: dict, by_id: dict | None = None) -> dict:
@@ -186,7 +201,8 @@ def build_question(q: dict, profile: dict, defaults: dict, by_id: dict | None = 
     answers = {k: v for k, v in confirmed_answers(profile).items() if k != q["id"]}
     offered = offered_options(q, answers, by_id or {q["id"]: q})
     recommended = recommended_for(q, defaults, offered)
-    if prefill is not None and not all(v == "Other" or v in offered for v in (prefill if isinstance(prefill, list) else [prefill])):
+    fits = q["type"] == "text" or all(v == "Other" or v in offered for v in (prefill if isinstance(prefill, list) else [prefill]))
+    if prefill is not None and not fits:
         prefill, quote = None, None  # a pre-fill that does not fit the earlier answers is not offered
     return {
         "id": q["id"],
@@ -371,18 +387,26 @@ def summary(qs: list[dict], profile: dict, defaults: dict, workspace=None) -> di
     def entry(qid, value):
         return {"id": qid, "question": by_id[qid]["question"], "value": value}
 
+    listed = set()
+    confirmed = confirmed_answers(profile)
     for q in qs:
         answer = answers.get(q["id"])
+        if answer and q.get("applies_if") and not evaluate(q["applies_if"], confirmed):
+            continue  # #103: a never-asked default an older run wrote for a kind of project this is not
         if isinstance(answer, dict) and answer.get("source") in group:
-            out[group[answer["source"]]].append(entry(q["id"], answer.get("value")))
+            out[group[answer["source"]]].append(entry(q["id"], shown_value(answer)))
+            listed.add(q["id"])
     unasked = defaults.get("unasked") or {}
     for q in qs:
-        if q.get("ask_if") == "never":
-            answer = answers.get(q["id"])
-            value = answer.get("value") if isinstance(answer, dict) else None
-            if value is None:
-                value = q.get("default") or unasked.get(q["id"])
-            out["not_asked"].append(entry(q["id"], value))
+        if q.get("ask_if") != "never" or q["id"] in listed:
+            continue  # already shown with who answered it (#95)
+        if q.get("applies_if") and not evaluate(q["applies_if"], confirmed):
+            continue  # a default for a kind of project this is not (P12 Shopify on a standalone app)
+        answer = answers.get(q["id"])
+        value = shown_value(answer) if isinstance(answer, dict) else None
+        if value is None:
+            value = q.get("default") or unasked.get(q["id"])
+        out["not_asked"].append(entry(q["id"], value))
     out["unanswered_due"] = [q["id"] for q in due_questions(qs, profile, defaults)]
     for repo in (profile or {}).get("repos") or []:
         if isinstance(repo, dict):
@@ -390,6 +414,21 @@ def summary(qs: list[dict], profile: dict, defaults: dict, workspace=None) -> di
             abs_path = str(Path(workspace) / path) if workspace is not None else path
             out["repos"].append({k: repo.get(k) for k in ("name", "kind", "stack", "path")} | {"abs_path": abs_path})
     return out
+
+
+def shown_value(answer: dict):
+    """An answer as the person reads it: `Other` as its typed text, and the typed detail kept in `other` after any
+    other choice (I3's linter, F1's region)."""
+    value = answer.get("value")
+    other = str(answer.get("other") or "").strip()
+    if not other or value is None:
+        return value
+    values = value if isinstance(value, list) else [value]
+    if "Other" in values:
+        shown = [f"Other: {other}" if v == "Other" else v for v in values]
+    else:
+        shown = [*values[:-1], f"{values[-1]} ({other})"]
+    return shown if isinstance(value, list) else shown[0]
 
 
 SUMMARY_HEADINGS = (

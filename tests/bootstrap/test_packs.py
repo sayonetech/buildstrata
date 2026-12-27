@@ -1,6 +1,7 @@
 """Tests for packs.py: the stack-pack format, its loader and the first three packs."""
 
 import copy
+import re
 import sys
 import tempfile
 import unittest
@@ -413,6 +414,14 @@ class RealPacksTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.packs[name]["commands"]["lint"], ["pnpm", "run", "lint", "--disable-nested-config"])
 
+    def test_nuxtrc_records_the_pinned_test_utils_setup(self):
+        """#96: @nuxt/test-utils writes this file on first run; shipping it keeps the new repo's tree clean."""
+        rc = (ROOT / "stack-packs/nuxt/files/.nuxtrc").read_text()
+        argv = " ".join(" ".join(a) for a in self.packs["nuxt"]["create"]["after"])
+        version = re.search(r"@nuxt/test-utils@([\d.]+)", argv)
+        assert version is not None, "the pack no longer pins @nuxt/test-utils"
+        self.assertEqual(rc, f'setups.@nuxt/test-utils="{version.group(1)}"\n')
+
     def test_pack_for_exact_match(self):
         self.assertEqual(packs.pack_for("FastAPI", self.packs)["id"], "fastapi")
         self.assertEqual(packs.pack_for("NestJS", self.packs)["id"], "nestjs")
@@ -465,6 +474,12 @@ class RealPacksTest(unittest.TestCase):
         self.assertEqual(packs.command(nextjs, "typecheck"), "pnpm exec tsc --noEmit")
         self.assertEqual(packs.command(self.packs["django"], "e2e"), "")
 
+    def test_bundle_must_be_a_relative_folder(self):
+        for bad in ("/dist", "../dist", "dist/../..", "", 3, "dist assets"):
+            pack = dict(self.packs["nextjs"], bundle=bad)
+            with self.subTest(bundle=bad):
+                self.assertTrue([p for p in packs.pack_problems(pack, None) if "bundle" in p])
+
     def test_command_rejects_an_unknown_name(self):
         with self.assertRaises(ValueError):
             packs.command(self.packs["fastapi"], "tests")
@@ -479,6 +494,7 @@ class RealPacksTest(unittest.TestCase):
             "pack.pnpm_version": "12.30.1",
             "pack.health_path": "/healthz",
             "pack.health_port": "3000",
+            "pack.bundle_dir": ".next/static",
         }
         self.assertEqual({k: values.get(k) for k in want}, want)
         # every command the pack sets, as one line; nothing else

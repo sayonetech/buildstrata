@@ -1,0 +1,101 @@
+name: Pins
+
+# ADR 0031 (#88, first version): once a month, and by hand, check which of Buildstrata's pinned versions moved, and
+# keep one issue, labelled pins-behind, that lists them. Report only: it changes no file and opens no pull request;
+# a maintainer runs the script without --check in a PR of its own (docs/maintainers/releasing.md). A check that
+# cannot run fails the run and leaves the issue as it is. GitHub turns a schedule off after 60 days without activity
+# in a public repo (docs/maintainers/ci.md).
+
+on:
+  schedule:
+    - cron: "23 5 2 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pins
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Pins that moved
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Each script exits 0 when every pin is current, 1 when some moved, 2 when it could not check.
+      - name: Check the pins
+        run: |
+          : > "$RUNNER_TEMP/report.md"
+          failed=0
+          for check in "pin-base-images.py|Base image digests in the stack packs' Dockerfiles (ADR 0011)" \
+                       "pin-cli-versions.py|Command-line tools that install puts on a machine (ADR 0017)"; do
+            script=${check%%|*}
+            title=${check#*|}
+            code=0
+            python3 "scripts/$script" --check > "$RUNNER_TEMP/out.txt" 2>&1 || code=$?
+            cat "$RUNNER_TEMP/out.txt"
+            case "$code" in
+              0) ;;
+              1)
+                {
+                  echo "### $title"
+                  echo
+                  echo "Run \`scripts/$script\` without \`--check\` in a pull request of its own."
+                  echo
+                  echo '```'
+                  cat "$RUNNER_TEMP/out.txt"
+                  echo '```'
+                  echo
+                } >> "$RUNNER_TEMP/report.md"
+                ;;
+              *)
+                echo "::error title=$script could not check::It exited with $code; the pins issue is not changed."
+                failed=1
+                ;;
+            esac
+          done
+          if [ "$failed" -ne 0 ]; then
+            exit 1
+          fi
+      - name: Update the pins issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          report="$RUNNER_TEMP/report.md"
+          issue=$(gh issue list --label pins-behind --state open --json number --jq '.[0].number // empty')
+          if [ ! -s "$report" ]; then
+            if [ -n "$issue" ]; then
+              gh issue comment "$issue" --body "Every checked pin is current ($RUN_URL). Closing."
+              gh issue close "$issue" --reason completed
+            fi
+            echo "Every checked pin is current."
+            exit 0
+          fi
+          gh label create pins-behind --color FBCA04 --description "Pinned versions that moved upstream" --force
+          digest=$(sha256sum < "$report" | cut -c1-16)
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "The monthly pin check found versions that moved upstream ($RUN_URL)."
+            echo
+            cat "$report"
+            echo "Not checked yet (#71 Part 3, #88): the generator and package pins in \`stack-packs/*/pack.yaml\`, language and pnpm versions, the Rust starter's \`Cargo.lock\`, and the action and scanner pins in \`templates/\`."
+            echo
+            echo "<!-- pins: $digest -->"
+          } > "$body"
+          if [ -z "$issue" ]; then
+            gh issue create --title "Pinned versions that moved" --label pins-behind --body-file "$body"
+          elif [[ "$(gh issue view "$issue" --json body --jq .body)" != *"pins: $digest"* ]]; then
+            gh issue edit "$issue" --body-file "$body"
+            gh issue comment "$issue" --body "The list changed in $RUN_URL; the description is up to date."
+          else
+            echo "No change since the last run."
+          fi

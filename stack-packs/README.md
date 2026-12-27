@@ -6,9 +6,9 @@ check and a first test).
 
 | How the project starts | Stacks (v1) |
 |---|---|
-| Official generator + our layer | Django, FastAPI, NestJS, Rails, Spring Boot (Java or Kotlin, by D1); React with Vite, Next.js; Flutter, React Native (Expo) |
-| Our small starter template + our layer | Go, Rust (no official web-service generator found) |
-| By hand + our layer | .NET (ASP.NET Core), Express / Fastify, Laravel, Vue / Nuxt, Angular, SvelteKit and "Other", until tested |
+| Official generator + our layer | Django, FastAPI, NestJS, Fastify, Rails, Laravel, Spring Boot (Java or Kotlin, by D1), ASP.NET Core; React with Vite, Next.js, Nuxt (for "Vue / Nuxt"), Angular, SvelteKit, Shopify app; Flutter, React Native (Expo) |
+| Our small starter template + our layer | Go, Rust (no official web-service generator found), native mobile |
+| By hand + our layer | "Other" (any stack with no pack) |
 
 Format and build order: [ADR 0009](../docs/adr/0009-stack-pack-format-and-build-order.md). Each pack is a folder:
 
@@ -34,6 +34,7 @@ The top keys `id`, `matches`, `toolchain`, `create` and `commands` are required;
 | `when` | condition | Optional (#22). The answers that pick this pack over the pack without `when` that serves the same option, in the grammar of `skills/bootstrap/scripts/conditions.py` over question ids (`pack.<name>` is refused: no pack is chosen yet; so are `always` and `never`). `spring-boot-kotlin` has `D1 = Kotlin`. `packs.pack_for` tries the packs with `when` first, by id, then the one without; every option of a pack with `when` needs a pack without it |
 | `toolchain.name` | `python-uv`, `node-pnpm`, `ruby-bundler`, `java-maven`, `go`, `rust-cargo`, `flutter`, `php-composer`, `dotnet` or `native-mobile` | |
 | `toolchain.floor` | list of version strings | Lowest versions that work (see below). Quote two-part versions: `"3.11"` |
+| `toolchain.commit` | 40-character commit SHA | `flutter` only, required. The commit behind the floor tag; generated CI clones the tag and fails if it is another commit |
 | `toolchain.pnpm` | version string | `node-pnpm` only, required. The pnpm generated CI installs; `create.after` must write it with `npm pkg set packageManager=pnpm@<it>` |
 | `toolchain.check` | argv | Prints the installed version. Stdout is read first, then stderr without the JVM's "Picked up " lines; the first dotted version number is compared with the floor (for `java-maven`, the number after `version "`, which may have no dot) |
 | `create.kind` | `generator`, `template` or `none` | A `template` pack renders its whole starter from `files/` via `generate.py`, so it has no `run`, `after` or `cwd`. Its `starter` is not written over an app we did not write |
@@ -45,6 +46,7 @@ The top keys `id`, `matches`, `toolchain`, `create` and `commands` are required;
 | `commands` | name to argv | `install`, `dev`, `build`, `test`, `lint`, `format`, `typecheck`, `migrate`, `e2e`. Leave out what the stack lacks. `e2e` runs the browser smoke test that `e2e.yml` runs when N2 includes it; its browser is installed in CI with `playwright install` |
 | `health.path` | string | Starts with `/` |
 | `health.port` | integer | |
+| `bundle` | relative folder | Optional, a web pack only (H10, ADR 0030). Where the build writes the browser's JavaScript (`dist/assets`); the generated JS bundle size job measures it |
 | `coverage.run` | argv | Optional block (#54, ADR 0015). Runs the unit tests once and writes a coverage report. Unlike other argv it may hold globs (`*`, `{`, `}`): it is always rendered with `shlex.join` |
 | `coverage.report`, `coverage.format` | path, `cobertura`, `lcov`, `jacoco`, `go` or `simplecov` | Where the run writes its report, and its format. `skills/bootstrap/scripts/check_coverage.py` (generated as `scripts/check-coverage.py`) reads it |
 | `coverage.all`, `coverage.logic`, `coverage.exclude` | lists of globs | The app's own code; where its logic lives (business logic, or hooks, utils and state); never counted (tests, entry points). `data/coverage-targets.yaml` says which of `all` and `logic` an answer measures. `coverage.prefix` (optional) goes before the report's file names (JaCoCo names packages, not paths) |

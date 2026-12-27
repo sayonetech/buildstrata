@@ -6,6 +6,7 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
+    # a trigger cannot read the default branch: if yours is not main, rename it here (the job reads it)
     branches: [main]
 
 permissions:
@@ -17,6 +18,7 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == github.event.repository.default_branch &&
       github.event.workflow_run.head_repository.full_name == github.repository
     permissions:
       contents: read
@@ -25,3 +27,31 @@ jobs:
     with:
       environment: staging
       ref: ${{ github.event.workflow_run.head_sha }}
+
+  performance:
+    # ADR 0030, H10: API p95 under 500 ms, Lighthouse 90+ on key pages, JS bundle size limit in CI. Measured on staging after each deploy, never on production. A budget missed fails this
+    # job; the deploy has already happened, so fix it before the release.
+    name: Performance budgets on staging
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Three runs, the median scored; the budget is in lighthouserc.json. Reports stay in the run (no upload).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.22.3"
+      - name: Lighthouse
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "::error title=APP_URL not set::Set APP_URL on the staging environment (docs/deploy.md); nothing was measured."
+            exit 1
+          fi
+          npx --yes @lhci/cli@0.18.0 autorun --collect.url="$APP_URL"

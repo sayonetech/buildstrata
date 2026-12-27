@@ -77,10 +77,10 @@ class NextStepTest(unittest.TestCase):
         rec = {q["id"]: q["recommended"] for q in step["screen"]["questions"]}
         self.assertEqual(rec["A3"], "Internal")
         self.assertIsNone(rec["A4"])
-        self.assertIsNone(rec["A5"])  # a multi takes its recommendation from the house b11 list only
+        self.assertEqual(rec["A5"], ["Web", "iOS"])  # a multi without a house list: its questionnaire default (#95)
         self.assertIsNone(step["screen"]["questions"][0]["prefill"])
-        step = qn.next_step(MINI, p, {"b11": {"A5": ["Web", "iOS"]}})
-        self.assertEqual({q["id"]: q["recommended"] for q in step["screen"]["questions"]}["A5"], ["Web", "iOS"])
+        step = qn.next_step(MINI, p, {"b11": {"A5": ["iOS"]}})
+        self.assertEqual({q["id"]: q["recommended"] for q in step["screen"]["questions"]}["A5"], ["iOS"])
         step = qn.next_step(MINI, p, {"b11": {"A5": ["Web", "Desktop"]}})
         self.assertIsNone({q["id"]: q["recommended"] for q in step["screen"]["questions"]}["A5"])
 
@@ -502,7 +502,7 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual([e["id"] for e in s["architect"]], ["D3"])
         self.assertEqual([e["id"] for e in s["prd"]], ["R1"])
         self.assertEqual([e["id"] for e in s["default"]], ["I5"])
-        never = [q["id"] for q in REAL if q.get("ask_if") == "never"]
+        never = [q["id"] for q in REAL if q.get("ask_if") == "never" and not q.get("applies_if")]
         self.assertEqual([e["id"] for e in s["not_asked"]], never)
         self.assertTrue(s["unanswered_due"])
         self.assertNotIn("A1", s["unanswered_due"])
@@ -510,16 +510,87 @@ class SummaryTest(unittest.TestCase):
     def test_not_asked_value_falls_back_to_default_then_house_unasked(self):
         s = qn.summary(REAL, {}, REAL_DEFAULTS)
         by_id = {e["id"]: e["value"] for e in s["not_asked"]}
+        self.assertTrue(by_id)
         for q in REAL:
-            if q.get("ask_if") != "never":
+            if q["id"] not in by_id:
                 continue
             expected = q.get("default") or REAL_DEFAULTS["unasked"].get(q["id"])
             self.assertEqual(by_id[q["id"]], expected, q["id"])
 
     def test_not_asked_prefers_profile_value(self):
-        qid = next(q["id"] for q in REAL if q.get("ask_if") == "never")
-        s = qn.summary(REAL, ans(qid, "custom"), REAL_DEFAULTS)
+        qid = next(q["id"] for q in REAL if q.get("ask_if") == "never" and not q.get("applies_if"))
+        s = qn.summary(REAL, {"answers": {qid: {"value": "custom"}}}, REAL_DEFAULTS)
         self.assertEqual({e["id"]: e["value"] for e in s["not_asked"]}[qid], "custom")
+
+    def test_never_asked_default_is_listed_once(self):
+        # #95 item 3: a never-asked answer written by the loop (source: default) was listed under both headings
+        qid = next(q["id"] for q in REAL if q.get("ask_if") == "never" and not q.get("applies_if"))
+        default = next(q["default"] for q in REAL if q["id"] == qid)
+        s = qn.summary(REAL, {"answers": {qid: {"value": default, "source": "default"}}}, REAL_DEFAULTS)
+        self.assertIn(qid, [e["id"] for e in s["default"]])
+        self.assertNotIn(qid, [e["id"] for e in s["not_asked"]])
+
+    def test_platform_defaults_are_listed_only_for_platform_apps(self):
+        # #95 item 3: Shopify (P12) and store-review (P5) defaults were listed for a standalone web app
+        standalone = qn.summary(REAL, ans("A12", ["Standalone (our own web / mobile app)"]), REAL_DEFAULTS)
+        self.assertFalse({"P4", "P5", "P12"} & {e["id"] for e in standalone["not_asked"]})
+        shopify = qn.summary(REAL, ans("A12", ["Shopify app"]), REAL_DEFAULTS)
+        self.assertTrue({"P4", "P5", "P12"} <= {e["id"] for e in shopify["not_asked"]})
+        slack = qn.summary(REAL, ans("A12", ["Slack app"]), REAL_DEFAULTS)
+        self.assertNotIn("P12", {e["id"] for e in slack["not_asked"]})
+        # #103: Step 6 had already written P12 with source default, so it was listed under the house defaults
+        written = ans("A12", ["Standalone (our own web / mobile app)"])
+        written["answers"]["P12"] = {"value": ["Session token auth, expiring offline tokens"], "source": "default"}
+        s = qn.summary(REAL, written, REAL_DEFAULTS)
+        self.assertNotIn("P12", {e["id"] for key in ("default", "not_asked") for e in s[key]})
+
+    def test_summary_shows_the_typed_text_not_other(self):
+        # #95 item 2: F4 showed "Other"; the detail typed with a listed choice was hidden too
+        profile = {
+            "answers": {
+                "F4": {"value": "Other", "other": "dev + demo + prod", "source": "user"},
+                "I3": {"value": "Stack defaults (the language's usual formatter and linter)", "other": "ruff", "source": "default"},
+                "A9": {"value": ["India", "Other"], "other": "Canada", "source": "user"},
+            }
+        }
+        s = qn.summary(REAL, profile, REAL_DEFAULTS)
+        you = {e["id"]: e["value"] for e in s["you"]}
+        self.assertEqual(you["F4"], "Other: dev + demo + prod")
+        self.assertEqual(you["A9"], ["India", "Other: Canada"])
+        self.assertEqual(
+            {e["id"]: e["value"] for e in s["default"]}["I3"], "Stack defaults (the language's usual formatter and linter) (ruff)"
+        )
+        self.assertNotIn(": Other\n", qn.format_summary(s))
+
+
+class Issue95EngineTest(unittest.TestCase):
+    def test_text_prefill_is_shown(self):
+        # #95 item 1: a text question has no options, so its pre-fill was dropped as "not fitting"
+        profile = {"answers": {"A1": {"value": "Todo app", "source": "prd", "quote": "a todo app"}}}
+        q = next(q for q in REAL if q["id"] == "A1")
+        built = qn.build_question(q, profile, REAL_DEFAULTS)
+        self.assertEqual(built["prefill"], "Todo app")
+        self.assertEqual(built["quote"], "a todo app")
+
+    def test_multi_choice_default_is_recommended(self):
+        # #95 item 4: A9, F12 and M4 have no house list, so their questionnaire default was lost
+        by_id = {q["id"]: q for q in REAL}
+        self.assertEqual(qn.recommended_for(by_id["A9"], REAL_DEFAULTS), ["India"])
+        self.assertEqual(qn.recommended_for(by_id["F12"], REAL_DEFAULTS), ["Mailpit (email)", "SeaweedFS S3 (file storage)"])
+        self.assertEqual(
+            qn.recommended_for(by_id["M4"], REAL_DEFAULTS),
+            ["Tasks done / in progress / blocked per phase", "Estimate vs actual", "Acceptance criteria passed"],
+        )
+
+    def test_multi_choice_default_that_is_not_made_of_options_is_not_recommended(self):
+        q = {"id": "X1", "type": "multi", "options": ["a", "b"], "default": "a, and something else"}
+        self.assertIsNone(qn.recommended_for(q, {}))
+
+    def test_unasked_defaults_are_never_asked(self):
+        # #95 item 5: A17, D15, F15, G9, K4 and M5 were listed as never asked, yet the questionnaire asks them
+        by_id = {q["id"]: q for q in REAL}
+        for qid in REAL_DEFAULTS["unasked"]:
+            self.assertEqual(by_id[qid].get("ask_if"), "never", qid)
 
 
 class CheckSummaryCliTest(unittest.TestCase):
