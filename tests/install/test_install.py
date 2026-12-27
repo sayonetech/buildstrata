@@ -133,7 +133,7 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("superpowers@claude-plugins-official", report["synced"])
         self.assertFalse(any(c.startswith("plugin install superpowers@") for c in self.calls()), self.calls())
         text = install.render(report, None)
-        self.assertIn("Synced from your Claude account, not installed again: superpowers", text)
+        self.assertIn("Synced from your Claude account (matched by name), not installed again: superpowers", text)
         self.assertIn("1 plugin\nsynced from your Claude account", text)  # in the headline too
         self.assertIn("Plugins     ✅  2 of 2     1 installed, 1 synced from your Claude account", text)
         rows = [
@@ -366,6 +366,9 @@ class InstallerTest(unittest.TestCase):
         real = "Successfully installed plugin: p@m (scope: user) 2 userConfig options not yet set — run /plugin configure p@m."
         self.assertEqual(len(install.warning_steps("p@m", "p@m", real)), 1)
         self.assertIn("needs 2 settings", install.warning_steps("p@m", "p@m", real)[0])
+        # review of #77: other advice is kept even when it is not worded as a warning, and a dotted id stays whole
+        note = install.warning_steps("p.x@m", "p.x@m", "1 userConfig option not yet set — run /plugin configure p.x@m. Note: needs jq")
+        self.assertEqual(note[1:], ["p.x@m: installed, but Claude Code also says: Note: needs jq"])
 
     def test_install_warning_reads_message_or_text(self):
         sys.path.insert(0, str(SCRIPT.parent))

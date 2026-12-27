@@ -311,13 +311,15 @@ def short(text: str) -> str:
 WARNING = re.compile(r"not installed|not yet set|run /plugin|warning", re.IGNORECASE)
 
 
-UNSET = re.compile(r"(\d+) userConfig options? not yet set[^.]*(?:\.|$)")
+# the "not yet set" sentence ends at a full stop followed by a space or the end, so a dotted plugin id stays inside it
+UNSET = re.compile(r"(\d+) userConfig options? not yet set.*?(?:\.(?=\s|$)|$)")
+BOILERPLATE = re.compile(r"Successfully (?:installed|updated) plugin: \S+(?: \(scope: \w+\))?")
 
 
 def warning_steps(key: str, plugin_id: str, warning: str) -> list[str]:
     """The person's steps for a plugin Claude Code installed but says is not ready. Settings it lacks get plain words
-    (the trial showed Claude Code's own message, which reads like an error). Anything else it says is kept whole as a
-    step of its own, never cut (#51)."""
+    (the trial showed Claude Code's own message, which reads like an error). Anything else it says, past its
+    "Successfully installed" line, is kept whole as a step of its own, never cut (#51)."""
     unset = UNSET.search(warning)
     if not unset:
         return [f"{key}: installed, but Claude Code says: {warning}"]
@@ -326,8 +328,8 @@ def warning_steps(key: str, plugin_id: str, warning: str) -> list[str]:
         f"{short_name(key)} needs {n} setting{'s' * (n != 1)} before you use it: run /plugin configure {plugin_id}"
         " and restart Claude Code if it says the setting applies on restart"
     ]
-    rest = (warning[: unset.start()] + warning[unset.end() :]).strip()
-    if WARNING.search(rest):  # another warning in the same message (review of #77)
+    rest = BOILERPLATE.sub("", warning[: unset.start()] + warning[unset.end() :]).strip(" .;,—-")
+    if rest:  # anything else in the same message, kept whole (review of #77)
         steps.append(f"{key}: installed, but Claude Code also says: {rest}")
     return steps
 
@@ -1070,7 +1072,11 @@ def render(r: dict, profile: str | None, colour: bool = False, dry_run: bool = F
             title = title if title.startswith("MCP") else title.lower()
             footer += wrap(f"{w} {title}: {names}", "  ", "")
     if r.get("synced"):
-        footer += wrap("Synced from your Claude account, not installed again: " + ", ".join(short_name(k) for k in r["synced"]), "  ", "")
+        footer += wrap(
+            "Synced from your Claude account (matched by name), not installed again: " + ", ".join(short_name(k) for k in r["synced"]),
+            "  ",
+            "",
+        )
     if r["skipped"]:
         footer += wrap(f"Already there, left as they are: {len(r['skipped'])} item{'s' * (len(r['skipped']) != 1)}", "  ", "")
     where = {None: "for the core set (no project-profile.yaml in this folder)", "answers": "with the answers passed in"}.get(

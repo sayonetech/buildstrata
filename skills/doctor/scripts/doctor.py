@@ -296,7 +296,8 @@ class Doctor:
             d = self.details.get(key)
             wrong = self.inst.wrong_marketplace(mp)
             if d is None and name in self.synced:  # loads already, whatever the marketplace (ADR 0020, review of #77)
-                v = str(self.synced[name].get("version") or "unknown")
+                # from the account's copy: printable characters only, and short (review of #77)
+                v = re.sub(r"[^\x20-\x7e]", "", str(self.synced[name].get("version") or "unknown"))[:40] or "unknown"
                 self.add(key, OK, f"synced from your Claude account (matched by name), version {v}")
             elif wrong:
                 self.add(
@@ -865,7 +866,7 @@ def grouped(rows: list[dict]) -> list[str]:
         tail = ": " + ", ".join(n.strip() for n in names)
         key = detail[: -len(tail)] if detail.endswith(tail) else detail  # "not linked into ~/.claude/skills: grill-me"
         groups.setdefault(key, []).extend(names)
-    return [f"{key}: {', '.join(names)}" if len(names) > 1 or key else names[0] for key, names in groups.items()]
+    return [f"{key}: {', '.join(names)}" if key else ", ".join(names) for key, names in groups.items()]
 
 
 def by_area(rows: list[dict]) -> dict[str, list[dict]]:
