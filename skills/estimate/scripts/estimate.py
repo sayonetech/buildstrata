@@ -210,14 +210,16 @@ def m5_limit(answer) -> int | None:
 
 
 def house_m5() -> str | None:
-    path = PLUGIN / "defaults" / "house-defaults.yaml"
+    """M5's default, for a repo with no profile: the questionnaire's, since M5 is asked (not in `unasked`, #95)."""
+    path = PLUGIN / "data" / "questionnaire.yaml"
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
         return None
-    for value in data.values() if isinstance(data, dict) else []:
-        if isinstance(value, dict) and isinstance(value.get("M5"), str):
-            return value["M5"]
+    for section in data.get("sections") or [] if isinstance(data, dict) else []:
+        for q in section.get("questions") or []:
+            if q.get("id") == "M5" and isinstance(q.get("default"), str):
+                return q["default"]
     return None
 
 

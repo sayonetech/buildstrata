@@ -56,6 +56,11 @@ class UnaskedCheckTest(unittest.TestCase):
     def test_unknown_id_fails(self):
         self.assertTrue(any("ZZ" in p for p in problems({"X1": "Yes", "X2": ["A, b", "C"], "X5": "free text", "ZZ": "x"})))
 
+    def test_an_asked_question_cannot_be_listed_as_unasked(self):
+        # #95: six asked questions were listed here, so the summary showed them as "not asked"
+        out = problems({"X1": "Yes", "X2": ["A, b", "C"], "X5": "free text", "X3": "P"})
+        self.assertTrue(any("X3" in p and "is asked" in p for p in out), out)
+
     def test_real_house_defaults_pass(self):
         check.errors.clear()
         check.check_ids_and_defaults()

@@ -243,6 +243,8 @@ def check_unasked(hd: dict, qs: dict) -> None:
     for qid, q in qs.items():
         if q.get("ask_if") == "never" and q.get("default") and qid not in unasked:
             err("defaults/house-defaults.yaml", f"unasked.{qid}: never asked and has a default, so list it here")
+        if qid in unasked and q.get("ask_if") != "never":  # the questionnaire asks it (#95)
+            err("defaults/house-defaults.yaml", f"unasked.{qid}: {qid} is asked (ask_if: {q.get('ask_if')}), so it is not unasked")
 
 
 def condition_problems(expr, qs) -> list[str]:
@@ -276,6 +278,11 @@ def check_ask_if() -> None:
     for qid, q in qs.items():
         for p in condition_problems(q.get("ask_if"), qs):
             err("data/questionnaire.yaml", f"{qid}: ask_if {p}")
+        if "applies_if" in q:  # a never-asked default that only some projects have: shown only when it holds
+            if q.get("ask_if") != "never":
+                err("data/questionnaire.yaml", f"{qid}: applies_if is only for questions that are never asked")
+            for p in condition_problems(q["applies_if"], qs):
+                err("data/questionnaire.yaml", f"{qid}: applies_if {p}")
         option_if = q.get("option_if")
         if option_if is None:
             continue
