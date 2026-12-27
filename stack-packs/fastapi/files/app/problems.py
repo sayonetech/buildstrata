@@ -17,7 +17,6 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from slowapi.errors import RateLimitExceeded
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.observability import request_id
@@ -66,13 +65,6 @@ async def validation_error(request: Request, exc: Exception) -> JSONResponse:
     return problem(request, 422, "The request has invalid fields.", "invalid", errors=errors)
 
 
-async def rate_limited(request: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, RateLimitExceeded)  # noqa: S101
-    out = problem(request, 429, f"Too many requests: {exc.detail}.", "rate_limited")
-    limiter = request.app.state.limiter
-    return limiter._inject_headers(out, request.state.view_rate_limit)  # Retry-After and the X-RateLimit headers
-
-
 async def server_error(request: Request, exc: Exception) -> JSONResponse:
     """Anything unhandled: logged with its traceback (and sent to Sentry when set up); the caller sees no details."""
     logger.exception("unhandled error in %s %s", request.method, request.url.path, exc_info=exc)
@@ -82,5 +74,4 @@ async def server_error(request: Request, exc: Exception) -> JSONResponse:
 def install(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, http_error)
     app.add_exception_handler(RequestValidationError, validation_error)
-    app.add_exception_handler(RateLimitExceeded, rate_limited)
     app.add_exception_handler(Exception, server_error)

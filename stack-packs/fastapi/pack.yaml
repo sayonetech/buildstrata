@@ -13,8 +13,8 @@ create:
     - [env, UV_NO_SYNC=1, uvx, fastapi-new==0.0.10, "{name}"]
   after:
     # settings (pydantic-settings), the database and its migrations (SQLAlchemy 2, Alembic), the API reference page
-    # (Scalar), rate limits (slowapi), JSON logs and Sentry (only when SENTRY_DSN is set)
-    - [uv, add, --no-sync, pydantic-settings==2.16.4, sqlalchemy==2.1.10, alembic==1.20.1, scalar-fastapi==1.15.0, slowapi==0.1.10, python-json-logger==4.2.0, sentry-sdk==3.1.0]
+    # (Scalar), rate limits (limits), JSON logs and Sentry (only when SENTRY_DSN is set)
+    - [uv, add, --no-sync, pydantic-settings==2.16.4, sqlalchemy==2.1.10, alembic==1.20.1, scalar-fastapi==1.15.0, limits==5.8.0, python-json-logger==4.2.0, sentry-sdk==3.1.0]
     - [uv, add, --dev, --no-sync, pytest==9.2.0, pytest-cov==7.1.0, pytest-asyncio==1.5.0, httpx==0.29.0, factory-boy==3.3.3, ruff==0.17.8, mypy==2.5.0, pre-commit==4.7.0, bandit==1.9.4]
   # Optional dependencies, from the answers. app/settings.py reads each one's settings from the environment.
   extras:

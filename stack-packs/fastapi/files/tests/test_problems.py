@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
@@ -89,8 +89,41 @@ def test_rate_limit() -> None:
     response = client.get("/api/v1/page")
     assert response.status_code == 429
     assert response.json()["code"] == "rate_limited"
-    assert "Retry-After" in response.headers
-    assert client.get("/healthz").status_code == 200  # the probes are never limited
+    assert int(response.headers["Retry-After"]) >= 1
+    assert response.headers["content-type"] == CONTENT_TYPE
+    assert response.json()["request_id"]
+    assert [client.get("/healthz").status_code for _ in range(3)] == [200] * 3  # the probes are never limited
+    assert 429 not in [client.get("/readyz").status_code for _ in range(3)]
+
+
+def test_rate_limit_covers_routers() -> None:
+    """Routes are added with include_router (app/api/__init__.py), also a router inside a router."""
+    app = create_app(Settings(rate_limit="2/minute"))
+    outer, inner = APIRouter(prefix="/api/v1"), APIRouter(prefix="/things")
+
+    @inner.get("/{thing_id}")
+    def thing(thing_id: int) -> int:
+        return thing_id
+
+    @outer.get("/other")
+    def other() -> str:
+        return "other"
+
+    outer.include_router(inner)
+    app.include_router(outer)
+    client = TestClient(app)
+    assert [client.get("/api/v1/things/1").status_code for _ in range(2)] == [200, 200]
+    assert client.get("/api/v1/things/2").status_code == 429  # one count per client, whatever the path
+    assert client.get("/api/v1/other").status_code == 429
+
+
+def test_rate_limit_counts_before_the_body_is_read() -> None:
+    """A malformed body or an unknown path still counts, so neither gets round the limit."""
+    client = TestClient(make_app(rate_limit="2/minute"))
+    bad = {"content": b"{not json", "headers": {"content-type": "application/json"}}
+    assert [client.post("/api/v1/things", **bad).status_code for _ in range(2)] == [422, 422]  # type: ignore[arg-type]
+    assert client.post("/api/v1/things", **bad).status_code == 429  # type: ignore[arg-type]
+    assert client.get("/api/v1/no-such-path").status_code == 429
 
 
 def test_page() -> None:

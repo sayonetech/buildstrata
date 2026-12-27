@@ -2,11 +2,17 @@
 
 - GET /healthz (liveness): the process answers. Checks nothing else, so a slow database never restarts the app.
 - GET /readyz (readiness): the database answers, every migration is applied{{#if D5 = Redis or D8 = Celery}} and the cache answers (when REDIS_URL is set){{/if}}.
-  503 with each check's status when one fails.
+  503 with each check's status when one fails. A check that takes longer than CHECK_TIMEOUT seconds is
+  reported as "timeout" (CHECK_TIMEOUT is for all the checks together), so a database that hangs gives 503 in
+  that time instead of no answer.
 """
 
 import logging
+import threading
+import time
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import TimeoutError as CheckTimeout
 from pathlib import Path
 
 from alembic.config import Config
@@ -62,6 +68,24 @@ CHECKS: dict[str, Callable[[], str]] = {
 {{/if}}
 }
 FINE = ("ok", "not configured")
+# The probes' paths: the rate limit never counts them (app/main.py).
+PATHS = ("{{pack.health_path}}", "/readyz")
+CHECK_TIMEOUT = 3
+
+
+# The checks run side by side on a few threads of their own. A check still running from an earlier call (a database
+# that hangs) is waited on again, not started again: a probe every few seconds never piles up threads.
+_POOL = ThreadPoolExecutor(max_workers=len(CHECKS), thread_name_prefix="readyz")
+_RUNNING: dict[str, Future[str]] = {}
+_LOCK = threading.Lock()
+
+
+def _start(name: str, check: Callable[[], str]) -> Future[str]:
+    with _LOCK:
+        running = _RUNNING.get(name)
+        if running is None or running.done():
+            running = _RUNNING[name] = _POOL.submit(check)
+        return running
 
 
 @router.get("{{pack.health_path}}")
@@ -72,9 +96,14 @@ def healthz() -> dict[str, str]:
 @router.get("/readyz", responses={503: {"description": "A check failed; `checks` says which."}})
 def readyz() -> JSONResponse:
     checks: dict[str, str] = {}
-    for name, check in CHECKS.items():
+    futures = {name: _start(name, check) for name, check in CHECKS.items()}
+    deadline = time.monotonic() + CHECK_TIMEOUT  # for all the checks together
+    for name, future in futures.items():
         try:
-            checks[name] = check()
+            checks[name] = future.result(timeout=max(0.0, deadline - time.monotonic()))
+        except CheckTimeout:
+            logger.warning("readiness check %s took over %ss", name, CHECK_TIMEOUT)
+            checks[name] = "timeout"
         except Exception as exc:  # a probe reports every failure, whatever it is
             logger.warning("readiness check %s failed: %s", name, exc)
             checks[name] = "error"

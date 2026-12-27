@@ -5,13 +5,11 @@ create_app builds it from the settings, so a test can build one with its own: `c
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi import Limiter
-from slowapi.middleware import SlowAPIASGIMiddleware
-from slowapi.util import get_remote_address
 
 from app import api, health, problems
 from app.api.docs import SCHEMA, docs_router
 from app.observability import HEADER, RequestIdMiddleware, configure_logging, init_sentry
+from app.rate_limit import RateLimitMiddleware
 from app.security import SecurityHeadersMiddleware
 from app.settings import Settings, get_settings
 
@@ -29,22 +27,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url=None,  # the Scalar page at /api/v1/docs replaces Swagger UI and ReDoc
         redoc_url=None,
     )
-
-    # Per client address, every route but the probes (RATE_LIMIT). Behind a proxy, run with --forwarded-allow-ips
-    # so the address is the client's, not the proxy's.
-    limiter = Limiter(
-        key_func=get_remote_address,
-        default_limits=[settings.rate_limit],
-        storage_uri=settings.rate_limit_storage_url,
-        headers_enabled=True,
-    )
-    limiter.exempt(health.healthz)
-    limiter.exempt(health.readyz)
-    app.state.limiter = limiter
     problems.install(app)
 
     # The last added runs first: the request id wraps everything, so every answer and log line has it.
-    app.add_middleware(SlowAPIASGIMiddleware)
+    # Per client address, every route but the probes (RATE_LIMIT), counted before routing: app/rate_limit.py.
+    app.add_middleware(
+        RateLimitMiddleware,
+        rate=settings.rate_limit,
+        storage_url=settings.rate_limit_storage_url,
+        exempt=health.PATHS,
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
