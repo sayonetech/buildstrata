@@ -188,7 +188,7 @@ items:
       plugins:
       - context7
       after_install:
-      - Restart Claude Code, run /mcp, select context7 and complete the browser sign-in (OAuth). No API key needed for the plugin.
+      - 'context7 (up-to-date library docs): after /reload-plugins, run /mcp, pick context7 and sign in in the browser. No API key'
   - id: 12
     category: "Core (every project)"
     name: "GitHub MCP / gh"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -791,6 +792,15 @@ class TrialFixesTest(unittest.TestCase):
         self.assertEqual(text.count("/buildstrata:install"), 1, text)  # one fix shared by three lines is said once
         self.assertNotIn("\033[", text)  # no colour codes unless asked for
         self.assertIn("\033[31m", doctor.render(ok + fixes, None, colour=True))
+        # review of #77: colour codes do not count toward the width, so coloured lines wrap where plain ones do
+        strip = lambda t: re.sub(r"\033\[[0-9;]*m", "", t)  # noqa: E731
+        many = ok + [{**x, "check": f"plugin-with-a-long-name-{i}@m"} for i, x in enumerate(fixes * 8)]
+        self.assertEqual(strip(doctor.render(many, None, colour=True)), doctor.render(many, None))
+        prose = [{"check": "tool:go", "status": "Needs fixing", "detail": "not found", "fix": "install Go 1.24 from go.dev."}]
+        self.assertTrue(doctor.render(prose, None).startswith("Next step: install Go 1.24 from go.dev. It fixes"))
+        self.assertNotIn("checks", doctor.render([], None))  # nothing checked: no "0 of 0" meter
+        dotted = [{"check": "x@m", "status": "Optional", "detail": "ends in a period.", "fix": "do it"}]
+        self.assertNotIn("..", doctor.render(dotted, None))
         self.assertTrue(all(len(line) <= doctor.WIDTH for line in text.splitlines()), text)
         # optional and unchecked items never count against the meter
         extra = [

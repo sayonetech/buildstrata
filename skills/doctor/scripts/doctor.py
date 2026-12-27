@@ -287,16 +287,16 @@ class Doctor:
                 continue
             d = self.details.get(key)
             wrong = self.inst.wrong_marketplace(mp)
-            if wrong:
+            if d is None and name in self.synced:  # loads already, whatever the marketplace (ADR 0020, review of #77)
+                v = str(self.synced[name].get("version") or "unknown")
+                self.add(key, OK, f"synced from your Claude account, version {v}")
+            elif wrong:
                 self.add(
                     key,
                     FIX,
                     redact(wrong),
                     f"claude plugin marketplace remove {mp['name']} (this also removes its plugins), then /buildstrata:install",
                 )
-            elif d is None and name in self.synced:
-                v = str(self.synced[name].get("version") or "unknown")
-                self.add(key, OK, f"synced from your Claude account, version {v}")
             elif d is None:
                 self.add(key, FIX, "not installed for this user", "/buildstrata:install")
             elif mp["name"] not in self.inst.marketplaces:
@@ -703,7 +703,7 @@ class Doctor:
         fails on every tool call (#74). Only a hook's first word is looked up; a hook that starts from a variable or a
         path is left to Claude Code."""
         loaded = dict(self.details or {})
-        user_names = {pid.split("@")[0] for pid in loaded}
+        user_names = {pid.split("@")[0] for pid, d in loaded.items() if d.get("enabled") is not False}
         # a synced copy loads only when no marketplace copy of the same name does (Claude Code's name-conflict rule)
         loaded |= {r["id"]: r for name, r in self.synced.items() if name not in user_names}
         for pid, d in sorted(loaded.items()):
@@ -908,7 +908,10 @@ def render(lines: list[dict], profile: str | None, colour: bool = False) -> str:
         out += wrap(line)
     elif len(by_fix) == 1 and next(iter(by_fix)):
         fix = next(iter(by_fix))
-        out += wrap(f"{paint('fix', 'Next step:')} run {fix}. It fixes all {n_fix} problem{'s' * (n_fix != 1)} below.")
+        verb = "run " if fix.startswith(("/", "`")) or " " not in fix else ""
+        text = f"Next step: {verb}{fix.rstrip('.')}. It fixes all {n_fix} problem{'s' * (n_fix != 1)} below."
+        first, *rest = wrap(text)  # wrapped plain, painted after: colour codes must not count toward the width
+        out += [first.replace("Next step:", paint("fix", "Next step:"), 1), *rest]
     else:
         out.append(paint("fix", "Next steps:"))
         for i, (fix, rows) in enumerate(sorted(by_fix.items(), key=lambda kv: (-len(kv[1]), kv[0] != "/buildstrata:install")), 1):
@@ -918,13 +921,17 @@ def render(lines: list[dict], profile: str | None, colour: bool = False) -> str:
     # 2. the meter: things in place out of things that should be
     done = sum(len(units(x)) for x in oks)
     total = done + n_fix
-    full, empty = meter(done, total)
-    out += ["", f"Ready  {paint(OK, full)}{paint(UNKNOWN, empty)}  {done} of {total} checks", ""]
+    if total:  # nothing checked (an empty run): no meter
+        full, empty = meter(done, total)
+        out += ["", f"Ready  {paint(OK, full)}{paint(UNKNOWN, empty)}  {done} of {total} checks"]
+    out.append("")
 
     # 3. the scoreboard
     def row(label: str, status: str, count: str, text: str) -> list[str]:
-        head = f"  {label.ljust(LABEL)}{MARK[status]}  {paint(status, count.ljust(9))} "
-        return wrap(text, " " * (LABEL + 16), head) if text else [head.rstrip()]
+        head = f"  {label.ljust(LABEL)}{MARK[status]}  {count.ljust(9)} "
+        # the mark is one character but two cells wide, so the next lines start one character further in
+        first, *rest = wrap(text, " " * (LABEL + 16), head) if text else [head.rstrip()]
+        return [first.replace(count, paint(status, count), 1), *rest]
 
     for area in [a for a, _ in AREAS] + ["Other"]:
         good = [x for x in oks if area_of(x["check"]) == area]
@@ -957,7 +964,8 @@ def render(lines: list[dict], profile: str | None, colour: bool = False) -> str:
             details.append(title)
             for x in rows:
                 how = f" How: {x['fix']}" if x.get("fix") else ""
-                details += wrap(f"{label_of(x['check'])}: {x.get('detail', '')}.{how}", "    ", "  ")
+                detail = x.get("detail", "").rstrip(".")
+                details += wrap(f"{label_of(x['check'])}: {detail}.{how}", "    ", "  ")
     if details:
         out += [""] + [paint(UNKNOWN, d) if colour else d for d in details]
     where = f"with {profile}" if profile else "for the core set (no project-profile.yaml in this folder)"

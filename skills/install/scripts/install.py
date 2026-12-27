@@ -307,6 +307,20 @@ def short(text: str) -> str:
 WARNING = re.compile(r"not installed|not yet set|run /plugin|warning", re.IGNORECASE)
 
 
+def warning_step(key: str, plugin_id: str, warning: str) -> str:
+    """The person's step for a plugin Claude Code installed but says is not ready. Settings it lacks get plain words
+    (the trial showed Claude Code's own message, which reads like an error); any other message is kept whole, never
+    cut (#51)."""
+    unset = re.search(r"(\d+) userConfig options? not yet set", warning)
+    if unset:
+        n = int(unset.group(1))
+        return (
+            f"{short_name(key)} needs {n} setting{'s' * (n != 1)} before you use it: run /plugin configure {plugin_id},"
+            " then restart Claude Code once (it applies settings on restart)"
+        )
+    return f"{key}: installed, but Claude Code says: {warning}"
+
+
 def install_warning(output: str) -> str:
     """The full warning in `claude plugin install|update --json` output, or ''. The output's shape is not documented,
     so the message is read from a JSON object's `message`, `warning` or `warnings`, else from the text itself."""
@@ -498,6 +512,14 @@ class Installer:
         for name in names:
             plugin_id = f"{name}@{mp['name']}"
             key = plugin_id + self.where
+            # synced from the person's Claude account: it loads already (ADR 0020), whatever a marketplace of the same
+            # name on this machine is, since nothing is installed from it (review of #77)
+            if self.scope == "user" and plugin_id not in self.plugins and name in self.synced:
+                if key not in self.seen:
+                    self.seen.add(key)
+                    progress("synced from your Claude account", key)
+                    self.report["synced"].append(key)
+                continue
             wrong = self.wrong_marketplace(mp)
             if wrong:
                 if key not in self.seen:
@@ -517,7 +539,7 @@ class Installer:
                 p = claude("plugin", "install", plugin_id, "--scope", scope, "--json", cwd=cwd)
                 self.done(key, p.returncode == 0, short(p.stdout or p.stderr))
                 if p.returncode == 0 and (warning := install_warning(p.stdout)):
-                    self.manual(f"{key}: installed, but Claude Code says: {warning}")  # whole, never cut (#51)
+                    self.manual(warning_step(key, plugin_id, warning))
                 if p.returncode == 0:
                     if scope == "user":
                         self.plugins.add(plugin_id)
@@ -533,11 +555,6 @@ class Installer:
                     self.manual(f"{key}: updated, but Claude Code says: {warning}")
                 return p.returncode == 0, short(p.stdout or p.stderr)
 
-            if scope == "user" and plugin_id not in self.plugins and name in self.synced and key not in self.seen:
-                self.seen.add(key)  # synced from the person's Claude account: it loads already (#76)
-                progress("synced from your Claude account", key)
-                self.report["synced"].append(key)
-                continue
             if scope == "user":
                 already = plugin_id in self.plugins
             else:
@@ -905,86 +922,148 @@ def by_kind(keys: list[str]) -> list[str]:
     return lines
 
 
+KINDS = ("Plugins", "Skills", "MCP servers", "Tools")
+METER = 20  # cells in the Set up meter, as in doctor's Ready meter
+
+
+def kind_of(key: str) -> str:
+    """Which scoreboard row a key belongs to; prefixes first, so a `cli:` key holding an @ is never a plugin."""
+    if key.startswith("skills:"):
+        return "Skills"
+    if key.startswith("mcp:"):
+        return "MCP servers"
+    if "@" in key and not key.startswith(("cli:", "settings:")):
+        return "Plugins"
+    return "Tools"
+
+
+def units(key: str) -> list[str]:
+    """The names one key stands for: a skills key can link several skills."""
+    return [n.strip() for n in short_name(key).split(",") if n.strip()]
+
+
 def render(r: dict, profile: str | None, colour: bool = False, dry_run: bool = False) -> str:
-    """The report the skill shows as it is (#73): the verdict, then only groups that hold something, the person's
-    steps, the optional ones after them, and how to load what was installed."""
+    """The report the skill shows as it is (design B, as doctor's): the headline, a Set up meter, the person's steps
+    as a checklist (loading the plugins first), one row per kind of thing, then the optional steps, what failed and
+    the names. Rows and sections with nothing in them are left out (#73)."""
 
     def paint(key: str, text: str) -> str:
-        return f"\033[{COLOURS[key]}m{text}\033[0m" if colour else text
+        return f"\033[{COLOURS[key]}m{text}\033[0m" if colour and text else text
 
-    pad = " " * (3 + LABEL)
-
-    def block(key: str, label: str, texts: list[str]) -> list[str]:
-        out = []
-        for i, text in enumerate(texts):
-            wrapped = textwrap.wrap(text, WIDTH - len(pad), break_on_hyphens=False, break_long_words=False) or [""]
-            head = f"{MARKS[key]} {paint(key, label.ljust(LABEL))}" if i == 0 else pad
-            out += [head + wrapped[0]] + [pad + w for w in wrapped[1:]]
-        return out
-
-    def bullets(steps: list[str]) -> list[str]:
-        return numbered(steps, lead_of=lambda n: "• ")
-
-    def numbered(steps: list[str], lead_of=lambda n: f"{n}. ") -> list[str]:
-        out = []
-        for n, step in enumerate(steps, 1):
-            lead = lead_of(n)
-            wrapped = textwrap.wrap(step, WIDTH - len(pad) - len(lead), break_on_hyphens=False, break_long_words=False) or [""]
-            out += [lead + wrapped[0]] + [" " * len(lead) + w for w in wrapped[1:]]
-        return out
+    def wrap(text: str, indent: str, first: str) -> list[str]:
+        return textwrap.wrap(
+            text, WIDTH, initial_indent=first, subsequent_indent=indent, break_on_hyphens=False, break_long_words=False
+        ) or [first.rstrip()]
 
     dry = dry_run or bool(r.get("would_install"))
-    where = {None: "for the core set (no project-profile.yaml in this folder)", "answers": "with the answers passed in"}.get(
-        profile, f"with {profile}"
-    )
-    out = [f"Buildstrata {plugin_version()} {'would set up' if dry else 'set up'} this machine {where}.", ""]
-    done = [
-        f"{count(r[k])} {w}"
-        for k, w in (
+    fields = ("installed", "updated", "skipped", "synced")
+    done_n = sum(len(units(k)) for f in fields for k in r.get(f, []))
+    failed_n = len(r["failed"])
+    steps = [m for m in r["manual"] if not m.startswith("Optional")]
+    optional = [re.sub(r"^Optional[,:]?\s*", "", m) for m in r["manual"] if m.startswith("Optional")]
+    new = r["installed"] + r["updated"]
+    if new and not dry:  # loading what was installed is the person's first step: no tool can type it (#77)
+        load = "Load them now: type /reload-plugins. No restart needed."
+        if any(kind_of(k) == "MCP servers" for k in new):
+            load += " MCP servers added with `claude mcp add` load after Claude Code restarts."
+        if any(k.endswith("]") for k in new):  # project-only keys end in " [repo]"
+            load += " In each repo, open Claude Code there, or type /reload-plugins in a session already open in it."
+        steps = [load] + steps
+
+    # 1. the headline
+    names = ", ".join(
+        f"{count(r[f])} {w}"
+        for f, w in (
             ("installed", "installed"),
             ("updated", "updated"),
             ("skipped", "already there"),
             ("synced", "synced from your Claude account"),
         )
-        if r.get(k)
-    ]
+        if r.get(f)
+    )
     if dry:
-        verdict = (
+        head = (
             f"Dry run: {count(r['would_install'])} would be installed." if r.get("would_install") else "Dry run: nothing new to install."
         ) + " Nothing was changed."
-    elif r["failed"]:
-        verdict = f"Done, with problems: {len(r['failed'])} failed." + (" " + upper_first(", ".join(done)) + "." if done else "")
+    elif failed_n:
+        lead, key = "Done, with problems:", "failed"
+        head = f"{lead} {failed_n} failed." + (f" {upper_first(names)}." if names else "")
+    elif steps:
+        left = f"{len(steps)} step{'s' * (len(steps) != 1)} left, all yours." if len(steps) != 1 else "1 step left, yours."
+        lead, key = left, "yours"
+        head = f"{left} " + (f"Everything else is done: {names}." if names else "Nothing else to do.")
     else:
-        verdict = "Done: " + (", ".join(done) if done else "nothing to do") + ". Nothing failed."
-    out += [verdict, ""]
-    for key, label, field in (
-        ("ok", "Installed", "installed"),
-        ("updated", "Updated", "updated"),
-        ("ok", "Would install", "would_install"),
-    ):
-        if r.get(field):
-            out += block(key, label, by_kind(r[field]))
-    if r["skipped"]:
-        out += block("ok", "Already there", [f"{len(r['skipped'])} item{'s' * (len(r['skipped']) != 1)}, left as they are"])
-    if r.get("synced"):
-        names = ", ".join(short_name(k) for k in r["synced"])
-        out += block("ok", "From your Claude account", [f"{names}: synced from claude.ai, so not installed again"])
-    for f in r["failed"]:
-        out += block("failed", "Failed", [f"{f['item']}: {f['error']}"])
-    steps = [m for m in r["manual"] if not m.startswith("Optional")]
-    optional = [re.sub(r"^Optional[,:]?\s*", "", m) for m in r["manual"] if m.startswith("Optional")]
-    for key, label, items in (("yours", "Your turn", steps), ("optional", "Optional", optional)):
-        if items:  # the person's steps are a list to work through, so numbered; optional ones are choices
-            lines = numbered(items) if key == "yours" else bullets(items)
-            out += block(key, label, [lines[0]]) + [pad + line for line in lines[1:]]
-    if (r["installed"] or r["updated"]) and not dry:
-        load = (
-            "To load them, type /reload-plugins in this session, or restart Claude Code. After /plugin configure, or when"
-            " an MCP server was added, restart."
+        head = "Done: " + (names or "nothing to do") + ". Nothing failed."
+    out = wrap(head, "", "")  # wrapped plain, painted after: colour codes must not count toward the width
+    if not dry and (failed_n or steps):
+        out[0] = out[0].replace(lead, paint(key, lead), 1)
+    # 2. the meter: what is done out of what this run is about, the person's steps included
+    if not dry and done_n + failed_n + len(steps):
+        total = done_n + failed_n + len(steps)
+        filled = round(METER * done_n / total)
+        out += ["", f"Set up  {paint('ok', '▓' * filled)}{'░' * (METER - filled)}  {done_n} of {total}"]
+    # 3. the person's steps, as a checklist
+    if steps:
+        out.append("")
+        for n, step in enumerate(steps, 1):
+            out += wrap(step, " " * 8, f"  ☐ {n:<3} ")
+    # 4. one row per kind
+    rows = []
+    for kind in KINDS:
+        have = [k for f in fields for k in r.get(f, []) if kind_of(k) == kind]
+        bad = [x for x in r["failed"] if kind_of(x["item"]) == kind]
+        todo = [k for k in r.get("would_install", []) if kind_of(k) == kind]
+        if not (have or bad or todo):
+            continue
+        n_have, n_all = sum(len(units(k)) for k in have), sum(len(units(k)) for k in have + todo) + len(bad)
+        how = ", ".join(
+            f"{sum(len(units(k)) for k in r.get(f, []) if kind_of(k) == kind)} {w}"
+            for f, w in (
+                ("installed", "installed"),
+                ("updated", "updated"),
+                ("skipped", "already there"),
+                ("synced", "synced from your Claude account"),
+            )
+            if any(kind_of(k) == kind for k in r.get(f, []))
         )
-        if any(k.endswith("]") for k in r["installed"] + r["updated"]):  # project-only keys end in " [repo]"
-            load += " In each repo, open Claude Code there, or type /reload-plugins in a session already open in it."
-        out += [""] + textwrap.wrap(load, WIDTH, break_on_hyphens=False)
+        if todo:
+            how = ", ".join(x for x in (how, f"{sum(len(units(k)) for k in todo)} to install") if x)
+        mark = "failed" if bad else "ok"
+        if bad:
+            how = ", ".join(x for x in (how, f"{len(bad)} failed") if x)
+        tally = f"{n_have} of {n_all}"
+        first, *rest = wrap(how, " " * 29, f"  {kind.ljust(12)}{MARKS[mark]}  {tally.ljust(9)}  ")
+        rows += [first.replace(tally, paint(mark, tally), 1), *rest]
+    if optional:
+        n = str(len(optional))
+        first, *rest = wrap("see below, only if you want them", " " * 29, f"  {'Optional'.ljust(12)}{MARKS['optional']}  {n.ljust(9)}  ")
+        rows += [first.replace(f"  {n}", f"  {paint('optional', n)}", 1), *rest]
+    if rows:
+        out += [""] + rows
+    # 5. the details
+    for title, lines in (
+        ("Failed", [f"{f['item']}: {f['error']}" for f in r["failed"]]),
+        ("Optional", optional),
+    ):
+        if lines:
+            out += ["", paint("failed" if title == "Failed" else "optional", title)]
+            for line in lines:
+                out += wrap(line, "    ", "  • ")
+    footer = []
+    for f, w in (("installed", "Installed"), ("updated", "Updated"), ("would_install", "Would install")):
+        for line in by_kind(r.get(f, [])):
+            title, names = line.split(": ", 1)
+            title = title if title.startswith("MCP") else title.lower()
+            footer += wrap(f"{w} {title}: {names}", "  ", "")
+    if r.get("synced"):
+        footer += wrap("Synced from your Claude account, not installed again: " + ", ".join(short_name(k) for k in r["synced"]), "  ", "")
+    if r["skipped"]:
+        footer += wrap(f"Already there, left as they are: {len(r['skipped'])} item{'s' * (len(r['skipped']) != 1)}", "  ", "")
+    where = {None: "for the core set (no project-profile.yaml in this folder)", "answers": "with the answers passed in"}.get(
+        profile, f"with {profile}"
+    )
+    footer.append(f"Buildstrata {plugin_version()} {'would set up' if dry else 'set up'} this machine {where}.")
+    out += [""] + [f"\033[2m{x}\033[0m" if colour else x for x in footer]
     return "\n".join(out)
 
 
