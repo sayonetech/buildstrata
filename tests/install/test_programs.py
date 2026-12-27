@@ -74,6 +74,24 @@ class PlanTest(unittest.TestCase):
         self.assertIn("Docker Desktop", steps["docker"]["person"])  # never run for the person
         self.assertNotIn("evil", steps)  # a repo's tools.json names tools; what runs comes from our data only
 
+    def node(self, folder, version):
+        folder.mkdir(parents=True, exist_ok=True)
+        exe = folder / "node"
+        exe.write_text(f"#!/bin/sh\necho v{version}\n")
+        exe.chmod(0o755)
+        return str(folder)
+
+    def test_a_newer_nvm_node_goes_before_an_older_one_on_path(self):
+        """#98: Node 22 earlier on PATH hid the Node 26 that nvm installed; the plan and the generators saw only 22."""
+        self.node(self.bin, "22.17.1")
+        nvm = self.node(self.tmp / ".nvm/versions/node/v26.15.0/bin", "26.15.0")
+        self.node(self.tmp / ".nvm/versions/node/v24.1.0/bin", "24.1.0")
+        path = programs.search_path().split(os.pathsep)
+        self.assertEqual(path[0], nvm)
+        self.assertEqual(programs.node_version(programs.search_path()), (26, 15, 0))
+        self.node(self.bin, "27.0.0")  # the person's own Node is the newest: their PATH order stays
+        self.assertEqual(programs.search_path().split(os.pathsep)[0], str(self.bin))
+
     def test_a_person_step_where_only_sudo_would_do(self):
         steps = {s["id"]: s for s in self.plan(os_key="linux")["steps"]}
         self.assertNotIn("command", steps["go"])

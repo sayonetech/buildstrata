@@ -6,9 +6,9 @@ check and a first test).
 
 | How the project starts | Stacks (v1) |
 |---|---|
-| Official generator + our layer | Django, FastAPI, NestJS, Rails, Spring Boot (Java or Kotlin, by D1); React with Vite, Next.js; Flutter, React Native (Expo) |
-| Our small starter template + our layer | Go, Rust (no official web-service generator found) |
-| By hand + our layer | .NET (ASP.NET Core), Express / Fastify, Laravel, Vue / Nuxt, Angular, SvelteKit and "Other", until tested |
+| Official generator + our layer | Django, FastAPI, NestJS, Fastify, Rails, Laravel, Spring Boot (Java or Kotlin, by D1), ASP.NET Core; React with Vite, Next.js, Nuxt (for "Vue / Nuxt"), Angular, SvelteKit, Shopify app; Flutter, React Native (Expo) |
+| Our small starter template + our layer | Go, Rust (no official web-service generator found), native mobile |
+| By hand + our layer | "Other" (any stack with no pack) |
 
 Format and build order: [ADR 0009](../docs/adr/0009-stack-pack-format-and-build-order.md). Each pack is a folder:
 

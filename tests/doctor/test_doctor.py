@@ -828,6 +828,12 @@ class TrialFixesTest(unittest.TestCase):
         self.assertIn("not installed: p0, p1, p2", text)  # the names, together, below the scoreboard
         self.assertEqual(text.count("/buildstrata:install"), 1, text)  # one fix shared by three lines is said once
         self.assertNotIn("\033[", text)  # no colour codes unless asked for
+        # #98: with a "To fix" list, it names every problem, also the one a scoreboard row already gives in full
+        skill = {"check": "skill:retro", "status": "Needs fixing", "detail": "not linked", "fix": "/buildstrata:install"}
+        text = doctor.render(ok + fixes + [skill], None)
+        to_fix = text.split("To fix", 1)[1]
+        self.assertIn("p0, p1, p2", to_fix)
+        self.assertIn("retro", to_fix)
         self.assertIn("\033[31m", doctor.render(ok + fixes, None, colour=True))
         # review of #77: colour codes do not count toward the width, so coloured lines wrap where plain ones do
         strip = lambda t: re.sub(r"\033\[[0-9;]*m", "", t)  # noqa: E731

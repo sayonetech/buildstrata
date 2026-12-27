@@ -274,12 +274,13 @@ class DryRunTest(unittest.TestCase):
             mock.patch.object(preview, "stack_plan", lambda *a: entries),
         ):
             c = preview.commands_part(self.profile, ROOT, self.ws)
-        self.assertEqual([e["name"] for e in c["offered"]], ["a"])
+        # #98: as `stackpack.py run` does, a part whose toolchain is missing is skipped, not a reason to hold b/apps/web
+        self.assertEqual([e["name"] for e in c["offered"]], ["a", "b"])
         text = "\n".join(preview.commands_text(c))
         self.assertIn("Not offered: b/apps/backend (q, toolchain-missing): install uv", text)
         self.assertIn("Not offered: c (p, done)", text)
-        self.assertNotIn("gen b", text)
-        self.assertIn("Not offered: b/apps/web (p, ready): waits for the missing toolchain of another part in this repo", text)
+        self.assertIn("b/apps/web (p): gen b", text)
+        self.assertNotIn("waits for", text)
 
     def test_an_install_preview_that_cannot_run_hides_nothing_else(self):
         with mock.patch.object(preview, "INSTALL", self.ws / "missing-install.py"):

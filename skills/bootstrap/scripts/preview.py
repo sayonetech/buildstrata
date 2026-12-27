@@ -10,7 +10,8 @@ Three parts, each on its own so one that cannot run never hides the others:
            there before Buildstrata (a `.buildstrata-new` copy goes beside each), and the stale ones, or that nothing
            would change.
   commands `stackpack.py plan --draft`: the project generators that would be offered after approval (a repo is
-           offered when a part is `ready` and none is `toolchain-missing`), and the parts that would not be, with why.
+           offered when a part is `ready`; a `toolchain-missing` part is skipped, as `stackpack.py run` does, and does
+           not hold the others back), and the parts that would not be, with why.
   machine  `install.py --dry-run --profile`: what the installer would add, what is already there (a real run checks
            those for updates), and what it could not resolve. `claude mcp list` health-checks the MCP servers
            configured on this machine, which starts them.
@@ -105,9 +106,8 @@ def commands_part(profile_path: Path, root: Path, out: Path) -> dict:
         by_repo.setdefault(e["name"], []).append(e)
     offered, other = [], []
     for parts in by_repo.values():
-        offer = any(e["status"] == "ready" for e in parts) and not any(e["status"] == "toolchain-missing" for e in parts)
         for e in parts:
-            if offer and e["status"] == "ready":
+            if e["status"] == "ready":  # a part whose toolchain is missing is skipped by `run`, not a reason to wait
                 offered.append(e)
             elif e["status"] not in ("no-pack", "none", "template"):
                 other.append(e)
@@ -217,8 +217,6 @@ def commands_text(c: dict) -> list[str]:
         where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e.get("prefix") else "")
         if e["status"] == "toolchain-missing":
             why = "; ".join(e.get("missing") or [])
-        elif e["status"] == "ready":
-            why = "waits for the missing toolchain of another part in this repo"
         else:
             why = ""
         lines.append(f"  Not offered: {where} ({e.get('pack')}, {e['status']}){': ' + why if why else ''}")

@@ -66,12 +66,32 @@ def fits(have: tuple[int, ...], floors: list[tuple[int, ...]]) -> bool:
     return any(have[0] == f[0] and have >= f for f in floors) or have[0] > max(f[0] for f in floors)
 
 
+def node_version(path: str) -> tuple[int, ...] | None:
+    """The version of the `node` that PATH `path` finds first, or None."""
+    exe = shutil.which("node", path=path)
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return version_of(out)
+
+
 def search_path() -> str:
     nvm = sorted((HOME / ".nvm" / "versions" / "node").glob("v*/bin"), key=lambda p: parse(p.parent.name))
     extra = [str(p) for p in [*EXTRA_PATH, *nvm[-1:]] if p.is_dir()]
     # the person's own PATH first: what their terminal runs is what counts; the install folders only find what
     # was installed but is not on PATH yet
-    return os.pathsep.join([os.environ.get("PATH", ""), *extra])
+    path = os.environ.get("PATH", "")
+    newest = nvm[-1] if nvm and nvm[-1].is_dir() else None
+    if newest is not None:
+        have = node_version(path)
+        if have is None or have < parse(newest.parent.name):
+            # #98: an older Node earlier on PATH (a system or Homebrew one) hid a newer one nvm installed; a pack's
+            # floor is met by the newest, so that one goes first
+            return os.pathsep.join([str(newest), path, *[e for e in extra if e != str(newest)]])
+    return os.pathsep.join([path, *extra])
 
 
 def check(tool: dict, path: str) -> tuple[str, str]:

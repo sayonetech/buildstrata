@@ -550,7 +550,8 @@ class Installer:
                         return self.done(key, False, "marketplace add: " + short(p.stdout or p.stderr))
                     self.marketplaces[mp["name"]] = norm_source(mp["source"])
                 p = claude("plugin", "install", plugin_id, "--scope", scope, "--json", cwd=cwd)
-                self.done(key, p.returncode == 0, short(p.stdout or p.stderr))
+                # the --json result is for install_warning below; the progress line shows it only on a failure (#98)
+                self.done(key, p.returncode == 0, "" if p.returncode == 0 else short(p.stderr or p.stdout))
                 if p.returncode == 0 and (warning := install_warning(p.stdout)):
                     for step in warning_steps(key, plugin_id, warning):
                         self.manual(step)
