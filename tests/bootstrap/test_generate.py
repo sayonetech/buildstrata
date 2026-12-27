@@ -1981,12 +1981,34 @@ class ShippedPacksTest(unittest.TestCase):
         import smoke
 
         ci = (ROOT / "templates/common/.github/workflows/ci.yml.tmpl").read_text()
+        audit = (ROOT / "templates/common/.github/workflows/dependency-audit.yml.tmpl").read_text()
         workflow = (ROOT / ".github/workflows/stack-packs.yml").read_text()
         self.assertIn("uvx semgrep==1.190.0 scan --config p/default --error --metrics off", ci)
         self.assertIn(f"go run {smoke.GOVULNCHECK} ./...", ci)
-        osv = re.findall(r"osv-scanner/releases/download/(v[\d.]+)/osv-scanner_linux_amd64", ci + workflow)
-        sums = re.findall(r'echo "([0-9a-f]{64})  \$RUNNER_TEMP/osv-scanner"', ci + workflow)
-        self.assertEqual((len(osv), len(set(osv)), len(sums), len(set(sums))), (2, 1, 2, 1))
+        self.assertIn(f"go run {smoke.GOVULNCHECK} ./...", audit)  # ADR 0029: the audit runs CI's scanners
+        osv = re.findall(r"osv-scanner/releases/download/(v[\d.]+)/osv-scanner_linux_amd64", ci + audit + workflow)
+        sums = re.findall(r'echo "([0-9a-f]{64})  \$RUNNER_TEMP/osv-scanner"', ci + audit + workflow)
+        self.assertEqual((len(osv), len(set(osv)), len(sums), len(set(sums))), (3, 1, 3, 1))
+
+    def test_dependency_audit(self):
+        """ADR 0029 (#87): every pack repo on GitHub Actions gets the monthly audit, whatever N2 says."""
+        for name in ("fastapi", "go", "flutter"):
+            pack = self.packs()[name]
+            files = self.plan(pack, N2=["Lint + format"])
+            with self.subTest(pack=name):
+                flow = yaml.safe_load(files[".github/workflows/dependency-audit.yml"])
+                self.assertEqual(flow["permissions"], {"contents": "read"})
+                self.assertEqual(flow["jobs"]["audit"]["permissions"], {"contents": "read", "issues": "write"})
+                self.assertEqual(set(flow[True]), {"schedule", "workflow_dispatch"})  # YAML reads `on` as True
+                text = files[".github/workflows/dependency-audit.yml"]
+                self.assertNotIn("--allow-no-lockfiles", text)  # 128 (no packages) must not read as clean
+                self.assertIn("128)", text)
+                self.assertEqual("Go vulnerability check" in text, name == "go")
+                self.assertIn("## Dependency audit", files["README.md"])
+            with self.subTest(pack=name, N1="GitLab CI"):
+                files = self.plan(pack, N1="GitLab CI")
+                self.assertNotIn(".github/workflows/dependency-audit.yml", files)
+                self.assertIn("a monthly dependency audit that files an issue", files["README.md"])
 
     def test_every_base_image_is_pinned_by_digest(self):
         """ADR 0011: each FROM is tag@index digest, or a stage named earlier in the same file."""

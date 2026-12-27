@@ -1,0 +1,148 @@
+{{#if N1 = GitHub Actions and pack.id set or N1 = GitHub Actions and pack.parts set}}
+name: Dependency audit
+
+# ADR 0029: once a month, and by hand, check every lockfile on the default branch for known vulnerabilities, with
+# the scanners and pins of the Security scan in ci.yml. One open issue, labelled dependency-audit, holds the findings:
+# the next run updates it, and closes it once nothing is found. A scan that fails fails the run and leaves the issue
+# alone, so a broken scan never looks like a clean one. In a public repo the issue gives only the count.
+# Accept a risk in osv-scanner.toml (README, "Dependency audit"). GitHub turns a schedule off after 60 days without
+# activity in a public repo; turn it back on in the Actions tab.
+
+on:
+  schedule:
+    - cron: "17 4 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Unlike CI, no flag that lets a missing lockfile pass: OSV-Scanner exits 0 when clean, 1 on findings, 128 when
+      # it finds no package, and anything else on an error. Only 0 and 1 are a scan.
+      - name: Dependency scan
+        id: osv
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/osv-scanner" https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
+          echo "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          code=0
+          "$RUNNER_TEMP/osv-scanner" scan source -r . --format json --output-file "$RUNNER_TEMP/osv.json" > "$RUNNER_TEMP/osv.log" 2>&1 || code=$?
+          case "$code" in
+            0 | 1)
+              jq --arg ws "$GITHUB_WORKSPACE/" '
+                [.results[]? as $r | $r.packages[]? as $p | $p.groups[]? as $g
+                 | ($p.vulnerabilities // [] | map(select(.id as $i | $g.ids | index($i)))) as $vs
+                 | {file: ($r.source.path | ltrimstr($ws)), name: $p.package.name, version: $p.package.version,
+                    id: $g.ids[0], severity: ($g.max_severity // ""),
+                    fixed: ([$vs[].affected[]? | select(.package.name == $p.package.name)
+                             | .ranges[]?.events[]?.fixed // empty] | unique | join(", "))}]
+                | sort_by(.file, .name, .id)' "$RUNNER_TEMP/osv.json" > "$RUNNER_TEMP/findings.json"
+              echo "packages=yes" >> "$GITHUB_OUTPUT"
+              ;;
+            128)
+              echo "::notice title=Nothing to scan::No lockfile with packages was found. An open audit issue is left as it is."
+              echo '[]' > "$RUNNER_TEMP/findings.json"
+              echo "packages=no" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              cat "$RUNNER_TEMP/osv.log"
+              echo "::error title=Dependency scan failed::OSV-Scanner exited with $code. The audit issue is not changed."
+              exit 1
+              ;;
+          esac
+{{#if pack.toolchain = go}}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "{{pack.go_version}}"
+          cache: false
+      # OSV-Scanner does not check the Go standard library; govulncheck does. It exits 3 when it finds a vulnerability.
+      - name: Go vulnerability check
+        run: |
+          code=0
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... > "$RUNNER_TEMP/govulncheck.txt" 2>&1 || code=$?
+          case "$code" in
+            0) : > "$RUNNER_TEMP/govulncheck.txt" ;;
+            3) ;;
+            *)
+              cat "$RUNNER_TEMP/govulncheck.txt"
+              echo "::error title=Go vulnerability check failed::govulncheck exited with $code. The audit issue is not changed."
+              exit 1
+              ;;
+          esac
+{{/if}}
+      - name: Update the audit issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGES: ${{ steps.osv.outputs.packages }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          findings="$RUNNER_TEMP/findings.json"
+          go_report="$RUNNER_TEMP/govulncheck.txt"
+          [ -f "$go_report" ] || : > "$go_report"
+          osv_count=$(jq length "$findings")
+          go_count=$(grep -c '^Vulnerability #' "$go_report" || true)
+          count=$((osv_count + go_count))
+          issue=$(gh issue list --label dependency-audit --state open --json number --jq '.[0].number // empty')
+          if [ "$count" -eq 0 ]; then
+            if [ -n "$issue" ] && [ "$PACKAGES" = yes ]; then
+              gh issue comment "$issue" --body "The audit in $RUN_URL found no known vulnerability. Closing."
+              gh issue close "$issue" --reason completed
+            fi
+            echo "No known vulnerability."
+            exit 0
+          fi
+          gh label create dependency-audit --color B60205 --description "Known vulnerabilities in the packages" --force
+          visibility=$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)
+          digest=$(cat "$findings" "$go_report" | sha256sum | cut -c1-16)
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "The monthly dependency audit found $count known vulnerabilities in the packages on the default branch ($RUN_URL)."
+            echo
+            if [ "$visibility" = public ]; then
+              echo "This repo is public, so the details are not listed here or in the run log. Run the scan locally (README, \"Dependency audit\"), or see the Dependabot alerts."
+            else
+              if [ "$osv_count" -gt 0 ]; then
+                echo "| Package | Version | CVSS | Advisory | Lockfile | Fixed in |"
+                echo "|---|---|---|---|---|---|"
+                jq -r '.[:200][] | "| \(.name) | \(.version) | \(.severity) | [\(.id)](https://osv.dev/vulnerability/\(.id)) | `\(.file)` | \(if .fixed == "" then "no fix yet" else .fixed end) |"' "$findings"
+                [ "$osv_count" -le 200 ] || echo "The first 200 of $osv_count are listed; run the scan locally for the rest."
+              fi
+              if [ "$go_count" -gt 0 ]; then
+                echo
+                echo "govulncheck (Go standard library and modules):"
+                echo
+                echo '```'
+                head -c 30000 "$go_report"
+                echo '```'
+              fi
+            fi
+            echo
+            echo "Update or replace each package, or accept the risk in \`osv-scanner.toml\` with a reason and an expiry date (README, \"Dependency audit\"). The next run updates this issue and closes it once nothing is found."
+            echo
+            echo "<!-- dependency-audit: $digest -->"
+          } > "$body"
+          title="Dependency audit: $count known vulnerabilities"
+          if [ -z "$issue" ]; then
+            gh issue create --title "$title" --label dependency-audit --body-file "$body"
+          elif [[ "$(gh issue view "$issue" --json body --jq .body)" != *"dependency-audit: $digest"* ]]; then
+            gh issue edit "$issue" --title "$title" --body-file "$body"
+            gh issue comment "$issue" --body "The findings changed in $RUN_URL; the description is up to date."
+          else
+            echo "No change since the last run."
+          fi
+{{/if}}
