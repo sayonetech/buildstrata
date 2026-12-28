@@ -11,6 +11,23 @@ run() { # expected_exit description tool key value [key value]...
   set +e; echo "$payload" | python3 -I "$HOOK" >/dev/null 2>&1; local got=$?; set -e
   if [[ "$got" == "$1" ]]; then echo "  [PASS] $2"; else echo "  [FAIL] $2 (exit $got, expected $1)"; fail=1; fi
 }
+# The command in .claude/settings.json, as Claude Code runs it: without python3 on PATH it must block (exit 2), not
+# fail open with 127 (#92, PR #111 review).
+CMD=$(python3 -I -c 'import json,sys; hooks=json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]; print(next(h["command"] for e in hooks for h in e["hooks"] if "guard-env" in h["command"]))' "$REPO_ROOT/.claude/settings.json")
+via_settings() { # expected_exit description path_for_PATH
+  set +e
+  printf '%s' '{"tool_name":"Read","tool_input":{"file_path":"README.md"}}' | env -i PATH="$3" CLAUDE_PROJECT_DIR="$REPO_ROOT" /bin/sh -c "$CMD" >/dev/null 2>&1
+  local got=$?
+  set -e
+  if [[ "$got" == "$1" ]]; then echo "  [PASS] $2"; else echo "  [FAIL] $2 (exit $got, expected $1)"; fail=1; fi
+}
+via_settings 2 "the settings command blocks when python3 is missing" "/nonexistent"
+via_settings 0 "the settings command runs the hook when python3 is there" "$(dirname "$(command -v python3)"):/usr/bin:/bin"
+STUB=$(mktemp -d)
+printf '#!/bin/sh\nexit 1\n' >"$STUB/python3"
+chmod +x "$STUB/python3"
+via_settings 2 "the settings command blocks when python3 fails (exit 1)" "$STUB:/usr/bin:/bin"
+rm -rf "$STUB"
 run 2 "blocks reading the root env file"      Read  file_path "$REPO_ROOT/$E"
 run 2 "blocks an unlisted env file (.prod)"    Read  file_path "$REPO_ROOT/$E.prod"
 run 2 "blocks an env file in a subfolder"      Read  file_path "$REPO_ROOT/apps/api/$E.local"
