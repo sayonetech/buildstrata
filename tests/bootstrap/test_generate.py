@@ -560,6 +560,24 @@ class RealTemplatesTest(unittest.TestCase):
         fn(data)
         self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
 
+    def test_compliance_answer_carries_the_starting_point_note(self):
+        """#113: G1 set to a framework puts the answer and the not-legal-advice note in CLAUDE.md; None puts neither."""
+        self.run_gen()
+        text = (self.ws / "slotwise-api" / "CLAUDE.md").read_text()
+        self.assertIn("- Compliance: DPDP Act (India).", text)
+        # word for word the note the question screen shows: the yaml `note` and the template must not drift (PR review)
+        note = next(q for q in load_questions(ROOT / "data" / "questionnaire.yaml") if q["id"] == "G1")["note"]
+        self.assertIn(f"- Compliance: DPDP Act (India). {note}\n", text)
+
+        def none(d):
+            d["answers"]["G1"] = {"value": ["None"], "source": "user"}
+
+        self.edit(none)
+        self.run_gen()
+        text = (self.ws / "slotwise-api" / "CLAUDE.md").read_text()
+        self.assertNotIn("Compliance:", text)
+        self.assertNotIn("not legal advice", text)
+
     def test_local_only_has_no_cloud_words(self):
         """ADR 0039: F2 = Not yet (local only) leaves no cloud wording, deploy workflows or infra repo."""
         skipped = ("F1", "F3", "F7", "F9", "F14", "F15", "L3", "N4", "N5", "N6", "N8", "K4")
