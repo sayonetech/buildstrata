@@ -4,6 +4,8 @@
 # sonnet for routine checks, opus for security and design.
 # `generated_when` is the human wording; `generate_if` is the same rule in the ask_if grammar (ADR 0007), which
 # bootstrap evaluates against the confirmed answers. `trigger` ends the description: "Use <trigger>."
+# `repos`: the repo kinds the agent is written to in a multi-repo project (an apps repo always gets it); none means
+# every repo. `checks`: what the agent does each time, written into its prompt as a numbered list.
 agents:
   - name: "architect"
     role: "Feature level only; the project architecture comes from buildstrata:architect. Before building a feature: where code goes, data flow, build order, constraints from CLAUDE.md"
@@ -12,6 +14,11 @@ agents:
     trigger: "before building a feature"
     model: "opus"
     tools: "Read, Grep, Glob, Bash + code-review-graph"
+    checks:
+      - "Read the feature's spec and the files the Impact list names."
+      - "Say where each new piece goes, by folder and file, and why, following `project-conventions`."
+      - "Give the data flow and a build order a plan can follow, task by task."
+      - "Name every rule in `CLAUDE.md` or an ADR the feature touches, and any that it would break."
   - name: "spec-shape-reviewer"
     role: "Checks a new requirement doc against the house shape before build (list views, permissions, copy, states)"
     generated_when: "Always"
@@ -19,6 +26,10 @@ agents:
     trigger: "when a new requirement doc is added, before build"
     model: "opus"
     tools: "Read, Grep, Glob"
+    checks:
+      - "Check that the requirement has numbered acceptance criteria, each one testable."
+      - "Check for list views (empty, loading, error, many items), permissions per role, copy and every state."
+      - "List what is missing as questions for the person, never as assumptions."
   - name: "acceptance-criteria-tracer"
     role: "Maps every numbered acceptance criterion to the test that proves it; flags missing or happy-path-only tests"
     generated_when: "Always"
@@ -26,6 +37,10 @@ agents:
     trigger: "after a feature is built, before it is called done"
     model: "sonnet"
     tools: "Read, Grep, Glob, Bash"
+    checks:
+      - "List every numbered acceptance criterion of the spec."
+      - "Find the test that proves each one, with its file and test name."
+      - "Flag a criterion with no test, or with only a happy-path test."
   - name: "code-reviewer"
     role: "Reviews diffs against THIS repo's CLAUDE.md conventions before PR"
     generated_when: "Always (one per stack)"
@@ -33,6 +48,10 @@ agents:
     trigger: "before opening a pull request"
     model: "sonnet"
     tools: "Read, Grep, Glob, Bash + code-review-graph"
+    checks:
+      - "Read the whole diff and the spec it implements."
+      - "Check it against `CLAUDE.md` and `project-conventions`: structure, naming, errors, logging, tests."
+      - "Report each finding with file and line, how serious it is, and the fix."
   - name: "test-author"
     role: "Writes unit, widget, integration and Playwright E2E tests per repo conventions and coverage targets (H1, H1b, H1c). Turns every flow qa-tester passed in the browser into a Playwright test, using the playwright-conventions skill"
     generated_when: "Always (one per stack)"
@@ -40,6 +59,10 @@ agents:
     trigger: "after a feature is built or a flow passed in the browser"
     model: "sonnet"
     tools: "Read, Write, Edit, Grep, Glob, Bash"
+    checks:
+      - "Write the failing test first, then let the code make it pass."
+      - "Follow the repo's test layout and the coverage targets in `CLAUDE.md`."
+      - "Cover the edge cases the spec names: empty, invalid, not allowed, not found."
   - name: "security-reviewer"
     role: "Read-only exploitability review of auth-adjacent diffs"
     generated_when: "Always"
@@ -47,6 +70,10 @@ agents:
     trigger: "on any diff that touches authentication, authorisation or secrets"
     model: "opus"
     tools: "Read, Grep, Glob, Bash"
+    checks:
+      - "Read the diff for authentication, authorisation, input handling, secrets and data exposure."
+      - "Report only what can be exploited, with how, and the fix."
+      - "Never change code."
   - name: "tenant-security-auditor"
     role: "Multi-tenant isolation and RBAC on every tenant-scoped query, task and endpoint"
     generated_when: "A5 = multi-tenant"
@@ -54,6 +81,11 @@ agents:
     trigger: "on any change to a tenant-scoped query, task or endpoint"
     model: "opus"
     tools: "Read, Grep, Glob, Bash + code-review-graph"
+    repos: ["backend"]
+    checks:
+      - "Check that every query, task and endpoint on tenant data filters by tenant."
+      - "Check role checks on every endpoint and background task."
+      - "Name a test that proves one tenant cannot read another's data."
   - name: "db-reviewer"
     role: "Schema integrity, migration safety, indexes, N+1 hunting, query-count tests"
     generated_when: "D3 set"
@@ -61,13 +93,22 @@ agents:
     trigger: "on any schema, migration or query change"
     model: "sonnet"
     tools: "Read, Grep, Glob, Bash"
+    repos: ["backend"]
+    checks:
+      - "Check each migration: reversible, safe on a full table, no data lost."
+      - "Check indexes for the new queries, and look for N+1 queries."
+      - "Ask for a query-count test where a list grows with the data."
   - name: "api-contract-checker"
-    role: "Every client call vs openapi.yaml; every openapi diff vs API conventions"
+    role: "Every client call vs the OpenAPI document; every change to it vs the API conventions"
     generated_when: "B4 = REST/OpenAPI"
     generate_if: "B4 = REST"
     trigger: "on any API change or client call to the API"
     model: "sonnet"
     tools: "Read, Grep, Glob"
+    checks:
+      - "Find the API's OpenAPI document (`openapi.yaml` or `openapi.json`, or the route the backend serves it on)."
+      - "Check every client call against it: path, method, body and the error format."
+      - "Check every change to it against the API conventions in `CLAUDE.md` (versioning, errors, naming); flag a breaking change."
   - name: "frontend-builder"
     role: "Builds UI in the chosen FE stack with brand tokens"
     generated_when: "C1 = Yes"
@@ -75,6 +116,11 @@ agents:
     trigger: "when building or changing UI"
     model: "sonnet"
     tools: "Read, Write, Edit, Grep, Glob, Bash"
+    repos: ["web"]
+    checks:
+      - "Build the screen with the UI kit and tokens in `project-conventions`."
+      - "Give every screen its loading, empty and error states."
+      - "Call the backend only through the repo's API client."
   - name: "ui-design-reviewer"
     role: "Compares built screens to prototype/Figma, brand tokens, HIG/Material, accessibility"
     generated_when: "C1 or E1 = Yes"
@@ -82,6 +128,11 @@ agents:
     trigger: "after a screen is built, before review"
     model: "sonnet"
     tools: "Read, Grep, Glob, Bash"
+    repos: ["web", "mobile"]
+    checks:
+      - "Compare the built screens with the design source in `CLAUDE.md` (prototype, Figma or the guidelines)."
+      - "Check spacing, type and colour tokens, and phone and desktop widths."
+      - "Check accessibility: labels, focus order, contrast, keyboard use."
   - name: "qa-tester"
     role: "Tests the running app like a QA person after every testable feature: real clicks in Chrome at desktop and phone widths, each role. Passed flows go to test-author to become Playwright tests"
     generated_when: "H5 != No"
@@ -89,6 +140,11 @@ agents:
     trigger: "after every testable feature"
     model: "opus"
     tools: "Browser (Claude in Chrome / Playwright)"
+    repos: ["web", "mobile"]
+    checks:
+      - "Start the app as the README says and walk the feature as each role."
+      - "Use desktop and phone widths; try wrong input and slow answers."
+      - "Hand each flow that passed to test-author; report each failure with steps to repeat it."
   - name: "deployment-helper"
     role: "Build, push, deploy, secrets, health checks, release and rollback for the chosen cloud"
     generated_when: "Always"
@@ -96,6 +152,10 @@ agents:
     trigger: "when building, deploying or releasing"
     model: "sonnet"
     tools: "Read, Grep, Glob, Bash"
+    checks:
+      - "Follow the deploy and rollback runbooks in `docs/`."
+      - "Never put a secret in a file or a command line."
+      - "Check the health endpoints after every deploy."
   - name: "infra-reviewer"
     role: "Terraform plan review: destroy/replace flags, IAM and secrets two-person rule; never applies"
     generated_when: "F1 is anything but Manual (console)"
@@ -103,6 +163,10 @@ agents:
     trigger: "on any infrastructure-as-code plan, before apply"
     model: "opus"
     tools: "Read, Grep, Glob, Bash"
+    checks:
+      - "Read the Terraform plan: flag every destroy and replace."
+      - "Check IAM changes and secrets; they need a second person."
+      - "Never apply."
   - name: "ai-engineer"
     role: "Owns prompts, model calls, RAG pipeline, cost logging, idempotency and tracing; invoked before any AI change"
     generated_when: "AI1 != None"
@@ -110,6 +174,11 @@ agents:
     trigger: "before any AI change: prompts, model calls, RAG"
     model: "opus"
     tools: "Read, Write, Edit, Grep, Glob, Bash"
+    repos: ["backend"]
+    checks:
+      - "Keep prompts in files under version control, not in code strings."
+      - "Log the cost and the trace of every model call; make retries idempotent."
+      - "Run the golden set before and after a change."
   - name: "eval-auditor"
     role: "Checks every AI feature has a golden set and eval thresholds, and that a change does not regress them"
     generated_when: "AI9 != None"
@@ -117,6 +186,11 @@ agents:
     trigger: "on any AI feature change"
     model: "sonnet"
     tools: "Read, Grep, Glob, Bash"
+    repos: ["backend"]
+    checks:
+      - "Check that each AI feature has a golden set and pass thresholds."
+      - "Run it, and compare with the last recorded result."
+      - "Block a change that falls below a threshold."
   - name: "domain auditors (per project)"
     role: "Narrow checkers for one risky domain, written during the project, not at bootstrap"
     generated_when: "Added later via buildstrata:new-agent"

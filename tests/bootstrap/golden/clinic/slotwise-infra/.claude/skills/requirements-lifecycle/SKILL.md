@@ -13,7 +13,8 @@ Requirements live in `docs/REQUIREMENTS.md`: one row per requirement, with its I
 
 1. Find the requirement's row by its ID. If it is only in `source/`, add a row: its ID, its text copied exactly (never reworded), status `todo`.
 2. Set its status to `in-progress` in the first commit of the work.
-3. Put the requirement ID in the branch name, the spec, every issue (GitHub Issues) and the PR title.
+3. A requirement with no ID in the source documents gets one before work starts: the next free `REQ-<n>`, written beside its text wherever it is kept, with the source it came from. Never renumber an existing ID.
+4. Put the requirement ID in the branch name, the spec, every issue (GitHub Issues) and the PR title.
 
 ## Finish
 

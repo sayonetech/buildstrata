@@ -928,7 +928,8 @@ class ClaudeSetupTest(unittest.TestCase):
 
     def test_agents_follow_j3_and_generate_if(self):
         self.run_gen()  # the fixture: Terraform, REST, single tenant, PostgreSQL, no AI
-        self.assertEqual(self.agents(), sorted(self.profile_j3()))
+        web_only = {"frontend-builder", "ui-design-reviewer", "qa-tester"}  # `repos` in agents/catalog.yaml
+        self.assertEqual(self.agents(), sorted(set(self.profile_j3()) - web_only))
         shutil.rmtree(self.ws / "slotwise-api")
         # choose agents whose generate_if is false for this profile, and one that holds
         self.edit(lambda d: d["answers"]["J3"].update(value=["code-reviewer", "tenant-security-auditor", "ai-engineer", "eval-auditor"]))
@@ -961,9 +962,30 @@ class ClaudeSetupTest(unittest.TestCase):
         self.assertIn("project-conventions", text)
         fm, _ = self.frontmatter("architect")
         self.assertEqual(fm["model"], "opus")
-        fm, _ = self.frontmatter("qa-tester")
+        fm, _ = self.frontmatter("qa-tester", "slotwise-web")
         self.assertIn("mcp__claude-in-chrome__*", fm["tools"])
         self.assertNotIn("Browser", fm["tools"])
+
+    def test_each_repo_gets_the_agents_of_its_side(self):
+        """#102: the web repo had db-reviewer, the API repo frontend-builder."""
+        self.edit(lambda d: d["answers"]["J3"].update(value=["code-reviewer", "db-reviewer", "frontend-builder", "qa-tester"]))
+        self.run_gen()
+        self.assertEqual(self.agents("slotwise-api"), ["code-reviewer", "db-reviewer"])
+        self.assertEqual(self.agents("slotwise-web"), ["code-reviewer", "frontend-builder", "qa-tester"])
+        self.assertEqual(self.agents("slotwise-infra"), ["code-reviewer"])
+
+    def test_agent_prompt_lists_its_checks_and_searches_with_the_graph(self):
+        """#97: the prompts were one sentence; agents that grep had no graph tools though CLAUDE.md says graph first."""
+        self.edit(lambda d: d["answers"]["J3"].update(value=["db-reviewer", "api-contract-checker"]))
+        self.run_gen()
+        fm, text = self.frontmatter("api-contract-checker")
+        self.assertIn("Each time:\n\n1. ", text)
+        self.assertIn("openapi.json", text)
+        self.assertIn("mcp__code-review-graph__*", fm["tools"])
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.edit(lambda d: d["answers"]["J8"].update(value="None"))
+        self.run_gen()
+        self.assertNotIn("mcp__code-review-graph__*", self.frontmatter("db-reviewer")[0]["tools"])
 
     def test_single_model_drops_model_line(self):
         self.edit(lambda d: d["answers"]["J6"].update(value="Single model everywhere"))
@@ -2760,12 +2782,13 @@ class ShippedPacksTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(given, [want] * 3)
 
-    def test_only_the_rails_unit_tests_get_a_database(self):
+    def test_unit_tests_get_a_database_where_they_read_database_url(self):
+        # #97: FastAPI and Django fell back to SQLite in CI, though their tests say CI gives them its database
         for name, pack in self.packs().items():
             jobs = yaml.safe_load(self.plan(pack)[".github/workflows/ci.yml"])["jobs"]
             with self.subTest(pack=name):
                 with_db = {j for j, body in jobs.items() if "services" in body or "env" in body}
-                self.assertEqual(with_db, {"unit-tests"} if name == "rails" else set())
+                self.assertEqual(with_db, {"unit-tests"} if name in ("rails", "fastapi", "django") else set())
         jobs = yaml.safe_load(self.plan(self.packs()["rails"])[".github/workflows/ci.yml"])["jobs"]
         postgres = jobs["unit-tests"]["services"]["postgres"]
         self.assertEqual(postgres["image"], "postgres:18-alpine")

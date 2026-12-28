@@ -301,7 +301,8 @@ jobs:
     name: Unit tests{{#if pack.coverage set}} and coverage gate{{/if}}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-{{#if pack.id = rails}}
+{{#if pack.id = rails or D3 = PostgreSQL and pack.id = fastapi or D3 = PostgreSQL and pack.id = django}}
+    # the tests run on the project's database, not the SQLite they fall back to without DATABASE_URL (#97)
     services:
       postgres:
         image: postgres:18-alpine

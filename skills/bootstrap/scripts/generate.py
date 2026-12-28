@@ -521,6 +521,9 @@ def plan_repo(
         slug = str((profile.get("project") or {}).get("slug") or "app")
         files[COMPOSE_FILE] = (run_local.compose_file(repo, served, answers_, slug, services), 0o644)
     agent_files, agent_skipped = agents
+    kinds = agent_repo_kinds(templates.parent / "agents" / "catalog.yaml")
+    # a multi-repo project: the web repo gets no db-reviewer, the API repo no frontend-builder (#102)
+    agent_files = {rel: v for rel, v in agent_files.items() if repo["kind"] in kinds.get(rel, (repo["kind"],))}
     for rel in agent_files:
         if rel in files:
             raise GenerateError(f"{repo['name']}: a template and the agent catalog both produce {rel}")
@@ -641,7 +644,10 @@ def agent_tools(text: str) -> str:
     return ", ".join(dict.fromkeys(names))
 
 
-def agent_file(agent: dict, single_model: bool) -> str:
+def agent_file(agent: dict, single_model: bool, graph: bool = False) -> str:
+    if graph and "Grep" in agent["tools"] and "code-review-graph" not in agent["tools"]:
+        # CLAUDE.md says to use the graph before Grep: an agent that searches code gets its tools too (#97)
+        agent = {**agent, "tools": agent["tools"] + " + code-review-graph"}
     description = f"{agent['role'].rstrip('.')}. Use {agent['trigger']}."
     lines = [
         "---",
@@ -660,7 +666,21 @@ def agent_file(agent: dict, single_model: bool) -> str:
         "folder rules, commands and naming. Follow both; report anything that contradicts them instead of working around it.",
         "",
     ]
+    if agent.get("checks"):  # what the agent does each time, so its prompt is more than its one-line role (#97)
+        lines += ["Each time:", ""] + [f"{i}. {c}" for i, c in enumerate(agent["checks"], 1)] + [""]
     return "\n".join(lines)
+
+
+def agent_repo_kinds(catalog_path: Path) -> dict[str, tuple[str, ...]]:
+    """{agent relpath: the repo kinds it is written to}, for the agents whose catalog entry has `repos`; the others
+    go to every repo. An apps repo (monorepo) holds every part, so it always gets them."""
+    if not catalog_path.is_file():
+        return {}
+    out = {}
+    for a in (load_yaml_file(catalog_path) or {}).get("agents", []):
+        if a.get("repos"):
+            out[f"{AGENTS_DIR}{a['name']}.md"] = (*a["repos"], "apps")
+    return out
 
 
 def plan_agents(profile: dict, catalog_path: Path) -> tuple[dict, list[str]]:
@@ -689,7 +709,8 @@ def plan_agents(profile: dict, catalog_path: Path) -> tuple[dict, list[str]]:
         except ValueError as e:
             raise GenerateError(f"{catalog_path.name}: {name}: generate_if: {e}") from e
         if holds:
-            files[rel] = (agent_file(catalog[name], single), 0o644)
+            graph = evaluate("J8 = code-review-graph", answers)
+            files[rel] = (agent_file(catalog[name], single, graph=graph), 0o644)
         else:
             skipped.append(rel)
     return files, skipped

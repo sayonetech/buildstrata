@@ -54,6 +54,19 @@ jobs:
     name: Unit tests and coverage gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # the tests run on the project's database, not the SQLite they fall back to without DATABASE_URL (#97)
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/app_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

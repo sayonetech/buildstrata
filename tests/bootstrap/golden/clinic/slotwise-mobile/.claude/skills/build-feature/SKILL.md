@@ -15,10 +15,11 @@ A user telling you to skip a step shortens it to the lite note; it does not remo
 
 ## Steps
 
+- Before the first step: check that the git hooks are installed (`.git/hooks/pre-commit` exists, or `git config core.hooksPath` names a folder). If not, run `./setup` (Windows: `.\setup.cmd`) first: without the hooks, commits run no format, lint or secret check.
 - Start: `requirements-lifecycle` marks the requirement in progress (a bug fix: link its issue instead).
-2. `superpowers:brainstorming`: the spec in `docs/superpowers/specs/`, approved by a person before planning. *Lite:* a short spec, later the PR description; still approved first.
+2. `superpowers:brainstorming`: the spec in `docs/superpowers/specs/`, approved by a person before planning. *Lite:* a short spec, still in `docs/superpowers/specs/` and approved first; the PR description links it.
    - 2c. The feature adds or changes an API another repo calls: contract first (Buildstrata workflow step 2c); no code on either side until the contract change is approved.
-3. `superpowers:writing-plans`: first run `impact-check` and put its list in the plan; a verify step for every acceptance criterion. Then `buildstrata:estimate`: the plan states its phase and hours (the person's figure), and they fit what is left of the phase, or the estimate's owner agrees more first. *Lite:* a short plan. The requirement changed? Stop: `requirements-lifecycle`.
+3. `superpowers:writing-plans`: first run `impact-check` and put its list in the plan; a verify step for every acceptance criterion. Then `buildstrata:estimate`: the plan states its phase and hours (the person's figure), and they fit what is left of the phase, or the estimate's owner agrees more first. Without the Buildstrata plugin, ask the person for the phase and hours, write them in the plan, and compare them with `docs/estimation/` yourself. *Lite:* a short plan. The requirement changed? Stop: `requirements-lifecycle`.
 4. `superpowers:using-git-worktrees`, then `superpowers:subagent-driven-development`: one task at a time, one commit per task. *Lite:* work the short plan directly.
    - A schema change (in the repo that holds the backend): `db-migration` before the code that needs it.
    - A choice that changes the architecture, the stack or a rule: `new-adr` before building on it.
@@ -27,7 +28,7 @@ A user telling you to skip a step shortens it to the lite note; it does not remo
    - `impact-check` again: `detect_changes_tool` on the diff, compared with the Impact list.
    - Browser check (in the repo that holds the web or mobile UI; repos with no UI skip it): walk the feature as each user role, at desktop and phone widths, and save the evidence.
 7. `superpowers:requesting-code-review`: draft PR, review (Claude review + 1 human approval), every finding fixed or answered.
-8. `superpowers:finishing-a-development-branch`: first log the hours it took with `buildstrata:estimate` (the person states them) and commit the new actuals file on the branch. Then merge as the review rule allows and close the requirement with `requirements-lifecycle`. Releasing? `release-check`.
+8. `superpowers:finishing-a-development-branch`: first log the hours it took with `buildstrata:estimate` (the person states them) and commit the new actuals file on the branch. Without the plugin, add `docs/estimation/actuals/<YYYY-MM-DD>-<short-name>.yaml` with `date`, `phase`, `hours` (the person's figure) and `work`; never edit an older one. Then merge as the review rule allows and close the requirement with `requirements-lifecycle`. Releasing? `release-check`.
 
 ## Red flags
 
