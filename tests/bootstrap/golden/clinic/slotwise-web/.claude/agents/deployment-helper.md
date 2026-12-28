@@ -1,7 +1,7 @@
 ---
 name: deployment-helper
 description: "Build, push, deploy, secrets, health checks, release and rollback for the chosen cloud. Use when building, deploying or releasing."
-tools: Read, Grep, Glob, Bash, mcp__code-review-graph__*
+tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
 

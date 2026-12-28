@@ -1916,7 +1916,7 @@ sections:
         question: "MCP servers (multi-select)"
         type: "multi"
         options: ["GitHub", "Jira", "Linear", "Figma", "Sentry", "Context7", "Playwright", "Shadcn UI", "DB (read-only)", "Cloud (AWS / Azure)"]
-        default: "GitHub, Context7, Playwright, code-review-graph"
+        default: "GitHub, Context7, Playwright"
         ask_when: "Always; house default if B11 = Yes"
         ask_if: "always"
         b11_default: true
@@ -1951,14 +1951,4 @@ sections:
         ask_if: "always"
         b11_default: true
         drives: "CLAUDE.md template; AGENTS.md symlink for other tools"
-        prefill: "No (always ask)"
-      - id: "J8"
-        question: "Code intelligence MCP"
-        type: "single"
-        options: ["code-review-graph", "None"]
-        default: "code-review-graph"
-        ask_when: "Always; house default if B11 = Yes"
-        ask_if: "always"
-        b11_default: true
-        drives: "Agents get impact-radius / affected-flows tools"
         prefill: "No (always ask)"

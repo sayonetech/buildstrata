@@ -1,7 +1,7 @@
 ---
 name: acceptance-criteria-tracer
 description: "Maps every numbered acceptance criterion to the test that proves it; flags missing or happy-path-only tests. Use after a feature is built, before it is called done."
-tools: Read, Grep, Glob, Bash, mcp__code-review-graph__*
+tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
 

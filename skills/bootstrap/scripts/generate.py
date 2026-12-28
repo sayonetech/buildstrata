@@ -634,7 +634,6 @@ def add_answer_blocks(files: dict, repo: dict, served: list[tuple[dict, str]], p
 
 AGENTS_DIR = ".claude/agents/"
 TOOL_NAMES = {  # catalog wording -> tool names a subagent's `tools:` line accepts
-    "code-review-graph": ["mcp__code-review-graph__*"],
     "Browser (Claude in Chrome / Playwright)": ["Read", "mcp__claude-in-chrome__*", "mcp__playwright__*"],
 }
 SINGLE_MODEL = "Single model"  # the J6 option that drops the model line (compared as a prefix, like ADR 0007)
@@ -648,10 +647,7 @@ def agent_tools(text: str) -> str:
     return ", ".join(dict.fromkeys(names))
 
 
-def agent_file(agent: dict, single_model: bool, graph: bool = False) -> str:
-    if graph and "Grep" in agent["tools"] and "code-review-graph" not in agent["tools"]:
-        # CLAUDE.md says to use the graph before Grep: an agent that searches code gets its tools too (#97)
-        agent = {**agent, "tools": agent["tools"] + " + code-review-graph"}
+def agent_file(agent: dict, single_model: bool) -> str:
     description = f"{agent['role'].rstrip('.')}. Use {agent['trigger']}."
     lines = [
         "---",
@@ -709,8 +705,7 @@ def plan_agents(profile: dict, catalog_path: Path) -> tuple[dict, list[str], dic
         except ValueError as e:
             raise GenerateError(f"{catalog_path.name}: {name}: generate_if: {e}") from e
         if holds:
-            graph = evaluate("J8 = code-review-graph", answers)
-            files[rel] = (agent_file(catalog[name], single, graph=graph), 0o644)
+            files[rel] = (agent_file(catalog[name], single), 0o644)
         else:
             skipped.append(rel)
     return files, skipped, agent_repo_kinds(entries)

@@ -1,7 +1,7 @@
 ---
 name: api-contract-checker
 description: "Every client call vs the OpenAPI document; every change to it vs the API conventions. Use on any API change or client call to the API."
-tools: Read, Grep, Glob, mcp__code-review-graph__*
+tools: Read, Grep, Glob
 model: sonnet
 ---
 

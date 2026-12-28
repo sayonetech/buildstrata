@@ -846,32 +846,6 @@ items:
         step: 'Linear: run /mcp and sign in (OAuth)'
       - when: I5 = Jira
         step: 'Jira: run /mcp and sign in to Atlassian (OAuth)'
-  - id: 46
-    category: "Core (every project)"
-    name: "code-review-graph MCP"
-    source: "Community MCP (installed)"
-    install_when: "J8 = code-review-graph"
-    purpose: "Impact radius, affected flows and semantic search for agents and /impact-check"
-    phase: "4, 7, 8"
-    location: "User level (user-scope MCP server)"
-    install:
-      kind: mcp
-      upstream: https://github.com/tirth8205/code-review-graph
-      license: MIT
-      mcp:
-        name: code-review-graph
-        command: uvx
-        args:
-        - code-review-graph
-        - serve
-      cli:
-        version: "2.4.0.1"
-        macos: uv tool install code-review-graph=={version}
-        linux: uv tool install code-review-graph=={version}
-        windows: uv tool install code-review-graph=={version}
-        check: code-review-graph --version
-      after_install:
-      - 'In each repo: code-review-graph build'
   - id: 47
     category: "Core (every project)"
     name: "Project skills generated from profile: project-conventions, requirements-lifecycle, impact-check, new-adr, db-migration, release-check, build-feature"

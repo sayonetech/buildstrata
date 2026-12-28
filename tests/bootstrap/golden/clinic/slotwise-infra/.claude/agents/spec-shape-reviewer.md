@@ -1,7 +1,7 @@
 ---
 name: spec-shape-reviewer
 description: "Checks a new requirement doc against the house shape before build (list views, permissions, copy, states). Use when a new requirement doc is added, before build."
-tools: Read, Grep, Glob, mcp__code-review-graph__*
+tools: Read, Grep, Glob
 model: opus
 ---
 
