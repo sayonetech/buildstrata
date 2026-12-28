@@ -798,7 +798,7 @@
       "after_install": [
         {
           "when": "I5 = GitHub Issues",
-          "step": "GitHub: gh auth login"
+          "step": "gh auth login   (browser/device sign-in)"
         },
         {
           "when": "I5 = Linear",

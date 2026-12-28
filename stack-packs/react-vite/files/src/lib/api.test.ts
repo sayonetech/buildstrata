@@ -19,8 +19,8 @@ afterEach(() => {
 })
 
 describe('api', () => {
-  test('defaults to the local backend', () => {
-    expect(API_URL).toBe('http://localhost:8000')
+  test('calls the API on this origin', () => {
+    expect(API_URL).toBe('')
   })
 
   test('returns the JSON body', async () => {

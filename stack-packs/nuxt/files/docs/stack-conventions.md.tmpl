@@ -18,20 +18,25 @@ Run them in this folder.
 
 ## Settings
 
-- `nuxt.config.ts` holds `runtimeConfig`: every value there can be set when the server starts with a `NUXT_` variable.
-  Read it with `useRuntimeConfig()`.
-- `NUXT_PUBLIC_API_URL` sets `runtimeConfig.public.apiUrl`, the backend's address (`http://localhost:8000` when unset).
-  A public value reaches the browser: never put a secret in one. A server-only value goes outside `public`.
+- Settings go in `runtimeConfig` in `nuxt.config.ts` (none yet): every value there can be set when the server starts
+  with a `NUXT_` variable. Read it with `useRuntimeConfig()`. A value under `public` reaches the browser: never put a
+  secret in one. A server-only value goes outside `public`.
+- The browser calls the backend on this app's own origin: `server/api/[...path].ts` forwards every `/api/**` request
+  (method, query, headers with the cookies, body) to `API_PROXY_TARGET`, the backend's origin: scheme, host and port,
+  no path (`http://127.0.0.1:8000` when unset). It is read on each request, in development and in production, and
+  never reaches the browser.
 - Nuxt reads `.env` in development. Tests do not read it.
 
 ## Layout
 
 - `app/pages/`: one file per URL (`app/pages/index.vue` says "Get started"). `app/app.vue` holds the page shell.
 - `app/utils/api.ts`: `api<T>(path, init, base)` sends and reads JSON and throws `ApiError` with the backend's
-  problem+json body on an error. `app/composables/useApi.ts` gives the same with the configured address: call the
-  backend only through `useApi()`.
+  problem+json body on an error. `app/composables/useApi.ts` gives the same with relative paths (`/api/v1/...`), in
+  the browser and during server rendering (where it calls the proxy route in-process, with the browser's cookies):
+  call the backend only through `useApi()`.
 - `app/components/`, `app/composables/` and `app/utils/` are imported automatically.
-- `server/routes/`: the app's own server routes (`server/routes/healthz.ts`).
+- `server/routes/`: the app's own server routes (`server/routes/healthz.ts`). `server/api/[...path].ts`: the backend
+  proxy; `/api/**` belongs to the backend, so do not add other routes under `server/api/`.
 - `test/`: Vitest tests (`mountSuspended` mounts a page or component inside Nuxt). `e2e/`: Playwright tests.
 {{#if C4 = Tailwind only}}
 - Tailwind CSS: `app/assets/css/main.css` imports it and `nuxt.config.ts` loads that file and the Vite plugin.

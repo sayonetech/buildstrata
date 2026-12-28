@@ -24,9 +24,9 @@ describe('Api', () => {
     http.verify();
   });
 
-  it('defaults to the local backend', () => {
+  it('calls the API on this origin', () => {
     TestBed.resetTestingModule();
-    expect(TestBed.inject(API_URL)).toBe('http://localhost:8000');
+    expect(TestBed.inject(API_URL)).toBe('');
   });
 
   it('returns the JSON body', async () => {

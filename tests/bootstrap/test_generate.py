@@ -1760,7 +1760,7 @@ class ShippedPacksTest(unittest.TestCase):
         port = {name: packs[name]["health"]["port"] for name in packs if "health" in packs[name]}
         reads = {
             "nestjs": [f"PORT={port['nestjs']}"],
-            "nextjs": [f"PORT={port['nextjs']}"],
+            "nextjs": [f"PORT={port['nextjs']}", "API_PROXY_TARGET=http://127.0.0.1:8000"],
             "go": [f"PORT={port['go']}"],
             "rust": [f"PORT={port['rust']}"],
             "spring-boot": [f"PORT={port['spring-boot']}", "API_DOCS_ENABLED=true"],
@@ -1791,8 +1791,8 @@ class ShippedPacksTest(unittest.TestCase):
                 "RATE_LIMIT_PER_MINUTE=120",
             ],
             "spring-boot-kotlin": [f"PORT={port['spring-boot-kotlin']}", "API_DOCS_ENABLED=true"],
-            "sveltekit": [],
-            "nuxt": [],
+            "sveltekit": ["API_PROXY_TARGET=http://127.0.0.1:8000"],  # #103: the server forwards /api to it
+            "nuxt": ["API_PROXY_TARGET=http://127.0.0.1:8000"],  # #103: the server forwards /api to it
             "angular": [],
             "expo": ["EXPO_PUBLIC_API_URL=http://localhost:8000"],  # Expo inlines EXPO_PUBLIC_* into the bundle
             "flutter": ["API_URL=http://localhost:8000"],  # flutter run --dart-define-from-file=.env
@@ -1814,8 +1814,10 @@ class ShippedPacksTest(unittest.TestCase):
                     self.assertIn("# This app reads none yet.", text)
                 secret = re.compile(r"(KEY|SECRET|TOKEN|PASSWORD|DSN)(_BASE)?=")
                 for line in assigned:  # names and local values only: no secret ever has a value here
-                    # a number, a word (true, info, file...), a rate, an in-memory store or a localhost URL
-                    self.assertRegex(line, r"^[A-Z][A-Z0-9_]*=(\d+|[A-Za-z][A-Za-z0-9_-]*|\d+/[a-z]+|memory://|http://localhost:\d+|)$")
+                    # a number, a word (true, info, file...), a rate, an in-memory store or a URL on this machine
+                    self.assertRegex(
+                        line, r"^[A-Z][A-Z0-9_]*=(\d+|[A-Za-z][A-Za-z0-9_-]*|\d+/[a-z]+|memory://|http://(localhost|127\.0\.0\.1):\d+|)$"
+                    )
                     if secret.search(line):
                         self.assertTrue(line.endswith("="), f"{line}: a secret is left empty here")
                 ignored = files[".gitignore"].splitlines()  # .env stays out of git, the example goes in
@@ -2363,6 +2365,15 @@ class ShippedPacksTest(unittest.TestCase):
         for rel in ("config/wsgi.py", "config/asgi.py", "config/celery.py"):
             self.assertIn('os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.production")', files[rel])
         self.assertIn("config/settings/**", pack["coverage"]["exclude"])
+
+    def test_django_production_needs_an_smtp_host_only_with_an_email_service(self):
+        """#103: with D12 = None the production image stopped at startup for want of SMTP_HOST."""
+        pack = self.packs()["django"]
+        with_email = self.plan(pack)["config/settings/production.py"]
+        self.assertIn('MAILERS = {"default": smtp_mailer(tls=True)}', with_email)
+        none = self.plan(pack, D12="None")
+        self.assertNotIn("smtp_mailer", none["config/settings/production.py"])
+        self.assertNotIn("SMTP_HOST", none["Dockerfile"])
 
     def test_django_optional_parts_follow_the_answers(self):
         pack = self.packs()["django"]

@@ -28,8 +28,9 @@ NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 HEADER = """\
 
 # ---- From your answers ----
-# The services you picked in the questionnaire. The starter code does not read these yet: they are here so that the
-# code that needs them uses these names. Local services point at their usual local port; hosted ones are empty.
+# The services you picked in the questionnaire. The starter reads some of them already (the database, for one); the
+# rest are here so that the code that needs them uses these names. Local services point at their usual local port;
+# hosted ones are empty.
 """
 
 

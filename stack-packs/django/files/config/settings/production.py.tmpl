@@ -7,14 +7,20 @@ https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 from django.utils.csp import CSP
 
 from .base import *  # noqa: F403
+{{#if D12 != None}}
 from .base import MIDDLEWARE, env, smtp_mailer
+{{else}}
+from .base import MIDDLEWARE, env
+{{/if}}
 
 DEBUG = False
 # Required: environ raises ImproperlyConfigured naming the variable when one is unset.
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", *env.list("DJANGO_ALLOWED_HOSTS")]
 DATABASES = {"default": env.db("DATABASE_URL")}
+{{#if D12 != None}}
 MAILERS = {"default": smtp_mailer(tls=True)}  # SMTP_HOST required; STARTTLS unless SMTP_USE_TLS=false
+{{/if}}
 
 # HTTPS: the load balancer ends TLS and says so in X-Forwarded-Proto. The health checks call over plain HTTP.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

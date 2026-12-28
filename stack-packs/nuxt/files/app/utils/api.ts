@@ -22,22 +22,24 @@ export class ApiError extends Error {
 }
 
 /**
- * Call the backend at `base`: JSON in and out; throws ApiError on a non-2xx answer. In components and pages use
- * `useApi()`, which passes the configured address.
+ * Call the backend at `base` (`''`: this app's origin) with `send` (`fetch` by default): JSON in and out; throws
+ * ApiError on a non-2xx answer. In components and pages use `useApi()`, which works in the browser and on the server.
  */
 export async function api<T>(
   path: string,
   init: RequestInit = {},
   base: string,
+  send: (input: string, init: RequestInit) => Promise<Response> = fetch,
 ): Promise<T> {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json, application/problem+json')
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
-  const response = await fetch(`${base.replace(/\/+$/, '')}${path}`, {
+  const response = await send(`${base.replace(/\/+$/, '')}${path}`, {
     ...init,
-    headers,
+    // A plain object: Nitro's event.fetch spreads it, and a spread Headers object is empty.
+    headers: Object.fromEntries(headers),
   })
   if (!response.ok) {
     const type = response.headers.get('Content-Type') ?? ''

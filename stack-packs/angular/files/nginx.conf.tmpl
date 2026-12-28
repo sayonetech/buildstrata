@@ -18,6 +18,12 @@ http {
   uwsgi_temp_path /tmp/uwsgi_temp;
   scgi_temp_path /tmp/scgi_temp;
   server_tokens off;
+
+  # The scheme the browser used: the one a proxy in front (Caddy, a load balancer) sent, else this connection's.
+  map $http_x_forwarded_proto $forwarded_proto {
+    default $http_x_forwarded_proto;
+    "" $scheme;
+  }
   sendfile on;
 
   # The Angular build puts a content hash in every script and style name, so those can be cached for good. The
@@ -47,6 +53,9 @@ http {
     }
 
     # Every other path is the app's: its router decides.
+    # /api goes to the backend: nginx/api.conf.template, rendered when the container starts.
+    include /tmp/api.conf;
+
     location / {
       try_files $uri $uri/ /index.html;
     }

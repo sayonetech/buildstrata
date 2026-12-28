@@ -38,6 +38,8 @@ Before the first pull request, put the real owner in `CODEOWNERS` (it names a pl
 
 To run the apps on this machine instead: `make services` starts only the services, then `make dev`.
 
+This project has other repos too: `slotwise-web` (web), `slotwise-mobile` (mobile), `slotwise-infra` (infra), beside this one in the workspace folder. Start this one first: the web and mobile apps call its API on port 8000.
+
 ## Base images
 
 The Dockerfile pins each base image by digest (`image:tag@sha256:...`), so every build uses the same image. A new build of the same tag, such as a security fix, reaches this repo only when the digest moves.

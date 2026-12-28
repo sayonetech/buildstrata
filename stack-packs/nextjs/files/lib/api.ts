@@ -1,8 +1,6 @@
-// The backend's address. Next.js writes NEXT_PUBLIC_* values into the browser bundle at build time,
-// so the name must stay spelled out here.
-export const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
-).replace(/\/+$/, "");
+// The browser calls the backend on this app's own origin: app/api/[...path]/route.ts forwards /api/... to it, so
+// cookies work without CORS. Code that runs on the server has no origin to be relative to: pass an absolute base.
+export const API_URL = "";
 
 /** An RFC 9457 problem document, as the backend sends for every error. */
 export type Problem = {

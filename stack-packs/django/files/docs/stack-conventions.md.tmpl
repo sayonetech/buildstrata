@@ -27,7 +27,7 @@ Run them in this folder.
 - `base.py`: everything shared, read from the environment with django-environ. Never named directly.
 - `local.py`: development. Loads this folder's `.env` (copied from `.env.example`), DEBUG on, Django Debug Toolbar when installed, the API docs on.
 - `test.py`: pytest (`pytest.ini`) and mypy (`mypy.ini`). Never reads `.env`, so your own values cannot change a test. `DATABASE_URL` from the environment still counts (CI's database).
-- `production.py`: servers, the WSGI / ASGI entry points and the Docker image. Stops at startup when `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `DATABASE_URL` or `SMTP_HOST` is missing. HTTPS redirect, HSTS, secure cookies and Django's own Content Security Policy.
+- `production.py`: servers, the WSGI / ASGI entry points and the Docker image. Stops at startup when `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `DATABASE_URL`{{#if D12 != None}} or `SMTP_HOST`{{/if}} is missing. HTTPS redirect, HSTS, secure cookies and Django's own Content Security Policy.
 
 `manage.py` names `config.settings`, which refuses to run on its own: pass `--settings=config.settings.local` to every command you run while developing (the commands above do), or set `DJANGO_SETTINGS_MODULE`.
 

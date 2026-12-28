@@ -11,7 +11,7 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY . .
 # collectstatic only reads files: the values below satisfy the production settings for this one command and are not
 # kept in the image.
-RUN DJANGO_SECRET_KEY=collectstatic-only DJANGO_ALLOWED_HOSTS=localhost DATABASE_URL=sqlite:////tmp/unused SMTP_HOST=localhost \
+RUN DJANGO_SECRET_KEY=collectstatic-only DJANGO_ALLOWED_HOSTS=localhost DATABASE_URL=sqlite:////tmp/unused{{#if D12 != None}} SMTP_HOST=localhost{{/if}} \
     /app/.venv/bin/python manage.py collectstatic --noinput --settings=config.settings.production
 
 # Run stage: no uv, no build cache, a user that cannot write the app.
@@ -20,7 +20,11 @@ WORKDIR /app
 RUN useradd --system --uid 10001 app
 COPY --from=build /app /app
 USER app
+{{#if D12 != None}}
 # The image needs DJANGO_SECRET_KEY, DJANGO_ALLOWED_HOSTS, DATABASE_URL and SMTP_HOST at run time: never bake them in.
+{{else}}
+# The image needs DJANGO_SECRET_KEY, DJANGO_ALLOWED_HOSTS and DATABASE_URL at run time: never bake them in.
+{{/if}}
 ENV DJANGO_SETTINGS_MODULE=config.settings.production PYTHONUNBUFFERED=1 PORT={{pack.health_port}}
 EXPOSE {{pack.health_port}}
 HEALTHCHECK CMD ["/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:{{pack.health_port}}{{pack.health_path}}', timeout=3)"]

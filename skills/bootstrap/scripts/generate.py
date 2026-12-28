@@ -453,7 +453,8 @@ def plan_repo(
     # a mobile app (a pack without `health`) is not a server: a repo of only mobile apps gets no Compose file
     compose = any("health" in p for p, _ in served) and run_local.wants_compose(answers_)
     if served:
-        local = {"pack.run_steps": run_local.run_steps(repo, parts, served, answers_, services, bool(compose))}
+        others = [r for r in profile.get("repos", []) if r.get("name") != repo.get("name")]
+        local = {"pack.run_steps": run_local.run_steps(repo, parts, served, answers_, services, bool(compose), others)}
         if repo["kind"] == "apps":
             local["pack.apps_phony"], local["pack.apps_setup"], local["pack.apps_make"] = run_local.apps_make(served, answers_)
             local["pack.apps_seed"] = "yes" if any(p["commands"].get("seed") for p, _ in served) else ""

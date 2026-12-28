@@ -42,7 +42,8 @@ services:
     healthcheck: [valkey-cli, ping]
     env_host: [REDIS_URL]
   - name: mailpit
-    when: F12 includes Mailpit
+    # Only when the app sends email (#103: D12 = None started it for nothing).
+    when: F12 includes Mailpit and D12 != None
     image: "axllent/mailpit:v1.35@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721"
     environment: {}
     # 1025 takes the mail (SMTP), 8025 shows it: http://localhost:8025. Every port is on 127.0.0.1 only: the passwords here are
@@ -53,7 +54,7 @@ services:
   # F12 local S3 (#83): SeaweedFS 4.59 (Apache-2.0). MinIO's community image is gone and LocalStack needs an account.
   # Without an S3 config file it accepts any key, which suits a laptop; the app creates its bucket on first use.
   - name: s3
-    when: F12 includes SeaweedFS
+    when: F12 includes SeaweedFS and D10 != None
     image: "chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef"
     command: [server, -dir=/data, -s3, -s3.port=8333, -ip.bind=0.0.0.0]
     environment: {}

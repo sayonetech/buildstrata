@@ -35,6 +35,8 @@ Before the first pull request, put the real owner in `CODEOWNERS` (it names a pl
 5. **Run.** `make up` starts the app on this machine: .
 6. **Check.** `make test`, `make lint`, `make typecheck` run what CI runs.
 
+This project has other repos too: `slotwise-api` (backend), `slotwise-web` (web), `slotwise-infra` (infra), beside this one in the workspace folder. Start the backend first (`make up` in its repo): this app calls its API on port 8000.
+
 ## Base images
 
 The Dockerfile pins each base image by digest (`image:tag@sha256:...`), so every build uses the same image. A new build of the same tag, such as a security fix, reaches this repo only when the digest moves.

@@ -841,7 +841,7 @@ items:
         when: I5 = GitHub Issues
       after_install:
       - when: I5 = GitHub Issues
-        step: 'GitHub: gh auth login'
+        step: 'gh auth login   (browser/device sign-in)'  # same text as the GitHub plugin's step, so the list shows it once (#102)
       - when: I5 = Linear
         step: 'Linear: run /mcp and sign in (OAuth)'
       - when: I5 = Jira

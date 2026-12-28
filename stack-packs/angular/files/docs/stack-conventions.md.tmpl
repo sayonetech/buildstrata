@@ -18,9 +18,13 @@ Run them in this folder.
 
 ## Settings
 
-- `src/environments/environment.ts` holds the settings the app is built with, such as `apiUrl`, the backend's
-  address (`http://localhost:8000`). Angular builds them into the bundle, so every value reaches the browser: never
-  put a secret there.
+- The browser calls the API on this app's own origin (`/api/...`), so cookies and same-origin rules work with no
+  CORS. `ng serve` (`proxy.conf.mjs`) and the image's nginx (`nginx/api.conf.template`) forward `/api` to the backend. `API_PROXY_TARGET` is the backend's origin with no path
+  (`http://127.0.0.1:8000` when unset in development; the image's nginx will not start without it). It is read when
+  they start and never reaches the browser. In production set it in the web app's environment, e.g.
+  `http://backend:8000` or `https://api.example.com`, and add the web domain to the backend's allowed hosts.
+- `src/environments/environment.ts` holds the settings the app is built with; `apiUrl` is `''`, this origin.
+  Angular builds them into the bundle, so every value reaches the browser: never put a secret there.
 - For another environment add a file such as `environment.production.ts` and a `fileReplacements` entry for that
   configuration in `angular.json`. The value is fixed when the app is built, so build one image per environment.
 

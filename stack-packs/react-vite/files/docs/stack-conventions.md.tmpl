@@ -17,9 +17,13 @@ Run them in this folder.
 
 ## Settings
 
-- `VITE_API_URL`: the backend's address, `http://localhost:8000` when unset. `VITE_*` values are built into the files
-  anyone can download: never put a secret in one. They are fixed at build time, and `.env` files are left out of the
-  image build.
+- The browser calls the API on this app's own origin (`/api/...`), so cookies and same-origin rules work with no
+  CORS. `vite`, `vite preview` (`vite.config.ts`) and the image's nginx (`nginx/api.conf.template`) forward `/api` to the backend. `API_PROXY_TARGET` is the backend's origin with no path
+  (`http://127.0.0.1:8000` when unset in development; the image's nginx will not start without it). It is read when
+  they start and never reaches the browser. In production set it in the web app's environment, e.g.
+  `http://backend:8000` or `https://api.example.com`, and add the web domain to the backend's allowed hosts.
+- `VITE_*` values are built into the files anyone can download: never put a secret in one. They are fixed at build
+  time, and `.env` files are left out of the image build.
 - Vite reads `.env` in development; only `VITE_*` names reach the app. Tests do not read it.
 
 ## Layout

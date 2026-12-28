@@ -224,7 +224,30 @@ def app_env(kind: str, pack: dict, answers: dict, fields: dict, services: list[d
     return env
 
 
-def _app_service(name: str, folder: str, pack: dict, answers: dict, env: dict, services: list[dict], volumes: list[str]) -> list[str]:
+# The port every backend pack serves on (a test keeps them so), for a web app whose backend is in another repo.
+BACKEND_PORT = 8000
+
+
+def api_proxy(repo: dict, served: list[tuple[dict, str]]) -> tuple[str, str]:
+    """(API_PROXY_TARGET for this repo's web app, the Compose service it waits for or ""). The web app forwards /api
+    to the backend, so the browser stays on one origin (#103): the `backend` service when this repo holds it, else
+    the backend another repo's Compose publishes on this machine."""
+    for pack, prefix in served:
+        if (prefix.split("/")[1] if prefix else repo["kind"]) == "backend" and "health" in pack:
+            return f"http://backend:{pack['health']['port']}", "backend"
+    return f"http://host.docker.internal:{BACKEND_PORT}", ""
+
+
+def _app_service(
+    name: str,
+    folder: str,
+    pack: dict,
+    answers: dict,
+    env: dict,
+    services: list[dict],
+    volumes: list[str],
+    after: str = "",
+) -> list[str]:
     """One app in Compose. A pack with a dev container (`compose.image`) runs its toolchain image on the mounted
     source: install, migrate, then the dev server with live reload. Otherwise the app's Dockerfile is built (F11)."""
     spec = pack.get("compose") or {}
@@ -251,11 +274,15 @@ def _app_service(name: str, folder: str, pack: dict, answers: dict, env: dict, s
     else:
         out.append(f"    build: {folder}")
     out += _app_env_lines(folder, env)
+    if env.get("API_PROXY_TARGET", "").startswith("http://host.docker.internal:"):
+        # Docker Desktop has the name; Docker Engine on Linux needs this line. There the backend's port must also be
+        # published on an address the containers reach, not only 127.0.0.1.
+        out += ["    extra_hosts:", f"      - {_quote('host.docker.internal:host-gateway')}"]
     out += ["    ports:", f"      - {_quote(f'127.0.0.1:{port}:{port}')}"]  # this machine only
     if check := spec.get("healthcheck") or default_healthcheck(spec.get("image") or "", pack["health"]):
         test = ", ".join(_quote(a) for a in check)
         out += ["    healthcheck:", f"      test: [CMD, {test}]", "      interval: 5s", "      timeout: 5s", "      retries: 60"]
-    out += _depends(services)
+    out += _depends(services, after)
     return out
 
 
@@ -358,7 +385,10 @@ def compose_file(repo: dict, served: list[tuple[dict, str]], answers: dict, slug
             out.append(f"  # {_name(kind)}: runs on this machine with `make dev` (F11)")
             continue
         env = app_env(kind, pack, answers, fields, services, groups)
-        out += _app_service(_name(kind), folder, pack, answers, env, services, volumes)
+        after = ""
+        if kind == "web":
+            env["API_PROXY_TARGET"], after = api_proxy(repo, served)
+        out += _app_service(_name(kind), folder, pack, answers, env, services, volumes, after)
         out += _worker_services(_name(kind), folder, pack, answers, env, services)
     if volumes:
         out.append("volumes:")
@@ -376,8 +406,10 @@ def run_steps(
     answers: dict,
     services: list[dict],
     compose: bool,
+    others: list[dict] | None = None,
 ) -> str:
-    """The README's "Run it locally" steps. `parts` is every (kind, prefix) of the repo, `served` those with a pack."""
+    """The README's "Run it locally" steps. `parts` is every (kind, prefix) of the repo, `served` those with a pack,
+    `others` the project's other repos."""
     value = lambda qid: (answers.get(qid) or {}).get("value")  # noqa: E731
     stack_q = {"backend": "D2", "web": "C2", "mobile": "E2"}
     packs = {prefix: pack for pack, prefix in served}
@@ -458,4 +490,12 @@ def run_steps(
             if services
             else f"\nTo run {'the apps' if apps else 'the app'} on this machine instead: `make dev`."  # no services (#102)
         )
+    if others:  # #102: neither README said there was another repo, or which to start first
+        names = ", ".join(f"`{o['name']}` ({o['kind']})" for o in others)
+        line = f"\nThis project has other repos too: {names}, beside this one in the workspace folder."
+        if repo["kind"] in ("web", "mobile") and any(o["kind"] in ("backend", "apps") for o in others):
+            line += f" Start the backend first (`make up` in its repo): this app calls its API on port {BACKEND_PORT}."
+        elif repo["kind"] == "backend" and any(o["kind"] in ("web", "mobile") for o in others):
+            line += f" Start this one first: the web and mobile apps call its API on port {BACKEND_PORT}."
+        steps.append(line)
     return "\n".join(steps)
