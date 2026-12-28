@@ -387,7 +387,7 @@ class RunStepsTest(unittest.TestCase):
 
     def test_admin_and_secret_steps_come_from_the_pack(self):
         """#99: only a pack that has an admin page or a local secret gets that step."""
-        a = answers()
+        a = answers(D18="Yes")
         django, laravel = dict(PACKS["django"]), dict(PACKS["laravel"])
         repo = {"name": "shop-api", "kind": "backend"}
         text = run_local.run_steps(repo, [("backend", "")], [(django, "")], a, [], True)
@@ -399,6 +399,15 @@ class RunStepsTest(unittest.TestCase):
         self.assertIn("**Generate `APP_KEY`.**", text)
         self.assertIn("php artisan key:generate", text)
         self.assertNotIn("admin user", text)
+
+    def test_django_admin_step_only_with_d18_yes(self):
+        """ADR 0036: the README's admin steps follow D18."""
+        repo = {"name": "shop-api", "kind": "backend"}
+        django = dict(PACKS["django"])
+        off = run_local.run_steps(repo, [("backend", "")], [(django, "")], answers(D18="No"), [], True)
+        self.assertNotIn("admin", off)
+        on = run_local.run_steps(repo, [("backend", "")], [(django, "")], answers(D18="Yes"), [], True)
+        self.assertIn("**Create the first admin user.**", on)
 
     def test_docker_doc_lists_each_target_and_its_command(self):
         """#99: docs/docker.md comes from the same targets as the Makefile, so the two never drift."""

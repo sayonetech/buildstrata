@@ -1,0 +1,27 @@
+import { mount } from '@vue/test-utils'
+{{#if C4 = Nuxt UI}}
+import ui from '@nuxt/ui/vue-plugin'
+{{/if}}
+import { describe, expect, it } from 'vitest'
+import App from '../App.vue'
+
+{{#if C4 = Nuxt UI}}
+const global = { plugins: [ui] }
+{{else}}
+const global = {}
+{{/if}}
+
+describe('App', () => {
+  it('renders the page heading', () => {
+    const wrapper = mount(App, { global })
+    expect(wrapper.get('h1').text()).toBe('Get started')
+  })
+
+  it('the counter counts clicks', async () => {
+    const wrapper = mount(App, { global })
+    const button = wrapper.get('button')
+    expect(button.text()).toBe('Count is 0')
+    await button.trigger('click')
+    expect(button.text()).toBe('Count is 1')
+  })
+})

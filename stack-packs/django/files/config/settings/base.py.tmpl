@@ -32,7 +32,9 @@ PORT = env.int("PORT", default=8000)
 INSTALLED_APPS = [
     # first, so its runserver (which reads PORT) wins over staticfiles' one
     "apps.common",
+{{#if D18 = Yes}}
     "django.contrib.admin",
+{{/if}}
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",

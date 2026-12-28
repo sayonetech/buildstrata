@@ -448,6 +448,12 @@ def _mise(*tasks: str) -> str:
     return ", ".join(f"`bin\\mise run {t}`" for t in tasks)
 
 
+def admin_of(pack: dict, answers: dict) -> dict | None:
+    """The pack's admin page block when its `when` holds (Django: D18 = Yes, ADR 0036), else None."""
+    admin = pack.get("admin")
+    return admin if admin and evaluate(admin.get("when", "always"), answers) else None
+
+
 def run_steps(
     repo: dict,
     parts: list[tuple[str, str]],
@@ -596,7 +602,7 @@ def run_steps(
             block=("lefthook install",),
         )
     for pack, prefix in served:
-        admin = pack.get("admin")
+        admin = admin_of(pack, answers)
         if not admin or not pack.get("health"):
             continue
         folder = folder_of(prefix)
@@ -626,8 +632,8 @@ def run_steps(
             links.append(f"   - The API{where}: {base}{API_DOCS} shows its docs; {base}{health['path']} answers when it runs.")
         else:
             links.append(f"   - The web app{f' (`{folder}`)' if apps else ''}: {base}")
-        if pack.get("admin"):
-            links.append(f"   - The admin page: {base}{pack['admin']['path']}")
+        if admin := admin_of(pack, answers):
+            links.append(f"   - The admin page: {base}{admin['path']}")
     if any(s["name"] == "mailpit" for s in services):
         links.append("   - Mailpit, the mail the apps send: http://localhost:8025")
     if links:

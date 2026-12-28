@@ -30,6 +30,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -80,6 +81,14 @@ def pin_status(cli: dict, output: str) -> bool | None:
 def progress(state: str, key: str, detail: str = "") -> None:
     """One line per step on stderr, so a long run shows it is moving; the report stays on stdout."""
     print(f"{state}: {key}" + (f" ({detail})" if detail else ""), file=sys.stderr, flush=True)
+
+
+def profile_answers(profile: dict) -> dict:
+    """The profile's answers with retired option texts read as their new ones (C2 = "Vue / Nuxt" is Nuxt, ADR 0041),
+    as the generator reads them."""
+    from questionnaire import _answers
+
+    return _answers(profile)
 
 
 def meets(when: str, answers: dict) -> bool:
@@ -293,6 +302,13 @@ def known_mcp_servers(cwd: Path | None = None) -> set[str]:
 
 def os_key() -> str:
     return {"Darwin": "macos", "Windows": "windows"}.get(platform.system(), "linux")
+
+
+def cli_command(c: dict) -> str | None:
+    """This system's install command of a `cli` part, with `{scripts}` naming this folder (for helpers such as
+    jdtls.py that ship with the installer); None when the part has none for this system."""
+    command = c.get(os_key())
+    return command.replace("{scripts}", shlex.quote(str(Path(__file__).resolve().parent))) if command else None
 
 
 def skill_paths(s: dict) -> tuple[Path, Path, str]:
@@ -618,7 +634,7 @@ class Installer:
         found = run(check, shell=True) if check else None
         # an older version than the pin is installed again; one that prints no version is left alone
         already = found is not None and found.returncode == 0 and pin_status(c, found.stdout + found.stderr) is not False
-        command = c.get(os_key())
+        command = cli_command(c)
         if not already and not command:
             self.manual(f"{item['name']}: no automatic install on this system; see {item.get('upstream', 'its docs')}")
             return
@@ -1134,7 +1150,7 @@ def main() -> int:
             return 2
         try:
             profile = yaml.safe_load(a.profile.read_text()) or {}
-            answers = profile.get("answers") or {}
+            answers = profile_answers(profile)
         except (OSError, yaml.YAMLError) as e:
             print(f"Cannot read {a.profile}: {e}", file=sys.stderr)
             return 2

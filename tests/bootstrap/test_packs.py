@@ -92,13 +92,18 @@ class PackProblemsTest(unittest.TestCase):
                 self.assertIn("coverage", pack, "a pack without it leaves its repos with no gate (#54)")
 
     def test_unsafe_argv_rejected(self):
-        for bad in ("a;b", "a b", "$(id)", "*", "test\n", ""):
+        for bad in ("a;b", "a b", "$(id)", "*", "test\n", "", "#lib", "# x"):
             self.assertProblem(lambda p, bad=bad: p["commands"]["test"].append(bad), "demo", "commands.test")
         self.assertProblem(lambda p: p["create"]["after"][0].append("a;b"), "demo", "create.after")
         self.assertProblem(lambda p: p["toolchain"]["check"].append("a|b"), "demo", "toolchain.check")
         self.assertProblem(lambda p: p["commands"].update(test="uv run pytest"), "commands.test")
         self.assertProblem(lambda p: p["commands"].update(test=[]), "commands.test")
         self.assertProblem(lambda p: p["commands"].update(test=["pytest", 1]), "commands.test")
+
+    def test_hash_inside_an_argument_is_allowed(self):
+        """shadcn-svelte's aliases (`--lib-alias=#lib`, SvelteKit's package imports): `#` inside a word is no shell
+        comment, and argv never reaches a shell; only a leading `#` is refused."""
+        self.assertEqual(self.problems(lambda p: p["create"]["after"][0].append("--lib-alias=#lib")), [])
 
     def test_name_placeholder(self):
         self.assertEqual(self.problems(), [])
@@ -409,6 +414,7 @@ class RealPacksTest(unittest.TestCase):
                 "spring-boot",
                 "spring-boot-kotlin",
                 "sveltekit",
+                "vue-vite",
             ],
         )
         for pack in self.packs.values():
@@ -420,12 +426,14 @@ class RealPacksTest(unittest.TestCase):
             if pack["create"]["kind"] == "generator":
                 # `=` matches the start of the value (conditions.py): `pack.id = spring-boot` covers spring-boot-kotlin
                 prefixes = [name[:i] for i in range(len(name), 0, -1) if i == len(name) or name[i] == "-"]
-                self.assertTrue(any(f"{{{{#if pack.id = {p}}}}}" in settings for p in prefixes), name)
+                # a block may cover several packs: `{{#if pack.id = react-vite or pack.id = vue-vite}}`
+                named = [rf"\{{\{{#if (?:[^}}]* or )?pack\.id = {re.escape(p)}(?: or [^}}]*)?\}}\}}" for p in prefixes]
+                self.assertTrue(any(re.search(r, settings) for r in named), name)
 
     def test_adapted_pack_files_carry_their_credit(self):
         notices = (PACKS / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
         adapted = sorted(p for p in PACKS.glob("*/files/**/*.tmpl") if "Adapted from " in p.read_text(encoding="utf-8").split("\n", 1)[0])
-        self.assertEqual(len(adapted), 15)
+        self.assertEqual(len(adapted), 19)
         for path in adapted:
             self.assertIn(f"`{path.relative_to(PACKS).as_posix()}`", notices)
 
@@ -434,7 +442,19 @@ class RealPacksTest(unittest.TestCase):
         adapted = sorted(p for p in PACKS.glob("*/files/.gitignore") if p.read_text(encoding="utf-8").startswith("# Adapted from "))
         self.assertEqual(
             [p.parts[-3] for p in adapted],
-            ["angular", "expo", "flutter", "nextjs", "nuxt", "rails", "react-vite", "shopify-app", "spring-boot", "spring-boot-kotlin"],
+            [
+                "angular",
+                "expo",
+                "flutter",
+                "nextjs",
+                "nuxt",
+                "rails",
+                "react-vite",
+                "shopify-app",
+                "spring-boot",
+                "spring-boot-kotlin",
+                "vue-vite",
+            ],
         )
         for path in adapted:
             self.assertIn(f"`{path.relative_to(PACKS).as_posix()}`", notices)
@@ -490,7 +510,8 @@ class RealPacksTest(unittest.TestCase):
     def test_node_web_packs_load(self):
         for stack, name in (
             ("Express / Fastify", "fastify"),
-            ("Vue / Nuxt", "nuxt"),
+            ("Nuxt", "nuxt"),
+            ("Vue / Nuxt", "nuxt"),  # an older profile's answer (ADR 0041)
             ("Angular", "angular"),
             ("SvelteKit", "sveltekit"),
         ):
@@ -683,6 +704,18 @@ TOOL_PATHS = {
         ("src/lib/slots.ts", "logic"),
         ("src/App.test.tsx", "out"),
         ("src/vite-env.d.ts", "out"),
+        ("vite.config.ts", "out"),
+    ],
+    "vue-vite": [
+        ("src/main.ts", "out"),
+        ("src/App.vue", "all"),
+        ("src/components/SlotList.vue", "all"),
+        ("src/lib/api.ts", "logic"),
+        ("src/stores/slots.ts", "logic"),
+        ("src/composables/useSlots.ts", "logic"),
+        ("src/router/index.ts", "out"),
+        ("src/__tests__/App.spec.ts", "out"),
+        ("env.d.ts", "out"),
         ("vite.config.ts", "out"),
     ],
     "rails": [

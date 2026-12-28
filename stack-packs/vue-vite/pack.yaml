@@ -1,0 +1,76 @@
+# Versions and commands come from real runs: docs/research/2026-12-28-vue-vite-pack.md (pins seen on npm 2026-12-28).
+# ADR 0041 (the pack), ADR 0042 (C4: Nuxt UI is set up when chosen).
+id: vue-vite
+matches: ["Vue (Vite SPA)"]
+toolchain:
+  name: node-pnpm
+  # The first entry is also the Node version generated CI installs.
+  floor: [22.22.3, 24.15.0]
+  # The one pnpm version: CI installs it, and create.after writes it to package.json as packageManager.
+  pnpm: "12.30.1"
+  check: [node, --version]
+create:
+  kind: generator
+  run:
+    # The official starter with TypeScript, Vue Router, Pinia, Vitest, Playwright, ESLint and Prettier; --bare leaves
+    # out the demo pages. Its flags skip every prompt. The pins below, not its ranges, decide the versions.
+    - [npx, --yes, create-vue@3.20261210.1, "{name}", --ts, --router, --pinia, --vitest, --playwright, --eslint, --prettier, --bare]
+  # pnpm-workspace.yaml (build scripts, overrides for advisories, #101) goes in before the `pnpm add` steps, so the
+  # lockfile records them.
+  seed: [pnpm-workspace.yaml]
+  after:
+    - [npm, pkg, set, packageManager=pnpm@12.30.1]
+    # The devtools plugin is a browser panel the pack's vite.config.ts does not load; the Node 26 types are swapped
+    # for Node 22's, the version CI and the image run.
+    - [npm, pkg, delete, devDependencies.vite-plugin-vue-devtools, devDependencies.@tsconfig/node26]
+    - [pnpm, add, --save-exact, pinia@4.1.1, vue@3.5.48, vue-router@5.7.7, --lockfile-only]
+    - [pnpm, add, --save-dev, --save-exact, "@playwright/test@1.66.1", "@tsconfig/node22@22.0.8", "@types/jsdom@30.0.0", "@types/node@22.20.8", "@vitejs/plugin-vue@6.1.2", "@vitest/coverage-v8@5.1.2", "@vitest/eslint-plugin@1.6.29", "@vue/eslint-config-typescript@14.9.0", "@vue/test-utils@2.6.0", "@vue/tsconfig@0.9.1", eslint@10.17.0, eslint-config-prettier@10.2.0, eslint-plugin-oxlint@1.99.0, eslint-plugin-playwright@2.12.3, eslint-plugin-vue@10.14.0, jiti@2.7.0, jsdom@31.3.0, npm-run-all2@9.1.0, oxlint@1.99.0, prettier@3.10.3, typescript@6.0.3, vite@8.4.6, vitest@5.1.2, vue-eslint-parser@10.5.1, vue-tsc@3.4.5, --lockfile-only]
+    # The starter's eslint.config.ts is formatted for its own 100-column Prettier settings; the pack's .prettierrc.json
+    # (written later) keeps Prettier's 80. CLI options win over the starter's config file.
+    - [npx, --yes, prettier@3.10.3, --write, --no-semi, --single-quote, --print-width, "80", eslint.config.ts]
+  extras:
+    # ADR 0042: Nuxt UI's Vue build (its Vite plugin and Vue plugin; it brings Tailwind CSS 4).
+    - when: C4 = Nuxt UI
+      run:
+        - [pnpm, add, --save-exact, "@nuxt/ui@4.13.3", tailwindcss@4.3.5, --lockfile-only]
+    # shadcn-vue's CLI asks questions, so the pack sets up Tailwind and the conventions doc says how to add it.
+    - when: C4 = shadcn-vue or C4 = Tailwind only
+      run:
+        - [pnpm, add, --save-exact, tailwindcss@4.3.5, "@tailwindcss/vite@4.3.5", --lockfile-only]
+  # The starter's own demo test, store and e2e test: the pack brings its own.
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", "dist/**", e2e/vue.spec.ts, src/stores/counter.ts]
+commands:
+  install: [pnpm, install]
+  # 127.0.0.1: without --host, Vite may listen on ::1 only.
+  dev: [pnpm, run, dev, --host, 127.0.0.1]
+  # vue-tsc, then vite build (the starter's `build` script).
+  build: [pnpm, run, build]
+  test: [pnpm, exec, vitest, run]
+  # ESLint with the Vue and TypeScript rules; it also runs oxlint's rules (eslint-plugin-oxlint).
+  lint: [pnpm, exec, eslint, .]
+  # Folders and files listed one by one: the repo's Markdown and YAML belong to other tools.
+  format: [pnpm, exec, prettier, --write, src, e2e, vite.config.ts, vitest.config.ts, playwright.config.ts, eslint.config.ts]
+  typecheck: [pnpm, exec, vue-tsc, --build]
+  # The smoke test in e2e/ against the production build (playwright.config.ts starts it).
+  e2e: [pnpm, exec, playwright, test]
+compose:
+  # The Node major CI and the Dockerfile use (#102).
+  image: "node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e"
+  prepare: [[npm, install, --global, pnpm@12.30.1]]
+  cache: [/app/node_modules, /root/.local/share/pnpm]
+  dev: [pnpm, run, dev, --host, 0.0.0.0, --port, "5173", --strictPort]
+# The folder the build writes the browser's JavaScript to: the JS bundle size job measures it (H10, ADR 0030).
+bundle: dist/assets
+# What the pack sets whatever the answers say, shown before approval (ADR 0040); C5 is not asked for Vue (#95).
+fixed: ["State management: Pinia"]
+health:
+  path: /healthz
+  port: 5173
+  port_arg: [--port, "{port}"]
+coverage:
+  run: [pnpm, exec, vitest, run, --coverage.enabled, --coverage.reporter=text, --coverage.reporter=lcov, "--coverage.include=src/**/*.{ts,vue}"]
+  report: coverage/lcov.info
+  format: lcov
+  all: ["src/**/*.{ts,vue}"]
+  logic: ["src/{composables,lib,stores,utils}/**/*.ts"]
+  exclude: ["src/main.ts", "src/router/**", "**/__tests__/**", "**/*.d.ts"]

@@ -1,7 +1,14 @@
 <!-- Adapted from the Nuxt starter's minimal template (nuxt/starter, fetched by create-nuxt 4.2.0), Copyright (c) 2022 - Nuxt Project (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata. -->
 <template>
+{{#if C4 = Nuxt UI}}
+  <UApp>
+    <NuxtRouteAnnouncer />
+    <NuxtPage />
+  </UApp>
+{{else}}
   <div>
     <NuxtRouteAnnouncer />
     <NuxtPage />
   </div>
+{{/if}}
 </template>

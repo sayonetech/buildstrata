@@ -18,6 +18,7 @@ ENV_VARS = Path(__file__).resolve().parents[3] / "data" / "env-vars.yaml"
 PUBLIC_PREFIX = {
     "nextjs": "NEXT_PUBLIC_",
     "react-vite": "VITE_",
+    "vue-vite": "VITE_",
     "sveltekit": "PUBLIC_",
     "nuxt": "NUXT_PUBLIC_",
 }  # packs whose part builds a browser bundle

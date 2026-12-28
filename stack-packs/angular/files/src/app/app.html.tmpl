@@ -1,6 +1,15 @@
 <main>
   <h1>Get started</h1>
   <p>Edit <code>src/app/app.html</code> and save to see the change.</p>
+{{#if C4 = Angular Material}}
+  <button
+    matButton="filled"
+    type="button"
+    (click)="increment()"
+    [textContent]="'Count is ' + count()"
+  ></button>
+{{else}}
   <button type="button" (click)="increment()" [textContent]="'Count is ' + count()"></button>
+{{/if}}
 </main>
 <router-outlet />

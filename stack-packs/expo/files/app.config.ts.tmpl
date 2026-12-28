@@ -10,4 +10,18 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   slug: config.slug ?? 'app',
   ios: { ...config.ios, bundleIdentifier: APP_ID },
   android: { ...config.android, package: APP_ID },
+{{#if E9 = iOS 15 / Android 8 (API 26)}}
+  // E9: Android 8 (API 26) at the oldest (ADR 0038)
+  plugins: [
+    ...(config.plugins ?? []),
+    ['expo-build-properties', { android: { minSdkVersion: 26 } }],
+  ],
+{{/if}}
+{{#if E9 = iOS 16 / Android 10 (API 29)}}
+  // E9: Android 10 (API 29) at the oldest (ADR 0038)
+  plugins: [
+    ...(config.plugins ?? []),
+    ['expo-build-properties', { android: { minSdkVersion: 29 } }],
+  ],
+{{/if}}
 });

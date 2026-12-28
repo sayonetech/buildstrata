@@ -724,10 +724,6 @@ class CheckSummaryCliTest(unittest.TestCase):
         self.assertEqual([e["id"] for e in j["architect"]], ["D1", "D3"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class QuestionNoteTest(unittest.TestCase):
     """#113: a question's `note` travels on its screen; G1's says the settings do not make a product compliant."""
 
@@ -742,3 +738,7 @@ class QuestionNoteTest(unittest.TestCase):
         qs = qn.load_questions(ROOT / "data" / "questionnaire.yaml")
         a1 = next(q for q in qs if q["id"] == "A1")
         self.assertIsNone(qn.build_question(a1, {}, {}, {q["id"]: q for q in qs})["note"])
+
+
+if __name__ == "__main__":
+    unittest.main()

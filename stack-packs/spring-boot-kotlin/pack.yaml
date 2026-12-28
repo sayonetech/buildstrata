@@ -43,6 +43,13 @@ compose:
   image: "eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677"
   cache: [/root/.m2, /app/target]
   dev: [sh, scripts/dev.sh]
+# What the pack sets whatever the answers say, shown before approval to hold against the requirements (ADR 0040);
+# the health check comes from `health` below.
+fixed:
+  - "Readiness check: GET /readyz"
+  - "Error responses: RFC 9457 problem details (D16 is not read)"
+  - "Rate limit: one general limit per client (G7 is not read)"
+  - "Folder layout: the pack's own, described in docs/stack-conventions.md"
 health:
   # /readyz also checks the database and the migrations (src/main/kotlin/com/example/app/health/)
   path: /healthz

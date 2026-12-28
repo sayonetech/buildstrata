@@ -283,10 +283,10 @@ sections:
       - id: "B12"
         question: "Which languages has the team shipped with? (multi-select)"
         type: "multi"
-        options: ["Go", "Rust", "Java", "Kotlin", "Ruby", "TypeScript", "Python", "C#", "PHP", "No constraint, choose the best"]
+        options: ["Go", "Rust", "Java", "Kotlin", "Ruby", "TypeScript", "Python", "C#", "PHP", "Dart", "Swift", "No constraint, choose the best"]
         ask_when: "B7 = Yes"
         ask_if: "B7 = Yes"
-        drives: "One of the things compared, and the tie-breaker. Never a filter"
+        drives: "One of the things compared, and the tie-breaker between backend and between mobile choices (ADR 0037). Never a filter"
         prefill: "Partly"
       - id: "B10"
         question: "Claude shows one architecture. What next?"
@@ -382,7 +382,7 @@ sections:
       - id: "C2"
         question: "FE framework"
         type: "single"
-        options: ["Angular", "Next.js (React)", "React + Vite SPA", "Server-rendered by the backend (templates + HTMX / Hotwire)", "SvelteKit", "Vue / Nuxt"]
+        options: ["Angular", "Next.js (React)", "Nuxt", "React + Vite SPA", "Server-rendered by the backend (templates + HTMX / Hotwire)", "SvelteKit", "Vue (Vite SPA)"]
         default: "No fixed default: best fit for the project"
         ask_when: "C1 = Yes; skipped if the architecture is accepted (B10)"
         ask_if: "C1 = Yes"
@@ -404,7 +404,7 @@ sections:
       - id: "C4"
         question: "UI / styling"
         type: "single"
-        options: ["shadcn/ui + Tailwind", "MUI", "Ant Design", "Chakra UI", "Tailwind only", "Custom design system"]
+        options: ["shadcn/ui + Tailwind", "MUI", "Ant Design", "Chakra UI", "Angular Material", "spartan/ui + Tailwind", "Nuxt UI", "shadcn-vue + Tailwind", "shadcn-svelte + Tailwind", "Skeleton", "Tailwind only", "Custom design system"]
         default: "shadcn/ui + Tailwind"
         ask_when: "C1 = Yes"
         ask_if: "C1 = Yes"
@@ -413,6 +413,12 @@ sections:
           "MUI": "C2 = Next.js or C2 = React"
           "Ant Design": "C2 = Next.js or C2 = React"
           "Chakra UI": "C2 = Next.js or C2 = React"
+          "Angular Material": "C2 = Angular"
+          "spartan/ui + Tailwind": "C2 = Angular"
+          "Nuxt UI": "C2 = Nuxt or C2 = Vue"
+          "shadcn-vue + Tailwind": "C2 = Nuxt or C2 = Vue"
+          "shadcn-svelte + Tailwind": "C2 = SvelteKit"
+          "Skeleton": "C2 = SvelteKit"
         drives: "Component setup, Shadcn MCP"
         prefill: "No (always ask)"
       - id: "C5"
@@ -654,6 +660,15 @@ sections:
         ask_if: "never"
         drives: "Config module that fails fast on missing values; CI check that .env.example matches"
         prefill: "- (default)"
+      - id: "D18"
+        question: "Django admin site"
+        type: "single"
+        options: ["No", "Yes"]
+        default: "No"
+        ask_when: "D2 = Django"
+        ask_if: "D2 = Django"
+        drives: "The /admin/ route, its README steps and the create_dev_admin command (ADR 0036)"
+        prefill: "Yes"
   - id: "AI"
     title: "AI / LLM (asked only if AI features != None)"
     questions:
@@ -1121,15 +1136,15 @@ sections:
         type: "single"
         options: ["Manual (console)", "Terraform", "OpenTofu", "Pulumi", "AWS CDK", "Bicep"]
         default: "Terraform"
-        ask_when: "Always; skipped if the architecture is accepted (B10)"
-        ask_if: "always"
+        ask_when: "Unless F2 = Not yet (local only); skipped if the architecture is accepted (B10)"
+        ask_if: "F2 != Not yet"
         skip_if_architecture: true
         drives: "Infra repo, terraform skills, infra agent"
         prefill: "No (always ask)"
       - id: "F2"
         question: "Cloud"
         type: "single"
-        options: ["AWS", "GCP", "Azure", "Vercel / Netlify + managed DB", "DigitalOcean", "On-prem"]
+        options: ["AWS", "GCP", "Azure", "Vercel / Netlify + managed DB", "DigitalOcean", "On-prem", "Not yet (local only)"]
         default: "AWS"
         ask_when: "Always; skipped if the architecture is accepted (B10)"
         ask_if: "always"
@@ -1141,18 +1156,24 @@ sections:
         type: "single"
         options: ["Containers (ECS Fargate / Cloud Run / ACA)", "VMs with Docker (EC2 + Caddy)", "Kubernetes (EKS / GKE / AKS)", "Serverless functions", "PaaS (App Runner / App Service)"]
         default: "VMs with Docker (EC2 + Caddy)"
-        ask_when: "Always; skipped if the architecture is accepted (B10)"
-        ask_if: "always"
+        ask_when: "Unless F2 = Not yet (local only); skipped if the architecture is accepted (B10)"
+        ask_if: "F2 != Not yet"
         skip_if_architecture: true
         drives: "Dockerfiles, deploy pipeline"
         prefill: "No (always ask)"
       - id: "F4"
         question: "Environments"
         type: "single"
-        options: ["dev + prod", "dev + staging + prod", "dev + QA + staging + prod", "+ preview env per PR"]
+        options: ["dev + prod", "dev + staging + prod", "dev + QA + staging + prod", "+ preview env per PR", "dev only"]
         default: "dev + staging + prod"
         ask_when: "Always"
         ask_if: "always"
+        option_if:
+          "dev + prod": "F2 != Not yet"
+          "dev + staging + prod": "F2 != Not yet"
+          "dev + QA + staging + prod": "F2 != Not yet"
+          "+ preview env per PR": "F2 != Not yet"
+          "dev only": "F2 = Not yet"
         drives: "Terraform workspaces, CI stages"
         prefill: "Partly"
       - id: "F6"
@@ -1169,8 +1190,8 @@ sections:
         type: "single"
         options: ["AWS Secrets Manager", "GCP Secret Manager", "Azure Key Vault", "HashiCorp Vault", "Doppler", ".env files only"]
         default: "AWS Secrets Manager"
-        ask_when: "Always; skipped if the architecture is accepted (B10)"
-        ask_if: "always"
+        ask_when: "Unless F2 = Not yet (local only); skipped if the architecture is accepted (B10)"
+        ask_if: "F2 != Not yet"
         skip_if_architecture: true
         drives: "Config loader, secret-scan hook"
         prefill: "No (always ask)"
@@ -1188,8 +1209,8 @@ sections:
         type: "single"
         options: ["India", "US", "EU", "Multi-region"]
         default: "India"
-        ask_when: "Always"
-        ask_if: "always"
+        ask_when: "Unless F2 = Not yet (local only)"
+        ask_if: "F2 != Not yet"
         drives: "Region vars, compliance notes"
         prefill: "Yes"
       - id: "F10"
@@ -1233,8 +1254,8 @@ sections:
         type: "single"
         options: ["CloudWatch Logs (30 days)", "Grafana Loki", "Datadog", "Better Stack", "ELK / OpenSearch"]
         default: "CloudWatch Logs (30 days)"
-        ask_when: "Always"
-        ask_if: "always"
+        ask_when: "Unless F2 = Not yet (local only)"
+        ask_if: "F2 != Not yet"
         drives: "Log shipping config, retention policy in Terraform"
         prefill: "No (always ask)"
       - id: "F15"
@@ -1242,8 +1263,8 @@ sections:
         type: "single"
         options: ["Monthly budget with alerts at 80% and 100%", "No budget alerts"]
         default: "Monthly budget with alerts at 80% and 100%"
-        ask_when: "F2 set"
-        ask_if: "F2 set"
+        ask_when: "F2 set, unless local only"
+        ask_if: "F2 set and F2 != Not yet"
         drives: "Budget and alerts in Terraform, amount from the estimate / client"
         prefill: "No (always ask)"
       - id: "F16"
@@ -1293,8 +1314,8 @@ sections:
         type: "single"
         options: ["Merge to main deploys staging; release tag deploys prod", "Merge to main deploys prod", "Manual deploy from the pipeline"]
         default: "Merge to main deploys staging; release tag deploys prod"
-        ask_when: "Always; house default if B11 = Yes"
-        ask_if: "always"
+        ask_when: "Unless F2 = Not yet (local only); house default if B11 = Yes"
+        ask_if: "F2 != Not yet"
         b11_default: true
         drives: "Deploy workflows, environment protection rules"
         prefill: "No (always ask)"
@@ -1303,8 +1324,8 @@ sections:
         type: "single"
         options: ["No", "Yes"]
         default: "No"
-        ask_when: "Always; house default if B11 = Yes"
-        ask_if: "always"
+        ask_when: "Unless F2 = Not yet (local only); house default if B11 = Yes"
+        ask_if: "F2 != Not yet"
         b11_default: true
         drives: "Preview deploy job and teardown"
         prefill: "No (always ask)"
@@ -1313,8 +1334,8 @@ sections:
         type: "single"
         options: ["Run automatically before deploy, after a backup", "Manual approval step"]
         default: "Run automatically before deploy, after a backup"
-        ask_when: "D3 set; house default if B11 = Yes"
-        ask_if: "D3 set"
+        ask_when: "D3 set, unless F2 = Not yet (local only); house default if B11 = Yes"
+        ask_if: "D3 set and F2 != Not yet"
         b11_default: true
         drives: "Migration job, backup step"
         prefill: "No (always ask)"
@@ -1333,8 +1354,8 @@ sections:
         type: "single"
         options: ["Redeploy the previous image in one step; migrations stay backward compatible (expand, then contract)", "Blue / green", "Canary"]
         default: "Redeploy the previous image in one step; migrations stay backward compatible (expand, then contract)"
-        ask_when: "Always; house default if B11 = Yes"
-        ask_if: "always"
+        ask_when: "Unless F2 = Not yet (local only); house default if B11 = Yes"
+        ask_if: "F2 != Not yet"
         b11_default: true
         drives: "Rollback job in the pipeline, migration rule in CLAUDE.md and db-reviewer, deploy-checklist skill"
         prefill: "No (always ask)"
@@ -1726,8 +1747,8 @@ sections:
         type: "single"
         options: ["CloudWatch dashboards", "Grafana (+ Prometheus)", "Datadog", "None"]
         default: "CloudWatch dashboards"
-        ask_when: "Always"
-        ask_if: "always"
+        ask_when: "Unless F2 = Not yet (local only)"
+        ask_if: "F2 != Not yet"
         drives: "Dashboard as code, key metrics per service"
         prefill: "No (always ask)"
       - id: "L4"
@@ -1819,8 +1840,8 @@ sections:
         type: "single"
         options: ["Daily backups, 7-day point-in-time restore, restore test each quarter (lose at most 24 h, back in 4 h)", "30-day point-in-time restore + copy in a second region (lose at most 15 min, back in 1 h)"]
         default: "Daily backups, 7-day point-in-time restore, restore test each quarter (lose at most 24 h, back in 4 h)"
-        ask_when: "Always"
-        ask_if: "always"
+        ask_when: "Unless F2 = Not yet (local only)"
+        ask_if: "F2 != Not yet"
         drives: "Backup settings in Terraform, restore runbook, restore test reminder"
         prefill: "No (always ask)"
       - id: "K5"

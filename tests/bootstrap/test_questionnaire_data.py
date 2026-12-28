@@ -20,6 +20,10 @@ DEFAULTS = yaml.safe_load((ROOT / "defaults/house-defaults.yaml").read_text())
 # A changed gate in one column and not the other fails here.
 GATES = {
     "Always": "always",
+    "D2 = Django": "D2 = Django",  # D18, ADR 0036
+    "Unless F2 = Not yet (local only)": "F2 != Not yet",  # ADR 0039
+    "F2 set, unless local only": "F2 set and F2 != Not yet",
+    "D3 set, unless F2 = Not yet (local only)": "D3 set and F2 != Not yet",
     "Always (filtered by D1)": "always",
     "Always (filtered by D1/D3)": "always",
     "Always (options shortlisted by A9 countries)": "always",

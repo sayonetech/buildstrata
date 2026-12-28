@@ -1,0 +1,23 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+
+const count = ref(0)
+</script>
+
+<template>
+{{#if C4 = Nuxt UI}}
+  <UApp>
+    <main>
+      <h1>Get started</h1>
+      <p>Edit <code>src/App.vue</code> and save to see the change.</p>
+      <UButton :label="`Count is ${count}`" @click="count++" />
+    </main>
+  </UApp>
+{{else}}
+  <main>
+    <h1>Get started</h1>
+    <p>Edit <code>src/App.vue</code> and save to see the change.</p>
+    <button type="button" @click="count++" v-text="`Count is ${count}`" />
+  </main>
+{{/if}}
+</template>
