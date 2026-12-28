@@ -193,7 +193,8 @@ def recommended_for(q: dict, defaults: dict, offered: list[str] | None = None, a
         if isinstance(house, list) and house:
             return list(house) if all(v in options for v in house) else None
         return default_options(q, options)
-    for s in defaults.get("suggestions") or [] if answers else []:
+    # no answers yet: no suggestion can hold, so the question falls back to its default below
+    for s in (defaults.get("suggestions") or []) if answers else []:
         value = s.get(q["id"])
         if isinstance(value, str) and value in options and evaluate(s.get("when", "never"), answers):
             return value

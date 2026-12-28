@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -88,14 +89,24 @@ def main(argv: list[str] | None = None) -> int:
         if not (unpacked / "bin" / "jdtls").is_file():
             print(f"{url}: no bin/jdtls inside; nothing installed.", file=sys.stderr)
             return 1
-        if dest.exists():
-            shutil.rmtree(dest)
+        # Move it next to the target, then swap by rename: the old install stays usable until the new one is in.
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(unpacked), dest)
+        new, old = dest.with_name(f".{dest.name}.new"), dest.with_name(f".{dest.name}.old")
+        for stale in (new, old):
+            if stale.exists():
+                shutil.rmtree(stale)
+        shutil.move(str(unpacked), new)
+        if dest.exists():
+            dest.rename(old)
+        new.rename(dest)
+        if old.exists():
+            shutil.rmtree(old)
     link.parent.mkdir(parents=True, exist_ok=True)
-    if link.is_symlink():
-        link.unlink()
-    link.symlink_to(dest / "bin" / "jdtls")
+    tmp_link = link.with_name(f".{link.name}.new")
+    if tmp_link.is_symlink() or tmp_link.exists():
+        tmp_link.unlink()
+    tmp_link.symlink_to(dest / "bin" / "jdtls")
+    os.replace(tmp_link, link)  # one step: the link always points at an install
     print(f"jdtls {a.version} installed in {dest}, linked from {link}")
     return 0
 
