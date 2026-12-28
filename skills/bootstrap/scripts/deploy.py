@@ -9,6 +9,7 @@ prefix of another, since `=` compares as "starts with".
     pack.deploy_target     ecs | ec2 | express | cloudrun | aca | todo; unset when no deploy workflow is generated
     pack.deploy_cloud      aws | gcp | azure, with deploy_target
     pack.deploy_todo       why no deploy workflow is generated (Markdown prose), when deploy_target is unset
+    pack.deploy_hosted     "yes" when a cloud is chosen (F2 is not Not yet): the runbooks apply (ADR 0039)
     pack.deploy_matrix     the apps, as a JSON list for a `strategy.matrix.include`
     pack.deploy_main_app   the app whose URL the EC2 deploy smoke-checks (backend when there is one)
     pack.deploy_smoke_path that app's smoke path: /readyz for a backend (decided project-wide), else its health path
@@ -83,6 +84,7 @@ def deploy_values(repo: dict, served: list[tuple[dict, str]], answers: dict, dat
             "Re-run `buildstrata:bootstrap` with a cloud to add them."
         )
         return out
+    out["pack.deploy_hosted"] = "yes"  # a cloud is chosen: the runbooks apply (local only gets none, ADR 0039)
     if cloud is None:
         out["pack.deploy_todo"] = f"no deploy workflow is generated for {cloud_answer or 'an unanswered cloud (F2)'}. " + (
             "Vercel and Netlify deploy from their own git integration: connect the repo there."

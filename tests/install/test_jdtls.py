@@ -67,6 +67,15 @@ class JdtlsTest(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertEqual(fetched, [])
 
+    def test_a_python_without_safe_unpacking_falls_back_before_download(self):
+        # tarfile's `filter=` (data_filter) came in 3.12 and 3.11.4; the stock macOS python3 is older
+        self.java("25.0.5")
+        with mock.patch.object(jdtls.tarfile, "data_filter", None, create=True):
+            delattr(jdtls.tarfile, "data_filter")
+            code, fetched = self.run_main(hashlib.sha256(self.data).hexdigest())
+        self.assertEqual(code, 3)
+        self.assertEqual(fetched, [])
+
     def test_checksum_mismatch_installs_nothing(self):
         self.java("25.0.5")
         code, fetched = self.run_main("0" * 64)

@@ -35,7 +35,11 @@ compose:
   env: {APP_ENV: development, CARGO_TARGET_DIR: /cargo-target}
 # What the pack sets whatever the answers say, shown before approval to hold against the requirements (ADR 0040);
 # the health check comes from `health` below.
-fixed: ["Readiness check: GET /readyz"]
+fixed:
+  - "Readiness check: GET /readyz"
+  - "Error responses: RFC 9457 problem details (D16 is not read)"
+  - "Rate limit: one general limit per client (G7 is not read)"
+  - "Folder layout: the pack's own, described in docs/stack-conventions.md"
 # The dev server takes another port from PORT.
 health:
   path: /healthz

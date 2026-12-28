@@ -83,6 +83,14 @@ def progress(state: str, key: str, detail: str = "") -> None:
     print(f"{state}: {key}" + (f" ({detail})" if detail else ""), file=sys.stderr, flush=True)
 
 
+def profile_answers(profile: dict) -> dict:
+    """The profile's answers with retired option texts read as their new ones (C2 = "Vue / Nuxt" is Nuxt, ADR 0041),
+    as the generator reads them."""
+    from questionnaire import _answers
+
+    return _answers(profile)
+
+
 def meets(when: str, answers: dict) -> bool:
     """Whether the answers meet a plan condition, in the questionnaire's grammar (skills/bootstrap/scripts/conditions.py):
     `QID = value`, `QID != value`, `QID includes value`, `QID set`, joined by `and` / `or`. An answer matches a
@@ -1142,7 +1150,7 @@ def main() -> int:
             return 2
         try:
             profile = yaml.safe_load(a.profile.read_text()) or {}
-            answers = profile.get("answers") or {}
+            answers = profile_answers(profile)
         except (OSError, yaml.YAMLError) as e:
             print(f"Cannot read {a.profile}: {e}", file=sys.stderr)
             return 2

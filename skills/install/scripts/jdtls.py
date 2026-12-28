@@ -55,6 +55,9 @@ def main(argv: list[str] | None = None) -> int:
         found = f"Java {major}" if major else "no Java"
         print(f"jdtls needs Java {MIN_JAVA} or newer; PATH has {found}.", file=sys.stderr)
         return 3
+    if not hasattr(tarfile, "data_filter"):  # safe unpacking (`filter="data"`) needs Python 3.12, or 3.11.4+
+        print(f"jdtls unpacks safely only with Python 3.11.4 or newer; this is {sys.version.split()[0]}.", file=sys.stderr)
+        return 3
 
     home = Path(a.home)
     link = home / ".local" / "bin" / "jdtls"

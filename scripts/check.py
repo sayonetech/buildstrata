@@ -383,6 +383,7 @@ def check_templates(templates: Path | None = None, packs_root: Path | None = Non
             "target",
             "cloud",
             "todo",
+            "hosted",
             "matrix",
             "main_app",
             "smoke_path",

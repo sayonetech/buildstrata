@@ -37,6 +37,21 @@ class FixedChoicesTest(unittest.TestCase):
             with self.subTest(pack=name):
                 self.assertEqual(serves, any("/readyz" in c for c in packs.fixed_choices(pack)))
 
+    def test_server_packs_list_their_error_body_rate_limit_and_layout(self):
+        """ADR 0040 names these: the packs emit them whatever D16 (error format) and G7 (rate limit) say."""
+        for name, pack in PACKS.items():
+            if not any("/readyz" in c for c in packs.fixed_choices(pack)):
+                continue  # not a server: a web or mobile client parses problem details, it does not send them
+            folder = ROOT / "stack-packs" / name / "files"
+            code = [p for p in folder.rglob("*") if p.is_file() and "docs" not in p.relative_to(folder).parts]
+            text = "\n".join(p.read_text(encoding="utf-8", errors="ignore") for p in code)
+            fixed = " ".join(packs.fixed_choices(pack))
+            with self.subTest(pack=name):
+                self.assertEqual("problem+json" in text or "9457" in text, "RFC 9457" in fixed)
+                if "RFC 9457" in fixed:
+                    self.assertIn("Rate limit", fixed)
+                    self.assertIn("Folder layout", fixed)
+
     def test_fixed_must_be_one_line_strings(self):
         base = dict(PACKS["react-vite"])
         for bad in ("Layout: src/", [], ["two\nlines"], [""], [1]):

@@ -707,3 +707,11 @@ class PinStatusTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RenamedOptionsTest(unittest.TestCase):
+    """A profile saved before ADR 0041 holds C2 = "Vue / Nuxt"; the installer reads it as Nuxt, as the generator does."""
+
+    def test_old_vue_nuxt_answer_still_gets_the_nuxt_items(self):
+        answers = install.profile_answers({"answers": {"C2": {"value": "Vue / Nuxt", "source": "user"}}})
+        self.assertTrue(install.meets("C2 = Nuxt", answers))

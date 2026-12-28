@@ -591,6 +591,15 @@ class RealTemplatesTest(unittest.TestCase):
                         self.assertIn("Not hosted yet", text)
                         for word in ("AWS", "EC2", "CloudWatch", "Terraform"):
                             self.assertNotIn(word, text)
+                # no runbook for a deploy that cannot run, and no generated doc names a missing workflow (review)
+                self.assertFalse((repo / "docs/runbooks/deploy.md").exists())
+                self.assertFalse((repo / "docs/runbooks/rollback.md").exists())
+                self.assertFalse((repo / ".claude/agents/deployment-helper.md").exists())
+                for path in [*repo.glob("docs/**/*.md"), *repo.glob(".claude/**/*.md"), repo / "CLAUDE.md"]:
+                    text = path.read_text()
+                    with self.subTest(file=str(path.relative_to(repo))):
+                        for word in ("(local only) console", "rollback.yml", "deploy.yml"):
+                            self.assertNotIn(word, text)
 
     def test_golden_tree_matches(self):
         self.run_gen()
