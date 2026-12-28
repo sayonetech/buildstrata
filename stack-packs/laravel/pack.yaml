@@ -22,7 +22,7 @@ create:
   extras:
     # D5 Redis: the cache store and the cache check of /readyz, through Predis (no PHP extension needed)
     - when: D5 = Redis
-      run: [[composer, require, --no-install, --no-scripts, --no-interaction, predis/predis:3.8.2]]
+      run: [[composer, require, --no-install, --no-scripts, --no-interaction, predis/predis:3.9.0]]
   # The skeleton's front end (Vite, the welcome page) and its examples: this is an API. Sail is not used: the dev
   # container is ours (compose below).
   drop:
