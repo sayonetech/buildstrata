@@ -16,7 +16,7 @@ from conditions import evaluate, parse
 
 # `health` is left out only by a mobile app pack (E2): a mobile app is not a server.
 TOP_KEYS = ("id", "matches", "toolchain", "create", "commands")
-OPTIONAL_TOP_KEYS = ("health", "coverage", "compose", "when", "bundle")
+OPTIONAL_TOP_KEYS = ("health", "coverage", "compose", "when", "bundle", "config_check")
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 COVERAGE_FORMATS = ("cobertura", "lcov", "jacoco", "go", "simplecov")  # what check_coverage.py reads
 TOOLCHAINS = (
@@ -63,6 +63,7 @@ VALUE_NAMES = (
     "health_path",
     "health_port",
     "bundle_dir",  # a web pack's client build folder (H10, ADR 0030)
+    "config_check",  # the file that checks the settings at startup (D17, #106)
     # set only when the repo has a coverage gate (coverage_values)
     "coverage",
     "coverage_min",
@@ -378,6 +379,11 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
             isinstance(bundle, str) and bundle and not bundle.startswith("/") and SAFE.fullmatch(bundle) and ".." not in bundle.split("/")
         ):
             out.append(f"{who}: bundle: must be a relative folder such as dist/assets")
+    if "config_check" in pack:
+        path = pack["config_check"]
+        # the starter's file that reads every setting at startup and refuses bad values; it is named in the README
+        if not (isinstance(path, str) and path and not path.startswith("/") and SAFE.fullmatch(path) and ".." not in path.split("/")):
+            out.append(f"{who}: config_check: must be a relative file such as internal/config/config.go")
     if "coverage" in pack:
         _coverage(pack["coverage"], f"{who}: coverage", out)
     if "compose" in pack:
@@ -532,6 +538,8 @@ def pack_values(pack: dict) -> dict[str, str]:
         values["pack.flutter_commit"] = pack["toolchain"]["commit"]
     if "bundle" in pack:
         values["pack.bundle_dir"] = pack["bundle"]
+    if "config_check" in pack:
+        values["pack.config_check"] = pack["config_check"]
     values.update({f"pack.{n}": command(pack, n) for n in COMMANDS if pack["commands"].get(n)})
     return values
 

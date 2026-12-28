@@ -63,7 +63,7 @@ Read from the environment by `internal/config` (and nowhere else). In developmen
 
 ## Health check
 
-`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status":"ok"}` while the process answers. `GET /readyz` also checks the database when `DATABASE_URL` is set, and answers 503 with each check's status when one fails: use it to decide when to send traffic. `app healthcheck` calls `{{pack.health_path}}` and exits 0 on a 200; the Docker image uses it, because it has no shell or curl.
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status":"ok"}` while the process answers. `GET /readyz` also checks the database when `DATABASE_URL` is set{{#if D3 = PostgreSQL}} (outside development and test, an unset one counts as a failed check){{/if}}, and answers 503 with each check's status when one fails: use it to decide when to send traffic. `app healthcheck` calls `{{pack.health_path}}` and exits 0 on a 200; the Docker image uses it, because it has no shell or curl.
 
 ## Rules
 

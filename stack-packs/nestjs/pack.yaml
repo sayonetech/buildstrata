@@ -56,6 +56,8 @@ compose:
   # --no-shell: Nest restarts the app by killing its process tree, which needs `ps`;
   # the slim image has none, so a shell would leave the old app holding the port.
   dev: [pnpm, run, "start:dev", --no-shell]
+# D17: reads every setting at startup and refuses bad values (#106)
+config_check: src/config/config.ts
 health:
   # /readyz also checks the database and the cache (src/health/)
   path: /healthz

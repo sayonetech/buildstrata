@@ -84,7 +84,7 @@ CI's Licence check job reads each package's licence (G6: Block GPL / AGPL in cli
 
 ## Performance budgets
 
-H10: API p95 under 500 ms, Lighthouse 90+ on key pages, JS bundle size limit in CI.
+H10: API p95 under 500 ms, Lighthouse 90+ on key pages, JS bundle size limit in CI. Here, in the API, the p95 budget applies; the Lighthouse and bundle budgets are the web app's.
 - After each deploy to staging, k6 runs `perf/api-p95.js` against `APP_URL` and fails when the p95 passes 500 ms. Add the routes that matter to it.
 
 ## Dependency audit
@@ -102,5 +102,5 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 
 ## Not generated yet
 
-- TODO: the config module that checks the variables in `.env.example` at startup, and a CI check that `.env.example` lists every variable the code reads (D17), are not generated. Keep `.env.example` current by hand until then.
+- TODO: a CI check that `.env.example` lists every variable the code reads (D17) is not generated. `app/settings.py` checks the values at startup; keep `.env.example` in step with it by hand until then.
 - TODO: `make seed` (F16) loads no data yet: once the app has models, put seed code that is safe to run twice in its seed script (`scripts/seed.py` or the pack's equivalent). The anonymised copy of production for staging is not generated; PostgreSQL Anonymizer and Greenmask are maintained open-source tools for it.

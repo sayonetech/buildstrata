@@ -511,6 +511,20 @@ class RealPacksTest(unittest.TestCase):
             with self.subTest(bundle=bad):
                 self.assertTrue([p for p in packs.pack_problems(pack, None) if "bundle" in p])
 
+    def test_config_check_names_a_file_of_the_pack(self):
+        """#106: the README named a startup check as not generated in packs that have one."""
+        for bad in ("/app/settings.py", "../settings.py", "", 3, "app settings.py"):
+            pack = dict(self.packs["fastapi"], config_check=bad)
+            with self.subTest(config_check=bad):
+                self.assertTrue([p for p in packs.pack_problems(pack, None) if "config_check" in p])
+        for pack in self.packs.values():
+            if "config_check" in pack:
+                with self.subTest(pack=pack["id"]):
+                    files = ROOT / "stack-packs" / pack["id"] / "files"
+                    path = pack["config_check"]
+                    self.assertTrue((files / path).exists() or (files / f"{path}.tmpl").exists())
+                    self.assertEqual(packs.pack_values(pack)["pack.config_check"], path)
+
     def test_command_rejects_an_unknown_name(self):
         with self.assertRaises(ValueError):
             packs.command(self.packs["fastapi"], "tests")

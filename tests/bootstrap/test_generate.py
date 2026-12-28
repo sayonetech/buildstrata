@@ -1833,7 +1833,6 @@ class ShippedPacksTest(unittest.TestCase):
         """#55, D17, ADR 0016: under the starter's lines, the variables the answers imply, server side for a backend,
         with the bundler's prefix for a browser part, local values only."""
         packs = self.packs()
-        port = {name: str(packs[name]["health"]["port"]) for name in packs if "health" in packs[name]}
         rich = dict(
             D3="PostgreSQL",
             D7="Clerk",
@@ -1867,7 +1866,7 @@ class ShippedPacksTest(unittest.TestCase):
                 if name in WEB_PACKS:  # a web part: browser names only, with the bundler's prefix
                     prefix = {"nextjs": "NEXT_PUBLIC_", "react-vite": "VITE_", "sveltekit": "PUBLIC_", "nuxt": "NUXT_PUBLIC_"}[name]
                     answers = text.partition(ANSWERS_MARK)[2]
-                    self.assertIn(f"{prefix}API_URL=http://localhost:{port['fastapi']}\n", answers)
+                    self.assertNotIn("API_URL=", text)  # the browser calls its own origin (ADR 0034, #106)
                     self.assertIn(f"{prefix}CLERK_PUBLISHABLE_KEY=\n", answers)
                     self.assertIn(f"{prefix}STRIPE_PUBLISHABLE_KEY=\n", answers)
                     self.assertNotIn("CLERK_SECRET_KEY", text)
@@ -1878,7 +1877,7 @@ class ShippedPacksTest(unittest.TestCase):
                     self.assertIn("STRIPE_SECRET_KEY=\n", text)
                     self.assertIn("ANTHROPIC_API_KEY=\n", text)
                     self.assertIn("LOG_FORMAT=json\n", text)
-                    self.assertIn(f"CORS_ORIGINS=http://localhost:{port['nextjs']}\n", text)
+                    self.assertIn("CORS_ORIGINS=\n", text)  # the web app is on the API's origin through /api (#106)
                     self.assertNotIn("NEXT_PUBLIC_", text)
                     if name.startswith("spring-boot"):  # Spring (Java or Kotlin) reads no DATABASE_URL
                         self.assertIn("SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/slotwise\n", text)
@@ -1908,7 +1907,7 @@ class ShippedPacksTest(unittest.TestCase):
                             self.assertTrue(any(o.startswith(value.lower()) for o in options[qid]))
 
     def test_env_example_answers_block_is_absent_when_nothing_applies(self):
-        """A web part whose answers name no browser service still gets the API URL; with D17 plain, no file at all."""
+        """A web part whose answers name no browser service gets no answers block: it calls the API on its own origin."""
         pack = self.packs()["react-vite"]
         # Sentry in L1 (mobile crashes) or F8 (monitoring) also puts its DSN in the browser: name none
         answers = {"D7": "The framework's own auth (sessions or JWT)", "L2": "None", "L4": "None", "L1": "None", "F8": "Datadog"}
@@ -1916,7 +1915,7 @@ class ShippedPacksTest(unittest.TestCase):
         answers = text.partition(ANSWERS_MARK)[2]
         self.assertEqual(
             [line for line in answers.splitlines() if line and not line.startswith("#")],
-            [f"VITE_API_URL=http://localhost:{self.packs()['fastapi']['health']['port']}"],
+            [],
         )
 
     def test_seed_command_follows_f16(self):

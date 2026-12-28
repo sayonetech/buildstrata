@@ -55,6 +55,8 @@ compose:
   prepare: [[npm, install, --global, pnpm@12.30.1]]
   cache: [/app/node_modules, /root/.local/share/pnpm]
   dev: [node, --watch, src/server.ts]
+# D17: reads every setting at startup and refuses bad values (#106)
+config_check: src/config.ts
 health:
   # /readyz also checks the database and the cache (src/health/)
   path: /healthz

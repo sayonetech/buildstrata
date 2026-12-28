@@ -48,6 +48,7 @@ The top keys `id`, `matches`, `toolchain`, `create` and `commands` are required;
 | `commands` | name to argv | `install`, `dev`, `build`, `test`, `lint`, `format`, `typecheck`, `migrate`, `e2e`. Leave out what the stack lacks. `e2e` runs the browser smoke test that `e2e.yml` runs when N2 includes it; its browser is installed in CI with `playwright install` |
 | `health.path` | string | Starts with `/` |
 | `health.port` | integer | |
+| `config_check` | relative file | Optional. The starter's file that reads every setting from the environment at startup and refuses bad values (D17). The README names it, and says only the CI check of `.env.example` is left to do |
 | `bundle` | relative folder | Optional, a web pack only (H10, ADR 0030). Where the build writes the browser's JavaScript (`dist/assets`); the generated JS bundle size job measures it |
 | `coverage.run` | argv | Optional block (#54, ADR 0015). Runs the unit tests once and writes a coverage report. Unlike other argv it may hold globs (`*`, `{`, `}`): it is always rendered with `shlex.join` |
 | `coverage.report`, `coverage.format` | path, `cobertura`, `lcov`, `jacoco`, `go` or `simplecov` | Where the run writes its report, and its format. `skills/bootstrap/scripts/check_coverage.py` (generated as `scripts/check-coverage.py`) reads it |

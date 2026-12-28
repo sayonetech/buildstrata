@@ -41,7 +41,12 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (http.Hand
 			checks["database"] = pool.Ping
 			closeAll = pool.Close
 		}
-	}
+	}{{#if D3 = PostgreSQL}} else if !cfg.Development() {
+		// #106: a server with no DATABASE_URL is not ready, so a deploy that forgets it does not look healthy.
+		// The app still starts (/healthz answers), so the logs and the probe say what is missing.
+		checks["database"] = func(context.Context) error { return errors.New("DATABASE_URL is not set") }
+		logger.ErrorContext(ctx, "DATABASE_URL is not set: /readyz answers 503 until it is")
+	}{{/if}}
 
 	h := api.Routes(api.Options{Logger: logger, Ready: checks, Docs: cfg.APIDocs})
 	h = httpx.CORS(cfg.CORSOrigins, h)

@@ -42,14 +42,8 @@ groups:
   - when: C1 = Yes
     side: server
     source: ours
-    comment: "C1: the web app's origin, which the API lets call it (CORS)."
-    vars: ["CORS_ORIGINS=http://localhost:{web_port}"]
-  - when: always
-    side: browser
-    part: web
-    source: ours
-    comment: "Where the browser finds the API."
-    vars: ["{public}API_URL=http://localhost:{api_port}"]
+    comment: "C1: browser origins allowed to call the API from another origin (CORS). Empty: the web app calls it on its own origin, through /api (ADR 0034)."
+    vars: ["CORS_ORIGINS="]
 
   # ---- D3 database ----------------------------------------------------------------------------------------
   - when: D3 = PostgreSQL and pack.id != spring-boot

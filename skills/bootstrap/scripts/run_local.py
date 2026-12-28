@@ -354,7 +354,9 @@ def compose_file(repo: dict, served: list[tuple[dict, str]], answers: dict, slug
     fields = {"slug": slug, "db": db}
     out = [
         f"# {slug}: everything `make up` starts (F10, F11, F12). Written by Buildstrata.",
-        "# Services wait until they are healthy, then each app installs, migrates and starts with live reload.",
+        "# Services wait until they are healthy, then each app installs"
+        + (", migrates" if any((p.get("compose") or {}).get("migrate") for p, _ in served) else "")
+        + " and starts with live reload.",  # #106: only an app with migrations migrates
         "# Images are pinned by digest, like the Dockerfiles. Local use only: the passwords here are not secrets.",
         # the repo's name, not the project's: two repos of one project must never share volumes (#102)
         f"name: {_name(str(repo.get('name') or slug).lower())}",
@@ -464,8 +466,9 @@ def run_steps(
         steps.append(
             f"{len(steps) + 1}. **Run.** `make up` starts "
             + (f"{names} and " if names else "")
-            + f"{'every app' if apps else 'the app'} in Docker. Each app {'waits for the services, ' if names else ''}installs,"
-            f" applies its migrations and starts with live reload: {urls}.{mail} `make logs` follows them, `make down` stops them,"
+            + f"{'every app' if apps else 'the app'} in Docker. Each app {'waits for the services, ' if names else ''}installs"
+            + (", applies its migrations" if any((p.get("compose") or {}).get("migrate") for p, _ in served) else "")  # #106
+            + f" and starts with live reload: {urls}.{mail} `make logs` follows them, `make down` stops them,"
             " `make reset` also deletes their data."
         )
         if has("seed") and seeds(answers):

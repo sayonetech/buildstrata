@@ -53,7 +53,30 @@ func TestReadyzChecksTheDatabase(t *testing.T) {
 	}
 }
 
-func TestDatabaseURLProblems(t *testing.T) {
+{{#if D3 = PostgreSQL}}
+func TestReadyzNeedsADatabaseOnAServer(t *testing.T) {
+	h, closeAll, err := New(context.Background(), config.Config{Env: "production"}, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAll()
+	if rec := call(h, "/readyz"); rec.Code != 503 || !strings.Contains(rec.Body.String(), `"database":"error"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := call(h, "{{pack.health_path}}"); rec.Code != 200 {
+		t.Fatalf("the app still answers its health check: %d", rec.Code)
+	}
+	dev, closeDev, err := New(context.Background(), config.Config{Env: "development"}, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDev()
+	if rec := call(dev, "/readyz"); rec.Code != 200 {
+		t.Fatalf("development runs without a database: %d", rec.Code)
+	}
+}
+
+{{/if}}func TestDatabaseURLProblems(t *testing.T) {
 	var out bytes.Buffer
 	h, closeAll, err := New(context.Background(), config.Config{DatabaseURL: "mysql://u:p@db:3306/app"}, logging.New(&out, slog.LevelInfo, false))
 	if err != nil || !strings.Contains(out.String(), "scheme=mysql") {

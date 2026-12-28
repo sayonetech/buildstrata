@@ -325,6 +325,22 @@ def ready_problems(qs: list[dict], profile: dict, defaults: dict) -> list[str]:
     return problems
 
 
+def unasked_defaults(qs: list[dict], profile: dict, defaults: dict) -> dict:
+    """{id: default} of each never-asked question that applies to this project and is not in the profile yet."""
+    answers, confirmed = _answers(profile), confirmed_answers(profile)
+    unasked = defaults.get("unasked") or {}
+    out = {}
+    for q in qs:
+        if q.get("ask_if") != "never" or q["id"] in answers or q["id"] in RETIRED_IDS:
+            continue
+        if q.get("applies_if") and not evaluate(q["applies_if"], confirmed):
+            continue
+        value = unasked.get(q["id"]) or q.get("default")
+        if value:
+            out[q["id"]] = value
+    return out
+
+
 def check_profile(qs: list[dict], profile: dict, defaults: dict, ready: bool = False) -> list[str]:
     """Problems with a profile, one message each; empty when valid.
 
@@ -463,9 +479,15 @@ def format_summary(data: dict) -> str:
 
 
 def cmd_check(args) -> int:
-    problems = check_profile(
-        load_questions(args.questionnaire), load_yaml_file(args.profile), load_defaults(args.defaults), ready=args.ready
-    )
+    qs, profile, defaults = load_questions(args.questionnaire), load_yaml_file(args.profile), load_defaults(args.defaults)
+    problems = check_profile(qs, profile, defaults, ready=args.ready)
+    if args.ready:
+        # #106: a never-asked default left out passed `check --ready`, and only `summary` showed it. SKILL.md Step 6
+        # writes each one (references/profile.md); generation itself accepts a profile without them.
+        problems += [
+            f"{qid}: never asked, so its default must be in the profile (source: default)"
+            for qid in unasked_defaults(qs, profile, defaults)
+        ]
     for p in problems:
         print(p)
     return 1 if problems else 0

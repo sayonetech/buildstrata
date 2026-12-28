@@ -1,5 +1,5 @@
 # slotwise: everything `make up` starts (F10, F11, F12). Written by Buildstrata.
-# Services wait until they are healthy, then each app installs, migrates and starts with live reload.
+# Services wait until they are healthy, then each app installs and starts with live reload.
 # Images are pinned by digest, like the Dockerfiles. Local use only: the passwords here are not secrets.
 name: slotwise-web
 services:

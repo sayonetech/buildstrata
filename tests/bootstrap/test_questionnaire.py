@@ -17,6 +17,7 @@ import questionnaire as qn  # noqa: E402
 
 MINI = qn.load_questions(Path(__file__).parent / "fixtures" / "questionnaire-mini.yaml")
 REAL = qn.load_questions(ROOT / "data" / "questionnaire.yaml")
+REAL_BY_ID = {q["id"]: q for q in REAL}
 REAL_DEFAULTS = qn.load_defaults(ROOT / "defaults" / "house-defaults.yaml")
 
 
@@ -413,6 +414,9 @@ def complete_profile():
     for _ in range(300):
         step = qn.next_step(REAL, profile, REAL_DEFAULTS)
         if "done" in step:
+            # SKILL.md Step 6 writes the never-asked defaults (references/profile.md)
+            for qid, value in qn.unasked_defaults(REAL, profile, REAL_DEFAULTS).items():
+                profile["answers"][qid] = {"value": value, "source": "default"}
             return profile
         for f in step.get("fill", []):
             profile["answers"][f["id"]] = {"value": f["value"], "source": "implied"}
@@ -435,6 +439,19 @@ class ReadyCheckTest(unittest.TestCase):
         self.assertEqual(qn.check_profile(REAL, profile, REAL_DEFAULTS), [])  # a draft may hold pre-fills
         profile["answers"]["A3"]["confirmed"] = True
         self.assertEqual(qn.check_profile(REAL, profile, REAL_DEFAULTS, ready=True), [])
+
+    def test_a_never_asked_default_must_be_in_the_profile(self):
+        """#106: `check --ready` passed with D16 left out; only `summary` showed it."""
+        profile = complete_profile()
+        missing = next(
+            qid for qid, a in profile["answers"].items() if a["source"] == "default" and REAL_BY_ID[qid].get("ask_if") == "never"
+        )
+        del profile["answers"][missing]
+        self.assertEqual(
+            qn.unasked_defaults(REAL, profile, REAL_DEFAULTS),
+            {missing: REAL_DEFAULTS["unasked"].get(missing) or REAL_BY_ID[missing]["default"]},
+        )
+        self.assertEqual(qn.unasked_defaults(REAL, complete_profile(), REAL_DEFAULTS), {})
 
     def test_due_question_is_not_ready(self):
         profile = complete_profile()
@@ -617,6 +634,20 @@ class CheckSummaryCliTest(unittest.TestCase):
             path.write_text(yaml.safe_dump(profile), encoding="utf-8")
             r = self.run_cli("check", "--ready", "--profile", str(path))
             self.assertEqual((r.returncode, r.stdout), (1, "A1: still to ask\n"))
+            self.assertEqual(self.run_cli("check", "--profile", str(path)).returncode, 0)
+
+    def test_check_ready_needs_the_never_asked_defaults(self):
+        """#106: `check --ready` passed with a never-asked default missing; plain `check` still accepts it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "project-profile.yaml"
+            profile = complete_profile()
+            missing = next(q for q, a in profile["answers"].items() if a["source"] == "default" and REAL_BY_ID[q].get("ask_if") == "never")
+            del profile["answers"][missing]
+            path.write_text(yaml.safe_dump(profile), encoding="utf-8")
+            r = self.run_cli("check", "--ready", "--profile", str(path))
+            self.assertEqual(
+                (r.returncode, r.stdout), (1, f"{missing}: never asked, so its default must be in the profile (source: default)\n")
+            )
             self.assertEqual(self.run_cli("check", "--profile", str(path)).returncode, 0)
 
     def test_summary_prints_none_for_a_missing_value(self):
