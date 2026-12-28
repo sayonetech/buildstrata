@@ -20,13 +20,12 @@
       "Bash(gh repo create:*)"
     ],
     "deny": [
-      "Read(./.env)",
-      "Read(./.env.local)",
-      "Read(./.env.*.local)",
-      "Read(./.env.development)",
-      "Read(./.env.production)",
-      "Read(./.env.staging)",
-      "Read(./.env.test)",
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(!.env.example)",
+      "Read(!.env.sample)",
+      "Read(!.env.template)",
+      "Read(!.env.dist)",
       "Bash(git diff --no-index:*)",
       "Bash(cat .env:*)",
       "Bash(cat ./.env:*)"
@@ -39,7 +38,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-env.py\""
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-env.py\"",
+            "onFailure": "block"
           }
         ]
       },

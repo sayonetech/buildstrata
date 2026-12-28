@@ -163,7 +163,8 @@ class GenerateTest(unittest.TestCase):
 
         with mock.patch.object(generate.subprocess, "run") as run:
             generate.git_init(Path("-odd"))
-        self.assertEqual(run.call_args.args[0], ["git", "init", "-q", "--", str(Path("-odd").resolve())])
+        # main: the workflows' push triggers name it, whatever the person's init.defaultBranch is (#92)
+        self.assertEqual(run.call_args.args[0], ["git", "init", "-q", "-b", "main", "--", str(Path("-odd").resolve())])
 
     def test_a_folder_where_a_file_goes_fails_before_any_write(self):
         (self.repo("slotwise-web") / "README.md").mkdir(parents=True)

@@ -4,8 +4,9 @@
 Blocks `.env` and every `.env.<name>` (`.env.local`, `.env.prod`, `.env.qa`...), in any letter case and through a
 symlink, and allows only the committed templates: `.env.example`, `.env.sample`, `.env.template`, `.env.dist`.
 A search glob that could match a real one, a search over a folder holding one, and a shell command that names one
-are blocked too. This is the fail-closed half of the deny rules in .claude/settings.json, which name the real files
-one by one so that the templates stay editable. Shell parsing can be evaded: this is a guard, not a sandbox.
+are blocked too. It backs the deny rules in .claude/settings.json (`.env` and `.env.*` at any depth, the templates
+carved out with `!` rules), which cover Read only; the hook covers searches and shell commands, and its settings entry
+blocks the call when the hook cannot run (`onFailure`). Shell parsing can be evaded: this is a guard, not a sandbox.
 Exit 2 = block, stderr goes back to Claude."""
 
 import fnmatch
