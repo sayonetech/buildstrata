@@ -283,6 +283,9 @@ def check_ask_if() -> None:
                 err("data/questionnaire.yaml", f"{qid}: applies_if is only for questions that are never asked")
             for p in condition_problems(q["applies_if"], qs):
                 err("data/questionnaire.yaml", f"{qid}: applies_if {p}")
+        note = q.get("note")  # shown with the question, word for word (#113)
+        if "note" in q and not (isinstance(note, str) and note.strip() and "\n" not in note):
+            err("data/questionnaire.yaml", f"{qid}: note must be one non-empty line of text")
         option_if = q.get("option_if")
         if option_if is None:
             continue

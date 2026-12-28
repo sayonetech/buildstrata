@@ -234,6 +234,7 @@ def build_question(q: dict, profile: dict, defaults: dict, by_id: dict | None = 
         "recommended": recommended,
         "prefill": prefill,
         "quote": quote,
+        "note": q.get("note"),  # shown with the question (#113)
     }
 
 

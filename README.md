@@ -4,7 +4,7 @@
 
 **Built layer by layer.**
 
-Start every new project the same way, in about an hour instead of days.
+Start new projects the same way, with the setup done for you.
 
 [![CI](https://github.com/sayonetech/buildstrata/actions/workflows/ci.yml/badge.svg)](https://github.com/sayonetech/buildstrata/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
@@ -171,3 +171,5 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md); every commit
 ## License
 
 Buildstrata is developed by [SayOne Technologies](https://www.sayonetech.com) and its contributors, and released under the [Apache-2.0](LICENSE) license. Buildstrata stands on the shoulders of many open source projects; see [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md).
+
+Buildstrata is an independent project. It is not affiliated with or endorsed by Anthropic.

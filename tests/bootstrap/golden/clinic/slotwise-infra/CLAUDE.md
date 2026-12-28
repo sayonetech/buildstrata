@@ -30,6 +30,7 @@ The whole project, across its repos (every repo carries this file):
 - Tests: TDD for core/business logic only. Backend coverage: 85% on business logic.
 - Review: Claude review + 1 human approval.
 - Tracker: GitHub Issues. Put the requirement ID in every issue and PR.
+- Compliance: DPDP Act (India). These settings are a starting point. They do not make your product compliant and are not legal advice.
 - AI tools and client data: None of the client's production data; secrets always blocked.
 - Definition of done: Acceptance criteria pass, tests added, docs + CHANGELOG updated, browser check passed, issue linked.
 - Rule for changed requirements: Stop and ask for a revised estimate before planning the changed work. Log the change in `docs/estimation/changes.md`.
