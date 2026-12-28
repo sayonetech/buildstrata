@@ -832,8 +832,13 @@ def preflight(out: Path, repo_dir: Path, rels: list[str]) -> list[str]:
 
 
 def git_init(repo_dir: Path) -> None:
-    try:  # `--` and an absolute path: a path can never be read as an option
-        subprocess.run(["git", "init", "-q", "--", str(repo_dir.resolve())], check=True, capture_output=True, text=True)
+    # main: the workflows' push triggers name it (a trigger cannot read the default branch), so a person whose git
+    # starts repos on another branch would get workflows that never run (#92). HEAD is pointed at it after `git init`,
+    # which every git does; `git init -b` needs 2.28. `--` and an absolute path: a path is never read as an option.
+    try:
+        path = str(repo_dir.resolve())
+        subprocess.run(["git", "init", "-q", "--", path], check=True, capture_output=True, text=True)
+        subprocess.run(["git", "-C", path, "symbolic-ref", "HEAD", "refs/heads/main"], check=True, capture_output=True, text=True)
     except FileNotFoundError as e:
         raise GenerateError("git is not installed or not on PATH") from e
     except subprocess.CalledProcessError as e:

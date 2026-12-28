@@ -163,7 +163,20 @@ class GenerateTest(unittest.TestCase):
 
         with mock.patch.object(generate.subprocess, "run") as run:
             generate.git_init(Path("-odd"))
-        self.assertEqual(run.call_args.args[0], ["git", "init", "-q", "--", str(Path("-odd").resolve())])
+        path = str(Path("-odd").resolve())
+        self.assertEqual(run.call_args_list[0].args[0], ["git", "init", "-q", "--", path])
+        self.assertEqual(run.call_args_list[1].args[0], ["git", "-C", path, "symbolic-ref", "HEAD", "refs/heads/main"])
+
+    def test_git_init_starts_on_main_whatever_the_persons_git_says(self):
+        """#92: the workflows' push triggers name main; a git set to start repos on master must not win."""
+        from unittest import mock
+
+        repo = Path(self.ws) / "branchy"
+        other = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "init.defaultBranch", "GIT_CONFIG_VALUE_0": "master"}
+        with mock.patch.dict(os.environ, other):
+            generate.git_init(repo)
+        head = subprocess.run(["git", "-C", str(repo), "symbolic-ref", "HEAD"], capture_output=True, text=True, check=True)
+        self.assertEqual(head.stdout.strip(), "refs/heads/main")
 
     def test_a_folder_where_a_file_goes_fails_before_any_write(self):
         (self.repo("slotwise-web") / "README.md").mkdir(parents=True)
