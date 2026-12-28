@@ -42,14 +42,8 @@ groups:
   - when: C1 = Yes
     side: server
     source: ours
-    comment: "C1: the web app's origin, which the API lets call it (CORS)."
-    vars: ["CORS_ORIGINS=http://localhost:{web_port}"]
-  - when: always
-    side: browser
-    part: web
-    source: ours
-    comment: "Where the browser finds the API."
-    vars: ["{public}API_URL=http://localhost:{api_port}"]
+    comment: "C1: browser origins allowed to call the API from another origin (CORS). Empty: the web app calls it on its own origin, through /api (ADR 0034)."
+    vars: ["CORS_ORIGINS="]
 
   # ---- D3 database ----------------------------------------------------------------------------------------
   - when: D3 = PostgreSQL and pack.id != spring-boot
@@ -321,12 +315,12 @@ groups:
     source: sdk
     comment: "D12 Resend. The SDK reads RESEND_API_KEY."
     vars: [RESEND_API_KEY=]
-  - when: F12 includes Mailpit and pack.id != laravel
+  - when: F12 includes Mailpit and D12 != None and pack.id != laravel  # Compose starts Mailpit only then (#105)
     side: server
     source: ours
     comment: "F12 Mailpit: send mail here locally and read it at http://localhost:8025 (names are our proposal)."
     vars: [SMTP_HOST=localhost, SMTP_PORT=1025]
-  - when: F12 includes Mailpit and pack.id = laravel
+  - when: F12 includes Mailpit and D12 != None and pack.id = laravel
     side: server
     source: sdk
     comment: "F12 Mailpit: Laravel's mailer sends here locally; read the mail at http://localhost:8025."

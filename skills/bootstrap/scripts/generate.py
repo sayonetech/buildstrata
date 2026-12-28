@@ -412,7 +412,7 @@ def plan_repo(
     templates: Path,
     profile_text: str,
     skeletons: bool = True,
-    agents: tuple[dict, list[str]] = ({}, []),
+    agents: tuple[dict, list[str], dict] = ({}, [], {}),
     packs: dict | None = None,
     repo_dir: Path | None = None,
     starters: dict | None = None,
@@ -453,7 +453,11 @@ def plan_repo(
     # a mobile app (a pack without `health`) is not a server: a repo of only mobile apps gets no Compose file
     compose = any("health" in p for p, _ in served) and run_local.wants_compose(answers_)
     if served:
-        local = {"pack.run_steps": run_local.run_steps(repo, parts, served, answers_, services, bool(compose))}
+        others = [r for r in profile.get("repos", []) if r.get("name") != repo.get("name")]
+        local = {
+            "pack.run_steps": run_local.run_steps(repo, parts, served, answers_, services, bool(compose), others),
+            "pack.docker_doc": run_local.docker_doc(answers_, services, served, bool(compose)),  # #99
+        }
         if repo["kind"] == "apps":
             local["pack.apps_phony"], local["pack.apps_setup"], local["pack.apps_make"] = run_local.apps_make(served, answers_)
             local["pack.apps_seed"] = "yes" if any(p["commands"].get("seed") for p, _ in served) else ""
@@ -519,8 +523,11 @@ def plan_repo(
         if COMPOSE_FILE in files:
             raise GenerateError(f"{repo['name']}: a template and the Compose generator both produce {COMPOSE_FILE}")
         slug = str((profile.get("project") or {}).get("slug") or "app")
-        files[COMPOSE_FILE] = (run_local.compose_file(repo, served, answers_, slug, services), 0o644)
-    agent_files, agent_skipped = agents
+        others = [r for r in profile.get("repos", []) if r.get("name") != repo.get("name")]
+        files[COMPOSE_FILE] = (run_local.compose_file(repo, served, answers_, slug, services, others), 0o644)
+    agent_files, agent_skipped, kinds = agents
+    # a multi-repo project: the web repo gets no db-reviewer, the API repo no frontend-builder (#102)
+    agent_files = {rel: v for rel, v in agent_files.items() if repo["kind"] in kinds.get(rel, (repo["kind"],))}
     for rel in agent_files:
         if rel in files:
             raise GenerateError(f"{repo['name']}: a template and the agent catalog both produce {rel}")
@@ -531,7 +538,7 @@ def plan_repo(
     ours = [(TOOLS_JSON, repo_tools.tools_json(tools), 0o644), (CHECK_TOOLS, check, 0o755)]
     # One setup command on every system, in every repo: ./setup or .\setup.cmd (ADR 0027, #84); `make setup` runs it.
     slug = str((profile.get("project") or {}).get("slug") or "app")
-    ours += setup_files.files(slug, served, confirmed_answers(profile), tools)
+    ours += setup_files.files(slug, served, confirmed_answers(profile), tools, coverage=coverage is not None)
     if coverage:
         ours += [
             (COVERAGE_JSON, json.dumps(coverage, indent=2) + "\n", 0o644),
@@ -641,7 +648,10 @@ def agent_tools(text: str) -> str:
     return ", ".join(dict.fromkeys(names))
 
 
-def agent_file(agent: dict, single_model: bool) -> str:
+def agent_file(agent: dict, single_model: bool, graph: bool = False) -> str:
+    if graph and "Grep" in agent["tools"] and "code-review-graph" not in agent["tools"]:
+        # CLAUDE.md says to use the graph before Grep: an agent that searches code gets its tools too (#97)
+        agent = {**agent, "tools": agent["tools"] + " + code-review-graph"}
     description = f"{agent['role'].rstrip('.')}. Use {agent['trigger']}."
     lines = [
         "---",
@@ -660,17 +670,27 @@ def agent_file(agent: dict, single_model: bool) -> str:
         "folder rules, commands and naming. Follow both; report anything that contradicts them instead of working around it.",
         "",
     ]
+    if agent.get("checks"):  # what the agent does each time, so its prompt is more than its one-line role (#97)
+        lines += ["Each time:", ""] + [f"{i}. {c}" for i, c in enumerate(agent["checks"], 1)] + [""]
     return "\n".join(lines)
 
 
-def plan_agents(profile: dict, catalog_path: Path) -> tuple[dict, list[str]]:
-    """({relpath: (content, mode)}, skipped relpaths) for the agents chosen in J3. No catalog file means no agents."""
+def agent_repo_kinds(entries: list[dict]) -> dict[str, tuple[str, ...]]:
+    """{agent relpath: the repo kinds it is written to}, for the catalog entries that have `repos`; the others go to
+    every repo. An apps repo (monorepo) holds every part, so it always gets them."""
+    return {f"{AGENTS_DIR}{a['name']}.md": (*a["repos"], "apps") for a in entries if a.get("repos")}
+
+
+def plan_agents(profile: dict, catalog_path: Path) -> tuple[dict, list[str], dict[str, tuple[str, ...]]]:
+    """({relpath: (content, mode)}, skipped relpaths, {relpath: repo kinds}) for the agents chosen in J3, all from
+    one read of the catalog. No catalog file means no agents."""
     if not catalog_path.is_file():
-        return {}, []
+        return {}, [], {}
     answers = confirmed_answers(profile)
     chosen = (answers.get("J3") or {}).get("value") or []
     chosen = chosen if isinstance(chosen, list) else [chosen]
-    catalog = {a["name"]: a for a in (load_yaml_file(catalog_path) or {}).get("agents", [])}
+    entries = (load_yaml_file(catalog_path) or {}).get("agents", [])
+    catalog = {a["name"]: a for a in entries}
     other = [str(n) for n in chosen if str(n).strip().lower() == "other"]  # a typed-in agent: nothing to generate from
     chosen = [n for n in chosen if str(n).strip().lower() != "other"]
     unknown = [n for n in chosen if n not in catalog]
@@ -689,10 +709,11 @@ def plan_agents(profile: dict, catalog_path: Path) -> tuple[dict, list[str]]:
         except ValueError as e:
             raise GenerateError(f"{catalog_path.name}: {name}: generate_if: {e}") from e
         if holds:
-            files[rel] = (agent_file(catalog[name], single), 0o644)
+            graph = evaluate("J8 = code-review-graph", answers)
+            files[rel] = (agent_file(catalog[name], single, graph=graph), 0o644)
         else:
             skipped.append(rel)
-    return files, skipped
+    return files, skipped, agent_repo_kinds(entries)
 
 
 # ---- writing ----------------------------------------------------------------------------------------------

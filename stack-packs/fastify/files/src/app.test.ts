@@ -138,15 +138,7 @@ describe('the API', () => {
     expect(invalid.json()).toMatchObject({ code: 'invalid' });
   });
 
-  it('rate-limits the API but not the probes', async () => {
-    await start({ RATE_LIMIT_PER_MINUTE: '1' });
-    expect((await app.inject('/api/v1/ping')).statusCode).toBe(200);
-    const limited = await app.inject('/api/v1/ping');
-    expect(limited.statusCode).toBe(429);
-    expect(limited.json()).toMatchObject({ code: 'rate_limited' });
-    expect((await app.inject('/healthz')).statusCode).toBe(200);
-    expect((await app.inject('/healthz')).statusCode).toBe(200);
-  });
+  // Rate limits: src/rate-limit.test.ts.
 
   it('allows only the configured CORS origins', async () => {
     await start({ CORS_ORIGINS: 'http://localhost:3000' });

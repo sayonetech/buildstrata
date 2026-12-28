@@ -353,6 +353,7 @@ def check_templates(templates: Path | None = None, packs_root: Path | None = Non
     # run_local.py: the README's run steps, an apps repo's Makefile, and the Compose targets
     known |= {
         "pack.run_steps",
+        "pack.docker_doc",
         "pack.apps_phony",
         "pack.apps_setup",
         "pack.apps_make",

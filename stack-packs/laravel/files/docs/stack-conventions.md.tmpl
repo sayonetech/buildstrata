@@ -28,7 +28,10 @@ Run them in this folder.
   config file and `.env.example`. `config/api.php` holds the API's own settings.
 - `routes/api.php`: the probes and the API, every route under `/api/v1` (no trailing slash), rate limited
   (`RATE_LIMIT_PER_MINUTE`). One controller per resource under `app/Http/Controllers/Api/V1/`.
+  `tests/Feature/RateLimitTest.php` sends requests through that group and checks the probes are never limited.
 - `config/database.php`: `DATABASE_URL` picks the database (`postgres://`, `mysql://`); unset, a local SQLite file.
+  A connection waits at most 5 seconds (`PDO::ATTR_TIMEOUT`) and a PostgreSQL statement 30 (`statement_timeout`;
+  on MySQL, `max_execution_time` stops a long SELECT).
   Eloquent models in `app/Models/`, migrations in `database/migrations/` (written by `{{pack.migration}}`, reviewed
   and committed).
 - `app/Http/Problem.php`: errors as RFC 9457 problem details (`application/problem+json`) with `code` and
@@ -51,7 +54,8 @@ Run them in this folder.
 
 - `GET {{pack.health_path}}` on port {{pack.health_port}}: `{"status": "ok"}` while the process answers. Docker calls it.
 - `GET /readyz`: the database, the migrations and the cache (when `REDIS_URL` is set); 503 with each check's status
-  when one fails.
+  when one fails. The checks have 3 seconds together (`HealthController::$timeout`), so a database that hangs gives
+  503 in about that time instead of no answer.
 - `GET /api/v1/schema` (OpenAPI 3.1, written by Scramble from the code) and `GET /api/v1/docs` (Scalar): on outside
   production, in production only with `API_DOCS_ENABLED=true`.
 

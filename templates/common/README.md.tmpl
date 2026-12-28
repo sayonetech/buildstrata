@@ -24,7 +24,7 @@ Before the first pull request, put the real owner in `CODEOWNERS` (it names a pl
 {{#if pack.id set}}
 ## Start the app
 
-`./setup` installs the dependencies. `make dev` then runs the app, {{#if pack.health_port set}}which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}{{else}}{{#if pack.id = expo}}which starts the Expo dev server (open it in Expo Go, an iOS simulator or an Android emulator){{/if}}{{#if pack.id = flutter}}which runs it with hot reload on an emulator, simulator or device (copy `.env.example` to `.env` first){{/if}}. On the Android emulator the backend on this computer is http://10.0.2.2:8000, not localhost (`.env.example`){{/if}}. `make test` runs the first test.{{#if F16 = Seed command and pack.seed set}} `make seed` loads the seed data.{{/if}}
+`./setup` installs the dependencies. `make dev` then {{#if pack.health_port set}}runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}{{else}}{{#if pack.id = expo}}starts the Expo dev server (open it in Expo Go, an iOS simulator or an Android emulator){{else}}runs the app{{#if pack.id = flutter}} with hot reload on an emulator, simulator or device (copy `.env.example` to `.env` first){{/if}}{{/if}}. On the Android emulator the backend on this computer is http://10.0.2.2:8000, not localhost (`.env.example`){{/if}}. `make test` runs the first test.{{#if F16 = Seed command and pack.seed set}} `make seed` loads the seed data.{{/if}}
 {{#if pack.toolchain = go}}
 
 `make lint` also needs golangci-lint: `./setup` installs it (`mise.toml` pins it).
@@ -59,7 +59,7 @@ The Standard allowlist is empty here, so Claude asks before it runs tests or a l
 
 {{/if}}
 {{#if F11 = Dockerfile per app}}
-{{#if pack.id set or pack.parts set}}
+{{#if pack.health_port set or pack.parts set}}
 ## Base images
 
 The Dockerfile{{#if pack.parts set}}s pin{{else}} pins{{/if}} each base image by digest (`image:tag@sha256:...`), so every build uses the same image. A new build of the same tag, such as a security fix, reaches this repo only when the digest moves.
@@ -142,14 +142,14 @@ Claude reviews every ready pull request (`.github/workflows/claude-review.yml`).
 CI's Licence check job reads each package's licence (G6: {{G6}}). GPL and AGPL {{#if G6 = Block}}fail the job{{else}}are reported as warnings{{/if}}; LGPL does not count. Licences the scanner cannot name are listed in the job summary: read them, because a GPL package can hide there.{{#if G6 = Block and N7 = Semantic and pack.deploy set}} Each release gets `sbom.cdx.json`, a CycloneDX list of every package.{{/if}}
 
 {{/if}}
-{{#if N1 = GitHub Actions and H10 != None and pack.id set}}
+{{#if N1 = GitHub Actions and H10 != None and pack.health_port set}}
 ## Performance budgets
 
-H10: {{H10}}.
+H10: {{H10}}.{{#if pack.bundle_dir set}}{{else}}{{#if H10 includes Lighthouse or H10 includes JS bundle size}} Here, in the API, the p95 budget applies; the Lighthouse and bundle budgets are the web app's.{{/if}}{{/if}}
 {{#if H10 includes JS bundle size and pack.bundle_dir set}}
 - CI's JS bundle size job fails when the gzipped JavaScript in `{{pack.bundle_dir}}` passes its limit (300 KB to start; lower it in `.github/workflows/ci.yml` once you know your pages).
 {{/if}}
-{{#if N4 = Merge to main deploys staging and pack.deploy set}}
+{{#if N4 = Merge to main deploys staging and pack.deploy_target set}}
 {{#if pack.bundle_dir set}}
 {{#if H10 includes Lighthouse}}
 - After each deploy to staging, Lighthouse CI scores `APP_URL` three times and fails under 90 for performance (`lighthouserc.json`).
@@ -175,7 +175,7 @@ On the 1st of each month `.github/workflows/dependency-audit.yml` checks every l
 
 This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LICENSE` file at the repo root when it is made, and say which licence it is here.
 {{#if pack.id set or pack.parts set}}
-{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST or N2 includes Unit tests and pack.coverage_todo set or pack.parts set and I11 = mise or pack.parts set and I11 = asdf or I11 = asdf and pack.toolchain = python-uv or I11 = asdf and pack.toolchain = ruby-bundler or I11 = asdf and pack.toolchain = java-maven or F12 includes LocalStack or F12 includes Stripe CLI or F12 includes Firebase emulators or pack.parts set and E1 = Yes or D17 = Typed config or F16 = Seed command or G6 = Block and N7 != Semantic or H10 != None and pack.parts set or H10 != None and pack.id set and N4 != Merge to main deploys staging}}
+{{#if N1 != GitHub Actions or I9 != Lefthook and I9 != None or G3 includes DAST or N2 includes Unit tests and pack.coverage_todo set or pack.parts set and I11 = mise or pack.parts set and I11 = asdf or I11 = asdf and pack.toolchain = python-uv or I11 = asdf and pack.toolchain = ruby-bundler or I11 = asdf and pack.toolchain = java-maven or F12 includes LocalStack or F12 includes Stripe CLI or F12 includes Firebase emulators or pack.parts set and E1 = Yes or D17 = Typed config or F16 = Seed command or G6 = Block and N7 != Semantic or H10 != None and pack.parts set or H10 != None and pack.health_port set and N4 != Merge to main deploys staging or H10 != None and pack.health_port set and N4 = Merge to main deploys staging and pack.deploy_todo set}}
 
 ## Not generated yet
 
@@ -215,7 +215,7 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 - TODO: the mobile app ({{E2}}) is not generated: Buildstrata has no stack pack for it yet. Create it in `apps/mobile/` (Run it locally, step 2).
 {{/if}}
 {{#if D17 = Typed config}}
-- TODO: the config module that checks the variables in `.env.example` at startup, and a CI check that `.env.example` lists every variable the code reads (D17), are not generated. Keep `.env.example` current by hand until then.
+{{#if pack.config_check set}}- TODO: a CI check that `.env.example` lists every variable the code reads (D17) is not generated. `{{pack.config_check}}` checks the values at startup; keep `.env.example` in step with it by hand until then.{{else}}- TODO: the config module that checks the variables in `.env.example` at startup, and a CI check that `.env.example` lists every variable the code reads (D17), are not generated. Keep `.env.example` current by hand until then.{{/if}}
 {{/if}}
 {{#if F16 = Seed command}}
 {{#if pack.seed set or pack.apps_seed set}}
@@ -230,8 +230,11 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 {{#if H10 != None and pack.parts set}}
 - TODO: the performance budgets (H10) are not checked for a repo with several apps. See ADR 0030 for the checks a single app gets.
 {{/if}}
-{{#if H10 != None and pack.id set and N4 != Merge to main deploys staging}}
+{{#if H10 != None and pack.health_port set and N4 != Merge to main deploys staging}}
 - TODO: the API p95{{#if H10 includes Lighthouse}} and Lighthouse{{/if}} budgets (H10) are not checked: they run on staging after each deploy, and N4 ({{N4}}) does not deploy main to staging. Measure them against staging by hand (k6, Lighthouse CI).
+{{/if}}
+{{#if H10 != None and pack.health_port set and N4 = Merge to main deploys staging and pack.deploy_todo set}}
+- TODO: the API p95{{#if H10 includes Lighthouse}} and Lighthouse{{/if}} budgets (H10) are not checked: they run on staging after each deploy, and no deploy workflow is generated (Deploy, above). Measure them by hand (k6, Lighthouse CI), or add them to the deploy job you write.
 {{/if}}
 {{/if}}
 {{#if pack.id set or pack.parts set}}

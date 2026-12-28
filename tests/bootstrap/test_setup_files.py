@@ -60,6 +60,28 @@ class OneAppTest(unittest.TestCase):
                         name, _, version = cmd[len("mise use -g ") :].partition("@")
                         self.assertEqual(doc["tools"][name], version)
 
+    def test_coverage_runs_without_make_too(self):
+        """#105: the README says every command runs with bin/mise run too; coverage was a make target only."""
+        served = [(PACKS["flutter"], "")]
+        doc = tomllib.loads(setup_files.mise_toml("demo", served, answers(), [], DATA, coverage=True))
+        run = doc["tasks"]["coverage"]["run"]
+        self.assertEqual(run[0], "flutter test --coverage")
+        self.assertEqual(run[1], "python3 -I scripts/check-coverage.py")
+        without = tomllib.loads(setup_files.mise_toml("demo", served, answers(), [], DATA))
+        self.assertNotIn("coverage", without["tasks"])  # no gate, no make coverage, no task
+
+    def test_node_is_the_version_ci_and_the_image_use(self):
+        """#102: mise.toml pinned Node 24 while CI, .tool-versions and the Dockerfile used 22."""
+        for pack_id, pack in sorted(PACKS.items()):
+            if pack["toolchain"]["name"] != "node-pnpm":
+                continue
+            with self.subTest(pack=pack_id):
+                doc, _ = toml([(pack, "")])
+                major = pack["toolchain"]["floor"][0].split(".")[0]
+                self.assertEqual(doc["tools"]["node"], pack["toolchain"]["floor"][0])  # data/repo-tools.yaml's pin
+                if pack.get("compose", {}).get("image", "").startswith("node:"):
+                    self.assertTrue(pack["compose"]["image"].startswith(f"node:{major}-"), pack["compose"]["image"])
+
     def test_setup_installs_creates_env_hooks_then_checks(self):
         doc, _ = toml([(PACKS["fastapi"], "")])
         run = doc["tasks"]["setup"]["run"]

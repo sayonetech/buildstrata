@@ -68,6 +68,8 @@ compose:
     - {name: worker, when: "D8 = Celery + Beat", command: [uv, run, celery, -A, config, worker, -l, info]}
     - {name: beat, when: "D8 = Celery + Beat", command: [uv, run, celery, -A, config, beat, -l, info]}
     - {name: flower, when: "D8 = Celery + Beat", command: [uv, run, celery, -A, config, flower, --port=5555, --address=0.0.0.0], port: 5555}
+# D17: reads every setting at startup and refuses bad values (#106)
+config_check: config/settings/production.py
 health:
   # /readyz also checks the database, the cache and the migrations (apps/common/views.py)
   path: /healthz
@@ -82,3 +84,7 @@ coverage:
   logic: ["**/services.py", "**/services/**/*.py"]
   # entry points a test never runs, generated migrations, and the settings (configuration, read once at startup)
   exclude: ["tests/**", "**/tests/**", "**/test_*.py", "conftest.py", ".venv/**", "manage.py", "config/wsgi.py", "config/asgi.py", "**/migrations/**", "scripts/seed.py", "scripts/healthcheck.py", "config/settings/**"]
+# The README's run steps (#99): Django's admin page, and the command that creates its first user (a superuser).
+admin:
+  path: /admin/
+  create: [uv, run, python, manage.py, createsuperuser, --settings=config.settings.local]

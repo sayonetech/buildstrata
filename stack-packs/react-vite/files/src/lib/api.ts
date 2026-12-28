@@ -1,8 +1,6 @@
-// The backend's address. Vite writes VITE_* values into the built files at build time: never put a secret in one.
-export const API_URL = (
-  (import.meta.env.VITE_API_URL as string | undefined) ||
-  'http://localhost:8000'
-).replace(/\/+$/, '')
+// The API is on this app's own origin: `vite`, `vite preview` and nginx in the image forward /api to the backend
+// (API_PROXY_TARGET, read when they start, never built into the files), so cookies and same-origin rules just work.
+export const API_URL = ''
 
 /** An RFC 9457 problem document, as the backend sends for every error. */
 export type Problem = {

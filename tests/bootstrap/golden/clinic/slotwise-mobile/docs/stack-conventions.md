@@ -16,7 +16,7 @@ Run them in this folder.
 ## Layout
 
 - `lib/main.dart`: starts the app. `lib/src/app.dart`: the `MaterialApp`. `lib/src/screens/`: screens.
-- `lib/src/config.dart`: where the backend is. `lib/src/api/api_client.dart`: `ApiClient` calls it (package `http`) and throws `ApiException` with the backend's problem document (RFC 9457) on an error status. Pass a `MockClient` (`package:http/testing.dart`) in tests.
+- `lib/src/config.dart`: where the backend is. `lib/src/api/api_client.dart`: `ApiClient` calls it (package `http`; `get`, `post`, `put`, `patch`, `delete`, JSON in and out) and throws `ApiException` with the backend's problem document (RFC 9457) on an error status. Pass a `MockClient` (`package:http/testing.dart`) in tests.
 - `test/`: tests; they import the app as `package:app/...` (the Dart package is named `app`).
 - `android/`, `ios/`: the native projects, committed.
 - `android/fastlane/`, `ios/fastlane/`: the store upload lanes (E12). See "Release" below.
@@ -25,7 +25,20 @@ Run them in this folder.
 
 `flutter run --dart-define-from-file=.env` reads `.env` (copy `.env.example`) and builds its values into the app with `--dart-define-from-file`; the code reads them with `String.fromEnvironment`. They can be unpacked from the app: never put a secret in one. Tests do not read `.env`.
 
-`API_URL` is the backend, `http://localhost:8000` by default, which the iOS simulator reaches. The Android emulator reaches this computer at `http://10.0.2.2:8000`; a phone needs this computer's address on the local network. Plain `http://` needs a debug-only exception on Android (`android:usesCleartextTraffic` in `android/app/src/debug/AndroidManifest.xml`) and on iOS (`NSAppTransportSecurity` in `ios/Runner/Info.plist`); production uses `https://`.
+`API_URL` is the backend, `http://localhost:8000` by default, which the iOS simulator reaches. The Android emulator reaches this computer at `http://10.0.2.2:8000`; a phone needs this computer's address on the local network. Production uses `https://`.
+
+What the native projects allow:
+
+- `android/app/src/main/AndroidManifest.xml` asks for `android.permission.INTERNET`, so a release build can reach the backend (`flutter create` puts it only in the debug and profile manifests, for the Flutter tool).
+- Plain `http://` is allowed in Android debug builds only: `android:usesCleartextTraffic="true"` in `android/app/src/debug/AndroidManifest.xml`. Release builds keep Android's default, `https://` only.
+- On iOS, `ios/Runner/Info.plist` sets `NSAppTransportSecurity` / `NSAllowsLocalNetworking`: plain `http://` to `localhost`, `.local` names and IP addresses only; every other host still needs `https://`. iOS has one `Info.plist` for every build, so this one is in release builds too. It opens no internet host to plain `http://`; remove it if the app never talks to a local address in production.
+- `ApiClient` uses the `http` package's default client (`dart:io`), which does not apply these two platform rules; a native client (`cupertino_http`, `cronet_http`) and a web view do. Keep production on `https://` either way.
+
+## Minimum OS versions
+
+iOS 15 (`IPHONEOS_DEPLOYMENT_TARGET` in `ios/Runner.xcodeproj/project.pbxproj`) and Android 8, API 26 (`minSdk` in `android/app/build.gradle.kts`), as E9 asks.
+
+Raising a minimum later is a one-line change in each file (iOS: every `IPHONEOS_DEPLOYMENT_TARGET` line); going below Flutter's own minimum is not possible.
 
 ## Rules
 

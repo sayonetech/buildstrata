@@ -13,18 +13,22 @@ namespace Api.Infrastructure;
 /// - GET {{pack.health_path}} (liveness): the process answers. Checks nothing else, so a slow database never restarts the app.
 /// - GET /readyz (readiness): the database answers, every migration is applied{{#if D5 = Redis}} and the cache answers
 ///   (when REDIS_URL is set){{/if}}. 503 with each check's status when one fails.
+/// The checks run side by side, each stopped at the same deadline (3 seconds), so /readyz answers within it: a check
+/// still running then is reported as "timeout", and a database that hangs gives 503 instead of no answer.
+/// Add a check with AddReadyCheck, which gives it the tag and the deadline.
 /// </summary>
 public static class Health
 {
     public const string Ready = "ready";
+    public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(3);
 
     public static IServiceCollection AddAppHealthChecks(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         services.AddHealthChecks()
-            .AddCheck<DatabaseCheck>("database", tags: [Ready])
-            .AddCheck<MigrationsCheck>("migrations", tags: [Ready]){{#if D5 = Redis}}
-            .AddCheck<CacheCheck>("cache", tags: [Ready]){{/if}};
+            .AddReadyCheck<DatabaseCheck>("database")
+            .AddReadyCheck<MigrationsCheck>("migrations"){{#if D5 = Redis}}
+            .AddReadyCheck<CacheCheck>("cache"){{/if}};
 {{#if D5 = Redis}}
         var redis = configuration["REDIS_URL"];
         if (!string.IsNullOrWhiteSpace(redis))
@@ -38,6 +42,45 @@ public static class Health
         }
 {{/if}}
         return services;
+    }
+
+    /// <summary>A check /readyz runs, stopped at <see cref="Deadline"/> even when it ignores its cancellation token.</summary>
+    public static IHealthChecksBuilder AddReadyCheck<T>(this IHealthChecksBuilder builder, string name)
+        where T : class, IHealthCheck =>
+        builder.Add(new HealthCheckRegistration(
+            name,
+            services => new WithDeadline<T>(services.GetRequiredService<IServiceScopeFactory>()),
+            HealthStatus.Unhealthy,
+            [Ready],
+            Deadline));
+
+    /// <summary>
+    /// The health check service cancels a check's token at the deadline; this stops waiting then too, so a driver call
+    /// that does not watch the token cannot hold the probe. The check runs in a scope of its own (its own DbContext),
+    /// which it closes when it ends, so a check left running is never disposed under it.
+    /// </summary>
+    sealed class WithDeadline<T>(IServiceScopeFactory scopes) : IHealthCheck
+        where T : class, IHealthCheck
+    {
+        public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+        {
+            var running = Task.Run(
+                async () =>
+                {
+                    await using var scope = scopes.CreateAsyncScope();
+                    var check = ActivatorUtilities.GetServiceOrCreateInstance<T>(scope.ServiceProvider);
+                    return await check.CheckHealthAsync(context, cancellationToken);
+                },
+                CancellationToken.None);
+            try
+            {
+                return await running.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return HealthCheckResult.Unhealthy("timeout");
+            }
+        }
     }
 
     public static void MapHealthEndpoints(this IEndpointRouteBuilder app, string livePath)
@@ -80,8 +123,8 @@ public sealed class DatabaseCheck(AppDbContext db) : IHealthCheck
                 ? HealthCheckResult.Healthy("ok")
                 : HealthCheckResult.Unhealthy("error");
         }
-#pragma warning disable CA1031 // a probe reports every failure, whatever it is
-        catch (Exception e)
+#pragma warning disable CA1031 // a probe reports every failure, whatever it is (the deadline: WithDeadline)
+        catch (Exception e) when (e is not OperationCanceledException)
 #pragma warning restore CA1031
         {
             return HealthCheckResult.Unhealthy("error", e);
@@ -98,8 +141,8 @@ public sealed class MigrationsCheck(AppDbContext db) : IHealthCheck
             var pending = await db.Database.GetPendingMigrationsAsync(cancellationToken);
             return pending.Any() ? HealthCheckResult.Unhealthy("pending") : HealthCheckResult.Healthy("ok");
         }
-#pragma warning disable CA1031 // a probe reports every failure, whatever it is
-        catch (Exception e)
+#pragma warning disable CA1031 // a probe reports every failure, whatever it is (the deadline: WithDeadline)
+        catch (Exception e) when (e is not OperationCanceledException)
 #pragma warning restore CA1031
         {
             return HealthCheckResult.Unhealthy("error", e);
@@ -122,8 +165,8 @@ public sealed class CacheCheck(IServiceProvider services) : IHealthCheck
             await redis.GetDatabase().PingAsync();
             return HealthCheckResult.Healthy("ok");
         }
-#pragma warning disable CA1031 // a probe reports every failure, whatever it is
-        catch (Exception e)
+#pragma warning disable CA1031 // a probe reports every failure, whatever it is (the deadline: WithDeadline)
+        catch (Exception e) when (e is not OperationCanceledException)
 #pragma warning restore CA1031
         {
             return HealthCheckResult.Unhealthy("error", e);

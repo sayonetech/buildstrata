@@ -11,6 +11,8 @@ default-run = "app"
 [dependencies]
 axum = { version = "=0.8.9", features = ["macros"] }
 dotenvy = "=0.15.7"
+# Rate limits per client (src/middleware.rs). std only: no dashmap, quanta or jitter.
+governor = { version = "=0.10.4", default-features = false, features = ["std"] }
 # Sentry: only used when SENTRY_DSN is set. rustls (no OpenSSL), so the runtime image needs no system TLS library.
 sentry = { version = "=0.49.6", default-features = false, features = ["backtrace", "contexts", "panic", "reqwest", "rustls", "tower", "tower-axum-matched-path", "tracing"] }
 serde = { version = "=1.0.230", features = ["derive"] }

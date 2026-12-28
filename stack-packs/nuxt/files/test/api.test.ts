@@ -33,6 +33,15 @@ describe('api', () => {
     )
   })
 
+  test('sends through the fetch it is given, to this origin', async () => {
+    const send = vi.fn(() => Promise.resolve(Response.json({ ok: true })))
+    await expect(api('/api/v1/ping', {}, '', send)).resolves.toEqual({
+      ok: true,
+    })
+    const [url] = send.mock.calls[0] as unknown as [string]
+    expect(url).toBe('/api/v1/ping')
+  })
+
   test('sends JSON when there is a body', async () => {
     const fetch = answer(204)
     await expect(

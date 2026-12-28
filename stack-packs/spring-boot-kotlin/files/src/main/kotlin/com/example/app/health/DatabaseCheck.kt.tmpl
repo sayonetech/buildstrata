@@ -5,7 +5,10 @@ import org.springframework.core.annotation.Order
 import org.springframework.stereotype.Component
 import javax.sql.DataSource
 
-/** The database answers a connection check within 2 seconds. */
+/**
+ * The database answers a connection check within 2 seconds. Getting the connection waits at most
+ * spring.datasource.hikari.connection-timeout, and /readyz stops waiting at its own deadline ([HealthController]).
+ */
 @Component
 @Order(1)
 class DatabaseCheck(

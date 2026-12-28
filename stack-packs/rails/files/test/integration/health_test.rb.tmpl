@@ -38,4 +38,44 @@ class HealthTest < ActionDispatch::IntegrationTest
     assert_response :service_unavailable
     assert_equal "2 pending", response.parsed_body["checks"]["migrations"]
   end
+
+  test "readyz answers in time when a check hangs, and waits on that check instead of starting more" do
+    release = Queue.new
+    hung = lambda do |*|
+      release.pop(timeout: 5)
+      "ok"
+    end
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    statuses = []
+    threads = []
+    replacing(HealthController, :check_timeout, 0.2) do
+      replacing(ActiveRecord::Base.connection_pool, :with_connection, hung) do
+        3.times do
+          get "/readyz"
+          statuses << response.status
+          threads << HealthController::RUNNING["database"]
+        end
+        assert_equal "timeout", response.parsed_body["checks"]["database"]
+        assert_equal "timeout", response.parsed_body["checks"]["migrations"] # it waits on the database too
+      ensure
+        release.close # every waiting check goes on
+        HealthController::RUNNING.each_value do |thread|
+          thread.join(5)
+        rescue StandardError
+          nil # the stand-in breaks the migrations check; only that it has ended matters here
+        end
+      end
+    end
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 3
+    assert_equal [ 503 ] * 3, statuses
+    assert_equal 1, threads.uniq.size # the database check started once, not once per probe
+  end
+
+  test "a database that hangs fails in seconds: connect and statement timeouts" do
+    config = ActiveRecord::Base.connection_db_config.configuration_hash
+    assert_equal 5, config[:connect_timeout]
+    assert_equal 30000, config[:variables].to_h.stringify_keys["statement_timeout"]
+    statement_timeout = ActiveRecord::Base.connection_pool.with_connection { |c| c.select_value("SHOW statement_timeout") }
+    assert_equal "30s", statement_timeout
+  end
 end

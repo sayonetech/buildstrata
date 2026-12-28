@@ -66,7 +66,7 @@ from generate import (  # noqa: E402
     validate,
     written,
 )
-from packs import NAME, extra_commands  # noqa: E402
+from packs import NAME, chosen_edits, extra_commands  # noqa: E402
 from questionnaire import confirmed_answers, load_yaml_file  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
@@ -244,6 +244,21 @@ def execute(argv: list[str], cwd: Path) -> None:
         raise GeneratorFailed(f"`{shown}` failed with exit code {proc.returncode}")
 
 
+def apply_edits(project: Path, edits: list[dict]) -> None:
+    """Make the pack's `create.edits` in the generated project. Each `find` must be there: when a new generator
+    version changed the file, the part fails rather than going ahead without the setting."""
+    root = project.resolve()
+    for e in edits:
+        path = project / e["file"]
+        # never through a link (the file or a folder above it): the generator made them, and the copy drops them
+        if not path.is_file() or path.resolve() != root / e["file"]:
+            raise GeneratorFailed(f"create.edits: the generator wrote no file {e['file']}")
+        text = path.read_bytes().decode("utf-8")
+        if e["find"] not in text:
+            raise GeneratorFailed(f"create.edits: {e['file']} has no {e['find']!r}; the generator changed it, so the pack needs updating")
+        path.write_bytes(text.replace(e["find"], e["replace"]).encode("utf-8"))
+
+
 def _folder_dropped(parts: list[str], pattern: str) -> bool:
     """True when the folder `parts`, or one above it, is what the `x/**` pattern names."""
     folder = pattern[: -len("/**")]
@@ -328,6 +343,23 @@ def copy_project(project: Path, dest: Path, drop: list[str], made: list[Path]) -
     return sorted(copied), sorted(dropped)
 
 
+def seed_project(pack: dict, project: Path) -> None:
+    """Copy `create.seed` (paths in the pack's files/) into the generated project before `create.after` runs, for
+    settings those commands must see: the Nuxt pack's pnpm overrides, which the lockfile records (#101)."""
+    seed = pack["create"].get("seed", [])
+    if not seed:
+        return
+    files = Path(pack.folder) / "files"
+    for rel in seed:
+        src, dst = files / rel, project / rel
+        if src.is_symlink() or not src.is_file():
+            raise GeneratorFailed(f"create.seed: {rel} is not a file in {files}")
+        if any(p.is_symlink() for p in (dst, *dst.parents) if p.is_relative_to(project)):
+            raise GeneratorFailed(f"create.seed: {rel} would be written through a link")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+
+
 def run_part(repo: dict, dest: Path, prefix: str, pack: dict, answers: dict | None = None) -> dict:
     """Generate one part and write its marker. On any failure the repo is left as it was."""
     name = project_name(repo, prefix)
@@ -347,9 +379,11 @@ def run_part(repo: dict, dest: Path, prefix: str, pack: dict, answers: dict | No
         for argv in run:
             execute(argv, cwd)
         check_project()
+        seed_project(pack, project)
         for argv in after:
             execute(argv, project)
         check_project()  # an `after` command could have swapped it for a link
+        apply_edits(project, chosen_edits(pack, answers or {}))
         made: list[Path] = []
         try:
             copied, dropped = copy_project(project, dest, pack["create"].get("drop", []), made)

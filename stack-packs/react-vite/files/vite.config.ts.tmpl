@@ -32,6 +32,9 @@ function healthz(): Plugin {
   }
 }
 
+// The backend's origin, no path. The dev server forwards /api to it, so the browser stays on one origin (#103).
+const apiProxyTarget = process.env.API_PROXY_TARGET || 'http://127.0.0.1:8000'
+
 // https://vite.dev/config/
 export default defineConfig({
 {{#if C4 = shadcn/ui or C4 = Tailwind only}}
@@ -41,4 +44,11 @@ export default defineConfig({
 {{/if}}
   // `@/` is src/, here and in tsconfig.json + tsconfig.app.json (`paths`).
   resolve: { alias: { '@': resolve(import.meta.dirname, './src') } },
+  // `vite preview` uses the same proxy. The backend gets its own Host, as from every web pack;
+  // xfwd sends the browser's host and scheme in X-Forwarded-Host and -Proto.
+  server: {
+    proxy: {
+      '/api': { target: apiProxyTarget, changeOrigin: true, xfwd: true },
+    },
+  },
 })

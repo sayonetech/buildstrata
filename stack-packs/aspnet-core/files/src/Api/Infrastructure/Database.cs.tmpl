@@ -7,10 +7,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
 /// <summary>
 /// DATABASE_URL picks the database{{#if D3 = PostgreSQL}} (postgres://user:password@host:5432/name){{/if}}{{#if D3 = MySQL}} (mysql://user:password@host:3306/name){{/if}}{{#if D3 = SQL Server}} (sqlserver://host:1433;database=name;user=sa;password=...){{/if}};
-/// unset, a local SQLite file (local.db). An ADO.NET connection string is taken as it is.
+/// unset, a local SQLite file (local.db): in development the app says so once at startup, tests use their own file,
+/// and anywhere else (staging, production) the app refuses to start. An ADO.NET connection string is taken as it is.
 /// </summary>
-public static class Database
+public static partial class Database
 {
+    const string LocalFile = "local.db";
+
     public static IServiceCollection AddAppDatabase(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -24,7 +27,7 @@ public static class Database
         ArgumentNullException.ThrowIfNull(options);
         if (string.IsNullOrWhiteSpace(url))
         {
-            options.UseSqlite("Data Source=local.db");
+            options.UseSqlite($"Data Source={LocalFile}");
             return;
         }
         var (kind, connection) = DatabaseUrl.Parse(url);
@@ -58,6 +61,28 @@ public static class Database
         ArgumentNullException.ThrowIfNull(app);
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        // No command time limit (the app's is 30 s, DatabaseUrl): a migration may take longer.
+        db.Database.SetCommandTimeout(0);
         await db.Database.MigrateAsync();
     }
+
+    /// <summary>Says once that DATABASE_URL is unset in development, and stops the app when it is unset on a server.</summary>
+    public static void CheckDatabaseUrl(this WebApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        if (!string.IsNullOrWhiteSpace(app.Configuration["DATABASE_URL"]) || app.Environment.IsEnvironment("Testing"))
+        {
+            return;
+        }
+        if (!app.Environment.IsDevelopment())
+        {
+            throw new InvalidOperationException(
+                $"DATABASE_URL is not set. In the {app.Environment.EnvironmentName} environment the app does not fall back to a local SQLite file: set it.");
+        }
+        // Say so: the services in Docker (make up) may run a database this process is not using.
+        LogNoDatabaseUrl(app.Logger, $"a local SQLite file ({LocalFile})");
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "DATABASE_URL is not set, so the app uses {Database}. Set it to use another database.")]
+    static partial void LogNoDatabaseUrl(ILogger logger, string database);
 }

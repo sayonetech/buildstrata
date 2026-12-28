@@ -236,6 +236,23 @@ def run_one(cmd, env: dict, windows: bool) -> int:
     return code
 
 
+def hidden(tools: list[dict]) -> list[str]:
+    """#105: a tool this step installed fits, but the person's own PATH finds an older copy first (an earlier
+    Flutter in ~/.flutter answered `flutter`), so a new terminal alone runs the old one. One line per such tool."""
+    own = os.environ.get("PATH", "")
+    out = []
+    for tool in tools:
+        status, seen = check(tool, own)
+        if status != "old" or check(tool, search_path())[0] != "ok":
+            continue
+        exe = shutil.which(tool["check"][0], path=own)
+        out.append(
+            f"☐ {tool['name']}: your terminal still runs {exe} ({seen}). Put ~/.local/share/mise/shims before it on"
+            ' PATH (or add `eval "$(mise activate zsh)"` to ~/.zshrc, bash: ~/.bashrc), or remove the old copy.'
+        )
+    return out
+
+
 def install(p: dict) -> list[dict]:
     """Run the plan's commands in order (mise first). Each command is fixed data from data/repo-tools.yaml."""
     env = {**os.environ, **QUIET_ENV}
@@ -308,6 +325,8 @@ def main(argv=None) -> int:
                 "☐ Open a new terminal (or add ~/.local/bin, ~/.cargo/bin and, with mise, `mise activate` to your"
                 " shell) so they are on PATH."
             )
+            for line in hidden(tools):
+                print(line)
     remaining = p.get("after", p["steps"])
     return 0 if not remaining else 1
 

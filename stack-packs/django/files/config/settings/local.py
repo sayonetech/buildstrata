@@ -16,6 +16,9 @@ DEBUG = True
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="") or "dev-only-not-secret"
 ALLOWED_HOSTS = ["*"]
 API_DOCS_ENABLED = env.bool("API_DOCS_ENABLED", default=True)
+# DATABASE_URL unset: the local SQLite file. apps.common says so once at startup, because the services in Docker
+# (make up) may run a database this process is not using.
+WARN_DATABASE_FALLBACK = not env("DATABASE_URL", default="")
 
 # Django Debug Toolbar, when it is installed (a dev dependency, so not in the Docker image).
 if importlib.util.find_spec("debug_toolbar"):

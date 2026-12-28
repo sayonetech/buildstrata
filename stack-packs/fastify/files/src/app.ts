@@ -64,15 +64,21 @@ export async function buildApp(
   await app.register(healthRoutes(probes));
 
   // The API: helmet's headers (a strict Content-Security-Policy, HSTS, nosniff) and rate limits apply in here
-  // only, so the probes are never limited and the reference page can load its script.
-  await app.register(async (api) => {
-    await api.register(helmet);
-    await api.register(rateLimit, {
-      max: config.rateLimit,
-      timeWindow: '1 minute',
-    });
-    await api.register(v1, { prefix: API_PREFIX });
-  });
+  // only, so the probes are never limited and the reference page can load its script. Every route under
+  // /api/v1 is counted, and so is an unknown path there (its own not-found handler), so scanning for routes is
+  // limited like calling them.
+  await app.register(
+    async (api) => {
+      await api.register(helmet);
+      await api.register(rateLimit, {
+        max: config.rateLimit,
+        timeWindow: '1 minute',
+      });
+      api.setNotFoundHandler({ preHandler: api.rateLimit() }, sendNotFound);
+      await api.register(v1);
+    },
+    { prefix: API_PREFIX },
+  );
 
   if (config.apiDocsEnabled) {
     app.get(SCHEMA_PATH, { schema: { hide: true } }, async () => app.swagger());

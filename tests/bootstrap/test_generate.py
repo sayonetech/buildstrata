@@ -928,7 +928,8 @@ class ClaudeSetupTest(unittest.TestCase):
 
     def test_agents_follow_j3_and_generate_if(self):
         self.run_gen()  # the fixture: Terraform, REST, single tenant, PostgreSQL, no AI
-        self.assertEqual(self.agents(), sorted(self.profile_j3()))
+        app_only = {"frontend-builder", "ui-design-reviewer", "qa-tester"}  # `repos` in agents/catalog.yaml
+        self.assertEqual(self.agents(), sorted(set(self.profile_j3()) - app_only))
         shutil.rmtree(self.ws / "slotwise-api")
         # choose agents whose generate_if is false for this profile, and one that holds
         self.edit(lambda d: d["answers"]["J3"].update(value=["code-reviewer", "tenant-security-auditor", "ai-engineer", "eval-auditor"]))
@@ -961,9 +962,34 @@ class ClaudeSetupTest(unittest.TestCase):
         self.assertIn("project-conventions", text)
         fm, _ = self.frontmatter("architect")
         self.assertEqual(fm["model"], "opus")
-        fm, _ = self.frontmatter("qa-tester")
+        fm, _ = self.frontmatter("qa-tester", "slotwise-web")
         self.assertIn("mcp__claude-in-chrome__*", fm["tools"])
         self.assertNotIn("Browser", fm["tools"])
+
+    def test_each_repo_gets_the_agents_of_its_side(self):
+        """#102: the web repo had db-reviewer, the API repo frontend-builder."""
+        self.edit(lambda d: d["answers"]["J3"].update(value=["code-reviewer", "db-reviewer", "frontend-builder", "qa-tester"]))
+        self.run_gen()
+        self.assertEqual(self.agents("slotwise-api"), ["code-reviewer", "db-reviewer"])
+        self.assertEqual(self.agents("slotwise-web"), ["code-reviewer", "frontend-builder", "qa-tester"])
+        self.assertEqual(self.agents("slotwise-infra"), ["code-reviewer"])
+        # a mobile-only repo builds UI too, so it gets the UI builder beside its reviewer and tester (PR #104 review)
+        _, _, kinds = generate.plan_agents(yaml.safe_load(self.profile.read_text()), ROOT / "agents/catalog.yaml")
+        for name in ("frontend-builder", "ui-design-reviewer", "qa-tester"):
+            self.assertIn("mobile", kinds[f".claude/agents/{name}.md"], name)
+
+    def test_agent_prompt_lists_its_checks_and_searches_with_the_graph(self):
+        """#97: the prompts were one sentence; agents that grep had no graph tools though CLAUDE.md says graph first."""
+        self.edit(lambda d: d["answers"]["J3"].update(value=["db-reviewer", "api-contract-checker"]))
+        self.run_gen()
+        fm, text = self.frontmatter("api-contract-checker")
+        self.assertIn("Each time:\n\n1. ", text)
+        self.assertIn("openapi.json", text)
+        self.assertIn("mcp__code-review-graph__*", fm["tools"])
+        shutil.rmtree(self.ws / "slotwise-api")
+        self.edit(lambda d: d["answers"]["J8"].update(value="None"))
+        self.run_gen()
+        self.assertNotIn("mcp__code-review-graph__*", self.frontmatter("db-reviewer")[0]["tools"])
 
     def test_single_model_drops_model_line(self):
         self.edit(lambda d: d["answers"]["J6"].update(value="Single model everywhere"))
@@ -1738,22 +1764,25 @@ class ShippedPacksTest(unittest.TestCase):
         port = {name: packs[name]["health"]["port"] for name in packs if "health" in packs[name]}
         reads = {
             "nestjs": [f"PORT={port['nestjs']}"],
-            "nextjs": [f"PORT={port['nextjs']}"],
-            "go": [f"PORT={port['go']}"],
-            "rust": [f"PORT={port['rust']}"],
+            "nextjs": [f"PORT={port['nextjs']}", "API_PROXY_TARGET=http://127.0.0.1:8000"],
+            "go": [f"PORT={port['go']}", "RATE_LIMIT_PER_MINUTE=100"],  # G7 (#100)
+            "rust": [f"PORT={port['rust']}", "RATE_LIMIT_PER_MINUTE=100"],  # G7 (#100)
             "spring-boot": [f"PORT={port['spring-boot']}", "API_DOCS_ENABLED=true"],
             "rails": [f"PORT={port['rails']}", "RAILS_MAX_THREADS=3", "API_DOCS_ENABLED=true", "SECRET_KEY_BASE="],
             "django": [
                 f"PORT={port['django']}",
                 "DJANGO_SECRET_KEY=",
                 "DJANGO_ALLOWED_HOSTS=",
-                "API_DOCS_ENABLED=",
                 "DEV_ADMIN_EMAIL=",
                 "DEV_ADMIN_PASSWORD=",
                 "AWS_STORAGE_BUCKET_NAME=",  # the test profile answers D10 = S3
                 "AWS_S3_ENDPOINT_URL=",
             ],
-            "fastapi": [f"PORT={port['fastapi']}", "RATE_LIMIT=100/minute", "RATE_LIMIT_STORAGE_URL=memory://", "API_DOCS_ENABLED="],
+            "fastapi": [
+                f"PORT={port['fastapi']}",
+                "RATE_LIMIT=100/minute",
+                "RATE_LIMIT_STORAGE_URL=memory://",
+            ],  # API_DOCS_ENABLED commented out (#105)
             "react-vite": [],
             "fastify": [f"PORT={port['fastify']}"],
             "aspnet-core": [f"PORT={port['aspnet-core']}"],
@@ -1769,8 +1798,8 @@ class ShippedPacksTest(unittest.TestCase):
                 "RATE_LIMIT_PER_MINUTE=120",
             ],
             "spring-boot-kotlin": [f"PORT={port['spring-boot-kotlin']}", "API_DOCS_ENABLED=true"],
-            "sveltekit": [],
-            "nuxt": [],
+            "sveltekit": ["API_PROXY_TARGET=http://127.0.0.1:8000"],  # #103: the server forwards /api to it
+            "nuxt": ["API_PROXY_TARGET=http://127.0.0.1:8000"],  # #103: the server forwards /api to it
             "angular": [],
             "expo": ["EXPO_PUBLIC_API_URL=http://localhost:8000"],  # Expo inlines EXPO_PUBLIC_* into the bundle
             "flutter": ["API_URL=http://localhost:8000"],  # flutter run --dart-define-from-file=.env
@@ -1792,8 +1821,10 @@ class ShippedPacksTest(unittest.TestCase):
                     self.assertIn("# This app reads none yet.", text)
                 secret = re.compile(r"(KEY|SECRET|TOKEN|PASSWORD|DSN)(_BASE)?=")
                 for line in assigned:  # names and local values only: no secret ever has a value here
-                    # a number, a word (true, info, file...), a rate, an in-memory store or a localhost URL
-                    self.assertRegex(line, r"^[A-Z][A-Z0-9_]*=(\d+|[A-Za-z][A-Za-z0-9_-]*|\d+/[a-z]+|memory://|http://localhost:\d+|)$")
+                    # a number, a word (true, info, file...), a rate, an in-memory store or a URL on this machine
+                    self.assertRegex(
+                        line, r"^[A-Z][A-Z0-9_]*=(\d+|[A-Za-z][A-Za-z0-9_-]*|\d+/[a-z]+|memory://|http://(localhost|127\.0\.0\.1):\d+|)$"
+                    )
                     if secret.search(line):
                         self.assertTrue(line.endswith("="), f"{line}: a secret is left empty here")
                 ignored = files[".gitignore"].splitlines()  # .env stays out of git, the example goes in
@@ -1806,7 +1837,6 @@ class ShippedPacksTest(unittest.TestCase):
         """#55, D17, ADR 0016: under the starter's lines, the variables the answers imply, server side for a backend,
         with the bundler's prefix for a browser part, local values only."""
         packs = self.packs()
-        port = {name: str(packs[name]["health"]["port"]) for name in packs if "health" in packs[name]}
         rich = dict(
             D3="PostgreSQL",
             D7="Clerk",
@@ -1840,7 +1870,7 @@ class ShippedPacksTest(unittest.TestCase):
                 if name in WEB_PACKS:  # a web part: browser names only, with the bundler's prefix
                     prefix = {"nextjs": "NEXT_PUBLIC_", "react-vite": "VITE_", "sveltekit": "PUBLIC_", "nuxt": "NUXT_PUBLIC_"}[name]
                     answers = text.partition(ANSWERS_MARK)[2]
-                    self.assertIn(f"{prefix}API_URL=http://localhost:{port['fastapi']}\n", answers)
+                    self.assertNotIn("API_URL=", text)  # the browser calls its own origin (ADR 0034, #106)
                     self.assertIn(f"{prefix}CLERK_PUBLISHABLE_KEY=\n", answers)
                     self.assertIn(f"{prefix}STRIPE_PUBLISHABLE_KEY=\n", answers)
                     self.assertNotIn("CLERK_SECRET_KEY", text)
@@ -1851,7 +1881,7 @@ class ShippedPacksTest(unittest.TestCase):
                     self.assertIn("STRIPE_SECRET_KEY=\n", text)
                     self.assertIn("ANTHROPIC_API_KEY=\n", text)
                     self.assertIn("LOG_FORMAT=json\n", text)
-                    self.assertIn(f"CORS_ORIGINS=http://localhost:{port['nextjs']}\n", text)
+                    self.assertIn("CORS_ORIGINS=\n", text)  # the web app is on the API's origin through /api (#106)
                     self.assertNotIn("NEXT_PUBLIC_", text)
                     if name.startswith("spring-boot"):  # Spring (Java or Kotlin) reads no DATABASE_URL
                         self.assertIn("SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/slotwise\n", text)
@@ -1881,7 +1911,7 @@ class ShippedPacksTest(unittest.TestCase):
                             self.assertTrue(any(o.startswith(value.lower()) for o in options[qid]))
 
     def test_env_example_answers_block_is_absent_when_nothing_applies(self):
-        """A web part whose answers name no browser service still gets the API URL; with D17 plain, no file at all."""
+        """A web part whose answers name no browser service gets no answers block: it calls the API on its own origin."""
         pack = self.packs()["react-vite"]
         # Sentry in L1 (mobile crashes) or F8 (monitoring) also puts its DSN in the browser: name none
         answers = {"D7": "The framework's own auth (sessions or JWT)", "L2": "None", "L4": "None", "L1": "None", "F8": "Datadog"}
@@ -1889,7 +1919,7 @@ class ShippedPacksTest(unittest.TestCase):
         answers = text.partition(ANSWERS_MARK)[2]
         self.assertEqual(
             [line for line in answers.splitlines() if line and not line.startswith("#")],
-            [f"VITE_API_URL=http://localhost:{self.packs()['fastapi']['health']['port']}"],
+            [],
         )
 
     def test_seed_command_follows_f16(self):
@@ -2342,6 +2372,15 @@ class ShippedPacksTest(unittest.TestCase):
             self.assertIn('os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.production")', files[rel])
         self.assertIn("config/settings/**", pack["coverage"]["exclude"])
 
+    def test_django_production_needs_an_smtp_host_only_with_an_email_service(self):
+        """#103: with D12 = None the production image stopped at startup for want of SMTP_HOST."""
+        pack = self.packs()["django"]
+        with_email = self.plan(pack)["config/settings/production.py"]
+        self.assertIn('MAILERS = {"default": smtp_mailer(tls=True)}', with_email)
+        none = self.plan(pack, D12="None")
+        self.assertNotIn("smtp_mailer", none["config/settings/production.py"])
+        self.assertNotIn("SMTP_HOST", none["Dockerfile"])
+
     def test_django_optional_parts_follow_the_answers(self):
         pack = self.packs()["django"]
         full = self.plan(pack)  # the test profile: D5 Redis / Valkey, D8 Celery + Beat, D10 S3
@@ -2444,7 +2483,7 @@ class ShippedPacksTest(unittest.TestCase):
         )
         readme = (repo / "README.md").read_text()
         self.assertIn("the mobile app (PWA only) is not generated", readme)
-        self.assertIn("`apps/mobile` (PWA only): Buildstrata does not generate this stack yet", readme)
+        self.assertIn("`apps/mobile` (PWA only) is not generated: Buildstrata has no stack pack for it yet", readme)
         self.assertIn(
             "repo-level commands are not set for a repo with several apps (apps/backend (Express / Fastify))",
             (repo / ".github/workflows/ci.yml").read_text(),
@@ -2760,12 +2799,13 @@ class ShippedPacksTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(given, [want] * 3)
 
-    def test_only_the_rails_unit_tests_get_a_database(self):
+    def test_unit_tests_get_a_database_where_they_read_database_url(self):
+        # #97: FastAPI and Django fell back to SQLite in CI, though their tests say CI gives them its database
         for name, pack in self.packs().items():
             jobs = yaml.safe_load(self.plan(pack)[".github/workflows/ci.yml"])["jobs"]
             with self.subTest(pack=name):
                 with_db = {j for j, body in jobs.items() if "services" in body or "env" in body}
-                self.assertEqual(with_db, {"unit-tests"} if name == "rails" else set())
+                self.assertEqual(with_db, {"unit-tests"} if name in ("rails", "fastapi", "django") else set())
         jobs = yaml.safe_load(self.plan(self.packs()["rails"])[".github/workflows/ci.yml"])["jobs"]
         postgres = jobs["unit-tests"]["services"]["postgres"]
         self.assertEqual(postgres["image"], "postgres:18-alpine")
@@ -2821,10 +2861,9 @@ class ShippedPacksTest(unittest.TestCase):
             manifest, add = cases[pack["toolchain"]["name"]]
             readme = self.plan(pack, J1=J1_OPTIONS[2])["README.md"]
             with self.subTest(pack=name):
-                if pack["create"].get("kind") == "template":  # the starter is written here: there is no generator to run
-                    self.assertNotIn("here yet", readme)
-                else:
-                    self.assertIn(f"if there is no `{manifest}` there, the app was not created", readme)
+                # #99: a teammate cloning the repo never needs the "the app was not created" step
+                self.assertNotIn("the app was not created", readme)
+                self.assertNotIn("here yet", readme)
                 self.assertIsNone(re.search(r"(?<!`)``(?!`)", readme))  # no empty inline code (a ``` fence is fine)
                 if add:
                     self.assertIn(f"one of them, such as `{add}`, fails", readme)

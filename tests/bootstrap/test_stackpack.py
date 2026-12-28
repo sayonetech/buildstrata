@@ -250,6 +250,59 @@ class StackPackTest(unittest.TestCase):
         self.assertIn("exit code 7", done.stderr)
         self.assertEqual(tree(repo), before)
 
+    def test_seed_is_in_the_project_before_the_after_commands(self):
+        """#101: the Nuxt lockfile must record the pnpm overrides from files/pnpm-workspace.yaml."""
+        (self.pack_dir / "files" / "conf").mkdir(parents=True, exist_ok=True)
+        (self.pack_dir / "files" / "conf" / "seed.txt").write_text("from the pack\n")
+        repo = self.generate()
+        (self.pack_dir / "copy.py").write_text("import shutil\nshutil.copyfile('conf/seed.txt', 'seen.txt')\n")
+        self.edit_pack(lambda p: p["create"].update(seed=["conf/seed.txt"], after=[["python3", "-I", str(self.pack_dir / "copy.py")]]))
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((repo / "seen.txt").read_text(), "from the pack\n")
+
+    def test_seed_that_is_not_a_pack_file_copies_nothing(self):
+        repo = self.generate()
+        self.edit_pack(lambda p: p["create"].update(seed=["no-such-file"]))
+        before = tree(repo)
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("create.seed: no-such-file", done.stderr)
+        self.assertEqual(tree(repo), before)
+
+    def test_edits_change_generated_files_before_the_copy(self):
+        repo = self.generate()
+        edits = [
+            {"file": "src/app.py", "find": "generated", "replace": "edited"},
+            {"file": "src/app.py", "find": "app.py", "replace": "app.py for Django", "when": "D2 = Django"},
+            {"file": "src/app.py", "find": "edited", "replace": "never", "when": "D2 = Rails"},
+            {"file": "gradlew", "find": "#!/bin/sh\n", "replace": "#!/bin/sh\nexit 0\n", "when": "pack.id = fake"},
+        ]
+        self.edit_pack(lambda p: p["create"].update(edits=edits))
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((repo / "src/app.py").read_text(), "edited src/app.py for Django\n")
+        self.assertEqual((repo / "gradlew").read_text(), "#!/bin/sh\nexit 0\n")
+        self.assertTrue(os.access(repo / "gradlew", os.X_OK))  # edited in place: the mode stays
+
+    def test_an_edit_that_no_longer_fits_copies_nothing(self):
+        repo = self.generate()
+        before = tree(repo)
+        for edit, text in (
+            ({"file": "src/app.py", "find": "minSdk", "replace": "x"}, "has no 'minSdk'"),
+            ({"file": "src/missing.py", "find": "a", "replace": "b"}, "no file src/missing.py"),
+            # a link the generator made is never followed, wherever it points
+            ({"file": "link", "find": "localhost", "replace": "x"}, "no file link"),
+            ({"file": "linked_dir/app.py", "find": "generated", "replace": "x"}, "no file linked_dir/app.py"),
+        ):
+            with self.subTest(edit["file"]):
+                self.edit_pack(lambda p, e=edit: p["create"].update(edits=[e]))
+                done = self.run_repo()
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn(text, done.stderr)
+                self.assertEqual(tree(repo), before)
+                self.assertEqual(list(self.tmpdir.iterdir()), [])
+
     def test_ours_wins_and_drop(self):
         repo = self.generate()
         readme = (repo / "README.md").read_bytes()

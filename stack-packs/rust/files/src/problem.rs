@@ -51,10 +51,12 @@ pub struct Problem {
     pub errors: Vec<FieldError>,
 }
 
-/// The code for a status: `invalid` for 422, `server_error` for any 5xx, else its name in snake case.
+/// The code for a status: `invalid` for 422, `rate_limited` for 429, `server_error` for any 5xx, else its name in
+/// snake case.
 pub fn code(status: StatusCode) -> String {
     match status.as_u16() {
         422 => "invalid".to_owned(),
+        429 => "rate_limited".to_owned(),
         500..=599 => "server_error".to_owned(),
         _ => status
             .canonical_reason()
@@ -128,6 +130,7 @@ mod tests {
     fn codes() {
         assert_eq!(code(StatusCode::NOT_FOUND), "not_found");
         assert_eq!(code(StatusCode::UNPROCESSABLE_ENTITY), "invalid");
+        assert_eq!(code(StatusCode::TOO_MANY_REQUESTS), "rate_limited");
         assert_eq!(code(StatusCode::BAD_GATEWAY), "server_error");
         assert_eq!(code(StatusCode::METHOD_NOT_ALLOWED), "method_not_allowed");
         assert_eq!(code(StatusCode::from_u16(499).unwrap()), "error");

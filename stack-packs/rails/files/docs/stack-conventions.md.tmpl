@@ -22,7 +22,7 @@ Run them in this folder.
 
 ## Database
 
-PostgreSQL. `config/database.yml` uses the local server (`DB_HOST`, `DB_PORT`, default `localhost:5432`, the user and password named after the project), which is the Compose database: `make services` starts it. `DATABASE_URL` overrides it.
+PostgreSQL. `config/database.yml` uses the local server (`DB_HOST`, `DB_PORT`, default `localhost:5432`, the user and password named after the project), which is the Compose database: `make services` starts it. `DATABASE_URL` overrides it. A connection waits at most 5 seconds and a statement 30 (`connect_timeout` and `statement_timeout` in `config/database.yml`, kept when `DATABASE_URL` is set).
 
 The tests never use the development database: with `DATABASE_URL` set they use the database of the same name plus `_test`, and `TEST_DATABASE_URL` picks another outright. The first run creates it. Without a reachable server the tests stop with a message saying so, and in development every request answers 500 until it is up (Rails checks for pending migrations on each request). Keep URLs with passwords out of git.
 
@@ -42,7 +42,7 @@ The tests never use the development database: with `DATABASE_URL` set they use t
 - Spec first: describe an endpoint in `openapi.yaml` (OpenAPI 3.1), then write it. Every request an integration test makes is checked against the description (openapi_first), and the run lists the operations and responses no test reached (`coverage/openapi_coverage.html`); in CI a gap fails the run.
 - `/api/v1/schema` serves `openapi.yaml` (`?format=json` for JSON) and `/api/v1/docs` a Scalar reference page. Both are on in development and tests, and off on a server unless `API_DOCS_ENABLED=true`. The page loads Scalar pinned with its hash (`app/controllers/api/v1/docs_controller.rb`); change both together.
 - Errors are RFC 9457 problem details (`application/problem+json`) with `code` and `request_id`. Raise `ActiveRecord::RecordNotFound`, `ActionController::ParameterMissing` or `ActiveRecord::RecordInvalid` and the concern answers 404, 400 or 422; anything else is a 500 that hides its message. Add a `code` to `openapi.yaml` when you add one.
-- Rate limit: `RATE_LIMIT_PER_MINUTE` requests a minute per client (default 300), counted in `Rails.cache`; 429 past it.
+- Rate limit: `RATE_LIMIT_PER_MINUTE` requests a minute per client (default 300), counted in `Rails.cache`; 429 past it. `test/integration/rate_limit_test.rb` sends requests through a `BaseController` subclass and checks the probes are never limited.
 - CORS: `CORS_ORIGINS`, comma-separated; empty, same origin only.
 
 ## Logging
@@ -51,7 +51,7 @@ The tests never use the development database: with `DATABASE_URL` set they use t
 
 ## Health check
 
-`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}` while the process answers. `GET /readyz` also checks the database, the cache and that every migration is applied, and answers 503 with each check's status when one fails: use it to decide when to send traffic. `test/integration/health_test.rb` checks both, and the Dockerfile calls `{{pack.health_path}}`; change them together.
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}` while the process answers. `GET /readyz` also checks the database, the cache and that every migration is applied, and answers 503 with each check's status when one fails or the checks together take over 3 seconds (`CHECK_TIMEOUT`), so a database that hangs gives 503 instead of no answer: use it to decide when to send traffic. `test/integration/health_test.rb` checks both, and the Dockerfile calls `{{pack.health_path}}`; change them together.
 
 ## Deploying
 

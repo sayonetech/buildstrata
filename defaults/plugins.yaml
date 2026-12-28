@@ -841,7 +841,7 @@ items:
         when: I5 = GitHub Issues
       after_install:
       - when: I5 = GitHub Issues
-        step: 'GitHub: gh auth login'
+        step: 'gh auth login   (browser/device sign-in)'  # same text as the GitHub plugin's step, so the list shows it once (#102)
       - when: I5 = Linear
         step: 'Linear: run /mcp and sign in (OAuth)'
       - when: I5 = Jira
@@ -1272,7 +1272,7 @@ items:
         step: 'mise: open a new terminal after shell activation'
       - when: I9 = Lefthook
         setup_runs: true
-        step: 'lefthook: `lefthook install` in each repo after clone'
+        step: 'lefthook: each repo''s `./setup` runs `lefthook install`: run `./setup` once after a clone'
   - id: 70
     category: "Core (every project)"
     name: "claude-mem (thedotmack/claude-mem)"

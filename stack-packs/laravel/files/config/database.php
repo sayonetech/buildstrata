@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Str;
+use Pdo\Mysql;
 
 // The database. DATABASE_URL picks it (postgres://, mysql://); unset, a local SQLite file
 // (database/database.sqlite, made by the first `php artisan migrate --force`). DB_CONNECTION and the DB_* variables
@@ -11,6 +12,11 @@ $driver = match (strtolower((string) parse_url((string) $url, PHP_URL_SCHEME))) 
     'mysql', 'mariadb' => 'mysql',
     default => 'sqlite',
 };
+
+// A database that hangs fails the request instead of holding it: seconds to connect (PDO::ATTR_TIMEOUT), and
+// milliseconds per statement. HealthController's /readyz connects with a shorter timeout of its own.
+$connectTimeout = 5;
+$statementTimeout = 30000;
 
 return [
     'default' => env('DB_CONNECTION', $driver),
@@ -40,6 +46,9 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'options' => [PDO::ATTR_TIMEOUT => $connectTimeout],
+            // sent with the connection (options='-c statement_timeout=...'), so every session has it
+            'server_options' => ['statement_timeout' => $statementTimeout],
         ],
 
         'mysql' => [
@@ -57,6 +66,11 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
+            // MySQL has no statement timeout for every statement: max_execution_time stops a SELECT that runs longer.
+            'options' => extension_loaded('pdo_mysql') ? [
+                PDO::ATTR_TIMEOUT => $connectTimeout,
+                (PHP_VERSION_ID >= 80400 ? Mysql::ATTR_INIT_COMMAND : PDO::MYSQL_ATTR_INIT_COMMAND) => "SET SESSION max_execution_time = {$statementTimeout}",
+            ] : [],
         ],
 
         'sqlsrv' => [

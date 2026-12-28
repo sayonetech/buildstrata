@@ -16,7 +16,7 @@ from conditions import evaluate, parse
 
 # `health` is left out only by a mobile app pack (E2): a mobile app is not a server.
 TOP_KEYS = ("id", "matches", "toolchain", "create", "commands")
-OPTIONAL_TOP_KEYS = ("health", "coverage", "compose", "when", "bundle")
+OPTIONAL_TOP_KEYS = ("health", "coverage", "compose", "when", "bundle", "config_check", "admin", "secrets")
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 COVERAGE_FORMATS = ("cobertura", "lcov", "jacoco", "go", "simplecov")  # what check_coverage.py reads
 TOOLCHAINS = (
@@ -63,6 +63,7 @@ VALUE_NAMES = (
     "health_path",
     "health_port",
     "bundle_dir",  # a web pack's client build folder (H10, ADR 0030)
+    "config_check",  # the file that checks the settings at startup (D17, #106)
     # set only when the repo has a coverage gate (coverage_values)
     "coverage",
     "coverage_min",
@@ -199,8 +200,43 @@ def extra_commands(pack: dict, answers: dict) -> list[list[str]]:
     return [argv for item in pack["create"].get("extras", []) if evaluate(item["when"], values) for argv in item["run"]]
 
 
+def _edits(value, where: str, generator: bool, out: list[str]) -> None:
+    """`create.edits`: text replacements in files the generator wrote, for a setting no generator flag reaches (Android's
+    minSdk). Plain data, not commands, so no shell and no third-party program is involved."""
+    if not generator:
+        out.append(f"{where}: only a generator pack has generated files to edit")
+        return
+    if not isinstance(value, list) or not value:
+        out.append(f"{where}: must be a non-empty list of {{file, find, replace}}")
+        return
+    for i, item in enumerate(value):
+        at = f"{where}[{i}]"
+        if not _keys(item, at, ("file", "find", "replace"), ("when",), out):
+            continue
+        rel = item.get("file")
+        if "file" in item and not (
+            isinstance(rel, str) and SAFE.fullmatch(rel) and not rel.startswith("/") and not {"", ".", ".."} & set(rel.split("/"))
+        ):
+            out.append(f"{at}.file: must be a path inside the generated project")
+        if "find" in item and not (isinstance(item["find"], str) and item["find"]):
+            out.append(f"{at}.find: must be non-empty text")
+        if "replace" in item and not isinstance(item["replace"], str):
+            out.append(f"{at}.replace: must be text")
+        if "when" in item:
+            try:
+                evaluate(item["when"] if isinstance(item["when"], str) else "", {})
+            except ValueError as e:
+                out.append(f"{at}.when: {e}")
+
+
+def chosen_edits(pack: dict, answers: dict) -> list[dict]:
+    """The `create.edits` without `when`, or whose `when` the answers meet, in order."""
+    values = {**answers, "pack.id": pack["id"]}
+    return [e for e in pack["create"].get("edits", []) if "when" not in e or evaluate(e["when"], values)]
+
+
 def _create(value, where: str, out: list[str], pinned_by_toolchain: bool = False) -> None:
-    if not _keys(value, where, ("kind",), ("run", "after", "extras", "drop", "cwd", "starter"), out):
+    if not _keys(value, where, ("kind",), ("run", "after", "extras", "edits", "drop", "cwd", "starter", "seed"), out):
         return
     kind = value.get("kind")
     if kind not in KINDS:
@@ -221,6 +257,18 @@ def _create(value, where: str, out: list[str], pinned_by_toolchain: bool = False
             out.append(f"{where}.starter: only a template pack has a starter")
         elif not (isinstance(starter, list) and starter and all(isinstance(g, str) and g for g in starter)):
             out.append(f"{where}.starter: must be a non-empty list of globs")
+    if "seed" in value:  # files/ entries copied into the project before `after` runs (#101)
+        seed = value["seed"]
+        if not generator:
+            out.append(f"{where}.seed: only a generator pack runs commands")
+        elif not (isinstance(seed, list) and seed and all(isinstance(s, str) for s in seed)):
+            out.append(f"{where}.seed: must be a non-empty list of paths in files/")
+        else:
+            out += [
+                f"{where}.seed: unsafe path {s!r}"
+                for s in seed
+                if not SAFE.fullmatch(s) or s.startswith("/") or ".." in s.split("/") or s.endswith(".tmpl")
+            ]
     if "cwd" in value:
         if not generator:
             out.append(f"{where}.cwd: only a generator pack runs commands")
@@ -228,6 +276,8 @@ def _create(value, where: str, out: list[str], pinned_by_toolchain: bool = False
             out.append(f"{where}.cwd: must be one of {', '.join(CWDS)}")
     if "extras" in value:
         _extras(value["extras"], f"{where}.extras", generator, out)
+    if "edits" in value:
+        _edits(value["edits"], f"{where}.edits", generator, out)
     for key in ("run", "after"):
         if key not in value:
             continue
@@ -329,6 +379,33 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
             isinstance(bundle, str) and bundle and not bundle.startswith("/") and SAFE.fullmatch(bundle) and ".." not in bundle.split("/")
         ):
             out.append(f"{who}: bundle: must be a relative folder such as dist/assets")
+    if "config_check" in pack:
+        path = pack["config_check"]
+        # the starter's file that reads every setting at startup and refuses bad values; it is named in the README
+        if not (isinstance(path, str) and path and not path.startswith("/") and SAFE.fullmatch(path) and ".." not in path.split("/")):
+            out.append(f"{who}: config_check: must be a relative file such as internal/config/config.go")
+    if "admin" in pack:
+        # #99: the admin page and the command that creates its first user, for the README's run steps
+        admin = pack["admin"]
+        if not (isinstance(admin, dict) and set(admin) == {"path", "create"}):
+            out.append(f"{who}: admin: needs exactly path and create")
+        else:
+            if not (isinstance(admin["path"], str) and admin["path"].startswith("/") and SAFE.fullmatch(admin["path"])):
+                out.append(f"{who}: admin: path must start with /, such as /admin/")
+            _argv(admin["create"], f"{who}: admin: create", out)
+    if "secrets" in pack:
+        # #99: a value the app needs locally, and the command that writes it into the app's settings file
+        secrets = pack["secrets"]
+        if not (isinstance(secrets, list) and secrets):
+            out.append(f"{who}: secrets: must be a non-empty list")
+        else:
+            for i, secret in enumerate(secrets):
+                if not (isinstance(secret, dict) and set(secret) == {"name", "command"}):
+                    out.append(f"{who}: secrets[{i}]: needs exactly name and command")
+                    continue
+                if not (isinstance(secret["name"], str) and ENV_NAME.fullmatch(secret["name"])):
+                    out.append(f"{who}: secrets[{i}]: name must be an environment variable name")
+                _argv(secret["command"], f"{who}: secrets[{i}]: command", out)
     if "coverage" in pack:
         _coverage(pack["coverage"], f"{who}: coverage", out)
     if "compose" in pack:
@@ -483,6 +560,8 @@ def pack_values(pack: dict) -> dict[str, str]:
         values["pack.flutter_commit"] = pack["toolchain"]["commit"]
     if "bundle" in pack:
         values["pack.bundle_dir"] = pack["bundle"]
+    if "config_check" in pack:
+        values["pack.config_check"] = pack["config_check"]
     values.update({f"pack.{n}": command(pack, n) for n in COMMANDS if pack["commands"].get(n)})
     return values
 

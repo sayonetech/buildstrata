@@ -19,8 +19,12 @@ afterEach(() => {
 });
 
 describe("api", () => {
-  test("defaults to the local backend", () => {
-    expect(API_URL).toBe("http://localhost:8000");
+  test("calls this app's own origin by default", async () => {
+    expect(API_URL).toBe("");
+    const fetch = answer(200, {});
+    await api("/api/v1/things");
+    const [url] = fetch.mock.calls[0] as unknown as [string];
+    expect(url).toBe("/api/v1/things");
   });
 
   test("returns the JSON body", async () => {

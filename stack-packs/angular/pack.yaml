@@ -19,6 +19,8 @@ create:
     - [npm, pkg, set, packageManager=pnpm@12.30.1]
     # No usage analytics prompt or upload from the Angular CLI.
     - [npx, --yes, "@angular/cli@22.3.2", config, cli.analytics, "false"]
+    # `ng serve` forwards /api to the backend (proxy.conf.mjs, from this pack).
+    - [npx, --yes, "@angular/cli@22.3.2", config, projects.app.architect.serve.options.proxyConfig, proxy.conf.mjs]
     - [pnpm, add, --save-exact, "@angular/common@22.3.4", "@angular/compiler@22.3.4", "@angular/core@22.3.4", "@angular/forms@22.3.4", "@angular/platform-browser@22.3.4", "@angular/router@22.3.4", rxjs@7.8.2, tslib@2.9.1, --lockfile-only]
     # Angular 22's compiler needs TypeScript 6.0.
     - [pnpm, add, --save-dev, --save-exact, "@angular/build@22.3.2", "@angular/cli@22.3.2", "@angular/compiler-cli@22.3.4", typescript@6.0.3, vitest@5.1.2, "@vitest/coverage-v8@5.1.2", jsdom@31.3.0, prettier@3.10.3, "@playwright/test@1.66.1", eslint@10.17.0, "@eslint/js@10.0.1", typescript-eslint@8.77.0, angular-eslint@22.9.0, --lockfile-only]
@@ -45,7 +47,8 @@ commands:
   # The smoke test in e2e/ against the dev server (playwright.config.ts starts it).
   e2e: [pnpm, exec, playwright, test]
 compose:
-  image: "node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202"
+  # The Node major CI and the Dockerfile use (#102).
+  image: "node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e"
   prepare: [[npm, install, --global, pnpm@12.30.1]]
   cache: [/app/node_modules, /app/.angular, /root/.local/share/pnpm]
   dev: [pnpm, exec, ng, serve, --host, 0.0.0.0, --port, "4200"]

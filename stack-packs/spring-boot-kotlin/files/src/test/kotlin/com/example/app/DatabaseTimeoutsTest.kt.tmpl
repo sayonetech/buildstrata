@@ -1,0 +1,32 @@
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+package com.example.app
+
+import com.zaxxer.hikari.HikariDataSource
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.JdbcTemplate
+import javax.sql.DataSource
+
+/** The database's time limits in application.properties reach the connections the app uses. */
+@AppTest
+class DatabaseTimeoutsTest(
+    @Autowired private val jdbc: JdbcTemplate,
+    @Autowired private val dataSource: DataSource,
+) {
+    @Test
+    fun `a statement stops after 30 seconds`() {
+{{#if D3 = PostgreSQL}}
+        assertThat(jdbc.queryForObject("SHOW statement_timeout", String::class.java)).isEqualTo("30s")
+{{/if}}
+{{#if D3 = MySQL}}
+        assertThat(jdbc.queryForObject("SELECT @@max_execution_time", Long::class.javaObjectType)).isEqualTo(30_000L)
+{{/if}}
+    }
+
+    @Test
+    fun `getting a connection waits at most 5 seconds`() {
+        assertThat(dataSource.unwrap(HikariDataSource::class.java).connectionTimeout).isEqualTo(5_000L)
+    }
+}
+{{/if}}

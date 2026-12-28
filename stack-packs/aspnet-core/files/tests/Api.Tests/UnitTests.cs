@@ -55,6 +55,21 @@ public class DatabaseUrlTests
         Assert.Contains(expected, DatabaseUrl.Parse(url).Connection, StringComparison.OrdinalIgnoreCase);
 
     [Theory]
+    [InlineData("postgres://app@db/shop", "timeout=5", "command timeout=30")]
+    [InlineData("mysql://app@db/shop", "connection timeout=5", "default command timeout=30")]
+    [InlineData("sqlserver://db:1433;database=shop", "connect timeout=5", "command timeout=30")]
+    public void Urls_get_connect_and_command_time_limits(string url, string connect, string command)
+    {
+        var parts = DatabaseUrl.Parse(url).Connection.Split(';').Select(part => part.Trim().ToUpperInvariant()).ToList();
+        Assert.Contains(connect.ToUpperInvariant(), parts);
+        Assert.Contains(command.ToUpperInvariant(), parts);
+    }
+
+    [Fact]
+    public void A_sql_server_url_may_set_its_own_time_limits() =>
+        Assert.Contains("command timeout=60", DatabaseUrl.Parse("sqlserver://db:1433;command timeout=60").Connection, StringComparison.OrdinalIgnoreCase);
+
+    [Theory]
     [InlineData("postgres://app@db/shop?sslmode=sometimes")]
     [InlineData("postgres://app@db/shop?connect_timeout=5")]
     public void Unknown_options_are_refused(string url) => Assert.Throws<ArgumentException>(() => DatabaseUrl.Parse(url));

@@ -1,0 +1,27 @@
+# Advisories this project accepts. OSV-Scanner reads this file for the lockfile in this folder only. Each entry
+# stops applying on its effectiveUntil date, so the scan fails again and someone looks at it.
+#
+# The four Nuxt advisories below are fixed on the 4.x line (4.6.2 / 4.6.4); this app runs nuxt 4.7.1. GitHub's
+# advisory bounds the unfixed 3.x line ">= 3.0.0, < 4.0.0", but the OSV record keeps that upper bound only in
+# database_specific, so OSV-Scanner reads the 3.x range as open-ended and flags 4.7.1. Not affected. When the record
+# is corrected, the scan prints "unused ignores": remove them then.
+
+[[IgnoredVulns]]
+id = "GHSA-f3x9-2chm-73c8"
+effectiveUntil = 2027-03-31
+reason = "False positive for nuxt/@nuxt/nitro-server 4.7.1: fixed in 4.6.4; the open-ended 3.x range in the OSV record is bounded < 4.0.0 in the GitHub advisory."
+
+[[IgnoredVulns]]
+id = "GHSA-hf59-9xwc-2g4p"
+effectiveUntil = 2027-03-31
+reason = "False positive for nuxt/@nuxt/nitro-server 4.7.1: fixed in 4.6.4; the open-ended 3.x range in the OSV record is bounded < 4.0.0 in the GitHub advisory."
+
+[[IgnoredVulns]]
+id = "GHSA-vjh5-4x84-xrqp"
+effectiveUntil = 2027-03-31
+reason = "False positive for nuxt/@nuxt/nitro-server 4.7.1: fixed in 4.6.2; the open-ended 3.x range in the OSV record is bounded < 4.0.0 in the GitHub advisory."
+
+[[IgnoredVulns]]
+id = "GHSA-96x6-fvhx-49hg"
+effectiveUntil = 2027-03-31
+reason = "False positive for nuxt/@nuxt/nitro-server 4.7.1: fixed in 4.6.4; the open-ended 3.x range in the OSV record is bounded < 4.0.0 in the GitHub advisory."

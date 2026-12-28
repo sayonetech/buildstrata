@@ -798,7 +798,7 @@
       "after_install": [
         {
           "when": "I5 = GitHub Issues",
-          "step": "GitHub: gh auth login"
+          "step": "gh auth login   (browser/device sign-in)"
         },
         {
           "when": "I5 = Linear",
@@ -1188,7 +1188,7 @@
         {
           "when": "I9 = Lefthook",
           "setup_runs": true,
-          "step": "lefthook: `lefthook install` in each repo after clone"
+          "step": "lefthook: each repo's `./setup` runs `lefthook install`: run `./setup` once after a clone"
         }
       ]
     },

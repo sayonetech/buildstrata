@@ -50,7 +50,7 @@ A new variable goes in `application.properties` with a safe default, and in `.en
 
 ## Health check
 
-`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}` while the process answers. `GET /readyz` also runs every `ReadinessCheck` bean{{#if D3 = PostgreSQL or D3 = MySQL}} (the database, and that every migration is applied){{/if}} and answers 503 with each check's status when one fails: use it to decide when to send traffic. Add a check for each service the app cannot work without. `ProbesTest` checks both, and the Dockerfile calls `{{pack.health_path}}`; change them together.
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}` while the process answers. `GET /readyz` also runs every `ReadinessCheck` bean{{#if D3 = PostgreSQL or D3 = MySQL}} (the database, and that every migration is applied){{/if}} and answers 503 with each check's status when one fails: use it to decide when to send traffic. The checks share one 3-second deadline (`HealthController`): one still running then shows `timeout`, so a database that hangs gives 503 within about 3 seconds.{{#if D3 = PostgreSQL or D3 = MySQL}} Outside the probe, `application.properties` limits the database too: 5 seconds to get a connection and 30 seconds per statement (none for `{{pack.migrate}}` and `{{pack.seed}}`).{{/if}} Add a check for each service the app cannot work without. `ProbesTest` checks both, and the Dockerfile calls `{{pack.health_path}}`; change them together.
 
 ## Deploying
 

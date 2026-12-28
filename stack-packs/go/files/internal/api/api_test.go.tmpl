@@ -113,7 +113,7 @@ func TestOperationErrorsAreProblems(t *testing.T) {
 
 func TestNewProblem(t *testing.T) {
 	p := NewProblem(http.StatusTooManyRequests, "Slow down.", nil, errors.New("plain"))
-	if p.Code != "too_many_requests" || p.Error() != "Slow down." || p.GetStatus() != 429 || len(p.Errors) != 1 || p.Errors[0].Message != "plain" {
+	if p.Code != "rate_limited" || p.Error() != "Slow down." || p.GetStatus() != 429 || len(p.Errors) != 1 || p.Errors[0].Message != "plain" {
 		t.Fatalf("%+v", p)
 	}
 	if Code(500) != "server_error" || p.ContentType("application/cbor") != "application/cbor" {

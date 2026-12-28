@@ -14,6 +14,9 @@ create:
     # The official starter, minimal template, no extra modules. It downloads the template from the nuxt/starter
     # repository, so the pins below (not the template's ranges) decide the versions.
     - [npx, --yes, create-nuxt@4.2.0, "{name}", --template, minimal, --no-install, --no-gitInit, --packageManager, pnpm, --no-modules]
+  # pnpm-workspace.yaml holds overrides for advisories with no fixed release in range (#101, ADR 0033). It goes in
+  # before the `pnpm add` steps so the lockfile records them; otherwise the project's frozen install fails.
+  seed: [pnpm-workspace.yaml]
   after:
     - [npm, pkg, set, packageManager=pnpm@12.30.1]
     - [pnpm, add, --save-exact, nuxt@4.7.1, vue@3.5.48, vue-router@5.7.7, --lockfile-only]
@@ -40,7 +43,8 @@ commands:
   # The smoke test in e2e/ against the production build (playwright.config.ts starts it).
   e2e: [pnpm, exec, playwright, test]
 compose:
-  image: "node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202"
+  # The Node major CI and the Dockerfile use (#102).
+  image: "node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e"
   prepare: [[npm, install, --global, pnpm@12.30.1]]
   cache: [/app/node_modules, /app/.nuxt, /root/.local/share/pnpm]
   dev: [pnpm, run, dev, --host, 0.0.0.0, --port, "3000"]

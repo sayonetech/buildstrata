@@ -10,17 +10,23 @@ public enum DatabaseKind
     SqlServer,
 }
 
-/// <summary>DATABASE_URL (and REDIS_URL) in URL form, turned into the connection strings the .NET drivers read.</summary>
+/// <summary>
+/// DATABASE_URL (and REDIS_URL) in URL form, turned into the connection strings the .NET drivers read. Each gets time
+/// limits, so a database that hangs fails a request instead of holding it: 5 seconds to connect, 30 per command.
+/// </summary>
 public static class DatabaseUrl
 {
+    public const int ConnectTimeoutSeconds = 5;
+    public const int CommandTimeoutSeconds = 30;
+
     public static (DatabaseKind Kind, string Connection) Parse(string url)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(url);
         var scheme = url.Split("://", 2)[0].ToUpperInvariant();
         return scheme switch
         {
-            "POSTGRES" or "POSTGRESQL" => (DatabaseKind.Postgres, FromUri(url, 5432, "Host", "Username", PostgresTls)),
-            "MYSQL" => (DatabaseKind.MySql, FromUri(url, 3306, "Server", "User ID", MySqlTls)),
+            "POSTGRES" or "POSTGRESQL" => (DatabaseKind.Postgres, FromUri(url, 5432, "Host", "Username", PostgresTls, PostgresTimeouts)),
+            "MYSQL" => (DatabaseKind.MySql, FromUri(url, 3306, "Server", "User ID", MySqlTls, MySqlTimeouts)),
             "SQLSERVER" => (DatabaseKind.SqlServer, SqlServer(url)),
             "SQLITE" => (DatabaseKind.Sqlite, $"Data Source={url.Split("://", 2)[1]}"),
             _ => (Guess(url), url),
@@ -54,7 +60,20 @@ public static class DatabaseUrl
         ["verify_identity"] = "VerifyFull",
     }, "SslCa");
 
-    static string FromUri(string url, int defaultPort, string hostKey, string userKey, Tls tls)
+    /// <summary>The connect and command time limits, as each driver names them.</summary>
+    sealed record Timeouts(string ConnectKey, string CommandKey);
+
+    static readonly Timeouts PostgresTimeouts = new("Timeout", "Command Timeout");
+    static readonly Timeouts MySqlTimeouts = new("Connection Timeout", "Default Command Timeout");
+    static readonly Timeouts SqlServerTimeouts = new("Connect Timeout", "Command Timeout");
+
+    static void AddTimeouts(DbConnectionStringBuilder b, Timeouts names)
+    {
+        b[names.ConnectKey] = ConnectTimeoutSeconds;
+        b[names.CommandKey] = CommandTimeoutSeconds;
+    }
+
+    static string FromUri(string url, int defaultPort, string hostKey, string userKey, Tls tls, Timeouts timeouts)
     {
         var uri = new Uri(url);
         var b = new DbConnectionStringBuilder
@@ -63,6 +82,7 @@ public static class DatabaseUrl
             ["Port"] = uri.IsDefaultPort || uri.Port < 0 ? defaultPort : uri.Port,
             ["Database"] = Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/')),
         };
+        AddTimeouts(b, timeouts);
         var info = uri.UserInfo.Split(':', 2);
         if (info[0].Length > 0)
         {
@@ -108,6 +128,7 @@ public static class DatabaseUrl
         var server = parts[0];
         var host = server.StartsWith('[') ? server[1..server.IndexOf(']', StringComparison.Ordinal)] : server.Split(':')[0];
         var b = new DbConnectionStringBuilder { ["Server"] = server.Replace(':', ',') };
+        AddTimeouts(b, SqlServerTimeouts); // the URL may set its own
         if (host is "localhost" or "127.0.0.1" or "::1")
         {
             b["TrustServerCertificate"] = true;

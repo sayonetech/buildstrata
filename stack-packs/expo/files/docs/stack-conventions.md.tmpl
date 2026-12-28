@@ -29,7 +29,29 @@ Run them in this folder.
 
 Expo reads `.env` when it starts (copy `.env.example`). Only `EXPO_PUBLIC_*` variables reach the app, and they are built into the bundle anyone can unpack: never put a secret in one. Tests do not read `.env`.
 
-`EXPO_PUBLIC_API_URL` is the backend, `http://localhost:8000` by default, which the iOS simulator reaches. The Android emulator reaches this computer at `http://10.0.2.2:8000`; a phone needs this computer's address on the local network. Change `.env`, then restart `{{pack.dev}}`.
+`EXPO_PUBLIC_API_URL` is the backend, `http://localhost:8000` by default, which the iOS simulator reaches. The Android emulator reaches this computer at `http://10.0.2.2:8000`; a phone needs this computer's address on the local network. Change `.env`, then restart `{{pack.dev}}`. Production uses `https://`.
+
+What the native projects allow (Expo's defaults; `pnpm exec expo prebuild` writes them, this project changes nothing):
+
+- Plain `http://` is allowed in Android debug builds only: `android:usesCleartextTraffic="true"` in `android/app/src/debug/AndroidManifest.xml` (and `debugOptimized`). Release builds keep Android's default, `https://` only: a release build cannot reach a plain `http://` backend. Developing against `http://` works, in Expo Go and debug builds.
+- On iOS, the app's `Info.plist` sets `NSAppTransportSecurity` / `NSAllowsLocalNetworking`: plain `http://` to `localhost`, `.local` names and IP addresses only, in every build; every other host needs `https://`.
+- `fetch` (and so `apiFetch`) uses the platform's own network stack, so these rules apply to it. The API must be `https://` for release builds.
+
+## Minimum OS versions
+
+Expo SDK 58 needs at least iOS 16.4 and Android 7, API 24 (the Expo SDK reference, "Support for Android and iOS versions"), and the project has those minimums.
+
+{{#if E9 = iOS 15 / Android 8 (API 26)}}
+E9 asks for iOS 15 / Android 8 (API 26). This Expo SDK needs at least iOS 16.4, so E9's iOS 15 is raised to iOS 16.4. Android API 26 is not set yet: see the TODO below.
+{{/if}}
+{{#if E9 = iOS 16 / Android 10 (API 29)}}
+E9 asks for iOS 16 / Android 10 (API 29). This Expo SDK needs at least iOS 16.4, so E9's iOS 16 is raised to iOS 16.4. Android API 29 is not set yet: see the TODO below.
+{{/if}}
+{{#if E9 = Latest two major versions or E9 = Other}}
+Not set yet: E9's answer is "{{E9}}". See the TODO below.
+{{/if}}
+
+A higher iOS minimum is `ios.deploymentTarget` in `app.json` (such as `"17.0"`), built into Expo. A higher Android minimum needs the `expo-build-properties` config plugin (`android.minSdkVersion`). Going below Expo's own minimums is not possible.
 
 ## Rules
 
@@ -52,6 +74,20 @@ They read the store credentials from the environment, never from a file in the r
 ## Not built yet (TODO)
 
 - TODO: set your own `APP_ID` (reverse domain, such as `com.yourcompany.app`) in `app.config.ts` before the first store build.
+{{#if E9 = iOS 15 / Android 8 (API 26)}}
+- TODO: E9 asks for iOS 15, but Expo SDK 58 needs at least iOS 16.4, so the app needs iOS 16.4. Tell whoever chose E9.
+- TODO: set Android's minimum to API 26 (E9): run `pnpm exec expo install expo-build-properties`, then add `["expo-build-properties", { "android": { "minSdkVersion": 26 } }]` to `plugins` in `app.json`.
+{{/if}}
+{{#if E9 = iOS 16 / Android 10 (API 29)}}
+- TODO: E9 asks for iOS 16, but Expo SDK 58 needs at least iOS 16.4, so the app needs iOS 16.4. Tell whoever chose E9.
+- TODO: set Android's minimum to API 29 (E9): run `pnpm exec expo install expo-build-properties`, then add `["expo-build-properties", { "android": { "minSdkVersion": 29 } }]` to `plugins` in `app.json`.
+{{/if}}
+{{#if E9 = Latest two major versions}}
+- TODO: set the minimum OS versions E9 asks for (the latest two major versions): `ios.deploymentTarget` in `app.json`, and Android's `minSdkVersion` with `expo-build-properties` (`pnpm exec expo install expo-build-properties`, then `["expo-build-properties", { "android": { "minSdkVersion": <API level> } }]` in `plugins` in `app.json`). They move with each iOS and Android release, so check them again before each store release.
+{{/if}}
+{{#if E9 = Other}}
+- TODO: set the minimum OS versions E9 asks for ({{E9}}): `ios.deploymentTarget` in `app.json`, and Android's `minSdkVersion` with `expo-build-properties` (`pnpm exec expo install expo-build-properties`, then `["expo-build-properties", { "android": { "minSdkVersion": <API level> } }]` in `plugins` in `app.json`). Neither can go below iOS 16.4 and API 24.
+{{/if}}
 {{#if E12 = Fastlane + GitHub Actions}}
 - TODO: store credentials. Create the App Store Connect API key and the Play service account, keep them in the CI secret store, and set up iOS code signing (`match`, see the comment in `fastlane/Fastfile`). The CI job that runs the lanes on a tag is not generated.
 {{/if}}

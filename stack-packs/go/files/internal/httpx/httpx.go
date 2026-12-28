@@ -1,5 +1,5 @@
 // Package httpx holds the middleware every request goes through: the request id, the access log, panic recovery,
-// security headers and CORS.
+// security headers, CORS and the rate limit.
 package httpx
 
 import (

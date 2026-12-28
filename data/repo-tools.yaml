@@ -40,7 +40,9 @@ tools:
     check: [node, --version]
     install: "https://nodejs.org/en/download (Node.js {version} or later)"
     setup:
-      pin: 24.24.0
+      # The first floor of the Node packs: the version their CI, Dockerfiles, dev containers and .tool-versions use,
+      # so mise.toml and the install step give the same Node (#102). A test keeps them equal.
+      pin: 22.22.3
       mise: "node@{pin}"
       macos: {script: "https://raw.githubusercontent.com/nvm-sh/nvm/v0.42.0/install.sh", sha256: 0c41bdc6d7fb9aa87d07a6e2dbac8584bc0ef76d59a2bfab625a83fe36917b80, env: {PROFILE: /dev/null}, then: '. "$HOME/.nvm/nvm.sh" && nvm install {pin} && mkdir -p "$HOME/.local/bin" && ln -sf "$HOME"/.nvm/versions/node/v{pin}/bin/* "$HOME/.local/bin/"'}
       linux: {script: "https://raw.githubusercontent.com/nvm-sh/nvm/v0.42.0/install.sh", sha256: 0c41bdc6d7fb9aa87d07a6e2dbac8584bc0ef76d59a2bfab625a83fe36917b80, env: {PROFILE: /dev/null}, then: '. "$HOME/.nvm/nvm.sh" && nvm install {pin} && mkdir -p "$HOME/.local/bin" && ln -sf "$HOME"/.nvm/versions/node/v{pin}/bin/* "$HOME/.local/bin/"'}

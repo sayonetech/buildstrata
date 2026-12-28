@@ -20,6 +20,21 @@ import run_local  # noqa: E402
 from packs import extra_commands, load_packs, pack_problems  # noqa: E402
 
 PACKS = load_packs(ROOT / "stack-packs")
+
+
+def questions() -> list[dict]:
+    """Every question of data/questionnaire.yaml, wherever it sits."""
+    out, todo = [], [yaml.safe_load((ROOT / "data" / "questionnaire.yaml").read_text())]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, dict):
+            out += [node] if "id" in node and "options" in node else []
+            todo += list(node.values())
+        elif isinstance(node, list):
+            todo += node
+    return out
+
+
 SERVED = [(PACKS["django"], "apps/backend/"), (PACKS["react-vite"], "apps/web/")]
 IMAGE = "ghcr.io/example/toolchain:1@sha256:" + "a" * 64
 # A pack with a dev container, so these tests do not depend on how a shipped pack sets its own up.
@@ -47,6 +62,8 @@ def answers(**over):
         "E2": "React Native (Expo)",
         "D3": "PostgreSQL",
         "D5": "None",
+        "D10": "None",
+        "D12": "AWS SES",
         "F10": "Docker Compose",
         "F11": "Dockerfile per app + docker-compose for the full stack",
         "F12": ["Mailpit (email)"],
@@ -112,6 +129,86 @@ class ComposeTest(unittest.TestCase):
         self.assertIn("/dev/tcp/127.0.0.1/8000", java[2])
         self.assertIn("GET /healthz HTTP/1.0\\r\\n\\r\\n", java[2])
         self.assertEqual(run_local.default_healthcheck("python:3@sha256:x", {"path": "/", "port": 1}), [])
+
+    def test_web_app_reaches_the_api_through_its_own_origin(self):
+        """#103: the web app forwards /api to the backend; Compose tells it where the backend is."""
+        web = self.compose()["services"]["web"]  # monorepo: the backend is a service here
+        self.assertEqual(web["environment"]["API_PROXY_TARGET"], "http://backend:8000")
+        self.assertEqual(web["depends_on"]["backend"], {"condition": "service_healthy"})
+        self.assertNotIn("extra_hosts", web)
+        a = answers()
+        services = run_local.services_for(a, run_local.load_services())
+        web_repo = {"name": "w", "kind": "web"}
+        alone = yaml.safe_load(run_local.compose_file(web_repo, [(PACKS["react-vite"], "")], a, "s", services))
+        web = alone["services"]["web"]  # no backend repo in the project: a backend on this machine
+        self.assertEqual(web["environment"]["API_PROXY_TARGET"], "http://host.docker.internal:8000")
+        self.assertEqual(web["extra_hosts"], ["host.docker.internal:host-gateway"])
+        self.assertNotIn("backend", web.get("depends_on", {}))
+        self.assertNotIn("networks", alone)
+        self.assertNotIn("API_PROXY_TARGET", self.compose()["services"]["backend"].get("environment", {}))
+
+    def test_web_repo_reaches_the_backend_repo_over_its_network(self):
+        """PR #104 review: the backend repo publishes its port on 127.0.0.1 only, which a container cannot reach on
+        Linux Docker Engine, so the web repo's container joins the backend repo's Compose network instead."""
+        a = answers()
+        others = [{"name": "Slotwise-API", "kind": "backend"}, {"name": "slotwise-infra", "kind": "infra"}]
+        text = run_local.compose_file({"name": "slotwise-web", "kind": "web"}, [(PACKS["react-vite"], "")], a, "slotwise", [], others)
+        compose = yaml.safe_load(text)
+        web = compose["services"]["web"]
+        self.assertEqual(web["environment"]["API_PROXY_TARGET"], "http://backend:8000")
+        self.assertEqual(web["networks"], ["default", run_local.BACKEND_NETWORK])
+        self.assertNotIn("extra_hosts", web)
+        self.assertEqual(web["ports"], ["127.0.0.1:5173:5173"])  # still this machine only
+        self.assertEqual(compose["networks"][run_local.BACKEND_NETWORK], {"name": "slotwise-api_default", "external": True})
+        # the backend repo's own Compose: that project name, and a service called backend
+        backend = yaml.safe_load(
+            run_local.compose_file(others[0], [(PACKS["fastapi"], "")], a, "slotwise", run_local.services_for(a, run_local.load_services()))
+        )
+        self.assertEqual(f"{backend['name']}_default", "slotwise-api_default")
+        self.assertIn("backend", backend["services"])
+        steps = run_local.run_steps(
+            {"name": "slotwise-web", "kind": "web"}, [("web", "")], [(PACKS["react-vite"], "")], a, [], True, others
+        )
+        self.assertIn("network ... not found", steps)
+
+    def test_every_web_pack_sends_the_backend_its_own_host(self):
+        """PR #104 review: one Host contract. The backend gets its own Host (a hosted backend routes by it), the
+        browser's host and scheme in X-Forwarded-Host and -Proto. Node's fetch and h3 send the target's Host; the
+        dev servers need changeOrigin, nginx $proxy_host. The Node proxies' own tests check their headers."""
+        packs = ROOT / "stack-packs"
+        self.assertIn("changeOrigin: true, xfwd: true", (packs / "react-vite/files/vite.config.ts.tmpl").read_text())
+        angular = (packs / "angular/files/proxy.conf.mjs").read_text()
+        self.assertIn("changeOrigin: true,", angular)
+        self.assertIn("xfwd: true", angular)
+        for pack in ("react-vite", "angular"):
+            conf = (packs / pack / "files/nginx/api.conf.template").read_text()
+            self.assertIn("proxy_set_header Host $proxy_host;", conf)
+            self.assertIn("proxy_set_header X-Forwarded-Host $http_host;", conf)
+        for test in (
+            "sveltekit/files/src/lib/server/proxy.test.ts",
+            "nextjs/files/tests/api-proxy.test.ts",
+            "nuxt/files/test/proxy.test.ts",
+        ):
+            self.assertRegex((packs / test).read_text(), r"(?i)x-forwarded-host", test)
+        # Rails answers only localhost in development unless told: the Compose service name a proxy sends
+        self.assertIn('config.hosts << "backend"', (packs / "rails/files/config/initializers/hosts.rb").read_text())
+
+    def test_image_proxy_checks_an_https_backends_certificate(self):
+        """nginx checks neither the name nor the chain of an https upstream unless told to (#103)."""
+        for pack in ("react-vite", "angular"):
+            with self.subTest(pack=pack):
+                conf = (ROOT / "stack-packs" / pack / "files" / "nginx" / "api.conf.template").read_text()
+                for line in ("proxy_ssl_verify on;", "proxy_ssl_server_name on;", "proxy_ssl_trusted_certificate /etc/ssl/certs/"):
+                    self.assertIn(line, conf)
+
+    def test_every_backend_pack_serves_on_the_port_a_web_repo_expects(self):
+        """A web repo's Compose points at BACKEND_PORT on this machine (#103). Next.js (full-stack) is its own web app."""
+        options = {q["id"]: set(q["options"]) for q in questions() if q["id"] in ("C2", "D2")}
+        backends = [p for p in PACKS.values() if set(p["matches"]) & options["D2"] and not set(p["matches"]) & options["C2"]]
+        self.assertGreater(len(backends), 5)
+        for pack in backends:
+            with self.subTest(pack=pack["id"]):
+                self.assertEqual(pack["health"]["port"], run_local.BACKEND_PORT)
 
     def test_each_repo_of_a_project_has_its_own_compose_project(self):
         """#102: two repos named their Compose project after the project, so one repo's reset deleted the other's
@@ -188,6 +285,30 @@ class ComposeTest(unittest.TestCase):
         self.assertIn("up: ## Start the services in Docker, then every app on this machine", make)
         self.assertIn("\tdocker compose up -d --wait db mailpit\n\t$(MAKE) --no-print-directory dev", make)
 
+    def test_readme_names_the_other_repos_and_which_to_start_first(self):
+        """#102: neither README mentioned the other repo or how to run both together."""
+        a = answers()
+        others = [{"name": "todo-api", "kind": "backend"}, {"name": "todo-web", "kind": "web"}]
+        web = run_local.run_steps({"name": "todo-web", "kind": "web"}, [("web", "")], [(PACKS["react-vite"], "")], a, [], True, others[:1])
+        self.assertIn("`todo-api` (backend)", web)
+        self.assertIn("Start the backend first", web)
+        api = run_local.run_steps(
+            {"name": "todo-api", "kind": "backend"}, [("backend", "")], [(PACKS["django"], "")], a, [], True, others[1:]
+        )
+        self.assertIn("`todo-web` (web)", api)
+        self.assertIn("Start this one first", api)
+        alone = run_local.run_steps({"name": "x", "kind": "backend"}, [("backend", "")], [(PACKS["django"], "")], a, [], True, [])
+        self.assertNotIn("other repos", alone)
+
+    def test_local_mail_and_files_only_when_the_app_uses_them(self):
+        """#103: Mailpit and S3 started although D12 (email) and D10 (files) were None."""
+        services = run_local.load_services()
+        both = "Mailpit (email), SeaweedFS S3 (file storage)"
+        names = {s["name"] for s in run_local.services_for(answers(F12=both, D10="S3", D12="AWS SES"), services)}
+        self.assertTrue({"mailpit", "s3"} <= names)
+        names = {s["name"] for s in run_local.services_for(answers(F12=both, D10="None", D12="None"), services)}
+        self.assertFalse({"mailpit", "s3"} & names)
+
     def test_wanted_only_for_compose_answers(self):
         self.assertTrue(run_local.wants_compose(answers()))
         self.assertTrue(run_local.wants_compose(answers(F10="None")))
@@ -237,29 +358,58 @@ class MakefileTest(unittest.TestCase):
 
 class RunStepsTest(unittest.TestCase):
     def test_steps_in_order_and_mobile_named(self):
+        """#99: what to install, then one action per step with its command, and the form for Windows without make."""
         a = answers()
         text = run_local.run_steps(REPO, PARTS, SERVED, a, run_local.services_for(a, run_local.load_services()), True)
-        order = [
-            "**Programs.**",
-            "**Create the apps",
-            "**Dependencies.**",
-            "**Settings.**",
-            "**Run.**",
-            "**Check.**",
-        ]
+        self.assertLess(text.index("You need:"), text.index("1. **Clone the repo.**"))
+        self.assertIn("[Docker Desktop](", text)
+        order = ["**Clone the repo.**", "**Install the tools", "**Settings.**", "**Start everything.**", "**Open it.**", "**Check.**"]
         positions = [text.index(o) for o in order]
         self.assertEqual(positions, sorted(positions))
-        self.assertIn("`apps/mobile` (React Native (Expo)): Buildstrata does not generate this stack yet", text)
-        self.assertIn("`./setup` creates `apps/backend/.env`, `apps/web/.env` from the `.env.example` beside it", text)
-        self.assertIn("http://localhost:8025", text)
+        self.assertIn("`apps/mobile` (React Native (Expo)) is not generated: Buildstrata has no stack pack for it yet", text)
+        self.assertIn("cp apps/backend/.env.example apps/backend/.env", text)
+        self.assertIn("`copy apps\\backend\\.env.example apps\\backend\\.env`", text)
+        self.assertIn("Mailpit, the mail the apps send: http://localhost:8025", text)
         self.assertIn("`make up` starts db, mailpit and every app in Docker", text)
-        # without Docker: services and database steps, then `make up` on this machine
+        self.assertIn("Windows without make: `docker compose up --build`.", text)
+        self.assertIn("Windows: `.\\setup.cmd`.", text)
+        self.assertIn("/api/v1/docs shows its docs", text)
+        self.assertNotIn("the app was not created", text)  # a teammate cloning the repo never needs it
+        # without Docker: the database step, then `make up` on this machine, each with its mise form
         a = answers(F10="None", F11="No Docker")
         text = run_local.run_steps(REPO, PARTS, SERVED, a, [], False)
-        self.assertIn("`make up` starts every app on this machine", text)
-        self.assertLess(text.index("**Database.**"), text.index("**Run.**"))
+        self.assertIn("`make up` runs every app on this machine", text)
+        self.assertLess(text.index("**Database.**"), text.index("**Start the apps.**"))
+        self.assertIn("Windows without make: `bin\\mise run dev`.", text)
+        self.assertNotIn("Docker Desktop", text)
         numbers = re.findall(r"(?m)^(\d+)\. ", text)
         self.assertEqual(numbers, [str(i) for i in range(1, len(numbers) + 1)])
+
+    def test_admin_and_secret_steps_come_from_the_pack(self):
+        """#99: only a pack that has an admin page or a local secret gets that step."""
+        a = answers()
+        django, laravel = dict(PACKS["django"]), dict(PACKS["laravel"])
+        repo = {"name": "shop-api", "kind": "backend"}
+        text = run_local.run_steps(repo, [("backend", "")], [(django, "")], a, [], True)
+        self.assertIn("**Create the first admin user.**", text)
+        self.assertIn("uv run python manage.py createsuperuser", text)
+        self.assertIn("The admin page: http://localhost:8000/admin/", text)
+        self.assertNotIn("**Generate", text)
+        text = run_local.run_steps(repo, [("backend", "")], [(laravel, "")], a, [], True)
+        self.assertIn("**Generate `APP_KEY`.**", text)
+        self.assertIn("php artisan key:generate", text)
+        self.assertNotIn("admin user", text)
+
+    def test_docker_doc_lists_each_target_and_its_command(self):
+        """#99: docs/docker.md comes from the same targets as the Makefile, so the two never drift."""
+        a = answers()
+        services = run_local.services_for(a, run_local.load_services())
+        doc = run_local.docker_doc(a, services, SERVED, True)
+        _, targets = run_local.compose_make(a, services, SERVED, True)
+        for name in re.findall(r"(?m)^([a-z]+): ##", targets):
+            self.assertIn(f"| `make {name}` |", doc)
+        self.assertIn("`docker compose down -v`", doc)
+        self.assertEqual(run_local.docker_doc(a, [], SERVED, False), "")
 
 
 class ExtrasTest(unittest.TestCase):

@@ -10,6 +10,10 @@ default: &default
   encoding: unicode
   # One connection per Puma thread (config/puma.rb).
   max_connections: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+  # A database that hangs fails the request instead of holding it: seconds to connect, milliseconds per statement.
+  connect_timeout: 5
+  variables:
+    statement_timeout: 30000
 
 local: &local
   <<: *default

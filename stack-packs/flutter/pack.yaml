@@ -19,6 +19,37 @@ create:
   after:
     # exact versions; pub add also writes pubspec.lock
     - [flutter, pub, add, "http:1.7.0", "dev:flutter_lints:6.0.0"]
+  # Settings `flutter create` has no flag for, set in the files it wrote (stack-packs/README.md, create.edits).
+  # docs/stack-conventions.md says what each one is for.
+  edits:
+    # The app calls its backend. flutter create puts this permission only in the debug and profile manifests (for
+    # the Flutter tool), so a store build could reach no server.
+    - file: android/app/src/main/AndroidManifest.xml
+      find: "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+      replace: "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <!-- The app calls its backend (lib/src/api/api_client.dart). -->\n    <uses-permission android:name=\"android.permission.INTERNET\"/>\n"
+    # Plain http:// to the backend on this computer, in debug builds only; release builds keep Android's https-only
+    # default. Native HTTP clients and web views obey it (the pack's `http` client goes through dart:io, which does not).
+    - file: android/app/src/debug/AndroidManifest.xml
+      find: "    <uses-permission android:name=\"android.permission.INTERNET\"/>\n"
+      replace: "    <uses-permission android:name=\"android.permission.INTERNET\"/>\n    <!-- Debug builds only: plain http:// to the backend while developing (docs/stack-conventions.md). -->\n    <application android:usesCleartextTraffic=\"true\"/>\n"
+    # iOS has one Info.plist for every build, so the exception is App Transport Security's local-network one: plain
+    # http:// to localhost, .local names and IP addresses only; every other host still needs https.
+    - file: ios/Runner/Info.plist
+      find: "</dict>\n</plist>"
+      replace: "\t<!-- Plain http:// to local addresses only, for the backend while developing (docs/stack-conventions.md). -->\n\t<key>NSAppTransportSecurity</key>\n\t<dict>\n\t\t<key>NSAllowsLocalNetworking</key>\n\t\t<true/>\n\t</dict>\n</dict>\n</plist>"
+    # E9, the lowest OS versions. flutter create sets iOS 15.0 and Flutter's own Android minimum (API 24).
+    - when: E9 = iOS 15 / Android 8 (API 26)
+      file: android/app/build.gradle.kts
+      find: "minSdk = flutter.minSdkVersion\n"
+      replace: "minSdk = 26 // Android 8, the lowest version this app supports (E9)\n"
+    - when: E9 = iOS 16 / Android 10 (API 29)
+      file: android/app/build.gradle.kts
+      find: "minSdk = flutter.minSdkVersion\n"
+      replace: "minSdk = 29 // Android 10, the lowest version this app supports (E9)\n"
+    - when: E9 = iOS 16 / Android 10 (API 29)
+      file: ios/Runner.xcodeproj/project.pbxproj
+      find: "IPHONEOS_DEPLOYMENT_TARGET = 15.0;"
+      replace: "IPHONEOS_DEPLOYMENT_TARGET = 16.0;"
   drop:
     - AGENTS.md
     - CLAUDE.md

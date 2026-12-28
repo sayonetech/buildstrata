@@ -36,6 +36,8 @@ compose:
   prepare: [[go, install, github.com/air-verse/air@v1.68.0]]
   dev: [air, -c, .air.toml]
   env: {APP_ENV: development}
+# D17: reads every setting at startup and refuses bad values (#106)
+config_check: internal/config/config.go
 health:
   # /readyz also checks the database when DATABASE_URL is set (internal/app)
   path: /healthz

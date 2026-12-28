@@ -74,6 +74,22 @@ class PlanTest(unittest.TestCase):
         self.assertIn("Docker Desktop", steps["docker"]["person"])  # never run for the person
         self.assertNotIn("evil", steps)  # a repo's tools.json names tools; what runs comes from our data only
 
+    def test_names_an_older_copy_that_hides_what_mise_installed(self):
+        """#105: mise installed Go 1.27.5, but the person's PATH finds an older go first; a new terminal alone would
+        still run it."""
+        shims = self.tmp / ".local" / "share" / "mise" / "shims"
+        shims.mkdir(parents=True)
+        new = shims / "go"
+        new.write_text("#!/bin/sh\necho 'go version go1.27.5 linux/amd64'\n")
+        new.chmod(0o755)
+        lines = programs.hidden(programs.wanted_from_json([self.json]))
+        self.assertEqual(len(lines), 1)
+        self.assertIn(str(self.bin / "go"), lines[0])
+        self.assertIn("1.20.1", lines[0])
+        self.assertIn("mise/shims before it", lines[0])
+        new.unlink()  # nothing newer anywhere: the plan's own list says what is missing, so no extra line
+        self.assertEqual(programs.hidden(programs.wanted_from_json([self.json])), [])
+
     def node(self, folder, version):
         folder.mkdir(parents=True, exist_ok=True)
         exe = folder / "node"

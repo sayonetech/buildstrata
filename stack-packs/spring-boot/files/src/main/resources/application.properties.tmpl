@@ -29,3 +29,21 @@ sentry.dsn=${SENTRY_DSN:}
 sentry.environment=${SENTRY_ENVIRONMENT:${APP_ENV:development}}
 sentry.traces-sample-rate=${SENTRY_TRACES_SAMPLE_RATE:0}
 sentry.send-default-pii=false
+{{#if D3 = PostgreSQL or D3 = MySQL}}
+
+# The database's time limits, so a database that hangs fails a request instead of holding it: at most 5 s to get a
+# connection (from the pool or a new one), and at most 30 s for one statement, which the server then cancels (the
+# connection itself gives up after 35 s with no answer). `make migrate` and `make seed` have no statement limit.
+spring.datasource.hikari.connection-timeout=5000
+{{#if D3 = PostgreSQL}}
+spring.datasource.hikari.data-source-properties.connectTimeout=5
+spring.datasource.hikari.data-source-properties.socketTimeout=35
+spring.datasource.hikari.data-source-properties.options=-c statement_timeout=30000
+{{/if}}
+{{#if D3 = MySQL}}
+spring.datasource.hikari.data-source-properties.connectTimeout=5000
+spring.datasource.hikari.data-source-properties.socketTimeout=35000
+# MySQL's limit covers SELECT statements only.
+spring.datasource.hikari.data-source-properties.sessionVariables=max_execution_time=30000
+{{/if}}
+{{/if}}

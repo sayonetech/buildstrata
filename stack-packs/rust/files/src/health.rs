@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use sqlx::PgPool;
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 /// What a readiness check returns: `Err` with the reason when the thing it checks does not answer.
 pub type CheckFuture = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
@@ -62,14 +63,31 @@ pub fn supported(url: &str) -> bool {
     url.starts_with("postgres://") || url.starts_with("postgresql://")
 }
 
+/// How long the server lets one statement run before it cancels it, unless `DATABASE_URL` sets `statement_timeout`
+/// itself (`?options=-c%20statement_timeout%3D60s`). A query that needs longer sets its own with
+/// `SET LOCAL statement_timeout` in its transaction.
+pub const STATEMENT_TIMEOUT: &str = "30s";
+
+/// The connection options for `url`: the URL's own, plus [`STATEMENT_TIMEOUT`] unless it sets one.
+fn connect_options(url: &str) -> Result<PgConnectOptions, String> {
+    let options = PgConnectOptions::from_str(url)
+        .map_err(|_| "DATABASE_URL: not a PostgreSQL URL this app can use".to_owned())?;
+    if options
+        .get_options()
+        .is_some_and(|own| own.contains("statement_timeout"))
+    {
+        return Ok(options);
+    }
+    Ok(options.options([("statement_timeout", STATEMENT_TIMEOUT)]))
+}
+
 /// A connection pool for `url`. It connects on first use, so the app starts while the database is still down.
 /// The error never repeats the URL, which holds the password.
 pub fn database(url: &str) -> Result<PgPool, String> {
-    PgPoolOptions::new()
+    Ok(PgPoolOptions::new()
         .max_connections(10)
         .acquire_timeout(CHECK_TIMEOUT)
-        .connect_lazy(url)
-        .map_err(|_| "DATABASE_URL: not a PostgreSQL URL this app can use".to_owned())
+        .connect_lazy_with(connect_options(url)?))
 }
 
 /// The readiness check for the database: `SELECT 1`.
@@ -139,5 +157,14 @@ mod tests {
         // Nothing listens on port 1: the check fails, quickly.
         let pool = database("postgres://u:p@127.0.0.1:1/app?connect_timeout=1").unwrap();
         assert!(ping(pool)().await.is_err());
+    }
+
+    #[test]
+    fn a_statement_timeout_unless_the_url_sets_one() {
+        let ours = connect_options("postgres://u:p@db/app").unwrap();
+        assert_eq!(ours.get_options(), Some("-c statement_timeout=30s"));
+        let own =
+            connect_options("postgres://u:p@db/app?options=-c%20statement_timeout%3D60s").unwrap();
+        assert_eq!(own.get_options(), Some("-c statement_timeout=60s"));
     }
 }

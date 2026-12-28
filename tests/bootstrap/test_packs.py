@@ -175,6 +175,37 @@ class PackProblemsTest(unittest.TestCase):
             self.assertEqual(len(found), 1, found)
             self.assertIn("create.starter", found[0])
 
+    def test_create_edits_are_checked(self):
+        good = {"file": "android/app/build.gradle.kts", "find": "minSdk = flutter.minSdkVersion", "replace": "minSdk = 26"}
+        self.assertEqual(self.problems(lambda p: p["create"].update(edits=[good])), [])
+        self.assertEqual(self.problems(lambda p: p["create"].update(edits=[{**good, "when": "E9 = iOS 15", "replace": ""}])), [])
+        bad = (
+            ([], "create.edits"),
+            ([{"file": "a", "find": "x"}], "missing replace"),
+            ([{**good, "extra": 1}], "unknown key extra"),
+            ([{**good, "find": ""}], "find"),
+            ([{**good, "replace": 3}], "replace"),
+            ([{**good, "when": "E9 =="}], "when"),
+            ([{**good, "when": 9}], "when"),
+        )
+        for value, words in bad:
+            with self.subTest(value=value):
+                self.assertProblem(lambda p, v=value: p["create"].update(edits=v), "create.edits", words)
+        for rel in ("/etc/hosts", "../up.txt", "a/../b", "a//b", "./a", "a b", "", None):
+            with self.subTest(file=rel):
+                self.assertProblem(lambda p, r=rel: p["create"].update(edits=[{**good, "file": r}]), "create.edits[0].file")
+        for kind in ("template", "none"):
+            self.assertProblem(lambda p, kind=kind: p.update(create={"kind": kind, "edits": [good]}), "create.edits", "generator")
+
+    def test_chosen_edits_follow_the_answers(self):
+        always = {"file": "a", "find": "x", "replace": "y"}
+        fifteen = {**always, "when": "E9 = iOS 15 / Android 8 (API 26)"}
+        sixteen = {**always, "when": "E9 = iOS 16 / Android 10 (API 29)"}
+        pack = {**fixture(), "create": {**fixture()["create"], "edits": [always, fifteen, sixteen]}}
+        self.assertEqual(packs.chosen_edits(pack, {}), [always])
+        self.assertEqual(packs.chosen_edits(pack, {"E9": {"value": "iOS 16 / Android 10 (API 29)"}}), [always, sixteen])
+        self.assertEqual(packs.chosen_edits(pack, {"E9": {"value": "Latest two major versions"}}), [always])
+
     def test_create_cwd_must_be_parent_or_project(self):
         for good in ("parent", "project"):
             self.assertEqual(self.problems(lambda p, good=good: p["create"].update(cwd=good)), [])
@@ -480,6 +511,20 @@ class RealPacksTest(unittest.TestCase):
             with self.subTest(bundle=bad):
                 self.assertTrue([p for p in packs.pack_problems(pack, None) if "bundle" in p])
 
+    def test_config_check_names_a_file_of_the_pack(self):
+        """#106: the README named a startup check as not generated in packs that have one."""
+        for bad in ("/app/settings.py", "../settings.py", "", 3, "app settings.py"):
+            pack = dict(self.packs["fastapi"], config_check=bad)
+            with self.subTest(config_check=bad):
+                self.assertTrue([p for p in packs.pack_problems(pack, None) if "config_check" in p])
+        for pack in self.packs.values():
+            if "config_check" in pack:
+                with self.subTest(pack=pack["id"]):
+                    files = ROOT / "stack-packs" / pack["id"] / "files"
+                    path = pack["config_check"]
+                    self.assertTrue((files / path).exists() or (files / f"{path}.tmpl").exists())
+                    self.assertEqual(packs.pack_values(pack)["pack.config_check"], path)
+
     def test_command_rejects_an_unknown_name(self):
         with self.assertRaises(ValueError):
             packs.command(self.packs["fastapi"], "tests")
@@ -518,6 +563,40 @@ class RealPacksTest(unittest.TestCase):
             self.assertEqual(values.get(key), floor)
             self.assertNotIn("pack.node_version", values)
             self.assertIn(key.removeprefix("pack."), packs.VALUE_NAMES)
+
+
+class SeedTest(unittest.TestCase):
+    """create.seed (#101): files copied into a generator's project before `create.after`."""
+
+    def problems(self, seed, kind="generator"):
+        out: list[str] = []
+        create = {"kind": kind, "seed": seed} | (
+            {"run": [["gen", "{name}"]], "drop": list(packs.DROP_ALWAYS)} if kind == "generator" else {}
+        )
+        packs._create(create, "p.create", out)
+        return [x for x in out if "seed" in x]
+
+    def test_safe_relative_paths_pass(self):
+        self.assertEqual(self.problems(["pnpm-workspace.yaml", "conf/a.toml"]), [])
+
+    def test_unsafe_or_template_paths_are_refused(self):
+        for bad in ("/etc/passwd", "../x", "a/../../x", "x.tmpl", "a b", "$HOME"):
+            with self.subTest(bad):
+                self.assertTrue(self.problems([bad]))
+        self.assertTrue(self.problems([]))
+        self.assertTrue(self.problems(["a"], kind="template"))
+
+    def test_every_shipped_seed_is_a_pack_file(self):
+        for pid, pack in packs.load_packs(PACKS, stack_options()).items():
+            for rel in pack["create"].get("seed", []):
+                with self.subTest(pack=pid, seed=rel):
+                    self.assertTrue((pack.folder / "files" / rel).is_file())
+
+    def test_nuxt_seeds_its_overrides(self):
+        nuxt = packs.load_packs(PACKS, stack_options())["nuxt"]
+        self.assertIn("pnpm-workspace.yaml", nuxt["create"]["seed"])
+        workspace = yaml.safe_load((nuxt.folder / "files" / "pnpm-workspace.yaml").read_text())
+        self.assertEqual(set(workspace["overrides"]), {"tar@<8.0.2", "minimatch@<11.0.8", "glob@<14.0.6"})
 
 
 class CoverageTargetsTest(unittest.TestCase):

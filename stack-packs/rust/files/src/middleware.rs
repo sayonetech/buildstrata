@@ -1,12 +1,20 @@
-//! What every request goes through: the request id and access log, security headers, CORS and panic recovery.
+//! What every request goes through: the request id and access log, security headers, CORS, rate limits and panic
+//! recovery.
 
 use std::any::Any;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::num::NonZeroU32;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use axum::extract::{Request, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use governor::clock::{Clock, DefaultClock};
+use governor::state::keyed::HashMapStateStore;
+use governor::{Quota, RateLimiter};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tracing::Instrument;
 
@@ -143,6 +151,102 @@ pub fn cors(origins: &[String]) -> Option<CorsLayer> {
     )
 }
 
+/// One token bucket per client address (governor, in this process's memory).
+type Buckets = RateLimiter<IpAddr, HashMapStateStore<IpAddr>, DefaultClock>;
+
+/// Rate limits per client: `per_minute` requests at once, then one every 1/`per_minute` of a minute.
+///
+/// A layer of the whole router (`src/app.rs`), so it counts each request before routing: every route is covered
+/// however it was added, and unknown paths count too. The paths in `exempt` (the probes) never are. The client is
+/// the connection's address; with `trust_proxy`, the last address in `X-Forwarded-For`, which the load balancer in
+/// front of the app appends (the earlier ones come from the client and can be anything).
+///
+/// Counts live in this process: with several instances each one counts on its own, so a client gets the limit
+/// once per instance. A shared limit needs a shared store (Redis), in front of the app or here.
+pub struct RateLimit {
+    buckets: Buckets,
+    per_minute: u32,
+    trust_proxy: bool,
+    exempt: &'static [&'static str],
+    seen: AtomicU64,
+}
+
+impl RateLimit {
+    /// A limit of `per_minute` requests per client (0 counts as 1).
+    pub fn new(per_minute: u32, trust_proxy: bool, exempt: &'static [&'static str]) -> Self {
+        let per_minute = per_minute.max(1);
+        let quota = Quota::per_minute(NonZeroU32::new(per_minute).unwrap_or(NonZeroU32::MIN));
+        Self {
+            buckets: RateLimiter::hashmap(quota),
+            per_minute,
+            trust_proxy,
+            exempt,
+            seen: AtomicU64::new(0),
+        }
+    }
+
+    /// The address that identifies the client of `request`.
+    fn client(&self, request: &Request) -> IpAddr {
+        if self.trust_proxy {
+            let last = request
+                .headers()
+                .get_all("x-forwarded-for")
+                .iter()
+                .next_back()
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.rsplit(',').next())
+                .and_then(|hop| hop.trim().parse().ok());
+            if let Some(address) = last {
+                return address;
+            }
+        }
+        request
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |info| info.0.ip())
+    }
+
+    /// `None` when the request may go, else how long the client must wait.
+    fn take(&self, client: IpAddr) -> Option<Duration> {
+        // A bucket left alone for a minute is full again, the same as a new one: drop those now and then.
+        if self.seen.fetch_add(1, Ordering::Relaxed) % 1024 == 1023 {
+            self.buckets.retain_recent();
+            self.buckets.shrink_to_fit();
+        }
+        self.buckets
+            .check_key(&client)
+            .err()
+            .map(|not_until| not_until.wait_time_from(self.buckets.clock().now()))
+    }
+}
+
+/// The rate-limit middleware (for `from_fn_with_state` with an `Arc<RateLimit>`): over the limit, a 429 problem
+/// with `Retry-After`.
+pub async fn rate_limit(
+    State(limit): State<Arc<RateLimit>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if limit.exempt.contains(&request.uri().path()) {
+        return next.run(request).await;
+    }
+    match limit.take(limit.client(&request)) {
+        None => next.run(request).await,
+        Some(wait) => {
+            let seconds = wait.as_secs_f64().ceil().max(1.0).to_string();
+            let mut response = Problem::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                format!("Too many requests: {} a minute.", limit.per_minute),
+            )
+            .into_response();
+            if let Ok(value) = HeaderValue::from_str(&seconds) {
+                response.headers_mut().insert(header::RETRY_AFTER, value);
+            }
+            response
+        }
+    }
+}
+
 /// Turns a panic in a handler into a logged error and a 500 problem (for `CatchPanicLayer::custom`).
 pub fn panic_problem(error: Box<dyn Any + Send + 'static>) -> Response {
     let message = error
@@ -180,6 +284,57 @@ mod tests {
         );
         assert_eq!(panic_problem(Box::new(String::from("boom"))).status(), 500);
         assert_eq!(panic_problem(Box::new(7)).status(), 500);
+    }
+
+    fn request_from(address: &str, forwarded: Option<&str>) -> Request {
+        let mut request = Request::new(axum::body::Body::empty());
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(address.parse::<SocketAddr>().unwrap()));
+        if let Some(value) = forwarded {
+            request
+                .headers_mut()
+                .insert("x-forwarded-for", HeaderValue::from_str(value).unwrap());
+        }
+        request
+    }
+
+    #[test]
+    fn rate_limit_clients() {
+        let direct = RateLimit::new(1, false, &[]);
+        let proxied = RateLimit::new(1, true, &[]);
+        let request = request_from("10.0.0.1:5000", Some("6.6.6.6, 203.0.113.9"));
+        assert_eq!(
+            direct.client(&request),
+            "10.0.0.1".parse::<IpAddr>().unwrap()
+        );
+        assert_eq!(
+            proxied.client(&request),
+            "203.0.113.9".parse::<IpAddr>().unwrap()
+        );
+        let bad = request_from("10.0.0.1:5000", Some("not-an-address"));
+        assert_eq!(proxied.client(&bad), "10.0.0.1".parse::<IpAddr>().unwrap());
+        let unknown = Request::new(axum::body::Body::empty());
+        assert_eq!(direct.client(&unknown), IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+    }
+
+    #[test]
+    fn rate_limit_buckets() {
+        let limit = RateLimit::new(2, false, &[]);
+        let a = "192.0.2.1".parse().unwrap();
+        assert!(limit.take(a).is_none() && limit.take(a).is_none());
+        let wait = limit.take(a).unwrap();
+        assert!(
+            wait > Duration::ZERO && wait <= Duration::from_secs(30),
+            "{wait:?}"
+        );
+        assert!(limit.take("192.0.2.2".parse().unwrap()).is_none());
+        // Many requests: idle buckets are swept now and then without losing the busy ones' counts.
+        for _ in 0..2048 {
+            let _ = limit.take(a);
+        }
+        assert!(limit.take(a).is_some());
+        assert_eq!(RateLimit::new(0, false, &[]).per_minute, 1);
     }
 
     #[test]

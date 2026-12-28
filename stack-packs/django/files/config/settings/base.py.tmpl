@@ -86,7 +86,29 @@ AUTH_USER_MODEL = "accounts.User"
 # Database: DATABASE_URL (postgres://, mysql:// or sqlite:///path); unset, a local SQLite file.
 # https://django-environ.readthedocs.io/en/latest/types.html#environ-env-db-url
 
-DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")}
+# Seconds to wait for a connection, and for one statement, before the request fails instead of waiting on.
+DATABASE_CONNECT_TIMEOUT = 5
+DATABASE_STATEMENT_TIMEOUT = 30
+
+
+def database(url: str) -> dict[str, Any]:
+    """The DATABASES entry for `url`, with the connect and statement timeouts of its driver."""
+    config: dict[str, Any] = environ.Env.db_url_config(url)
+    engine = config["ENGINE"]
+    options = config.setdefault("OPTIONS", {})
+    if "postgresql" in engine:
+        options.setdefault("connect_timeout", DATABASE_CONNECT_TIMEOUT)
+        options.setdefault("options", f"-c statement_timeout={DATABASE_STATEMENT_TIMEOUT * 1000}")
+    elif "mysql" in engine:
+        options.setdefault("connect_timeout", DATABASE_CONNECT_TIMEOUT)
+        options.setdefault("read_timeout", DATABASE_STATEMENT_TIMEOUT)
+        options.setdefault("write_timeout", DATABASE_STATEMENT_TIMEOUT)
+    elif "sqlite" in engine:
+        options.setdefault("timeout", DATABASE_CONNECT_TIMEOUT)  # how long to wait for another writer's lock
+    return config
+
+
+DATABASES = {"default": database(env("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}"))}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 

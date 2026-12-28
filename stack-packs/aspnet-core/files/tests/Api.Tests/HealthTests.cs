@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -52,6 +53,31 @@ public class HealthTests(AppFactory app) : IClassFixture<AppFactory>
         var migrations = await new MigrationsCheck(db).CheckHealthAsync(context, TestContext.Current.CancellationToken);
         Assert.Equal(HealthStatus.Unhealthy, database.Status);
         Assert.Equal(HealthStatus.Unhealthy, migrations.Status);
+    }
+
+    /// <summary>A database that never answers, and never looks at its cancellation token.</summary>
+    public sealed class HangingCheck : IHealthCheck
+    {
+        public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+        {
+            await new TaskCompletionSource().Task;
+            return HealthCheckResult.Healthy("ok");
+        }
+    }
+
+    [Fact]
+    public async Task A_check_that_hangs_is_a_timeout_within_the_deadline()
+    {
+        await app.MigrateAsync();
+        using var slow = app.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddHealthChecks().AddReadyCheck<HangingCheck>("slow")));
+        var watch = Stopwatch.StartNew();
+        var response = await slow.CreateClient().GetAsync(new Uri("/readyz", UriKind.Relative), TestContext.Current.CancellationToken);
+        watch.Stop();
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.True(watch.Elapsed < Health.Deadline + TimeSpan.FromSeconds(2), $"/readyz took {watch.Elapsed}");
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("timeout", body.RootElement.GetProperty("checks").GetProperty("slow").GetString());
+        Assert.Equal("ok", body.RootElement.GetProperty("checks").GetProperty("database").GetString());
     }
 
     [Fact]

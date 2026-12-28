@@ -46,3 +46,8 @@ run = "dart format lib test"
 [tasks.typecheck]
 description = "Type-check the code"
 run = "flutter analyze"
+
+[tasks.coverage]
+description = "Run the tests with coverage and fail below the target, as CI does"
+run = ["flutter test --coverage", "python3 -I scripts/check-coverage.py"]
+run_windows = ["flutter test --coverage", "python -I scripts/check-coverage.py"]

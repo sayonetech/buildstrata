@@ -1,7 +1,6 @@
-import { PUBLIC_API_URL } from '$app/env/public';
-
-// The backend's address, from PUBLIC_API_URL (src/env.ts).
-export const API_URL = PUBLIC_API_URL.replace(/\/+$/, '');
+// Relative: the browser calls this app's own origin, whose server forwards /api/** to the backend
+// (src/routes/api/[...path]/+server.ts), so cookies need no CORS.
+export const API_URL = '';
 
 /** An RFC 9457 problem document, as the backend sends for every error. */
 export type Problem = {

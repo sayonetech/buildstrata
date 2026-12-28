@@ -13,12 +13,6 @@ export default defineNuxtConfig({
   css: ['~/assets/css/main.css'],
   vite: { plugins: [tailwindcss()] },
 {{/if}}
-  // Every value here can be set when the server starts: NUXT_PUBLIC_API_URL sets public.apiUrl. A public value
-  // reaches the browser: never put a secret in one.
-  runtimeConfig: {
-    public: {
-      apiUrl: 'http://localhost:8000',
-    },
-  },
+  // The backend's address is not set here: server/api/[...path].ts reads API_PROXY_TARGET when the server runs.
   typescript: { strict: true },
 })

@@ -44,12 +44,14 @@ func (p *Problem) ContentType(ct string) string {
 	return ct
 }
 
-// Code is the default error code for an HTTP status: "invalid" for 422, "server_error" for 500, else the status
-// text in snake case ("not_found", "too_many_requests").
+// Code is the default error code for an HTTP status: "invalid" for 422, "rate_limited" for 429, "server_error" for
+// 500, else the status text in snake case ("not_found", "method_not_allowed").
 func Code(status int) string {
 	switch status {
 	case http.StatusUnprocessableEntity:
 		return "invalid"
+	case http.StatusTooManyRequests:
+		return "rate_limited"
 	case http.StatusInternalServerError:
 		return "server_error"
 	}
