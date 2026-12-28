@@ -328,6 +328,23 @@ def copy_project(project: Path, dest: Path, drop: list[str], made: list[Path]) -
     return sorted(copied), sorted(dropped)
 
 
+def seed_project(pack: dict, project: Path) -> None:
+    """Copy `create.seed` (paths in the pack's files/) into the generated project before `create.after` runs, for
+    settings those commands must see: the Nuxt pack's pnpm overrides, which the lockfile records (#101)."""
+    seed = pack["create"].get("seed", [])
+    if not seed:
+        return
+    files = Path(pack.folder) / "files"
+    for rel in seed:
+        src, dst = files / rel, project / rel
+        if src.is_symlink() or not src.is_file():
+            raise GeneratorFailed(f"create.seed: {rel} is not a file in {files}")
+        if any(p.is_symlink() for p in (dst, *dst.parents) if p.is_relative_to(project)):
+            raise GeneratorFailed(f"create.seed: {rel} would be written through a link")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+
+
 def run_part(repo: dict, dest: Path, prefix: str, pack: dict, answers: dict | None = None) -> dict:
     """Generate one part and write its marker. On any failure the repo is left as it was."""
     name = project_name(repo, prefix)
@@ -347,6 +364,7 @@ def run_part(repo: dict, dest: Path, prefix: str, pack: dict, answers: dict | No
         for argv in run:
             execute(argv, cwd)
         check_project()
+        seed_project(pack, project)
         for argv in after:
             execute(argv, project)
         check_project()  # an `after` command could have swapped it for a link

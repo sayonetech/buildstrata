@@ -250,6 +250,26 @@ class StackPackTest(unittest.TestCase):
         self.assertIn("exit code 7", done.stderr)
         self.assertEqual(tree(repo), before)
 
+    def test_seed_is_in_the_project_before_the_after_commands(self):
+        """#101: the Nuxt lockfile must record the pnpm overrides from files/pnpm-workspace.yaml."""
+        (self.pack_dir / "files" / "conf").mkdir(parents=True, exist_ok=True)
+        (self.pack_dir / "files" / "conf" / "seed.txt").write_text("from the pack\n")
+        repo = self.generate()
+        (self.pack_dir / "copy.py").write_text("import shutil\nshutil.copyfile('conf/seed.txt', 'seen.txt')\n")
+        self.edit_pack(lambda p: p["create"].update(seed=["conf/seed.txt"], after=[["python3", "-I", str(self.pack_dir / "copy.py")]]))
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((repo / "seen.txt").read_text(), "from the pack\n")
+
+    def test_seed_that_is_not_a_pack_file_copies_nothing(self):
+        repo = self.generate()
+        self.edit_pack(lambda p: p["create"].update(seed=["no-such-file"]))
+        before = tree(repo)
+        done = self.run_repo()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("create.seed: no-such-file", done.stderr)
+        self.assertEqual(tree(repo), before)
+
     def test_ours_wins_and_drop(self):
         repo = self.generate()
         readme = (repo / "README.md").read_bytes()

@@ -14,6 +14,9 @@ create:
     # The official starter, minimal template, no extra modules. It downloads the template from the nuxt/starter
     # repository, so the pins below (not the template's ranges) decide the versions.
     - [npx, --yes, create-nuxt@4.2.0, "{name}", --template, minimal, --no-install, --no-gitInit, --packageManager, pnpm, --no-modules]
+  # pnpm-workspace.yaml holds overrides for advisories with no fixed release in range (#101, ADR 0033). It goes in
+  # before the `pnpm add` steps so the lockfile records them; otherwise the project's frozen install fails.
+  seed: [pnpm-workspace.yaml]
   after:
     - [npm, pkg, set, packageManager=pnpm@12.30.1]
     - [pnpm, add, --save-exact, nuxt@4.7.1, vue@3.5.48, vue-router@5.7.7, --lockfile-only]

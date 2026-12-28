@@ -520,6 +520,40 @@ class RealPacksTest(unittest.TestCase):
             self.assertIn(key.removeprefix("pack."), packs.VALUE_NAMES)
 
 
+class SeedTest(unittest.TestCase):
+    """create.seed (#101): files copied into a generator's project before `create.after`."""
+
+    def problems(self, seed, kind="generator"):
+        out: list[str] = []
+        create = {"kind": kind, "seed": seed} | (
+            {"run": [["gen", "{name}"]], "drop": list(packs.DROP_ALWAYS)} if kind == "generator" else {}
+        )
+        packs._create(create, "p.create", out)
+        return [x for x in out if "seed" in x]
+
+    def test_safe_relative_paths_pass(self):
+        self.assertEqual(self.problems(["pnpm-workspace.yaml", "conf/a.toml"]), [])
+
+    def test_unsafe_or_template_paths_are_refused(self):
+        for bad in ("/etc/passwd", "../x", "a/../../x", "x.tmpl", "a b", "$HOME"):
+            with self.subTest(bad):
+                self.assertTrue(self.problems([bad]))
+        self.assertTrue(self.problems([]))
+        self.assertTrue(self.problems(["a"], kind="template"))
+
+    def test_every_shipped_seed_is_a_pack_file(self):
+        for pid, pack in packs.load_packs(PACKS, stack_options()).items():
+            for rel in pack["create"].get("seed", []):
+                with self.subTest(pack=pid, seed=rel):
+                    self.assertTrue((pack.folder / "files" / rel).is_file())
+
+    def test_nuxt_seeds_its_overrides(self):
+        nuxt = packs.load_packs(PACKS, stack_options())["nuxt"]
+        self.assertIn("pnpm-workspace.yaml", nuxt["create"]["seed"])
+        workspace = yaml.safe_load((nuxt.folder / "files" / "pnpm-workspace.yaml").read_text())
+        self.assertEqual(set(workspace["overrides"]), {"tar@<8.0.2", "minimatch@<11.0.8", "glob@<14.0.6"})
+
+
 class CoverageTargetsTest(unittest.TestCase):
     """data/coverage-targets.yaml copies option text exactly and covers every percentage option (#54)."""
 

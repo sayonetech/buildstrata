@@ -42,6 +42,7 @@ The top keys `id`, `matches`, `toolchain`, `create` and `commands` are required;
 | `create.run` | list of argv | Generator only, required. Each argv pins a version: `==1.0`, `@1.0`, `_1.0`, or starts with `--version=1.0` or `bootVersion=1.0` (no other `...version=` key counts). A `flutter` pack's generator is the SDK (`flutter create`), pinned by `toolchain.floor` |
 | `create.after` | list of argv | Generator only, optional |
 | `create.cwd` | `parent` or `project` | Generator only, optional, default `parent`. Where `create.run` runs: `parent` is the temp folder, `project` is an empty `{name}` folder made in it first, for a generator that writes into the current folder. `create.after` always runs in `{name}` |
+| `create.seed` | list of paths | Generator only, optional. Files from `files/` (not `.tmpl`) copied into `{name}` after `create.run` and before `create.after`, for settings those commands must see. The Nuxt pack seeds `pnpm-workspace.yaml`, so the lockfile `pnpm add` writes records its overrides |
 | `create.drop` | list of globs | Generated files that are not copied |
 | `commands` | name to argv | `install`, `dev`, `build`, `test`, `lint`, `format`, `typecheck`, `migrate`, `e2e`. Leave out what the stack lacks. `e2e` runs the browser smoke test that `e2e.yml` runs when N2 includes it; its browser is installed in CI with `playwright install` |
 | `health.path` | string | Starts with `/` |

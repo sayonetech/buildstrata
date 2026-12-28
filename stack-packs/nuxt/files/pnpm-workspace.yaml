@@ -6,3 +6,9 @@ allowBuilds:
 permissions:
   vue-router:
     skills: false
+# Known advisories in transitive dependencies with no fixed release in range (Buildstrata #101). Each moves only the
+# vulnerable versions to the fixed major. Drop an entry when its parent depends on the fixed major itself.
+overrides:
+  "tar@<8.0.2": "8.2.2"          # via @mapbox/node-pre-gyp (@vercel/nft, nitropack)
+  "minimatch@<11.0.8": "11.0.28" # via editorconfig, readdir-glob, glob 13
+  "glob@<14.0.6": "14.0.9"       # via js-beautify (@vue/test-utils), dev only

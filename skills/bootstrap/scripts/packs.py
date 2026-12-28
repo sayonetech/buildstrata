@@ -200,7 +200,7 @@ def extra_commands(pack: dict, answers: dict) -> list[list[str]]:
 
 
 def _create(value, where: str, out: list[str], pinned_by_toolchain: bool = False) -> None:
-    if not _keys(value, where, ("kind",), ("run", "after", "extras", "drop", "cwd", "starter"), out):
+    if not _keys(value, where, ("kind",), ("run", "after", "extras", "drop", "cwd", "starter", "seed"), out):
         return
     kind = value.get("kind")
     if kind not in KINDS:
@@ -221,6 +221,18 @@ def _create(value, where: str, out: list[str], pinned_by_toolchain: bool = False
             out.append(f"{where}.starter: only a template pack has a starter")
         elif not (isinstance(starter, list) and starter and all(isinstance(g, str) and g for g in starter)):
             out.append(f"{where}.starter: must be a non-empty list of globs")
+    if "seed" in value:  # files/ entries copied into the project before `after` runs (#101)
+        seed = value["seed"]
+        if not generator:
+            out.append(f"{where}.seed: only a generator pack runs commands")
+        elif not (isinstance(seed, list) and seed and all(isinstance(s, str) for s in seed)):
+            out.append(f"{where}.seed: must be a non-empty list of paths in files/")
+        else:
+            out += [
+                f"{where}.seed: unsafe path {s!r}"
+                for s in seed
+                if not SAFE.fullmatch(s) or s.startswith("/") or ".." in s.split("/") or s.endswith(".tmpl")
+            ]
     if "cwd" in value:
         if not generator:
             out.append(f"{where}.cwd: only a generator pack runs commands")
