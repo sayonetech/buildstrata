@@ -842,10 +842,6 @@ class PackCoverageGlobsTest(unittest.TestCase):
                     self.assertEqual(got, want)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ApiProxyTargetTest(unittest.TestCase):
     """The web packs' nginx entrypoint check: API_PROXY_TARGET must be an origin (proxy_pass with a variable)."""
 
@@ -862,8 +858,14 @@ class ApiProxyTargetTest(unittest.TestCase):
                 ("http://backend:8000/", False),
                 ("https://api.example.com/v1", False),
                 ("backend:8000", False),
+                ("http://backend:8000?x=1", False),
+                ("http://backend:8000#frag", False),
                 ("", False),
                 (None, False),
             ):
                 with self.subTest(pack=pack, value=value):
                     self.assertEqual(self.run_check(pack, value) == 0, ok)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -7,9 +7,16 @@ if [ -z "${API_PROXY_TARGET:-}" ]; then
 fi
 # proxy_pass with a variable sends the request URI as it is only when the value has no path: refuse a path or a
 # trailing slash rather than forward /api/... to the wrong place.
+origin=yes
 case $API_PROXY_TARGET in
-  http://*/* | https://*/*) ;;
-  http://?* | https://?*) exit 0 ;;
+  http://?* | https://?*) ;;
+  *) origin=no ;;
 esac
-echo "API_PROXY_TARGET must be an origin with no path or trailing slash, such as http://backend:8000 (got: $API_PROXY_TARGET)" >&2
+case $API_PROXY_TARGET in
+  *://*[/?#]*) origin=no ;;
+esac
+if [ "$origin" = yes ]; then
+  exit 0
+fi
+echo "API_PROXY_TARGET must be an origin with no path, query or trailing slash, such as http://backend:8000 (got: $API_PROXY_TARGET)" >&2
 exit 1

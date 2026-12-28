@@ -136,10 +136,6 @@ class InstallSetJdtlsTest(unittest.TestCase):
         self.assertNotIn("brew", cli["linux"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class JdtlsPinTest(unittest.TestCase):
     """The version, stamp and sha256 are held by hand: every copy must agree."""
 
@@ -150,5 +146,12 @@ class JdtlsPinTest(unittest.TestCase):
         pin = re.compile(r"jdtls\.py --version (\S+) --stamp (\S+) --sha256 ([0-9a-f]{64})")
         texts = [(ROOT / "defaults" / "plugins.yaml").read_text(encoding="utf-8")]
         texts.append(json.dumps(json.loads((ROOT / "skills" / "install" / "install-set.json").read_text(encoding="utf-8"))))
+        # Two copies in each source (the macOS and the Linux command): a copy that vanishes or changes shape fails here
+        counts = [len(pin.findall(re.sub(r"\s+", " ", t))) for t in texts]
+        self.assertEqual(counts, [2, 2])
         found = {m.groups() for t in texts for m in pin.finditer(re.sub(r"\s+", " ", t))}
         self.assertEqual(len(found), 1, found)
+
+
+if __name__ == "__main__":
+    unittest.main()
