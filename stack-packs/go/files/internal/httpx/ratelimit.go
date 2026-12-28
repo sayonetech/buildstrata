@@ -1,9 +1,10 @@
 package httpx
 
 import (
+	"log/slog"
 	"math"
-	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,7 +19,8 @@ import (
 // limit, it sets Retry-After and calls fail (a 429 problem).
 //
 // The client is the connection's address; with trustProxy, the last address in X-Forwarded-For, which the load
-// balancer in front of the app appends (the earlier ones come from the client and can be anything).
+// balancer in front of the app appends (the earlier ones come from the client and can be anything). An IPv6 client
+// counts by its /64 (clientKey).
 //
 // Counts live in this process: with several instances each one counts on its own, so a client gets the limit once
 // per instance. A shared limit needs a shared store (Redis), in front of the app or here.
@@ -42,22 +44,53 @@ func RateLimit(perMinute int, trustProxy bool, exempt []string, fail func(http.R
 	})
 }
 
-// clientOf is the address that identifies the client of r.
+// unreadableHop warns once that the proxy's X-Forwarded-For hop is not an address: those requests count by the
+// connection's address, the proxy's, so they share one bucket until the proxy's format is fixed.
+var unreadableHop sync.Once
+
+// clientOf is the key of the client of r: see clientKey.
 func clientOf(r *http.Request, trustProxy bool) string {
 	if trustProxy {
-		forwarded := r.Header.Values("X-Forwarded-For")
-		if len(forwarded) > 0 {
+		if forwarded := r.Header.Values("X-Forwarded-For"); len(forwarded) > 0 {
 			hops := strings.Split(forwarded[len(forwarded)-1], ",")
-			if last := strings.TrimSpace(hops[len(hops)-1]); last != "" {
-				return last
+			last := strings.TrimSpace(hops[len(hops)-1])
+			if key, ok := clientKey(last); ok {
+				return key
 			}
+			unreadableHop.Do(func() {
+				slog.WarnContext(r.Context(), "rate limit: the last X-Forwarded-For address cannot be read; counting by the connection's address",
+					slog.String("hop", last))
+			})
 		}
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+	if key, ok := clientKey(r.RemoteAddr); ok {
+		return key
 	}
-	return host
+	return r.RemoteAddr
+}
+
+// clientKey reads an address with or without a port (203.0.113.9, 203.0.113.9:5000, 2001:db8::1, [2001:db8::1]:443,
+// [2001:db8::1]) and returns its bucket key: the address alone, an IPv4-mapped IPv6 address as IPv4, and an IPv6
+// address by its /64, which one host or one subscriber gets whole, so stepping through it gives no new buckets.
+func clientKey(s string) (string, bool) {
+	bare := s
+	if strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
+		bare = s[1 : len(s)-1]
+	}
+	addr, err := netip.ParseAddr(bare)
+	if err != nil {
+		addrPort, err := netip.ParseAddrPort(s)
+		if err != nil {
+			return "", false
+		}
+		addr = addrPort.Addr()
+	}
+	addr = addr.Unmap().WithZone("")
+	if addr.Is6() {
+		prefix, _ := addr.Prefix(64)
+		return prefix.String(), true
+	}
+	return addr.String(), true
 }
 
 // clientLimiter keeps one token bucket per client. A bucket left alone for a minute is full again, the same as a

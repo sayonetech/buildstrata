@@ -2,10 +2,10 @@
 //! recovery.
 
 use std::any::Any;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::num::NonZeroU32;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, Request, State};
@@ -159,7 +159,8 @@ type Buckets = RateLimiter<IpAddr, HashMapStateStore<IpAddr>, DefaultClock>;
 /// A layer of the whole router (`src/app.rs`), so it counts each request before routing: every route is covered
 /// however it was added, and unknown paths count too. The paths in `exempt` (the probes) never are. The client is
 /// the connection's address; with `trust_proxy`, the last address in `X-Forwarded-For`, which the load balancer in
-/// front of the app appends (the earlier ones come from the client and can be anything).
+/// front of the app appends (the earlier ones come from the client and can be anything). An IPv6 client counts by
+/// its /64 ([`client_key`]).
 ///
 /// Counts live in this process: with several instances each one counts on its own, so a client gets the limit
 /// once per instance. A shared limit needs a shared store (Redis), in front of the app or here.
@@ -185,7 +186,7 @@ impl RateLimit {
         }
     }
 
-    /// The address that identifies the client of `request`.
+    /// The key of the client of `request`: see [`client_key`].
     fn client(&self, request: &Request) -> IpAddr {
         if self.trust_proxy {
             let last = request
@@ -194,16 +195,27 @@ impl RateLimit {
                 .iter()
                 .next_back()
                 .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.rsplit(',').next())
-                .and_then(|hop| hop.trim().parse().ok());
-            if let Some(address) = last {
-                return address;
+                .and_then(|value| value.rsplit(',').next());
+            if let Some(hop) = last {
+                if let Some(address) = parse_hop(hop) {
+                    return client_key(address);
+                }
+                // Those requests count by the connection's address, the proxy's, so they share one bucket until the
+                // proxy's format is fixed.
+                UNREADABLE_HOP.call_once(|| {
+                    tracing::warn!(
+                        hop = ?hop.trim(),
+                        "rate limit: the last X-Forwarded-For address cannot be read; counting by the connection's address"
+                    );
+                });
             }
         }
-        request
-            .extensions()
-            .get::<ConnectInfo<SocketAddr>>()
-            .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |info| info.0.ip())
+        client_key(
+            request
+                .extensions()
+                .get::<ConnectInfo<SocketAddr>>()
+                .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |info| info.0.ip()),
+        )
     }
 
     /// `None` when the request may go, else how long the client must wait.
@@ -217,6 +229,28 @@ impl RateLimit {
             .check_key(&client)
             .err()
             .map(|not_until| not_until.wait_time_from(self.buckets.clock().now()))
+    }
+}
+
+/// Warns once that the proxy's `X-Forwarded-For` hop is not an address.
+static UNREADABLE_HOP: Once = Once::new();
+
+/// A forwarded hop as an address, with or without a port: `203.0.113.9`, `203.0.113.9:5000`, `2001:db8::1`,
+/// `[2001:db8::1]:443` or `[2001:db8::1]`.
+fn parse_hop(hop: &str) -> Option<IpAddr> {
+    let hop = hop.trim();
+    hop.parse::<IpAddr>()
+        .ok()
+        .or_else(|| hop.parse::<SocketAddr>().ok().map(|socket| socket.ip()))
+        .or_else(|| hop.strip_prefix('[')?.strip_suffix(']')?.parse().ok())
+}
+
+/// The bucket key of an address: an IPv4-mapped IPv6 address as IPv4, and an IPv6 address by its /64, which one
+/// host or one subscriber gets whole, so stepping through it gives no new buckets.
+fn client_key(address: IpAddr) -> IpAddr {
+    match address.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from(u128::from(v6) & !u128::from(u64::MAX))),
+        v4 => v4,
     }
 }
 
@@ -316,6 +350,38 @@ mod tests {
         assert_eq!(proxied.client(&bad), "10.0.0.1".parse::<IpAddr>().unwrap());
         let unknown = Request::new(axum::body::Body::empty());
         assert_eq!(direct.client(&unknown), IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+        let with_port = request_from("10.0.0.1:5000", Some("203.0.113.9:4711"));
+        assert_eq!(
+            proxied.client(&with_port),
+            "203.0.113.9".parse::<IpAddr>().unwrap()
+        );
+        let v6_peer = request_from("[2001:db8::5]:5000", None);
+        assert_eq!(
+            direct.client(&v6_peer),
+            "2001:db8::".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    /// #107: one client is one key, however its address is written, and an IPv6 client cannot step through its /64.
+    #[test]
+    fn rate_limit_keys() {
+        let key = |hop: &str| parse_hop(hop).map(client_key).map(|a| a.to_string());
+        for (hop, want) in [
+            ("203.0.113.9", "203.0.113.9"),
+            (" 203.0.113.9:4711", "203.0.113.9"),
+            ("::ffff:203.0.113.9", "203.0.113.9"),
+            ("[::ffff:203.0.113.9]:1", "203.0.113.9"),
+            ("2001:db8::1", "2001:db8::"),
+            ("2001:db8::2", "2001:db8::"),
+            ("[2001:db8::1]", "2001:db8::"),
+            ("[2001:db8::1]:443", "2001:db8::"),
+            ("2001:db8:0:1::1", "2001:db8:0:1::"),
+        ] {
+            assert_eq!(key(hop).as_deref(), Some(want), "{hop}");
+        }
+        for hop in ["", "unknown", "203.0.113.9:x", "[2001:db8::1"] {
+            assert_eq!(key(hop), None, "{hop}");
+        }
     }
 
     #[test]
