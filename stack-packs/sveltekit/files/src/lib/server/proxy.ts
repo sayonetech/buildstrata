@@ -75,7 +75,7 @@ export async function forward(
 			signal: request.signal
 		} as RequestInit);
 	} catch (error) {
-		console.error(`API proxy: ${target} did not answer`, error);
+		console.error('API proxy: the backend did not answer:', target, error);
 		return Response.json(
 			{ title: 'Bad Gateway', status: 502, detail: 'The API did not answer.' },
 			{ status: 502, headers: { 'Content-Type': 'application/problem+json' } }
