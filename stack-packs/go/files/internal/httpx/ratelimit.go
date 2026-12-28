@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -30,12 +31,13 @@ func RateLimit(perMinute int, trustProxy bool, exempt []string, fail func(http.R
 		skip[path] = true
 	}
 	limiter := newClientLimiter(perMinute)
+	var warned atomic.Bool
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if skip[r.URL.Path] {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if wait := limiter.take(clientOf(r, trustProxy), time.Now()); wait > 0 {
+		if wait := limiter.take(clientOf(r, trustProxy, &warned), time.Now()); wait > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 			fail(w, r)
 			return
@@ -44,12 +46,10 @@ func RateLimit(perMinute int, trustProxy bool, exempt []string, fail func(http.R
 	})
 }
 
-// unreadableHop warns once that the proxy's X-Forwarded-For hop is not an address: those requests count by the
-// connection's address, the proxy's, so they share one bucket until the proxy's format is fixed.
-var unreadableHop sync.Once
-
-// clientOf is the key of the client of r: see clientKey.
-func clientOf(r *http.Request, trustProxy bool) string {
+// clientOf is the key of the client of r: see clientKey. When the proxy's X-Forwarded-For hop is not an address,
+// the request counts by the connection's address, the proxy's, so all such requests share one bucket until the
+// proxy's format is fixed: that is logged once per limiter (warned).
+func clientOf(r *http.Request, trustProxy bool, warned *atomic.Bool) string {
 	if trustProxy {
 		if forwarded := r.Header.Values("X-Forwarded-For"); len(forwarded) > 0 {
 			hops := strings.Split(forwarded[len(forwarded)-1], ",")
@@ -57,10 +57,15 @@ func clientOf(r *http.Request, trustProxy bool) string {
 			if key, ok := clientKey(last); ok {
 				return key
 			}
-			unreadableHop.Do(func() {
+			if warned.CompareAndSwap(false, true) {
+				// the hop comes from the request: logged short
+				shown := last
+				if len(shown) > 64 {
+					shown = shown[:64] + "..."
+				}
 				slog.WarnContext(r.Context(), "rate limit: the last X-Forwarded-For address cannot be read; counting by the connection's address",
-					slog.String("hop", last))
-			})
+					slog.String("hop", shown))
+			}
 		}
 	}
 	if key, ok := clientKey(r.RemoteAddr); ok {

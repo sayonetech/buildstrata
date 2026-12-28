@@ -1,8 +1,12 @@
 package httpx
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -43,23 +47,23 @@ func TestClientOf(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.RemoteAddr = "10.0.0.1:5000"
 	req.Header.Add("X-Forwarded-For", "6.6.6.6, 203.0.113.9")
-	if got := clientOf(req, false); got != "10.0.0.1" {
+	if got := clientOf(req, false, new(atomic.Bool)); got != "10.0.0.1" {
 		t.Fatalf("without a proxy: %q", got)
 	}
-	if got := clientOf(req, true); got != "203.0.113.9" {
+	if got := clientOf(req, true, new(atomic.Bool)); got != "203.0.113.9" {
 		t.Fatalf("behind a proxy, the address it appended: %q", got)
 	}
 	req.Header.Del("X-Forwarded-For")
-	if got := clientOf(req, true); got != "10.0.0.1" {
+	if got := clientOf(req, true, new(atomic.Bool)); got != "10.0.0.1" {
 		t.Fatalf("no header: %q", got)
 	}
 	req.RemoteAddr = "pipe"
-	if got := clientOf(req, false); got != "pipe" {
+	if got := clientOf(req, false, new(atomic.Bool)); got != "pipe" {
 		t.Fatalf("not an address: %q", got)
 	}
 	req.RemoteAddr = "10.0.0.1:5000"
 	req.Header.Set("X-Forwarded-For", "not-an-address")
-	if got := clientOf(req, true); got != "10.0.0.1" {
+	if got := clientOf(req, true, new(atomic.Bool)); got != "10.0.0.1" {
 		t.Fatalf("an unreadable hop counts by the connection: %q", got)
 	}
 }
@@ -90,7 +94,7 @@ func TestClientKey(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.RemoteAddr = "10.0.0.1:5000"
 	req.Header.Set("X-Forwarded-For", "203.0.113.9:4711")
-	if got := clientOf(req, true); got != "203.0.113.9" {
+	if got := clientOf(req, true, new(atomic.Bool)); got != "203.0.113.9" {
 		t.Fatalf("a hop with a port: %q", got)
 	}
 }
@@ -107,5 +111,28 @@ func TestRateLimitSkipsTheExemptPaths(t *testing.T) {
 	}
 	if codes[0] != 200 || codes[1] != 200 || codes[2] != 200 || codes[3] != 429 {
 		t.Fatalf("codes = %v", codes)
+	}
+}
+
+// PR #109 review: an unreadable hop is logged once per limiter, cut short, and still counted by the connection.
+func TestUnreadableHopWarnsOnce(t *testing.T) {
+	var logs bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	var warned atomic.Bool
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "10.0.0.1:5000"
+	req.Header.Set("X-Forwarded-For", "unknown-"+strings.Repeat("x", 100))
+	for range 3 {
+		if got := clientOf(req, true, &warned); got != "10.0.0.1" {
+			t.Fatalf("counted as %q", got)
+		}
+	}
+	if n := strings.Count(logs.String(), "cannot be read"); n != 1 {
+		t.Fatalf("warned %d times: %s", n, logs.String())
+	}
+	if strings.Contains(logs.String(), strings.Repeat("x", 70)) || !strings.Contains(logs.String(), "...") {
+		t.Fatalf("the hop is not cut short: %s", logs.String())
 	}
 }

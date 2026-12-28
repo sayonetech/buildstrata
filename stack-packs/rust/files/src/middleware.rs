@@ -4,8 +4,8 @@
 use std::any::Any;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::num::NonZeroU32;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Once};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, Request, State};
@@ -170,6 +170,8 @@ pub struct RateLimit {
     trust_proxy: bool,
     exempt: &'static [&'static str],
     seen: AtomicU64,
+    /// Set once an unreadable `X-Forwarded-For` hop was logged: see [`RateLimit::client`].
+    warned: AtomicBool,
 }
 
 impl RateLimit {
@@ -183,31 +185,36 @@ impl RateLimit {
             trust_proxy,
             exempt,
             seen: AtomicU64::new(0),
+            warned: AtomicBool::new(false),
         }
     }
 
-    /// The key of the client of `request`: see [`client_key`].
+    /// The key of the client of `request`: see [`client_key`]. When the proxy's `X-Forwarded-For` hop is not an
+    /// address (or not text), the request counts by the connection's address, the proxy's, so all such requests
+    /// share one bucket until the proxy's format is fixed: that is logged once per limiter.
     fn client(&self, request: &Request) -> IpAddr {
-        if self.trust_proxy {
-            let last = request
+        if self.trust_proxy
+            && let Some(value) = request
                 .headers()
                 .get_all("x-forwarded-for")
                 .iter()
                 .next_back()
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.rsplit(',').next());
-            if let Some(hop) = last {
-                if let Some(address) = parse_hop(hop) {
-                    return client_key(address);
-                }
-                // Those requests count by the connection's address, the proxy's, so they share one bucket until the
-                // proxy's format is fixed.
-                UNREADABLE_HOP.call_once(|| {
-                    tracing::warn!(
-                        hop = ?hop.trim(),
-                        "rate limit: the last X-Forwarded-For address cannot be read; counting by the connection's address"
-                    );
-                });
+        {
+            let hop = value
+                .to_str()
+                .ok()
+                .and_then(|value| value.rsplit(',').next())
+                .map(str::trim);
+            if let Some(address) = hop.and_then(parse_hop) {
+                return client_key(address);
+            }
+            if !self.warned.swap(true, Ordering::Relaxed) {
+                // the hop comes from the request: logged short
+                let shown: String = hop.unwrap_or("(not text)").chars().take(64).collect();
+                tracing::warn!(
+                    hop = ?shown,
+                    "rate limit: the last X-Forwarded-For address cannot be read; counting by the connection's address"
+                );
             }
         }
         client_key(
@@ -232,13 +239,18 @@ impl RateLimit {
     }
 }
 
-/// Warns once that the proxy's `X-Forwarded-For` hop is not an address.
-static UNREADABLE_HOP: Once = Once::new();
-
 /// A forwarded hop as an address, with or without a port: `203.0.113.9`, `203.0.113.9:5000`, `2001:db8::1`,
-/// `[2001:db8::1]:443` or `[2001:db8::1]`.
+/// `[2001:db8::1]:443` or `[2001:db8::1]`. An IPv6 zone (`fe80::1%eth0`) is dropped, as Go's netip reads it.
 fn parse_hop(hop: &str) -> Option<IpAddr> {
     let hop = hop.trim();
+    let hop = match hop.find('%') {
+        Some(at) => {
+            let end = hop[at..].find(']').map_or(hop.len(), |close| at + close);
+            format!("{}{}", &hop[..at], &hop[end..])
+        }
+        None => hop.to_owned(),
+    };
+    let hop = hop.as_str();
     hop.parse::<IpAddr>()
         .ok()
         .or_else(|| hop.parse::<SocketAddr>().ok().map(|socket| socket.ip()))
@@ -376,12 +388,38 @@ mod tests {
             ("[2001:db8::1]", "2001:db8::"),
             ("[2001:db8::1]:443", "2001:db8::"),
             ("2001:db8:0:1::1", "2001:db8:0:1::"),
+            ("fe80::1%eth0", "fe80::"),
+            ("[fe80::1%eth0]:443", "fe80::"),
         ] {
             assert_eq!(key(hop).as_deref(), Some(want), "{hop}");
         }
         for hop in ["", "unknown", "203.0.113.9:x", "[2001:db8::1"] {
             assert_eq!(key(hop), None, "{hop}");
         }
+    }
+
+    /// PR #109 review: an unreadable hop, or one that is not text, counts by the connection and is logged once.
+    #[test]
+    fn rate_limit_unreadable_hops() {
+        let peer = "10.0.0.1".parse::<IpAddr>().unwrap();
+        let proxied = RateLimit::new(1, true, &[]);
+        assert!(!proxied.warned.load(Ordering::Relaxed));
+        let bad = request_from("10.0.0.1:5000", Some("unknown"));
+        assert_eq!(proxied.client(&bad), peer);
+        assert!(proxied.warned.load(Ordering::Relaxed));
+        assert_eq!(proxied.client(&bad), peer);
+        let fresh = RateLimit::new(1, true, &[]);
+        let mut binary = request_from("10.0.0.1:5000", None);
+        binary.headers_mut().insert(
+            "x-forwarded-for",
+            HeaderValue::from_bytes(b"\xff\xfe").unwrap(),
+        );
+        assert_eq!(fresh.client(&binary), peer);
+        assert!(fresh.warned.load(Ordering::Relaxed));
+        // a readable hop warns of nothing
+        let fine = RateLimit::new(1, true, &[]);
+        let _ = fine.client(&request_from("10.0.0.1:5000", Some("203.0.113.9")));
+        assert!(!fine.warned.load(Ordering::Relaxed));
     }
 
     #[test]
