@@ -1769,13 +1769,16 @@ class ShippedPacksTest(unittest.TestCase):
                 f"PORT={port['django']}",
                 "DJANGO_SECRET_KEY=",
                 "DJANGO_ALLOWED_HOSTS=",
-                "API_DOCS_ENABLED=",
                 "DEV_ADMIN_EMAIL=",
                 "DEV_ADMIN_PASSWORD=",
                 "AWS_STORAGE_BUCKET_NAME=",  # the test profile answers D10 = S3
                 "AWS_S3_ENDPOINT_URL=",
             ],
-            "fastapi": [f"PORT={port['fastapi']}", "RATE_LIMIT=100/minute", "RATE_LIMIT_STORAGE_URL=memory://", "API_DOCS_ENABLED="],
+            "fastapi": [
+                f"PORT={port['fastapi']}",
+                "RATE_LIMIT=100/minute",
+                "RATE_LIMIT_STORAGE_URL=memory://",
+            ],  # API_DOCS_ENABLED commented out (#105)
             "react-vite": [],
             "fastify": [f"PORT={port['fastify']}"],
             "aspnet-core": [f"PORT={port['aspnet-core']}"],

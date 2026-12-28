@@ -1,9 +1,14 @@
 # {{project.slug}}: common tasks. `make setup` is the one command a new teammate runs.
 # Nothing free-text from the profile may appear in a recipe line (only the validated slug).
 .DEFAULT_GOAL := help
-# Where `make setup` installs programs (scripts/check-tools.sh), after your own PATH: a shell started before the
-# install does not have them yet. Open a new terminal, or add these to your shell's PATH, to use them outside make.
-export PATH := $(PATH):$(HOME)/.local/bin:$(HOME)/.cargo/bin:$(HOME)/.local/share/mise/shims:$(HOME)/.local/share/pnpm:$(HOME)/Library/pnpm
+# mise's shims first: each runs the version this repo's mise.toml pins, so make runs what `bin/mise run` runs, even
+# when an older copy (another Flutter, the machine's own pnpm) comes first on your PATH (#105). Then your PATH, then
+# where `make setup` installs other programs (scripts/check-tools.sh): a shell started before the install does not
+# have them yet. Open a new terminal, or add these to your shell's PATH, to use them outside make.
+export PATH := $(HOME)/.local/share/mise/shims:$(PATH):$(HOME)/.local/bin:$(HOME)/.cargo/bin:$(HOME)/.local/share/pnpm:$(HOME)/Library/pnpm
+# Every recipe through the shell, so it sees that PATH: macOS's make 3.81 runs a recipe with no shell syntax itself,
+# looking it up on the PATH make started with, when SHELL is exactly /bin/sh.
+SHELL := sh
 .PHONY: setup help{{#if pack.install set}} install{{/if}}{{#if pack.migration set}} migration{{/if}}{{#if pack.shell set}} shell{{/if}}{{#if pack.dev set}} dev{{/if}}{{#if pack.test set}} test{{/if}}{{#if pack.coverage set}} coverage{{/if}}{{#if pack.lint set}} lint{{/if}}{{#if pack.format set}} format{{/if}}{{#if pack.typecheck set}} typecheck{{/if}}{{#if pack.build set}} build{{/if}}{{#if pack.e2e set}} e2e{{/if}}{{#if F16 = Seed command and pack.seed set}} seed{{/if}}{{#if pack.migrate set}} migrate{{/if}}{{#if pack.apps_phony set}} {{pack.apps_phony}}{{/if}}{{#if pack.compose_phony set}} {{pack.compose_phony}}{{/if}}{{#if pack.infra_phony set}} {{pack.infra_phony}}{{/if}}
 
 setup: ## Install the tools, the dependencies, the git hooks and the Claude Code plugins

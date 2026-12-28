@@ -53,6 +53,60 @@ void main() {
       expect(jsonDecode(sent.body), {'name': 'a'});
     });
 
+    test('PUT and PATCH send JSON with their method', () async {
+      final sent = <http.Request>[];
+      final api = ApiClient(
+        baseUrl: 'http://api',
+        client: MockClient((request) async {
+          sent.add(request);
+          return json(200, {'id': 3});
+        }),
+      );
+      expect(await api.put('/api/v1/things/3', {'name': 'b'}), {'id': 3});
+      expect(await api.patch('/api/v1/things/3', {'name': 'c'}), {'id': 3});
+      expect(sent.map((r) => r.method), ['PUT', 'PATCH']);
+      for (final request in sent) {
+        expect(request.url.toString(), 'http://api/api/v1/things/3');
+        expect(request.headers['Content-Type'], startsWith('application/json'));
+        expect(request.headers['Accept'], contains('application/problem+json'));
+      }
+      expect(jsonDecode(sent[0].body), {'name': 'b'});
+      expect(jsonDecode(sent[1].body), {'name': 'c'});
+    });
+
+    test('DELETE sends no body and returns null on 204', () async {
+      late http.Request sent;
+      final api = ApiClient(
+        baseUrl: 'http://api',
+        client: MockClient((request) async {
+          sent = request;
+          return http.Response('', 204);
+        }),
+      );
+      expect(await api.delete('/api/v1/things/3'), isNull);
+      expect(sent.method, 'DELETE');
+      expect(sent.url.toString(), 'http://api/api/v1/things/3');
+      expect(sent.body, isEmpty);
+    });
+
+    test('an error on DELETE throws ApiException', () async {
+      final api = ApiClient(
+        baseUrl: 'http://api',
+        client: MockClient(
+          (_) async => json(409, {
+            'title': 'Conflict',
+            'status': 409,
+          }, type: 'application/problem+json'),
+        ),
+      );
+      expect(
+        () => api.delete('/api/v1/things/3'),
+        throwsA(
+          isA<ApiException>().having((e) => e.message, 'message', 'Conflict'),
+        ),
+      );
+    });
+
     test('an empty body is null', () async {
       final api = ApiClient(
         baseUrl: 'http://api',

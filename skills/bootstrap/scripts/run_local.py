@@ -170,7 +170,9 @@ def compose_make(answers: dict, services: list[dict], served: list[tuple[dict, s
     out = []
     if not compose:
         if any(p["commands"].get("dev") for p, _ in served):
-            out.append("up: ## Run every app on this machine (no Docker was chosen; Ctrl-C stops them)\n\t$(MAKE) --no-print-directory dev")
+            # #105: a repo of only mobile apps runs on this machine whatever F11 says: an app is not a server
+            why = "no Docker was chosen" if not wants_compose(answers) else "a mobile app does not run in Docker"
+            out.append(f"up: ## Run every app on this machine ({why}; Ctrl-C stops them)\n\t$(MAKE) --no-print-directory dev")
         return " ".join(t.split(":", 1)[0] for t in out), "\n\n".join(out)
     names = " ".join(s["name"] for s in services)
     if full_stack(answers):
@@ -478,7 +480,10 @@ def run_steps(
                 parts_.append("`make seed` loads the seed data (safe to run twice)")
             steps.append(f"{len(steps) + 1}. **Database.** " + ", then ".join(parts_) + ".")
         if has("dev"):
-            steps.append(f"{len(steps) + 1}. **Run.** `make up` starts {'every app' if apps else 'the app'} on this machine: {urls}.")
+            steps.append(
+                f"{len(steps) + 1}. **Run.** `make up` starts {'every app' if apps else 'the app'} on this machine"
+                + (f": {urls}." if urls else ".")
+            )  # a mobile app has no URL (#105)
     checks = [f"`make {t}`" for t in ("test", "lint", "typecheck", "e2e") if has(t)]
     if checks:
         steps.append(f"{len(steps) + 1}. **Check.** " + ", ".join(checks) + " run what CI runs.")

@@ -30,19 +30,30 @@ class ApiClient {
   static const _accept = {
     'Accept': 'application/json, application/problem+json',
   };
+  static const _sendJson = {..._accept, 'Content-Type': 'application/json'};
 
   /// GET [path] (such as /api/v1/things) and return the decoded JSON body.
   Future<Object?> get(String path) async =>
-      _decode(await _client.get(Uri.parse('$baseUrl$path'), headers: _accept));
+      _decode(await _client.get(_uri(path), headers: _accept));
 
   /// POST [body] as JSON to [path] and return the decoded JSON body.
   Future<Object?> post(String path, Object? body) async => _decode(
-    await _client.post(
-      Uri.parse('$baseUrl$path'),
-      headers: {..._accept, 'Content-Type': 'application/json'},
-      body: jsonEncode(body),
-    ),
+    await _client.post(_uri(path), headers: _sendJson, body: jsonEncode(body)),
   );
+
+  /// PUT [body] as JSON to [path] (replace the resource) and return the decoded JSON body.
+  Future<Object?> put(String path, Object? body) async => _decode(
+    await _client.put(_uri(path), headers: _sendJson, body: jsonEncode(body)),
+  );
+
+  /// PATCH [body] as JSON to [path] (change some fields) and return the decoded JSON body.
+  Future<Object?> patch(String path, Object? body) async => _decode(
+    await _client.patch(_uri(path), headers: _sendJson, body: jsonEncode(body)),
+  );
+
+  /// DELETE [path] and return the decoded JSON body (usually null: 204 No Content).
+  Future<Object?> delete(String path) async =>
+      _decode(await _client.delete(_uri(path), headers: _accept));
 
   /// True when the backend answers its liveness route.
   Future<bool> backendIsUp() async {
@@ -55,6 +66,8 @@ class ApiClient {
   }
 
   void close() => _client.close();
+
+  Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
   Object? _decode(http.Response response) {
     final isJson = (response.headers['content-type'] ?? '').contains('json');

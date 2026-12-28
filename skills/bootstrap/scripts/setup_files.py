@@ -79,7 +79,15 @@ def commands_of(served: list[tuple[dict, str]], answers: dict) -> list[tuple[str
     return out
 
 
-def mise_toml(slug: str, served: list[tuple[dict, str]], answers: dict, tools: list[dict], data: dict | None = None) -> str:
+def mise_toml(
+    slug: str,
+    served: list[tuple[dict, str]],
+    answers: dict,
+    tools: list[dict],
+    data: dict | None = None,
+    coverage: bool = False,
+) -> str:
+    """`coverage`: the repo has a coverage gate, so the Makefile has `make coverage` and mise gets the same task."""
     lefthook = str((answers.get("I9") or {}).get("value") or "").startswith("Lefthook")
     apps = commands_of(served, answers)
     lines = [
@@ -150,6 +158,13 @@ def mise_toml(slug: str, served: list[tuple[dict, str]], answers: dict, tools: l
             continue
         deps = ", ".join(_toml(f"{k}:{name}") for k, _, _ in having)
         lines += ["", f"[tasks.{name}]", f"description = {_toml(run_local.ABOUT[name])}", f"depends = [{deps}]"]
+    if coverage and len(apps) == 1 and not apps[0][0] and served[0][0].get("coverage"):
+        # #105: `make coverage` had no mise task, though the README says every command runs without make too
+        argv = list(served[0][0]["coverage"]["run"])
+        gate = "scripts/check-coverage.py"
+        lines += ["", "[tasks.coverage]", 'description = "Run the tests with coverage and fail below the target, as CI does"']
+        lines += [f"run = [{_toml(shlex.join(argv))}, {_toml(f'python3 -I {gate}')}]"]
+        lines += [f"run_windows = [{_toml(windows_form(argv))}, {_toml(f'python -I {gate}')}]"]
     return "\n".join(lines) + "\n"
 
 
@@ -185,7 +200,12 @@ def crlf(text: str) -> str:
 
 
 def files(
-    slug: str, served: list[tuple[dict, str]], answers: dict, tools: list[dict], data: dict | None = None
+    slug: str,
+    served: list[tuple[dict, str]],
+    answers: dict,
+    tools: list[dict],
+    data: dict | None = None,
+    coverage: bool = False,
 ) -> list[tuple[str, str, int]]:
     """(path, content, mode) of each file this module writes into a repo."""
     return [
@@ -193,5 +213,5 @@ def files(
         ("bin/mise.cmd", crlf((LAUNCHERS / "mise.cmd").read_text(encoding="utf-8")), 0o644),
         ("setup", SETUP_SH, 0o755),
         ("setup.cmd", crlf(SETUP_CMD), 0o644),
-        ("mise.toml", mise_toml(slug, served, answers, tools, data), 0o644),
+        ("mise.toml", mise_toml(slug, served, answers, tools, data, coverage), 0o644),
     ]

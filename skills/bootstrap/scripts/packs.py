@@ -199,8 +199,43 @@ def extra_commands(pack: dict, answers: dict) -> list[list[str]]:
     return [argv for item in pack["create"].get("extras", []) if evaluate(item["when"], values) for argv in item["run"]]
 
 
+def _edits(value, where: str, generator: bool, out: list[str]) -> None:
+    """`create.edits`: text replacements in files the generator wrote, for a setting no generator flag reaches (Android's
+    minSdk). Plain data, not commands, so no shell and no third-party program is involved."""
+    if not generator:
+        out.append(f"{where}: only a generator pack has generated files to edit")
+        return
+    if not isinstance(value, list) or not value:
+        out.append(f"{where}: must be a non-empty list of {{file, find, replace}}")
+        return
+    for i, item in enumerate(value):
+        at = f"{where}[{i}]"
+        if not _keys(item, at, ("file", "find", "replace"), ("when",), out):
+            continue
+        rel = item.get("file")
+        if "file" in item and not (
+            isinstance(rel, str) and SAFE.fullmatch(rel) and not rel.startswith("/") and not {"", ".", ".."} & set(rel.split("/"))
+        ):
+            out.append(f"{at}.file: must be a path inside the generated project")
+        if "find" in item and not (isinstance(item["find"], str) and item["find"]):
+            out.append(f"{at}.find: must be non-empty text")
+        if "replace" in item and not isinstance(item["replace"], str):
+            out.append(f"{at}.replace: must be text")
+        if "when" in item:
+            try:
+                evaluate(item["when"] if isinstance(item["when"], str) else "", {})
+            except ValueError as e:
+                out.append(f"{at}.when: {e}")
+
+
+def chosen_edits(pack: dict, answers: dict) -> list[dict]:
+    """The `create.edits` without `when`, or whose `when` the answers meet, in order."""
+    values = {**answers, "pack.id": pack["id"]}
+    return [e for e in pack["create"].get("edits", []) if "when" not in e or evaluate(e["when"], values)]
+
+
 def _create(value, where: str, out: list[str], pinned_by_toolchain: bool = False) -> None:
-    if not _keys(value, where, ("kind",), ("run", "after", "extras", "drop", "cwd", "starter", "seed"), out):
+    if not _keys(value, where, ("kind",), ("run", "after", "extras", "edits", "drop", "cwd", "starter", "seed"), out):
         return
     kind = value.get("kind")
     if kind not in KINDS:
@@ -240,6 +275,8 @@ def _create(value, where: str, out: list[str], pinned_by_toolchain: bool = False
             out.append(f"{where}.cwd: must be one of {', '.join(CWDS)}")
     if "extras" in value:
         _extras(value["extras"], f"{where}.extras", generator, out)
+    if "edits" in value:
+        _edits(value["edits"], f"{where}.edits", generator, out)
     for key in ("run", "after"):
         if key not in value:
             continue

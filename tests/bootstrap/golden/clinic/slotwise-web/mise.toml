@@ -55,3 +55,8 @@ run = "pnpm run build"
 [tasks.e2e]
 description = "Run the end-to-end tests"
 run = "pnpm exec playwright test"
+
+[tasks.coverage]
+description = "Run the tests with coverage and fail below the target, as CI does"
+run = ["pnpm exec vitest run --coverage.enabled --coverage.reporter=text --coverage.reporter=lcov '--coverage.include={app,components,hooks,lib,utils,store}/**/*.{ts,tsx}'", "python3 -I scripts/check-coverage.py"]
+run_windows = ["pnpm exec vitest run --coverage.enabled --coverage.reporter=text --coverage.reporter=lcov '--coverage.include={app,components,hooks,lib,utils,store}/**/*.{ts,tsx}'", "python -I scripts/check-coverage.py"]

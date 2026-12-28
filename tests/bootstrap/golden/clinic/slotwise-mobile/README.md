@@ -21,7 +21,7 @@ Before the first pull request, put the real owner in `CODEOWNERS` (it names a pl
 
 ## Start the app
 
-`./setup` installs the dependencies. `make dev` then runs the app, which runs it with hot reload on an emulator, simulator or device (copy `.env.example` to `.env` first). On the Android emulator the backend on this computer is http://10.0.2.2:8000, not localhost (`.env.example`). `make test` runs the first test.
+`./setup` installs the dependencies. `make dev` then runs the app with hot reload on an emulator, simulator or device (copy `.env.example` to `.env` first). On the Android emulator the backend on this computer is http://10.0.2.2:8000, not localhost (`.env.example`). `make test` runs the first test.
 
 `.claude/settings.json` makes Claude ask before it edits the known files that configure what `make test` and `make lint` run. This narrows the gap and does not close it: ordinary test files and application code are not on that list, and `make test` runs them without asking.
 
@@ -32,16 +32,10 @@ Before the first pull request, put the real owner in `CODEOWNERS` (it names a pl
    - `this folder` (Flutter): if there is no `pubspec.yaml` there, the app was not created. Run `/buildstrata:bootstrap` again in the workspace folder (the one with the workspace's `project-profile.yaml`): it offers the project generator again; answer yes. Install what it says is missing first.
 3. **Dependencies.** `./setup` installs each app's dependencies.
 4. **Settings.** `./setup` creates `.env` from the `.env.example` beside it when there is none (it never overwrites one): fill in what is empty. `.env` is never committed.
-5. **Run.** `make up` starts the app on this machine: .
+5. **Run.** `make up` starts the app on this machine.
 6. **Check.** `make test`, `make lint`, `make typecheck` run what CI runs.
 
 This project has other repos too: `slotwise-api` (backend), `slotwise-web` (web), `slotwise-infra` (infra), beside this one in the workspace folder. Start the backend first (`make up` in its repo): this app calls its API on port 8000.
-
-## Base images
-
-The Dockerfile pins each base image by digest (`image:tag@sha256:...`), so every build uses the same image. A new build of the same tag, such as a security fix, reaches this repo only when the digest moves.
-Renovate raises that as one weekly PR, "docker base image digests", which merges on its own once CI is green.
-To bump one by hand, `docker buildx imagetools inspect <image:tag>` prints the digest to use (its first `Digest:` line, which covers every platform).
 
 ## How we build a feature
 
@@ -74,10 +68,6 @@ Claude reviews every ready pull request (`.github/workflows/claude-review.yml`).
 ## Licences
 
 CI's Licence check job reads each package's licence (G6: Block GPL / AGPL in client projects + SBOM at each release). GPL and AGPL fail the job; LGPL does not count. Licences the scanner cannot name are listed in the job summary: read them, because a GPL package can hide there.
-
-## Performance budgets
-
-H10: API p95 under 500 ms, Lighthouse 90+ on key pages, JS bundle size limit in CI.
 
 ## Dependency audit
 

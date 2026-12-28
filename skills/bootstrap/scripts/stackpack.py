@@ -66,7 +66,7 @@ from generate import (  # noqa: E402
     validate,
     written,
 )
-from packs import NAME, extra_commands  # noqa: E402
+from packs import NAME, chosen_edits, extra_commands  # noqa: E402
 from questionnaire import confirmed_answers, load_yaml_file  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
@@ -244,6 +244,21 @@ def execute(argv: list[str], cwd: Path) -> None:
         raise GeneratorFailed(f"`{shown}` failed with exit code {proc.returncode}")
 
 
+def apply_edits(project: Path, edits: list[dict]) -> None:
+    """Make the pack's `create.edits` in the generated project. Each `find` must be there: when a new generator
+    version changed the file, the part fails rather than going ahead without the setting."""
+    root = project.resolve()
+    for e in edits:
+        path = project / e["file"]
+        # never through a link (the file or a folder above it): the generator made them, and the copy drops them
+        if not path.is_file() or path.resolve() != root / e["file"]:
+            raise GeneratorFailed(f"create.edits: the generator wrote no file {e['file']}")
+        text = path.read_bytes().decode("utf-8")
+        if e["find"] not in text:
+            raise GeneratorFailed(f"create.edits: {e['file']} has no {e['find']!r}; the generator changed it, so the pack needs updating")
+        path.write_bytes(text.replace(e["find"], e["replace"]).encode("utf-8"))
+
+
 def _folder_dropped(parts: list[str], pattern: str) -> bool:
     """True when the folder `parts`, or one above it, is what the `x/**` pattern names."""
     folder = pattern[: -len("/**")]
@@ -368,6 +383,7 @@ def run_part(repo: dict, dest: Path, prefix: str, pack: dict, answers: dict | No
         for argv in after:
             execute(argv, project)
         check_project()  # an `after` command could have swapped it for a link
+        apply_edits(project, chosen_edits(pack, answers or {}))
         made: list[Path] = []
         try:
             copied, dropped = copy_project(project, dest, pack["create"].get("drop", []), made)

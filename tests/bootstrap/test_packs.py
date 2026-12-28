@@ -175,6 +175,37 @@ class PackProblemsTest(unittest.TestCase):
             self.assertEqual(len(found), 1, found)
             self.assertIn("create.starter", found[0])
 
+    def test_create_edits_are_checked(self):
+        good = {"file": "android/app/build.gradle.kts", "find": "minSdk = flutter.minSdkVersion", "replace": "minSdk = 26"}
+        self.assertEqual(self.problems(lambda p: p["create"].update(edits=[good])), [])
+        self.assertEqual(self.problems(lambda p: p["create"].update(edits=[{**good, "when": "E9 = iOS 15", "replace": ""}])), [])
+        bad = (
+            ([], "create.edits"),
+            ([{"file": "a", "find": "x"}], "missing replace"),
+            ([{**good, "extra": 1}], "unknown key extra"),
+            ([{**good, "find": ""}], "find"),
+            ([{**good, "replace": 3}], "replace"),
+            ([{**good, "when": "E9 =="}], "when"),
+            ([{**good, "when": 9}], "when"),
+        )
+        for value, words in bad:
+            with self.subTest(value=value):
+                self.assertProblem(lambda p, v=value: p["create"].update(edits=v), "create.edits", words)
+        for rel in ("/etc/hosts", "../up.txt", "a/../b", "a//b", "./a", "a b", "", None):
+            with self.subTest(file=rel):
+                self.assertProblem(lambda p, r=rel: p["create"].update(edits=[{**good, "file": r}]), "create.edits[0].file")
+        for kind in ("template", "none"):
+            self.assertProblem(lambda p, kind=kind: p.update(create={"kind": kind, "edits": [good]}), "create.edits", "generator")
+
+    def test_chosen_edits_follow_the_answers(self):
+        always = {"file": "a", "find": "x", "replace": "y"}
+        fifteen = {**always, "when": "E9 = iOS 15 / Android 8 (API 26)"}
+        sixteen = {**always, "when": "E9 = iOS 16 / Android 10 (API 29)"}
+        pack = {**fixture(), "create": {**fixture()["create"], "edits": [always, fifteen, sixteen]}}
+        self.assertEqual(packs.chosen_edits(pack, {}), [always])
+        self.assertEqual(packs.chosen_edits(pack, {"E9": {"value": "iOS 16 / Android 10 (API 29)"}}), [always, sixteen])
+        self.assertEqual(packs.chosen_edits(pack, {"E9": {"value": "Latest two major versions"}}), [always])
+
     def test_create_cwd_must_be_parent_or_project(self):
         for good in ("parent", "project"):
             self.assertEqual(self.problems(lambda p, good=good: p["create"].update(cwd=good)), [])

@@ -321,12 +321,12 @@ groups:
     source: sdk
     comment: "D12 Resend. The SDK reads RESEND_API_KEY."
     vars: [RESEND_API_KEY=]
-  - when: F12 includes Mailpit and pack.id != laravel
+  - when: F12 includes Mailpit and D12 != None and pack.id != laravel  # Compose starts Mailpit only then (#105)
     side: server
     source: ours
     comment: "F12 Mailpit: send mail here locally and read it at http://localhost:8025 (names are our proposal)."
     vars: [SMTP_HOST=localhost, SMTP_PORT=1025]
-  - when: F12 includes Mailpit and pack.id = laravel
+  - when: F12 includes Mailpit and D12 != None and pack.id = laravel
     side: server
     source: sdk
     comment: "F12 Mailpit: Laravel's mailer sends here locally; read the mail at http://localhost:8025."

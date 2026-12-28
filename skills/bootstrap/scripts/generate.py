@@ -535,7 +535,7 @@ def plan_repo(
     ours = [(TOOLS_JSON, repo_tools.tools_json(tools), 0o644), (CHECK_TOOLS, check, 0o755)]
     # One setup command on every system, in every repo: ./setup or .\setup.cmd (ADR 0027, #84); `make setup` runs it.
     slug = str((profile.get("project") or {}).get("slug") or "app")
-    ours += setup_files.files(slug, served, confirmed_answers(profile), tools)
+    ours += setup_files.files(slug, served, confirmed_answers(profile), tools, coverage=coverage is not None)
     if coverage:
         ours += [
             (COVERAGE_JSON, json.dumps(coverage, indent=2) + "\n", 0o644),
