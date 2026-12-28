@@ -192,6 +192,8 @@ call "%~dp0bin\\mise.cmd" run setup || exit /b 1
 
 
 LAUNCHERS = Path(__file__).resolve().parents[3] / "templates" / "mise-launcher" / "bin"
+# where each launcher comes from, for the repo's third-party notices (notices.py, #114)
+LAUNCHER_SOURCE = {"bin/mise": "templates/mise-launcher/bin/mise", "bin/mise.cmd": "templates/mise-launcher/bin/mise.cmd"}
 
 
 def crlf(text: str) -> str:

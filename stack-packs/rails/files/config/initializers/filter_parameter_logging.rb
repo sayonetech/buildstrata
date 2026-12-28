@@ -1,4 +1,4 @@
-# Adapted from the Rails application template, Copyright (c) David Heinemeier Hansson (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+# Adapted from the Rails application template, Copyright (c) David Heinemeier Hansson (MIT); see THIRD_PARTY_NOTICES.md at the repository root.
 # Be sure to restart your server when you modify this file.
 
 # Parameters masked in logs and error reports, matched partly (passw matches password): Rails' own list, plus

@@ -6,4 +6,6 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 Buildstrata does not bundle third-party plugins or skills. Its installer
 fetches them from their own sources, under their own licenses.
-See ACKNOWLEDGMENTS.md for the projects Buildstrata builds on.
+See ACKNOWLEDGMENTS.md for the projects Buildstrata builds on. Files adapted from
+other projects, with their licence texts, are listed in THIRD_PARTY_NOTICES.md and
+stack-packs/THIRD_PARTY_NOTICES.md.

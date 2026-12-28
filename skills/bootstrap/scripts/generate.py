@@ -72,6 +72,7 @@ sys.path.insert(0, str(HERE))
 
 import env_example  # noqa: E402
 import infra  # noqa: E402
+import notices  # noqa: E402
 import repo_tools  # noqa: E402
 import run_local  # noqa: E402
 import setup_files  # noqa: E402
@@ -549,6 +550,13 @@ def plan_repo(
             raise GenerateError(f"{repo['name']}: a template produces {rel}, which generate.py writes")
         files[rel] = (content, mode)
     files["project-profile.yaml"] = (PROFILE_HEADER + profile_text, 0o644)
+    # The licence texts of the files this repo got from other projects travel with it (#114, ADR 0045).
+    sourced = {rel: label for rel, (_, label, _) in sources.items() if rel in files and label.startswith("stack-packs/")}
+    sourced |= {rel: setup_files.LAUNCHER_SOURCE[rel] for rel in files if rel in setup_files.LAUNCHER_SOURCE}
+    if (text := notices.render(sourced)) is not None:
+        if notices.FILE in files:
+            raise GenerateError(f"{repo['name']}: a template produces {notices.FILE}, which generate.py writes")
+        files[notices.FILE] = (text, 0o644)
     return files, skipped + held + agent_skipped
 
 

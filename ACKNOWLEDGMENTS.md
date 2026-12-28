@@ -14,13 +14,12 @@ Buildstrata is a configurator: much of what it sets up is other people's excelle
 
 ## Stack pack generators
 
-Each stack pack runs the project's own generator, pinned, after the person agrees. A few files in `stack-packs/` are adapted from the generators' templates; the licence texts and the file list are in [`stack-packs/THIRD_PARTY_NOTICES.md`](stack-packs/THIRD_PARTY_NOTICES.md).
+Each stack pack runs the project's own generator, pinned, after the person agrees. A few files in `stack-packs/` are adapted from the generators' templates; the licence texts and the file list are in [`stack-packs/THIRD_PARTY_NOTICES.md`](stack-packs/THIRD_PARTY_NOTICES.md). Every generated project gets its own `THIRD_PARTY_NOTICES.md` with the entries for the files it received. The mise launcher and the files adapted from Superpowers are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 | Project | What Buildstrata uses it for | License |
 |---|---|---|
-| [@nestjs/cli](https://github.com/nestjs/nest-cli) and [@nestjs/schematics](https://github.com/nestjs/schematics) | Starts a NestJS app; its controller, service and test files are adapted | MIT, Copyright (c) 2018-2022 nestjs (schematics) |
+| [@nestjs/cli](https://github.com/nestjs/nest-cli) and [@nestjs/schematics](https://github.com/nestjs/schematics) | Starts a NestJS app; its end-to-end test file is adapted | MIT, Copyright (c) 2018-2022 nestjs (schematics) |
 | [create-next-app](https://github.com/vercel/next.js/tree/canary/packages/create-next-app) | Starts a Next.js app; its `next.config.ts` is adapted | MIT, Copyright (c) 2025 Vercel, Inc. |
-| [fastapi-new](https://github.com/fastapi/fastapi-new) | Starts a FastAPI app; its `main.py` is adapted | MIT, Copyright (c) 2025 Sebastián Ramírez |
 
 ## Ideas we borrowed (not code)
 
