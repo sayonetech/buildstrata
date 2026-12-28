@@ -31,7 +31,7 @@ Put `$(go env GOPATH)/bin` on your `PATH`. It formats too (`golangci-lint fmt`),
 - `internal/config/`: every environment variable the app reads, checked at startup (D17). A bad value stops the app with a message naming it.
 - `internal/app/`: wires the app (database, probes, routes, middleware) and runs the server with a graceful shutdown.
 - `internal/api/`: the routes. `routes.go` registers the operations of `/api/v1`; `problem.go` is the error format.
-- `internal/httpx/`: the middleware: request id, access log, panic recovery, security headers, CORS.
+- `internal/httpx/`: the middleware: request id, access log, panic recovery, security headers, CORS, rate limit.
 - `internal/logging/`: the logger and its masking.
 - `internal/health/`, `internal/database/`: the probes and the PostgreSQL pool.
 - `cmd/openapi/`: prints the OpenAPI document. `cmd/seed/`: seed data (`make seed`), when the project has one.
@@ -44,9 +44,10 @@ Read from the environment by `internal/config` (and nowhere else). In developmen
 
 - `APP_ENV`: `development`, `test`, `staging` or `production`. Unset means production: no API docs, and HSTS on.
 - `PORT` (default {{pack.health_port}}), `LOG_LEVEL` (`debug`, `info`, `warn`, `error`; default `info`), `LOG_FORMAT` (`json` for JSON lines).
-- `DATABASE_URL`: PostgreSQL (`postgres://...`). The pool (pgx) connects on first use; `/readyz` checks it. `internal/app` opens it: pass it on to the code that needs it (sqlc and GORM both work on pgx). Another database needs its own driver in `internal/database`.
+- `DATABASE_URL`: PostgreSQL (`postgres://...`). The pool (pgx) connects on first use; `/readyz` checks it. Each connection opens within 5 seconds and the server cancels a statement after 30 seconds (`internal/database`); `?connect_timeout=` (seconds) and `?statement_timeout=` (milliseconds) in the URL change them, and a slow query sets its own with `SET LOCAL statement_timeout` in its transaction. `internal/app` opens it: pass it on to the code that needs it (sqlc and GORM both work on pgx). Another database needs its own driver in `internal/database`.
 - `CORS_ORIGINS`: the browser origins allowed to call the API, comma-separated; empty, same origin only.
 - `API_DOCS_ENABLED`: `true` serves the schema and docs on a server too.
+- `RATE_LIMIT_PER_MINUTE` (default 100): requests per client per minute. `TRUST_PROXY=true` behind a load balancer (see API).
 - `SENTRY_DSN`, `SENTRY_ENVIRONMENT`: errors and panics go to Sentry only when the DSN is set, without user data.
 
 ## API
@@ -55,7 +56,8 @@ Read from the environment by `internal/config` (and nowhere else). In developmen
 - The OpenAPI document is served at `/api/v1/schema` (YAML; `?format=json` for JSON), and a Scalar reference page at `/api/v1/docs`, both only when the docs are on. The page loads Scalar pinned with its hash (`internal/api/docs.html`); change both together. `openapi.yaml` is the committed copy that clients and reviewers read.
 - Errors are RFC 9457 problem details (`application/problem+json`) with `code` and `request_id` (`internal/api/problem.go`). Return `huma.Error404NotFound("...")` and friends from an operation; outside Huma, `api.WriteProblem`. Validation errors are 422 with code `invalid` and an `errors` list. List each `code` your API returns in the docs.
 - Every answer has security headers (`internal/httpx`): `Content-Security-Policy: default-src 'none'`, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and HSTS outside development.
-- Not in the starter: rate limiting (add it in front of the API, or per client with `golang.org/x/time/rate`) and authentication.
+- Rate limits: `RATE_LIMIT_PER_MINUTE` per client (default 100), a token bucket per client address (`golang.org/x/time/rate`, `internal/httpx/ratelimit.go`). It counts every request before routing, so every route is covered and unknown paths count too; the probes are never limited. Over the limit: 429 with code `rate_limited` and `Retry-After`. Counts live in memory, per process: with several instances a client gets the limit once per instance; a shared limit needs a shared store (Redis) or a limit at the load balancer. Behind a load balancer set `TRUST_PROXY=true`, so the client is the address the load balancer appends to `X-Forwarded-For`; without it every request looks like the same client.
+- Not in the starter: authentication.
 
 ## Logging
 

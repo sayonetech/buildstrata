@@ -41,6 +41,42 @@ func TestEveryAnswerHasTheRequestIDAndSecurityHeaders(t *testing.T) {
 	}
 }
 
+// Through the whole app, as a server runs it: a route of the API, an unknown path under it, and the probes.
+func TestTheRateLimitCoversTheAPIButNotTheProbes(t *testing.T) {
+	h, closeAll, err := New(context.Background(), config.Config{Env: "development", APIDocs: true, RateLimit: 1}, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAll()
+	if rec := call(h, "/api/v1/schema"); rec.Code != 200 {
+		t.Fatalf("first request: %d %s", rec.Code, rec.Body)
+	}
+	for _, path := range []string{"/api/v1/schema", "/api/v1/nowhere"} {
+		rec := call(h, path)
+		if rec.Code != 429 || rec.Header().Get("Retry-After") == "" || !strings.Contains(rec.Body.String(), `"code":"rate_limited"`) {
+			t.Fatalf("%s: %d %v %s", path, rec.Code, rec.Header(), rec.Body)
+		}
+		if rec.Header().Get("X-Request-ID") == "" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("%s: a 429 has the usual headers: %v", path, rec.Header())
+		}
+	}
+	for range 3 {
+		for _, path := range []string{"{{pack.health_path}}", "/readyz"} {
+			if rec := call(h, path); rec.Code != 200 {
+				t.Fatalf("%s is never limited: %d", path, rec.Code)
+			}
+		}
+	}
+	// Another client has its own count.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/schema", nil)
+	req.RemoteAddr = "198.51.100.7:4000"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("another client: %d", rec.Code)
+	}
+}
+
 func TestReadyzChecksTheDatabase(t *testing.T) {
 	cfg := config.Config{Env: "development", DatabaseURL: "postgres://u:p@127.0.0.1:1/app?connect_timeout=1"}
 	h, closeAll, err := New(context.Background(), cfg, quiet())

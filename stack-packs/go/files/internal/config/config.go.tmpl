@@ -15,6 +15,9 @@ import (
 // DefaultPort is the port the server listens on when PORT is not set.
 const DefaultPort = {{pack.health_port}}
 
+// DefaultRateLimit is the requests a client may make per minute when RATE_LIMIT_PER_MINUTE is not set.
+const DefaultRateLimit = 100
+
 // Config is every setting the app reads.
 type Config struct {
 	// Port is PORT: where the server listens.
@@ -37,6 +40,12 @@ type Config struct {
 	SentryEnvironment string
 	// APIDocs is API_DOCS_ENABLED: serve /api/v1/schema and /api/v1/docs. Default: on in development and test only.
 	APIDocs bool
+	// RateLimit is RATE_LIMIT_PER_MINUTE: the requests one client may make per minute, on every route but the
+	// probes (default 100).
+	RateLimit int
+	// TrustProxy is TRUST_PROXY=true: the client is the last address in X-Forwarded-For, as the load balancer in
+	// front of the app writes it. Off (the default), it is the connection's address.
+	TrustProxy bool
 }
 
 // Development reports whether the app runs on a developer's machine.
@@ -49,6 +58,7 @@ func Load(getenv func(string) string) (Config, error) {
 	var errs []error
 	cfg := Config{
 		Port:              DefaultPort,
+		RateLimit:         DefaultRateLimit,
 		Env:               strings.ToLower(strings.TrimSpace(getenv("APP_ENV"))),
 		LogJSON:           getenv("LOG_FORMAT") == "json",
 		DatabaseURL:       getenv("DATABASE_URL"),
@@ -99,6 +109,23 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("API_DOCS_ENABLED: %q is not true or false", value))
 		}
 		cfg.APIDocs = on
+	}
+
+	if value := getenv("RATE_LIMIT_PER_MINUTE"); value != "" {
+		limit, err := strconv.Atoi(value)
+		if err != nil || limit < 1 || limit > 1_000_000 {
+			errs = append(errs, fmt.Errorf("RATE_LIMIT_PER_MINUTE: %q is not a number from 1 to 1000000", value))
+		} else {
+			cfg.RateLimit = limit
+		}
+	}
+
+	if value := getenv("TRUST_PROXY"); value != "" {
+		on, err := strconv.ParseBool(value)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("TRUST_PROXY: %q is not true or false", value))
+		}
+		cfg.TrustProxy = on
 	}
 
 	return cfg, errors.Join(errs...)

@@ -1,7 +1,12 @@
+import threading
+import time
 from unittest import mock
 
 import pytest
 from django.test import Client
+
+from apps.common import views
+from config.settings.base import database
 
 
 def test_healthz() -> None:
@@ -18,9 +23,13 @@ def test_readyz_when_everything_answers() -> None:
 
 
 @pytest.mark.django_db
-def test_readyz_says_which_check_failed() -> None:
-    with mock.patch("apps.common.views.cache.set", side_effect=ConnectionError("no cache")):
-        response = Client().get("/readyz")
+def test_readyz_says_which_check_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken() -> str:
+        raise ConnectionError("no cache")
+
+    # The checks run on threads of their own, so the test swaps the check, not the cache of its own thread.
+    monkeypatch.setitem(views.CHECKS, "cache", broken)
+    response = Client().get("/readyz")
     assert response.status_code == 503
     assert response.json()["status"] == "unavailable"
     assert response.json()["checks"]["cache"] == "error"
@@ -34,3 +43,38 @@ def test_readyz_reports_pending_migrations() -> None:
         response = Client().get("/readyz")
     assert response.status_code == 503
     assert response.json()["checks"]["migrations"] == "1 pending"
+
+
+@pytest.mark.django_db
+def test_readyz_answers_in_time_when_a_check_hangs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A database that hangs (paused, not refusing) gives 503 within the timeout, not no answer, and the probes that
+    follow wait on the same check instead of starting more."""
+    release = threading.Event()
+    calls = []
+
+    def hung() -> str:
+        calls.append(1)
+        release.wait(5)
+        return "ok"
+
+    monkeypatch.setitem(views.CHECKS, "database", hung)
+    monkeypatch.setattr(views, "CHECK_TIMEOUT", 0.2)
+    started = time.monotonic()
+    try:
+        responses = [Client().get("/readyz") for _ in range(3)]
+    finally:
+        release.set()
+        views._RUNNING["database"].result(timeout=5)
+    assert time.monotonic() - started < 3
+    assert [r.status_code for r in responses] == [503] * 3
+    assert responses[0].json()["checks"]["database"] == "timeout"
+    assert len(calls) == 1
+
+
+def test_database_timeouts() -> None:
+    """A database that hangs fails the request in seconds: connect and statement timeouts per driver."""
+    postgres = database("postgres://user:pass@db:5432/app")["OPTIONS"]
+    assert postgres == {"connect_timeout": 5, "options": "-c statement_timeout=30000"}
+    mysql = database("mysql://user:pass@db:3306/app")["OPTIONS"]
+    assert mysql == {"connect_timeout": 5, "read_timeout": 30, "write_timeout": 30}
+    assert database("sqlite:///db.sqlite3")["OPTIONS"] == {"timeout": 5}

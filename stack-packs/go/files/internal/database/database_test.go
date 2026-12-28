@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSupported(t *testing.T) {
@@ -28,6 +29,28 @@ func TestOpenDoesNotConnectAndPingFails(t *testing.T) {
 	defer pool.Close()
 	if pool.Ping(context.Background()) == nil {
 		t.Fatal("want the ping to fail")
+	}
+}
+
+func TestOpenSetsTimeoutsUnlessTheURLDoes(t *testing.T) {
+	pool, err := Open(context.Background(), "postgres://u:p@127.0.0.1:1/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	conn := pool.Config().ConnConfig
+	if conn.RuntimeParams["statement_timeout"] != "30000" || conn.ConnectTimeout != ConnectTimeout {
+		t.Fatalf("statement_timeout %q, connect timeout %v", conn.RuntimeParams["statement_timeout"], conn.ConnectTimeout)
+	}
+
+	own, err := Open(context.Background(), "postgres://u:p@127.0.0.1:1/app?statement_timeout=60000&connect_timeout=2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer own.Close()
+	conn = own.Config().ConnConfig
+	if conn.RuntimeParams["statement_timeout"] != "60000" || conn.ConnectTimeout != 2*time.Second {
+		t.Fatalf("the URL's own values: %q, %v", conn.RuntimeParams["statement_timeout"], conn.ConnectTimeout)
 	}
 }
 

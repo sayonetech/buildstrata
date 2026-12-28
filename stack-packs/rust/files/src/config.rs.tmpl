@@ -5,6 +5,9 @@
 /// The port the server listens on when `PORT` is not set.
 pub const DEFAULT_PORT: u16 = {{pack.health_port}};
 
+/// The requests a client may make per minute when `RATE_LIMIT_PER_MINUTE` is not set.
+pub const DEFAULT_RATE_LIMIT: u32 = 100;
+
 /// Every setting the app reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -28,6 +31,12 @@ pub struct Config {
     pub sentry_environment: String,
     /// `API_DOCS_ENABLED`: serve `/api/v1/schema` and `/api/v1/docs`. Default: on in development and test only.
     pub api_docs: bool,
+    /// `RATE_LIMIT_PER_MINUTE`: the requests one client may make per minute, on every route but the probes
+    /// (default 100).
+    pub rate_limit: u32,
+    /// `TRUST_PROXY=true`: the client is the last address in `X-Forwarded-For`, as the load balancer in front of
+    /// the app writes it. Off (the default), it is the connection's address.
+    pub trust_proxy: bool,
 }
 
 impl Config {
@@ -50,6 +59,26 @@ impl Config {
                 errors.push(format!("PORT: {text:?} is not a port number"));
                 DEFAULT_PORT
             }),
+        };
+        let rate_limit = match value("RATE_LIMIT_PER_MINUTE") {
+            None => DEFAULT_RATE_LIMIT,
+            Some(text) => match text.parse() {
+                Ok(limit @ 1..=1_000_000) => limit,
+                _ => {
+                    errors.push(format!(
+                        "RATE_LIMIT_PER_MINUTE: {text:?} is not a number from 1 to 1000000"
+                    ));
+                    DEFAULT_RATE_LIMIT
+                }
+            },
+        };
+        let trust_proxy = match value("TRUST_PROXY").as_deref() {
+            None | Some("false" | "0") => false,
+            Some("true" | "1") => true,
+            Some(other) => {
+                errors.push(format!("TRUST_PROXY: {other:?} is not true or false"));
+                false
+            }
         };
         let log_level = value("LOG_LEVEL").unwrap_or_else(|| "info".to_owned());
         if tracing_subscriber::EnvFilter::try_new(&log_level).is_err() {
@@ -95,6 +124,8 @@ impl Config {
             }),
             sentry_environment: value("SENTRY_ENVIRONMENT").unwrap_or_else(|| env.clone()),
             api_docs: false,
+            rate_limit,
+            trust_proxy,
             env,
         };
         config.api_docs = match value("API_DOCS_ENABLED").as_deref() {
@@ -142,6 +173,8 @@ mod tests {
                 && config.sentry_dsn.is_none()
         );
         assert_eq!(config.sentry_environment, "production");
+        assert_eq!(config.rate_limit, DEFAULT_RATE_LIMIT);
+        assert!(!config.trust_proxy);
     }
 
     #[test]
@@ -161,8 +194,12 @@ mod tests {
             ("SENTRY_DSN", &dsn),
             ("SENTRY_ENVIRONMENT", "local"),
             ("API_DOCS_ENABLED", "false"),
+            ("RATE_LIMIT_PER_MINUTE", "20"),
+            ("TRUST_PROXY", "true"),
         ])
         .unwrap();
+        assert_eq!(config.rate_limit, 20);
+        assert!(config.trust_proxy);
         assert_eq!(config.port, 9000);
         assert!(config.development() && config.log_json && !config.api_docs);
         assert_eq!(
@@ -187,6 +224,8 @@ mod tests {
             ("CORS_ORIGINS", "localhost:3000,https://ok.example.com/path"),
             ("API_DOCS_ENABLED", "maybe"),
             ("SENTRY_DSN", "nope"),
+            ("RATE_LIMIT_PER_MINUTE", "0"),
+            ("TRUST_PROXY", "perhaps"),
         ])
         .unwrap_err();
         for name in [
@@ -196,6 +235,8 @@ mod tests {
             "\"https://ok.example.com/path\"",
             "API_DOCS_ENABLED",
             "SENTRY_DSN",
+            "RATE_LIMIT_PER_MINUTE",
+            "TRUST_PROXY",
         ] {
             assert!(error.contains(name), "{error} does not name {name}");
         }

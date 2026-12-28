@@ -29,6 +29,7 @@ builder.Services.AddJobs(builder.Configuration);
 {{/if}}
 
 var app = builder.Build();
+app.CheckDatabaseUrl();
 
 if (args is ["migrate"])
 {

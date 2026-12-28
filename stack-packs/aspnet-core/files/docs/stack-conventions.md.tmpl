@@ -30,7 +30,9 @@ Run them in this folder. The SDK is .NET 10 (`global.json`: 10.0.405 or a later 
   `TypedResults` so the OpenAPI document describes the answers.
 - `src/Api/Infrastructure/Database.cs`: `AppDbContext` (EF Core). `DATABASE_URL` picks the database
   (`postgres://`, `mysql://`, `sqlserver://`, or an ADO.NET connection string); unset, a local SQLite file
-  (`local.db`). Migrations in `src/Api/Migrations/`, written by `{{pack.migration}}`, reviewed and committed.
+  (`local.db`), with a warning at startup in development (on a server the app refuses to start). A URL gets time
+  limits: 5 seconds to connect and 30 per command (`DatabaseUrl.cs`; `{{pack.migrate}}` has none). Migrations in
+  `src/Api/Migrations/`, written by `{{pack.migration}}`, reviewed and committed.
 - `src/Api/Infrastructure/Problems.cs`: errors as RFC 9457 problem details (`application/problem+json`) with
   `code` and `request_id`. Return `TypedResults.NotFound()` and the like, or
   `throw new ApiException(409, "The slot is taken.", "slot_taken")`, and list each code in `docs/`.
@@ -53,7 +55,9 @@ Run them in this folder. The SDK is .NET 10 (`global.json`: 10.0.405 or a later 
 - `GET {{pack.health_path}}` on port {{pack.health_port}}: `{"status": "ok"}` while the process answers. Docker calls it
   (`dotnet Api.dll healthcheck` in the image).
 - `GET /readyz`: the database and the migrations{{#if D5 = Redis}}, and the cache when `REDIS_URL` is set{{/if}}; 503
-  with each check's status when one fails.
+  with each check's status when one fails. The checks run side by side with one 3-second deadline: a check still
+  running then shows `timeout`, so a database that hangs gives 503 within about 3 seconds. Add a check with
+  `AddReadyCheck<T>(name)` (`Health.cs`).
 - `GET /api/v1/schema` (OpenAPI 3.1, built from the endpoints by Microsoft.AspNetCore.OpenApi) and
   `GET /api/v1/docs` (Scalar): on outside production, in production only with `API_DOCS_ENABLED=true`.
 

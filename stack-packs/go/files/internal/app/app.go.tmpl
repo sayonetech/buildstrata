@@ -49,6 +49,15 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (http.Hand
 	}{{/if}}
 
 	h := api.Routes(api.Options{Logger: logger, Ready: checks, Docs: cfg.APIDocs})
+	// RATE_LIMIT_PER_MINUTE per client, counted before routing, so every route is covered (unknown paths too); the
+	// probes never are. Inside CORS and the security headers, so a 429 has them.
+	limit := cfg.RateLimit
+	if limit < 1 {
+		limit = config.DefaultRateLimit // a Config built in code, not by config.Load
+	}
+	h = httpx.RateLimit(limit, cfg.TrustProxy, []string{"{{pack.health_path}}", "/readyz"}, func(w http.ResponseWriter, r *http.Request) {
+		api.WriteProblem(w, r, http.StatusTooManyRequests, fmt.Sprintf("Too many requests: %d a minute.", limit))
+	}, h)
 	h = httpx.CORS(cfg.CORSOrigins, h)
 	h = httpx.SecurityHeaders(!cfg.Development(), h)
 	// Sends panics to Sentry, then panics again for Recover; does nothing while SENTRY_DSN is empty.

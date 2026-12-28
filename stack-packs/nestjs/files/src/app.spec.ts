@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   INestApplication,
+  Module,
   NotFoundException,
 } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -182,28 +183,45 @@ describe('the app with the docs off', () => {
   });
 });
 
+// A feature added the documented way: its own module with its controller, imported beside AppModule (in the app,
+// into AppModule's `imports`). The rate limit is checked on a route the app did not ship with.
+@Controller('bookings')
+class BookingsController {
+  @Get()
+  list(): string[] {
+    return [];
+  }
+}
+
+@Module({ controllers: [BookingsController] })
+class BookingsModule {}
+
 describe('rate limits', () => {
-  it('answers 429 as a problem once a client passes its limit', async () => {
+  it('cover a feature module and answer 429 as a problem, never on the probes', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [AppModule],
-      controllers: [BoomController],
+      imports: [AppModule, BookingsModule],
     })
       .overrideProvider(CONFIG)
       .useValue({ ...loadConfig(), rateLimit: 1 })
+      .overrideProvider(Probes)
+      .useValue({ checks: {}, onApplicationShutdown: () => undefined })
       .compile();
     const app = moduleRef.createNestApplication<NestExpressApplication>({
       logger: false,
     });
     configureApp(app, app.get<Config>(CONFIG));
     await app.init();
-    await request(app.getHttpServer()).get('/api/v1/boom/missing').expect(404);
+    await request(app.getHttpServer()).get('/api/v1/bookings').expect(200);
     const res = await request(app.getHttpServer())
-      .get('/api/v1/boom/missing')
+      .get('/api/v1/bookings')
       .expect(429);
+    expect(res.headers['content-type']).toContain(PROBLEM_CONTENT_TYPE);
+    expect(res.headers['retry-after']).toBeDefined();
     expect(res.body.code).toBe('rate_limited');
-    // the probes are never limited
-    await request(app.getHttpServer()).get('/healthz').expect(200);
-    await request(app.getHttpServer()).get('/healthz').expect(200);
+    for (let i = 0; i < 3; i += 1) {
+      await request(app.getHttpServer()).get('/healthz').expect(200);
+      await request(app.getHttpServer()).get('/readyz').expect(200);
+    }
     await app.close();
   });
 });

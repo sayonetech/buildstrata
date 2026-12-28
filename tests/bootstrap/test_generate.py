@@ -1761,8 +1761,8 @@ class ShippedPacksTest(unittest.TestCase):
         reads = {
             "nestjs": [f"PORT={port['nestjs']}"],
             "nextjs": [f"PORT={port['nextjs']}", "API_PROXY_TARGET=http://127.0.0.1:8000"],
-            "go": [f"PORT={port['go']}"],
-            "rust": [f"PORT={port['rust']}"],
+            "go": [f"PORT={port['go']}", "RATE_LIMIT_PER_MINUTE=100"],  # G7 (#100)
+            "rust": [f"PORT={port['rust']}", "RATE_LIMIT_PER_MINUTE=100"],  # G7 (#100)
             "spring-boot": [f"PORT={port['spring-boot']}", "API_DOCS_ENABLED=true"],
             "rails": [f"PORT={port['rails']}", "RAILS_MAX_THREADS=3", "API_DOCS_ENABLED=true", "SECRET_KEY_BASE="],
             "django": [

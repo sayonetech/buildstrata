@@ -2,16 +2,24 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\HealthController;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use Mockery;
+use PDO;
 use RuntimeException;
 use Tests\TestCase;
 
 class HealthTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function tearDown(): void
+    {
+        HealthController::$timeout = 3.0;
+        parent::tearDown();
+    }
 
     public function test_healthz_answers(): void
     {
@@ -59,5 +67,24 @@ class HealthTest extends TestCase
 
         $this->getJson('/readyz')->assertOk()->assertJsonPath('checks.cache', 'ok');
         $this->getJson('/readyz')->assertStatus(503)->assertJsonPath('checks.cache', 'no answer');
+    }
+
+    public function test_readyz_answers_within_its_deadline_when_the_database_is_slow(): void
+    {
+        HealthController::$timeout = 0.05;
+        DB::listen(fn () => usleep(100_000)); // every query takes 0.1 s more
+
+        $started = microtime(true);
+        $this->getJson('/readyz')->assertStatus(503)->assertJson([
+            'status' => 'unavailable',
+            'checks' => ['database' => 'timeout', 'migrations' => 'timeout', 'cache' => 'timeout'],
+        ]);
+        $this->assertLessThan(1, microtime(true) - $started);
+    }
+
+    public function test_a_database_that_hangs_fails_in_seconds(): void
+    {
+        $this->assertSame(5, config('database.connections.pgsql.options')[PDO::ATTR_TIMEOUT]);
+        $this->assertSame(['statement_timeout' => 30000], config('database.connections.pgsql.server_options'));
     }
 }

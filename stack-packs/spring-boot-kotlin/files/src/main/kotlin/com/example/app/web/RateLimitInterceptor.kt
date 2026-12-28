@@ -59,6 +59,11 @@ class RateLimitInterceptor internal constructor(
         throw tooMany
     }
 
+    /** Forgets every count, for tests. */
+    internal fun reset() {
+        counts.clear()
+    }
+
     private companion object {
         private const val MINUTE = 60_000L
     }

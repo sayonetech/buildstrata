@@ -38,6 +38,8 @@ export function createProbes(_config?: Config): Probes {
       connectionString: config.databaseUrl,
       max: 1,
       connectionTimeoutMillis: 2000,
+      // a database that accepts the query but never answers (paused, overloaded) fails the check
+      query_timeout: 2000,
     });
     db.on('error', () => undefined); // a dropped idle connection is reported by the next check
     checks.database = async () => {
@@ -56,7 +58,7 @@ export function createProbes(_config?: Config): Probes {
       connectTimeout: 2000,
     });
     checks.database = async () => {
-      await db.query('SELECT 1');
+      await db.query({ sql: 'SELECT 1', timeout: 2000 });
     };
     closers.push(() => db.end());
   } else {
@@ -69,6 +71,7 @@ export function createProbes(_config?: Config): Probes {
       lazyConnect: true,
       connectTimeout: 2000,
       maxRetriesPerRequest: 1,
+      commandTimeout: 2000,
     });
     cache.on('error', () => undefined); // reported by the next check
     checks.cache = async () => {

@@ -1,0 +1,13 @@
+# `make migrate`: the app starts without its web server, Flyway applies the migrations, and it exits.
+spring.main.web-application-type=none
+spring.devtools.restart.enabled=false
+{{#if D3 = PostgreSQL}}
+# No statement time limit (application.properties sets 30 s for the app): a migration may take longer.
+spring.datasource.hikari.data-source-properties.socketTimeout=0
+spring.datasource.hikari.data-source-properties.options=-c statement_timeout=0
+{{/if}}
+{{#if D3 = MySQL}}
+# No statement time limit (application.properties sets 30 s for the app): a migration may take longer.
+spring.datasource.hikari.data-source-properties.socketTimeout=0
+spring.datasource.hikari.data-source-properties.sessionVariables=max_execution_time=0
+{{/if}}

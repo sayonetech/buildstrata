@@ -39,7 +39,7 @@ Run them in this folder.
 - OpenAPI 3.1 from the controllers and their `@nestjs/swagger` decorators, at `/api/v1/schema`, and a Scalar reference page at `/api/v1/docs`. Both are on in development and tests and off in production unless `API_DOCS_ENABLED=true`. The page loads Scalar from its CDN at a pinned version (`src/setup.ts`).
 - `openapi.json` is the document clients read. Once it is committed, `src/openapi.spec.ts` fails until it matches the code again: regenerate it with the command above.
 - Errors are RFC 9457 problem details (`application/problem+json`) with `code` and `request_id` (`src/common/problem.filter.ts`). Throw Nest's exceptions; give your own code with `{ message, code }`, and list each code your API returns in the docs.
-- Rate limits: `RATE_LIMIT_PER_MINUTE` per client (default 100), in memory; the probes are not limited. Several instances need a shared store (`@nestjs/throttler` storage in Redis). Behind a load balancer set Express's `trust proxy`, or every request looks like the same client.
+- Rate limits: `RATE_LIMIT_PER_MINUTE` per client (default 100), in memory, on every controller of every module in `imports` (a global guard); the probes are not limited (`@SkipThrottle()`). Over the limit: 429 with code `rate_limited` and `Retry-After`. Unknown paths are not counted: the guard runs only on routes that exist. Several instances need a shared store (`@nestjs/throttler` storage in Redis). Behind a load balancer set Express's `trust proxy`, or every request looks like the same client.
 - Security headers: Nest's built-in `useSecurityHeaders()` (helmet's defaults, a strict Content-Security-Policy, HSTS).
 - CORS: `CORS_ORIGINS`, comma-separated; empty, same origin only.
 

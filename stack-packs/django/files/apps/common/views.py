@@ -1,4 +1,9 @@
 import logging
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import TimeoutError as CheckTimeout
 from typing import Any
 
 from django.conf import settings
@@ -24,7 +29,8 @@ def healthz(request: HttpRequest) -> JsonResponse:
 
 
 def _database() -> str:
-    connections[DEFAULT_DB_ALIAS].ensure_connection()
+    with connections[DEFAULT_DB_ALIAS].cursor() as cursor:
+        cursor.execute("SELECT 1")
     return "ok"
 
 
@@ -39,15 +45,45 @@ def _migrations() -> str:
     return "ok" if not plan else f"{len(plan)} pending"
 
 
-CHECKS = {"database": _database, "cache": _cache, "migrations": _migrations}
+CHECKS: dict[str, Callable[[], str]] = {"database": _database, "cache": _cache, "migrations": _migrations}
+# Seconds for all the checks together: a check still running then is reported as "timeout", so a database that
+# hangs gives 503 in that time instead of no answer.
+CHECK_TIMEOUT = 3.0
+
+# The checks run side by side on a few threads of their own. A check still running from an earlier call (a database
+# that hangs) is waited on again, not started again: a probe every few seconds never piles up threads.
+_POOL = ThreadPoolExecutor(max_workers=len(CHECKS), thread_name_prefix="readyz")
+_RUNNING: dict[str, Future[str]] = {}
+_LOCK = threading.Lock()
+
+
+def _run(check: Callable[[], str]) -> str:
+    try:
+        return check()
+    finally:
+        connections.close_all()  # this thread's connections: the next probe connects afresh
+
+
+def _start(name: str, check: Callable[[], str]) -> Future[str]:
+    with _LOCK:
+        running = _RUNNING.get(name)
+        if running is None or running.done():
+            running = _RUNNING[name] = _POOL.submit(_run, check)
+        return running
 
 
 def readyz(request: HttpRequest) -> JsonResponse:
-    """Readiness: the database answers, the cache works and every migration is applied. 503 when one fails."""
+    """Readiness: the database answers, the cache works and every migration is applied. 503 when one fails or
+    takes longer than CHECK_TIMEOUT."""
     checks: dict[str, str] = {}
-    for name, check in CHECKS.items():
+    futures = {name: _start(name, check) for name, check in CHECKS.items()}
+    deadline = time.monotonic() + CHECK_TIMEOUT  # for all the checks together
+    for name, future in futures.items():
         try:
-            checks[name] = check()
+            checks[name] = future.result(timeout=max(0.0, deadline - time.monotonic()))
+        except CheckTimeout:
+            logger.warning("readiness check %s took over %ss", name, CHECK_TIMEOUT)
+            checks[name] = "timeout"
         except Exception as exc:  # a probe reports every failure, whatever it is
             logger.warning("readiness check %s failed: %s", name, exc)
             checks[name] = "error"

@@ -62,4 +62,9 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         tooMany.getHeaders().set(HttpHeaders.RETRY_AFTER, String.valueOf((MINUTE - now % MINUTE + 999) / 1000));
         throw tooMany;
     }
+
+    /** Forgets every count, for tests. */
+    void reset() {
+        counts.clear();
+    }
 }
