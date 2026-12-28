@@ -38,6 +38,40 @@ describe("the /api proxy", () => {
     expect(init.redirect).toBe("manual");
   });
 
+  test("passes on no address or forwarding header the browser wrote", async () => {
+    const fetch = backend(new Response("{}"));
+    await GET(
+      new Request("http://web.test/api/v1/things", {
+        headers: {
+          "X-Forwarded-For": "1.2.3.4",
+          "X-Real-IP": "1.2.3.4",
+          Forwarded: "for=1.2.3.4",
+          "X-Forwarded-Host": "evil.test",
+          "X-Forwarded-Proto": "javascript",
+        },
+      }),
+    );
+    const headers = new Headers(sent(fetch)[1].headers);
+    expect(headers.get("X-Forwarded-For")).toBeNull();
+    expect(headers.get("X-Real-IP")).toBeNull();
+    expect(headers.get("Forwarded")).toBeNull();
+    expect(headers.get("X-Forwarded-Host")).toBe("web.test");
+    expect(headers.get("X-Forwarded-Proto")).toBe("http");
+  });
+
+  test("passes a load balancer's address and scheme on when told to trust it", async () => {
+    vi.stubEnv("API_PROXY_TRUST_FORWARDED", "true");
+    const fetch = backend(new Response("{}"));
+    await GET(
+      new Request("http://web.test/api/v1/things", {
+        headers: { "X-Forwarded-For": "1.2.3.4", "X-Forwarded-Proto": "https" },
+      }),
+    );
+    const headers = new Headers(sent(fetch)[1].headers);
+    expect(headers.get("X-Forwarded-For")).toBe("1.2.3.4");
+    expect(headers.get("X-Forwarded-Proto")).toBe("https");
+  });
+
   test("defaults to the backend on this machine", async () => {
     vi.stubEnv("API_PROXY_TARGET", "");
     const fetch = backend(new Response("{}"));

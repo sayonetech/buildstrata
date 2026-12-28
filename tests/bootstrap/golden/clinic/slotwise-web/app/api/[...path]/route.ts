@@ -16,6 +16,17 @@ const REQUEST_SKIP = [
   "upgrade",
   "expect",
 ];
+// Forwarding headers come from this server, not from the browser: a backend that limits or logs by address would
+// otherwise take whatever address the browser claims (#103).
+const FORWARDING = [
+  "forwarded",
+  "x-real-ip",
+  "x-forwarded-for",
+  "x-forwarded-host",
+  "x-forwarded-proto",
+  "x-forwarded-port",
+  "x-forwarded-prefix",
+];
 const RESPONSE_SKIP = [
   "connection",
   "keep-alive",
@@ -38,9 +49,21 @@ async function forward(request: Request): Promise<Response> {
     );
   }
   const headers = new Headers(request.headers);
-  for (const name of REQUEST_SKIP) headers.delete(name);
+  for (const name of [...REQUEST_SKIP, ...FORWARDING]) headers.delete(name);
   headers.set("X-Forwarded-Host", request.headers.get("host") ?? url.host);
-  headers.set("X-Forwarded-Proto", url.protocol.slice(0, -1));
+  // The scheme a load balancer in front saw (only http or https), else this server's: Django's production settings
+  // redirect a request they think came over http.
+  const proto = request.headers.get("x-forwarded-proto");
+  headers.set(
+    "X-Forwarded-Proto",
+    proto === "https" || proto === "http" ? proto : url.protocol.slice(0, -1),
+  );
+  // A route handler does not see the client's address. Behind a load balancer that sets X-Forwarded-For, set
+  // API_PROXY_TRUST_FORWARDED=true to pass its value on; never without one, as the browser could write anything.
+  const chain = request.headers.get("x-forwarded-for");
+  if (process.env.API_PROXY_TRUST_FORWARDED === "true" && chain) {
+    headers.set("X-Forwarded-For", chain);
+  }
   const init: RequestInit & { duplex: "half" } = {
     method: request.method,
     headers,

@@ -14,7 +14,12 @@ location /api/ {
   # web domain to the backend's allowed hosts.
   proxy_set_header Host $http_host;
   proxy_set_header X-Forwarded-Proto $forwarded_proto;
-  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  # The peer's address, not the browser's own X-Forwarded-For: a backend that limits by address would otherwise
+  # take whatever the browser claims. Behind a load balancer, set nginx's real_ip_header and set_real_ip_from
+  # for it, so $remote_addr is the client.
+  proxy_set_header X-Forwarded-For $remote_addr;
+  proxy_set_header X-Real-IP "";
+  proxy_set_header Forwarded "";
   # An https backend on another host gets the name it serves (SNI), and its certificate is checked against the
   # image's CA bundle and that name: nginx checks neither by default.
   proxy_ssl_server_name on;

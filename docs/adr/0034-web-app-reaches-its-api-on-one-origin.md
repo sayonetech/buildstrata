@@ -45,6 +45,14 @@ never work without credentialed CORS.
 - nginx and the dev servers send the web app's Host, so the web domain must be in the backend's allowed hosts. The
   SSR packs' Node proxies send the backend's own host (`backend:8000`), so in production that name must be allowed
   too. Django's local settings allow any host.
+- No proxy passes on an address or forwarding header the browser wrote (`X-Forwarded-For`, `X-Real-IP`,
+  `Forwarded`, `X-Forwarded-Host`): a backend that limits or logs by address would take whatever the browser claims.
+  The backend gets the peer's address: nginx's `$remote_addr` (behind a load balancer, set nginx's `set_real_ip_from`
+  for it), SvelteKit's `getClientAddress()` (adapter-node's `ADDRESS_HEADER` and `XFF_DEPTH` behind one), and Nuxt's
+  socket address. A Next.js route handler cannot see the address, so it sends none. Next.js and Nuxt pass a load
+  balancer's `X-Forwarded-For` on only with `API_PROXY_TRUST_FORWARDED=true`. `X-Forwarded-Proto` passes when it is
+  exactly `http` or `https`, else the proxy's own scheme: Django's production settings redirect a request they think
+  came over http, so a proxy behind TLS termination must keep the load balancer's `https`.
 - SvelteKit checks the Origin of form posts itself: over plain http behind a proxy, set `ORIGIN` (adapter-node).
 - A backend behind a Host-routed platform (Cloud Run, Render, Fly) needs `Host $proxy_host` in nginx and the web
   origin in the backend's trusted origins; documented, not generated.

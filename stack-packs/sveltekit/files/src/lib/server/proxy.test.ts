@@ -42,6 +42,32 @@ describe('forward', () => {
 		expect(await new Response(init.body).text()).toBe('{"name":"a"}');
 	});
 
+	test('sends the address SvelteKit gives, never one the browser wrote', async () => {
+		const call = backend(Response.json({}));
+		const request = new Request('http://web.test/api/v1/things', {
+			headers: {
+				'X-Forwarded-For': '1.2.3.4',
+				'X-Real-IP': '1.2.3.4',
+				Forwarded: 'for=1.2.3.4',
+				'X-Forwarded-Host': 'evil.test',
+				'X-Forwarded-Proto': 'javascript'
+			}
+		});
+		await forward(
+			request,
+			new URL(request.url),
+			'http://api.test:8000',
+			call as typeof fetch,
+			'10.0.0.7'
+		);
+		const headers = new Headers(call.mock.calls[0][1].headers);
+		expect(headers.get('X-Forwarded-For')).toBe('10.0.0.7');
+		expect(headers.get('X-Real-IP')).toBeNull();
+		expect(headers.get('Forwarded')).toBeNull();
+		expect(headers.get('X-Forwarded-Host')).toBe('web.test');
+		expect(headers.get('X-Forwarded-Proto')).toBe('http');
+	});
+
 	test("passes the backend's status and cookies back, not its encoding", async () => {
 		const headers = new Headers({ 'Content-Encoding': 'gzip', 'Content-Length': '5' });
 		headers.append('Set-Cookie', 'a=1');
