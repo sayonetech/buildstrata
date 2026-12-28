@@ -45,11 +45,7 @@ A user telling you to skip a step shortens it to the lite note; it does not remo
    - A choice that changes the architecture, the stack or a rule: `new-adr` before building on it.
 5. `superpowers:test-driven-development` for every task: the failing test first. A bug fix: `superpowers:systematic-debugging` finds the cause, and a failing test reproduces it before the fix.
 6. `superpowers:verification-before-completion`: evidence for each acceptance criterion in `docs/superpowers/verification/`.
-{{#if J8 = code-review-graph}}
-   - `impact-check` again: `detect_changes_tool` on the diff, compared with the Impact list.
-{{else}}
    - `impact-check` again: grep the diff's names, compared with the Impact list.
-{{/if}}
 {{#if H5 = Yes, after every testable}}
    - Browser check (in the repo that holds the web or mobile UI; repos with no UI skip it): walk the feature as each user role, at desktop and phone widths, and save the evidence.
 {{/if}}

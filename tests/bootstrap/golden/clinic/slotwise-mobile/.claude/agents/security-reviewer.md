@@ -1,7 +1,7 @@
 ---
 name: security-reviewer
 description: "Read-only exploitability review of auth-adjacent diffs. Use on any diff that touches authentication, authorisation or secrets."
-tools: Read, Grep, Glob, Bash, mcp__code-review-graph__*
+tools: Read, Grep, Glob, Bash
 model: opus
 ---
 

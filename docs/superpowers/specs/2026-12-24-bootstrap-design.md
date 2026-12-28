@@ -163,7 +163,7 @@ The 7 project skills in v1 are short (under about 60 lines each), fitted from th
 |---|---|
 | `project-conventions` | This repo's stack, folder rules, commands, naming, test and review rules (from the profile and the stack pack) |
 | `requirements-lifecycle` | Move a requirement through `docs/requirements/{todo,in-progress,completed}`; a changed requirement needs a new estimate (M6) |
-| `impact-check` | Before a change: list callers, tests and docs it touches (code-review-graph if J8, else grep) |
+| `impact-check` | Before a change: list callers, tests and docs it touches (grep; no code-intelligence MCP since ADR 0035) |
 | `new-adr` | Write the next numbered ADR in the house format |
 | `db-migration` | Expand-then-contract migrations, backup before deploy (N6, N8); only when D3 is set |
 | `release-check` | The release checklist from N4, N7 and H11 |

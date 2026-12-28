@@ -69,7 +69,6 @@ b11:
   J5: "Lite for small changes, full for features"
   J6: "Best model for plan/review, faster model for execution"
   J7: "Thin constitution that points to docs + skills"
-  J8: "code-review-graph"
 
 # How B11 defaults are fitted to a project (applied by whichever skill writes them).
 b11_fitting:

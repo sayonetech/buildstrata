@@ -25,7 +25,7 @@ A user telling you to skip a step shortens it to the lite note; it does not remo
    - A choice that changes the architecture, the stack or a rule: `new-adr` before building on it.
 5. `superpowers:test-driven-development` for every task: the failing test first. A bug fix: `superpowers:systematic-debugging` finds the cause, and a failing test reproduces it before the fix.
 6. `superpowers:verification-before-completion`: evidence for each acceptance criterion in `docs/superpowers/verification/`.
-   - `impact-check` again: `detect_changes_tool` on the diff, compared with the Impact list.
+   - `impact-check` again: grep the diff's names, compared with the Impact list.
    - Browser check (in the repo that holds the web or mobile UI; repos with no UI skip it): walk the feature as each user role, at desktop and phone widths, and save the evidence.
 7. `superpowers:requesting-code-review`: draft PR, review (Claude review + 1 human approval), every finding fixed or answered.
 8. `superpowers:finishing-a-development-branch`: first log the hours it took with `buildstrata:estimate` (the person states them) and commit the new actuals file on the branch. Without the plugin, add `docs/estimation/actuals/<YYYY-MM-DD>-<short-name>.yaml` with `date`, `phase`, `hours` (the person's figure) and `work`; never edit an older one. Then merge as the review rule allows and close the requirement with `requirements-lifecycle`. Releasing? `release-check`.

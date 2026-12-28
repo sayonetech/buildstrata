@@ -230,7 +230,6 @@ class PinCliVersionsTest(unittest.TestCase):
         self.assertIn(("npm", "typescript-language-server"), asked)
         self.assertIn(("go", "golang.org/x/tools/gopls"), asked)
         self.assertIn(("gem", "ruby-lsp"), asked)
-        self.assertIn(("pypi", "code-review-graph"), asked)
         self.assertNotIn(("npm", "typescript"), asked)  # held on 6.x by hand
         self.assertEqual(len(moved), len(asked))
         self.assertEqual(new.count('version: "9.9.9"'), len(asked))

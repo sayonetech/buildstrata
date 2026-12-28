@@ -1,7 +1,7 @@
 ---
 name: architect
 description: "Feature level only; the project architecture comes from buildstrata:architect. Before building a feature: where code goes, data flow, build order, constraints from CLAUDE.md. Use before building a feature."
-tools: Read, Grep, Glob, Bash, mcp__code-review-graph__*
+tools: Read, Grep, Glob, Bash
 model: opus
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: db-reviewer
 description: "Schema integrity, migration safety, indexes, N+1 hunting, query-count tests. Use on any schema, migration or query change."
-tools: Read, Grep, Glob, Bash, mcp__code-review-graph__*
+tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
 
