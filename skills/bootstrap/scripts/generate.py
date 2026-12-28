@@ -454,7 +454,10 @@ def plan_repo(
     compose = any("health" in p for p, _ in served) and run_local.wants_compose(answers_)
     if served:
         others = [r for r in profile.get("repos", []) if r.get("name") != repo.get("name")]
-        local = {"pack.run_steps": run_local.run_steps(repo, parts, served, answers_, services, bool(compose), others)}
+        local = {
+            "pack.run_steps": run_local.run_steps(repo, parts, served, answers_, services, bool(compose), others),
+            "pack.docker_doc": run_local.docker_doc(answers_, services, served, bool(compose)),  # #99
+        }
         if repo["kind"] == "apps":
             local["pack.apps_phony"], local["pack.apps_setup"], local["pack.apps_make"] = run_local.apps_make(served, answers_)
             local["pack.apps_seed"] = "yes" if any(p["commands"].get("seed") for p, _ in served) else ""

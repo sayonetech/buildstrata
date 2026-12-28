@@ -84,3 +84,7 @@ coverage:
   logic: ["**/services.py", "**/services/**/*.py"]
   # entry points a test never runs, generated migrations, and the settings (configuration, read once at startup)
   exclude: ["tests/**", "**/tests/**", "**/test_*.py", "conftest.py", ".venv/**", "manage.py", "config/wsgi.py", "config/asgi.py", "**/migrations/**", "scripts/seed.py", "scripts/healthcheck.py", "config/settings/**"]
+# The README's run steps (#99): Django's admin page, and the command that creates its first user (a superuser).
+admin:
+  path: /admin/
+  create: [uv, run, python, manage.py, createsuperuser, --settings=config.settings.local]

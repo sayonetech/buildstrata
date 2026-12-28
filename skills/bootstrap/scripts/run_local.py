@@ -16,6 +16,7 @@ no loops.
 from __future__ import annotations
 
 import re
+import shlex
 from pathlib import Path
 
 import env_example
@@ -403,6 +404,21 @@ def compose_file(repo: dict, served: list[tuple[dict, str]], answers: dict, slug
 # ---- README -----------------------------------------------------------------------------------------------
 
 
+GIT_URL = "https://git-scm.com/downloads"
+DOCKER_URL = "https://docs.docker.com/get-started/get-docker/"
+API_DOCS = "/api/v1/docs"  # every backend pack serves its API docs here (each pack's docs/stack-conventions.md)
+
+
+def _block(*lines: str) -> str:
+    """A shell block inside a numbered step (indented under it, as Markdown needs)."""
+    return "\n\n   ```sh\n" + "\n".join(f"   {line}" for line in lines) + "\n   ```"
+
+
+def _mise(*tasks: str) -> str:
+    """The Windows form of make targets that are mise tasks too (mise.toml): `bin\\mise run <task>`."""
+    return ", ".join(f"`bin\\mise run {t}`" for t in tasks)
+
+
 def run_steps(
     repo: dict,
     parts: list[tuple[str, str]],
@@ -412,98 +428,255 @@ def run_steps(
     compose: bool,
     others: list[dict] | None = None,
 ) -> str:
-    """The README's "Run it locally" steps. `parts` is every (kind, prefix) of the repo, `served` those with a pack,
-    `others` the project's other repos."""
+    """The README's "Run it locally" (#99): what to install first, then numbered steps, one action each, with the
+    command to type and, where it is a make target, the form for Windows without make. Only the steps this repo has.
+    `parts` is every (kind, prefix) of the repo, `served` those with a pack, `others` the project's other repos."""
+    from setup_files import windows_form  # setup_files imports this module
+
     value = lambda qid: (answers.get(qid) or {}).get("value")  # noqa: E731
     stack_q = {"backend": "D2", "web": "C2", "mobile": "E2"}
-    packs = {prefix: pack for pack, prefix in served}
+    kinds = {prefix: kind for kind, prefix in parts}
+    if repo["kind"] != "apps":
+        kinds = {prefix: repo["kind"] for _, prefix in served}
     apps = repo["kind"] == "apps"
-    steps = [
-        "1. **Programs.** `./setup` (Windows: `.\\setup.cmd`; or `make setup`) installs the tools pinned in `mise.toml`,"
-        " then checks for the programs below (`.buildstrata/tools.json` lists them) and names what only you can install."
-    ]
-    create = []
-    for kind, prefix in parts:
-        folder = prefix.rstrip("/") or "this folder"
-        stack = value(stack_q.get(kind, "")) or kind
-        pack = packs.get(prefix)
-        if pack is None:
-            create.append(
-                f"   - `{folder}` ({stack}): Buildstrata does not generate this stack yet, so the folder holds only its docs. Create it "
-                f"in `{folder}` with the framework's own tool, then add its commands to the Makefile."
-            )
-        elif pack["create"]["kind"] == "generator":
-            manifest = MANIFESTS.get(pack["toolchain"]["name"], "its dependency manifest")
-            create.append(
-                f"   - `{folder}` ({stack}): if there is no `{manifest}` there, the app was not created. Run "
-                "`/buildstrata:bootstrap` again in the workspace folder (the one with the workspace's `project-profile.yaml`): "
-                "it offers the project generator again; answer yes. Install what it says is missing first."
-            )
-    if create:
-        steps.append("2. **Create the apps that are not there yet.**\n" + "\n".join(create))
-    steps.append(
-        f"{len(steps) + 1}. **Dependencies.** `./setup` installs each app's dependencies"
-        + ("" if not apps else " (an app not created yet is named and skipped)")
-        + "."
+    has = lambda t: any(p["commands"].get(t) for p, _ in served)  # noqa: E731
+    full = bool(compose and served and full_stack(answers))
+    lefthook = str(value("I9") or "").startswith("Lefthook")
+    names = ", ".join(s["name"] for s in services)
+    folder_of = lambda prefix: prefix.rstrip("/")  # noqa: E731
+
+    need = [f"- [Git]({GIT_URL})"]
+    if compose:
+        need.append(f"- [Docker Desktop]({DOCKER_URL}) (on Linux, Docker Engine with its Compose plugin)")
+    need.append(
+        "- Nothing else by hand: `./setup` (step 2) installs mise and the tools pinned in `mise.toml`, and names any"
+        " program only you can install (`.buildstrata/tools.json` lists them)."
     )
-    env_files = [f"`{p}.env`" for _, p in served]
-    if env_files:
-        steps.append(
-            f"{len(steps) + 1}. **Settings.** `./setup` creates "
-            + ", ".join(env_files)
-            + " from the `.env.example` beside it when there is none (it never overwrites one): fill in what is empty."
+    out = ["You need:", "", *need, ""]
+
+    steps: list[str] = []
+
+    def step(title: str, text: str = "", block: tuple[str, ...] = (), windows: str = "", label: str = "Windows without make") -> None:
+        s = f"{len(steps) + 1}. **{title}**" + (f" {text}" if text and not text.startswith("\n") else text)
+        if block:
+            s += _block(*block)
+        if windows:
+            s += f"\n\n   {label}: {windows}."
+        steps.append(s)
+
+    name = repo.get("name") or "this-repo"
+    step("Clone the repo.", block=(f"git clone <this repo's URL> {name}", f"cd {name}"))
+    step(
+        "Install the tools and dependencies.",
+        "`./setup` installs the pinned tools and each app's dependencies, creates each `.env` (next step)"
+        + (" and installs the git hooks" if lefthook else "")
+        + ", then checks for the programs only you can install. Run it again at any time: it changes nothing that is"
+        " already set up.",
+        block=("./setup",),
+        windows="`.\\setup.cmd`",
+        label="Windows",
+    )
+    envs = [folder_of(p) + "/.env" if folder_of(p) else ".env" for _, p in served]
+    if envs:
+        step(
+            "Settings.",
+            "`./setup` already copied each `.env.example` to `.env` where there was none (it never overwrites one)."
+            " To start again from the example:",
+            block=tuple(f"cp {e}.example {e}" for e in envs),
+            windows=", ".join(f"`copy {e.replace('/', chr(92))}.example {e.replace('/', chr(92))}`" for e in envs),
+            label="Windows",
+        )
+        steps[-1] += (
+            "\n\n   Then fill in the empty values for the services you use: the comment above each says what it is."
             " `.env` is never committed."
         )
-    has = lambda t: any(p["commands"].get(t) for p, _ in served)  # noqa: E731
-    urls = ", ".join(
-        f"{(p.rstrip('/') or 'the app')} on http://localhost:{pk['health']['port']}{pk['health']['path']}"
-        for pk, p in served
-        if pk.get("health")
-    )
-    mail = " Mailpit shows the mail the apps send at http://localhost:8025." if any(s["name"] == "mailpit" for s in services) else ""
-    if compose and served and full_stack(answers):
-        names = ", ".join(s["name"] for s in services)
-        steps.append(
-            f"{len(steps) + 1}. **Run.** `make up` starts "
+    for pack, prefix in served:
+        for secret in pack.get("secrets") or []:
+            folder = folder_of(prefix)
+            cmd = shlex.join(secret["command"])
+            step(
+                f"Generate `{secret['name']}`.",
+                f"It goes in `{folder + '/' if folder else ''}.env`; this command writes it there.",
+                block=((f"cd {folder} && " if folder else "") + cmd,),
+                windows=(
+                    f"`cd {folder.replace('/', chr(92))} && {windows_form(secret['command'])}`"
+                    if windows_form(secret["command"]) != cmd
+                    else ""
+                ),
+                label="Windows",
+            )
+    migrates = any((p.get("compose") or {}).get("migrate") for p, _ in served)
+
+    def database() -> None:
+        seed = has("seed") and seeds(answers)
+        if has("migrate") or seed:
+            cmds = (("make migrate",) if has("migrate") else ()) + (("make seed",) if seed else ())
+            what = []
+            if has("migrate"):
+                what.append(
+                    "`make migrate` applies the migrations"
+                    + (" (`make up` already did, at start: run it again after pulling new ones)" if full and migrates else "")
+                )
+            if seed:
+                what.append("`make seed` loads the seed data (safe to run twice)")
+            step(
+                "Database.",
+                "; ".join(what) + ". They run on this machine, against the database in `.env`.",
+                block=cmds,
+                windows=_mise(*(c.split()[1] for c in cmds)),
+            )
+
+    if not compose:  # the database is not in Docker: the tables first, then the apps
+        database()
+    if full:
+        step(
+            "Start everything.",
+            "`make up` starts "
             + (f"{names} and " if names else "")
-            + f"{'every app' if apps else 'the app'} in Docker. Each app {'waits for the services, ' if names else ''}installs"
-            + (", applies its migrations" if any((p.get("compose") or {}).get("migrate") for p, _ in served) else "")  # #106
-            + f" and starts with live reload: {urls}.{mail} `make logs` follows them, `make down` stops them,"
-            " `make reset` also deletes their data."
+            + f"{'every app' if apps else 'the app'} in Docker: {'each app' if apps else 'the app'} "
+            + ("waits for the services, " if names else "")
+            + "installs"
+            + (", applies its migrations" if migrates else "")
+            + f" and starts with live reload. Ctrl-C stops {'them' if apps or names else 'it'}.",
+            block=("make up",),
+            windows="`docker compose up --build`",
         )
-        if has("seed") and seeds(answers):
-            steps.append(f"{len(steps) + 1}. **Seed data.** `make seed` loads it (safe to run twice).")
-    else:
-        if compose and services:
-            names = ", ".join(s["name"] for s in services)
-            steps.append(f"{len(steps) + 1}. **Services.** `make services` starts {names} in Docker and waits until they are ready.{mail}")
-        if has("migrate") or (has("seed") and seeds(answers)):
-            parts_ = ["`make migrate` creates the tables"] if has("migrate") else []
-            if has("seed") and seeds(answers):
-                parts_.append("`make seed` loads the seed data (safe to run twice)")
-            steps.append(f"{len(steps) + 1}. **Database.** " + ", then ".join(parts_) + ".")
-        if has("dev"):
-            steps.append(
-                f"{len(steps) + 1}. **Run.** `make up` starts {'every app' if apps else 'the app'} on this machine"
-                + (f": {urls}." if urls else ".")
-            )  # a mobile app has no URL (#105)
-    checks = [f"`make {t}`" for t in ("test", "lint", "typecheck", "e2e") if has(t)]
+    elif compose and names and has("dev"):
+        step(
+            "Start everything.",
+            f"`make up` starts {names} in Docker, then {'every app' if apps else 'the app'} on this machine. Ctrl-C stops the apps.",
+            block=("make up",),
+            windows=f"`docker compose up -d --wait {names}`, then {_mise('dev')}",
+        )
+    elif has("dev"):
+        step(
+            "Start the app." if not apps else "Start the apps.",
+            f"`make up` runs {'every app' if apps else 'the app'} on this machine. Ctrl-C stops {'them' if apps else 'it'}.",
+            block=("make up",),
+            windows=_mise("dev"),
+        )
+    if compose:  # the database starts with `make up`
+        database()
+    if lefthook:
+        step(
+            "Git hooks.",
+            "`./setup` installed them; this installs them again. Before each commit they format, lint and scan for"
+            " secrets"
+            + (", and they check the commit message" if str(value("I2") or "").startswith("Conventional Commits") else "")
+            + ": [docs/git-hooks.md](docs/git-hooks.md).",
+            block=("lefthook install",),
+        )
+    for pack, prefix in served:
+        admin = pack.get("admin")
+        if not admin or not pack.get("health"):
+            continue
+        folder = folder_of(prefix)
+        cmd = shlex.join(admin["create"])
+        step(
+            "Create the first admin user.",
+            f"It can sign in to the admin page at http://localhost:{pack['health']['port']}{admin['path']} (with the app running).",
+            block=((f"cd {folder} && " if folder else "") + cmd,),
+            windows=(
+                f"`{'cd ' + folder.replace('/', chr(92)) + ' && ' if folder else ''}{windows_form(admin['create'])}`"
+                if windows_form(admin["create"]) != cmd
+                else ""
+            ),
+            label="Windows",
+        )
+    links = []
+    for pack, prefix in served:
+        folder = folder_of(prefix) or "the app"
+        kind = kinds.get(prefix, repo["kind"])
+        health = pack.get("health")
+        if not health:
+            links.append(f"   - `{folder}`: runs on a device or simulator, not in a browser (its `docs/stack-conventions.md`).")
+            continue
+        base = f"http://localhost:{health['port']}"
+        if kind == "backend":
+            where = f" (`{folder}`)" if apps else ""
+            links.append(f"   - The API{where}: {base}{API_DOCS} shows its docs; {base}{health['path']} answers when it runs.")
+        else:
+            links.append(f"   - The web app{f' (`{folder}`)' if apps else ''}: {base}")
+        if pack.get("admin"):
+            links.append(f"   - The admin page: {base}{pack['admin']['path']}")
+    if any(s["name"] == "mailpit" for s in services):
+        links.append("   - Mailpit, the mail the apps send: http://localhost:8025")
+    if links:
+        step("Open it.", "\n" + "\n".join(links))
+    checks = [t for t in ("test", "lint", "typecheck", "e2e") if has(t)]
     if checks:
-        steps.append(f"{len(steps) + 1}. **Check.** " + ", ".join(checks) + " run what CI runs.")
-    if apps:
-        steps.append("\nEach repo-wide target also has a per-app form, such as `make backend-test`.")
-    if compose and served and full_stack(answers):
-        steps.append(
-            "\nTo run the apps on this machine instead: `make services` starts only the services, then `make dev`."
-            if services
-            else f"\nTo run {'the apps' if apps else 'the app'} on this machine instead: `make dev`."  # no services (#102)
+        step(
+            "Check.",
+            "These run what CI runs.",
+            block=tuple(f"make {t}" for t in checks),
+            windows=_mise(*checks),
         )
+    out.append("\n\n".join(steps))
+    notes = []
+    if apps:
+        notes.append("Each repo-wide target also has a per-app form, such as `make backend-test`.")
+    if compose:
+        notes.append("Logs, stopping, a clean restart and running the apps outside Docker: [docs/docker.md](docs/docker.md).")
+    for kind, prefix in parts:
+        if prefix not in {p for _, p in served}:
+            folder = folder_of(prefix) or "this folder"
+            stack = value(stack_q.get(kind, "")) or kind
+            notes.append(
+                f"`{folder}` ({stack}) is not generated: Buildstrata has no stack pack for it yet. Create it with the"
+                " framework's own tool, then add its commands to the Makefile."
+            )
     if others:  # #102: neither README said there was another repo, or which to start first
-        names = ", ".join(f"`{o['name']}` ({o['kind']})" for o in others)
-        line = f"\nThis project has other repos too: {names}, beside this one in the workspace folder."
+        others_ = ", ".join(f"`{o['name']}` ({o['kind']})" for o in others)
+        line = f"This project has other repos too: {others_}, beside this one in the workspace folder."
         if repo["kind"] in ("web", "mobile") and any(o["kind"] in ("backend", "apps") for o in others):
             line += f" Start the backend first (`make up` in its repo): this app calls its API on port {BACKEND_PORT}."
         elif repo["kind"] == "backend" and any(o["kind"] in ("web", "mobile") for o in others):
             line += f" Start this one first: the web and mobile apps call its API on port {BACKEND_PORT}."
-        steps.append(line)
-    return "\n".join(steps)
+        notes.append(line)
+    for note in notes:
+        out += ["", note]
+    return "\n".join(out)
+
+
+def docker_doc(answers: dict, services: list[dict], served: list[tuple[dict, str]], compose: bool) -> str:
+    """docs/docker.md (#99): each Compose make target, what it does and the command it runs, from the same targets
+    the Makefile gets, so the two never drift. Empty without Compose."""
+    if not compose:
+        return ""
+    _, targets = compose_make(answers, services, served, compose)
+    rows = []
+    for block in targets.split("\n\n"):
+        head, *body = block.split("\n")
+        target, _, about = head.partition(": ## ")
+        cmds = [line.strip().replace("$(MAKE) --no-print-directory dev", "bin\\mise run dev") for line in body if line.strip()]
+        rows.append(f"| `make {target}` | {about} | " + "<br>".join(f"`{c}`" for c in cmds) + " |")
+    full = full_stack(answers)
+    lines = [
+        "# Docker",
+        "",
+        "`docker-compose.yml` runs "
+        + (", ".join(s["name"] for s in services) + (" and " if full else "") if services else "")
+        + (("every app, each" if len(served) > 1 else "the app") + " with live reload" if full else "")
+        + ", for local development."
+        + (" Its passwords are not secrets: it is for this machine only." if services else ""),
+        "",
+        "| Command | What it does | Without make (Windows) |",
+        "|---|---|---|",
+        *rows,
+        "",
+    ]
+    if full and services:
+        lines += [
+            "To run the apps on this machine instead, start only the services, then the apps:",
+            "",
+            "```sh",
+            "make services",
+            "make dev",
+            "```",
+            "",
+        ]
+    lines += [
+        "Each app's own settings come from its `.env`; in Docker, `docker-compose.yml` sets the addresses of the"
+        " services (the database is `db`, not `localhost`).",
+    ]
+    return "\n".join(lines)  # the template adds the file's one final newline

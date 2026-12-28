@@ -66,6 +66,7 @@
     "docs/adr/0006-ci-cd.md": "6eb6ee4007c141065249221f84ba41baf5a0380d6dce93a7a68add15cb723ef5",
     "docs/api-reference.md": "aef50a0942e9d6992ad10169ff6ba449ee0d1da5e7ffebf1d0eda250c8287c07",
     "docs/estimation/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "docs/git-hooks.md": "f6154f2a81024c890552724247fd4e07213b904c4b3eacdec7d40e9a28dd724a",
     "docs/handover.md": "c846ee783d4160ae9d315f9e801647b3eaaf80a174d3012c48b633eee4a0aad6",
     "docs/release-notes.md": "594a27b8495ecacd3bb04e06a578eaee4efcad9ddf64a2bb368c6923a57aa4c6",
     "docs/runbooks/incident.md": "10966fea608a96402a3ca7e9b684107fa8aaa82a1547e5d815c739e776e9f6ab",

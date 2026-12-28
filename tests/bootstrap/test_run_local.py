@@ -310,29 +310,58 @@ class MakefileTest(unittest.TestCase):
 
 class RunStepsTest(unittest.TestCase):
     def test_steps_in_order_and_mobile_named(self):
+        """#99: what to install, then one action per step with its command, and the form for Windows without make."""
         a = answers()
         text = run_local.run_steps(REPO, PARTS, SERVED, a, run_local.services_for(a, run_local.load_services()), True)
-        order = [
-            "**Programs.**",
-            "**Create the apps",
-            "**Dependencies.**",
-            "**Settings.**",
-            "**Run.**",
-            "**Check.**",
-        ]
+        self.assertLess(text.index("You need:"), text.index("1. **Clone the repo.**"))
+        self.assertIn("[Docker Desktop](", text)
+        order = ["**Clone the repo.**", "**Install the tools", "**Settings.**", "**Start everything.**", "**Open it.**", "**Check.**"]
         positions = [text.index(o) for o in order]
         self.assertEqual(positions, sorted(positions))
-        self.assertIn("`apps/mobile` (React Native (Expo)): Buildstrata does not generate this stack yet", text)
-        self.assertIn("`./setup` creates `apps/backend/.env`, `apps/web/.env` from the `.env.example` beside it", text)
-        self.assertIn("http://localhost:8025", text)
+        self.assertIn("`apps/mobile` (React Native (Expo)) is not generated: Buildstrata has no stack pack for it yet", text)
+        self.assertIn("cp apps/backend/.env.example apps/backend/.env", text)
+        self.assertIn("`copy apps\\backend\\.env.example apps\\backend\\.env`", text)
+        self.assertIn("Mailpit, the mail the apps send: http://localhost:8025", text)
         self.assertIn("`make up` starts db, mailpit and every app in Docker", text)
-        # without Docker: services and database steps, then `make up` on this machine
+        self.assertIn("Windows without make: `docker compose up --build`.", text)
+        self.assertIn("Windows: `.\\setup.cmd`.", text)
+        self.assertIn("/api/v1/docs shows its docs", text)
+        self.assertNotIn("the app was not created", text)  # a teammate cloning the repo never needs it
+        # without Docker: the database step, then `make up` on this machine, each with its mise form
         a = answers(F10="None", F11="No Docker")
         text = run_local.run_steps(REPO, PARTS, SERVED, a, [], False)
-        self.assertIn("`make up` starts every app on this machine", text)
-        self.assertLess(text.index("**Database.**"), text.index("**Run.**"))
+        self.assertIn("`make up` runs every app on this machine", text)
+        self.assertLess(text.index("**Database.**"), text.index("**Start the apps.**"))
+        self.assertIn("Windows without make: `bin\\mise run dev`.", text)
+        self.assertNotIn("Docker Desktop", text)
         numbers = re.findall(r"(?m)^(\d+)\. ", text)
         self.assertEqual(numbers, [str(i) for i in range(1, len(numbers) + 1)])
+
+    def test_admin_and_secret_steps_come_from_the_pack(self):
+        """#99: only a pack that has an admin page or a local secret gets that step."""
+        a = answers()
+        django, laravel = dict(PACKS["django"]), dict(PACKS["laravel"])
+        repo = {"name": "shop-api", "kind": "backend"}
+        text = run_local.run_steps(repo, [("backend", "")], [(django, "")], a, [], True)
+        self.assertIn("**Create the first admin user.**", text)
+        self.assertIn("uv run python manage.py createsuperuser", text)
+        self.assertIn("The admin page: http://localhost:8000/admin/", text)
+        self.assertNotIn("**Generate", text)
+        text = run_local.run_steps(repo, [("backend", "")], [(laravel, "")], a, [], True)
+        self.assertIn("**Generate `APP_KEY`.**", text)
+        self.assertIn("php artisan key:generate", text)
+        self.assertNotIn("admin user", text)
+
+    def test_docker_doc_lists_each_target_and_its_command(self):
+        """#99: docs/docker.md comes from the same targets as the Makefile, so the two never drift."""
+        a = answers()
+        services = run_local.services_for(a, run_local.load_services())
+        doc = run_local.docker_doc(a, services, SERVED, True)
+        _, targets = run_local.compose_make(a, services, SERVED, True)
+        for name in re.findall(r"(?m)^([a-z]+): ##", targets):
+            self.assertIn(f"| `make {name}` |", doc)
+        self.assertIn("`docker compose down -v`", doc)
+        self.assertEqual(run_local.docker_doc(a, [], SERVED, False), "")
 
 
 class ExtrasTest(unittest.TestCase):

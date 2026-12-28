@@ -27,16 +27,75 @@ Before the first pull request, put the real owner in `CODEOWNERS` (it names a pl
 
 ## Run it locally
 
-1. **Programs.** `./setup` (Windows: `.\setup.cmd`; or `make setup`) installs the tools pinned in `mise.toml`, then checks for the programs below (`.buildstrata/tools.json` lists them) and names what only you can install.
-2. **Create the apps that are not there yet.**
-   - `this folder` (FastAPI): if there is no `pyproject.toml` there, the app was not created. Run `/buildstrata:bootstrap` again in the workspace folder (the one with the workspace's `project-profile.yaml`): it offers the project generator again; answer yes. Install what it says is missing first.
-3. **Dependencies.** `./setup` installs each app's dependencies.
-4. **Settings.** `./setup` creates `.env` from the `.env.example` beside it when there is none (it never overwrites one): fill in what is empty. `.env` is never committed.
-5. **Run.** `make up` starts db, cache, mailpit and the app in Docker. Each app waits for the services, installs, applies its migrations and starts with live reload: the app on http://localhost:8000/healthz. Mailpit shows the mail the apps send at http://localhost:8025. `make logs` follows them, `make down` stops them, `make reset` also deletes their data.
-6. **Seed data.** `make seed` loads it (safe to run twice).
-7. **Check.** `make test`, `make lint`, `make typecheck` run what CI runs.
+You need:
 
-To run the apps on this machine instead: `make services` starts only the services, then `make dev`.
+- [Git](https://git-scm.com/downloads)
+- [Docker Desktop](https://docs.docker.com/get-started/get-docker/) (on Linux, Docker Engine with its Compose plugin)
+- Nothing else by hand: `./setup` (step 2) installs mise and the tools pinned in `mise.toml`, and names any program only you can install (`.buildstrata/tools.json` lists them).
+
+1. **Clone the repo.**
+
+   ```sh
+   git clone <this repo's URL> slotwise-api
+   cd slotwise-api
+   ```
+
+2. **Install the tools and dependencies.** `./setup` installs the pinned tools and each app's dependencies, creates each `.env` (next step) and installs the git hooks, then checks for the programs only you can install. Run it again at any time: it changes nothing that is already set up.
+
+   ```sh
+   ./setup
+   ```
+
+   Windows: `.\setup.cmd`.
+
+3. **Settings.** `./setup` already copied each `.env.example` to `.env` where there was none (it never overwrites one). To start again from the example:
+
+   ```sh
+   cp .env.example .env
+   ```
+
+   Windows: `copy .env.example .env`.
+
+   Then fill in the empty values for the services you use: the comment above each says what it is. `.env` is never committed.
+
+4. **Start everything.** `make up` starts db, cache, mailpit and the app in Docker: the app waits for the services, installs, applies its migrations and starts with live reload. Ctrl-C stops them.
+
+   ```sh
+   make up
+   ```
+
+   Windows without make: `docker compose up --build`.
+
+5. **Database.** `make migrate` applies the migrations (`make up` already did, at start: run it again after pulling new ones); `make seed` loads the seed data (safe to run twice). They run on this machine, against the database in `.env`.
+
+   ```sh
+   make migrate
+   make seed
+   ```
+
+   Windows without make: `bin\mise run migrate`, `bin\mise run seed`.
+
+6. **Git hooks.** `./setup` installed them; this installs them again. Before each commit they format, lint and scan for secrets, and they check the commit message: [docs/git-hooks.md](docs/git-hooks.md).
+
+   ```sh
+   lefthook install
+   ```
+
+7. **Open it.**
+   - The API: http://localhost:8000/api/v1/docs shows its docs; http://localhost:8000/healthz answers when it runs.
+   - Mailpit, the mail the apps send: http://localhost:8025
+
+8. **Check.** These run what CI runs.
+
+   ```sh
+   make test
+   make lint
+   make typecheck
+   ```
+
+   Windows without make: `bin\mise run test`, `bin\mise run lint`, `bin\mise run typecheck`.
+
+Logs, stopping, a clean restart and running the apps outside Docker: [docs/docker.md](docs/docker.md).
 
 This project has other repos too: `slotwise-web` (web), `slotwise-mobile` (mobile), `slotwise-infra` (infra), beside this one in the workspace folder. Start this one first: the web and mobile apps call its API on port 8000.
 

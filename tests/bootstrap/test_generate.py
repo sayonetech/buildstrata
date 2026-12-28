@@ -2479,7 +2479,7 @@ class ShippedPacksTest(unittest.TestCase):
         )
         readme = (repo / "README.md").read_text()
         self.assertIn("the mobile app (PWA only) is not generated", readme)
-        self.assertIn("`apps/mobile` (PWA only): Buildstrata does not generate this stack yet", readme)
+        self.assertIn("`apps/mobile` (PWA only) is not generated: Buildstrata has no stack pack for it yet", readme)
         self.assertIn(
             "repo-level commands are not set for a repo with several apps (apps/backend (Express / Fastify))",
             (repo / ".github/workflows/ci.yml").read_text(),
@@ -2857,10 +2857,9 @@ class ShippedPacksTest(unittest.TestCase):
             manifest, add = cases[pack["toolchain"]["name"]]
             readme = self.plan(pack, J1=J1_OPTIONS[2])["README.md"]
             with self.subTest(pack=name):
-                if pack["create"].get("kind") == "template":  # the starter is written here: there is no generator to run
-                    self.assertNotIn("here yet", readme)
-                else:
-                    self.assertIn(f"if there is no `{manifest}` there, the app was not created", readme)
+                # #99: a teammate cloning the repo never needs the "the app was not created" step
+                self.assertNotIn("the app was not created", readme)
+                self.assertNotIn("here yet", readme)
                 self.assertIsNone(re.search(r"(?<!`)``(?!`)", readme))  # no empty inline code (a ``` fence is fine)
                 if add:
                     self.assertIn(f"one of them, such as `{add}`, fails", readme)

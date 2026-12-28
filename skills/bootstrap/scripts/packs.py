@@ -16,7 +16,7 @@ from conditions import evaluate, parse
 
 # `health` is left out only by a mobile app pack (E2): a mobile app is not a server.
 TOP_KEYS = ("id", "matches", "toolchain", "create", "commands")
-OPTIONAL_TOP_KEYS = ("health", "coverage", "compose", "when", "bundle", "config_check")
+OPTIONAL_TOP_KEYS = ("health", "coverage", "compose", "when", "bundle", "config_check", "admin", "secrets")
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 COVERAGE_FORMATS = ("cobertura", "lcov", "jacoco", "go", "simplecov")  # what check_coverage.py reads
 TOOLCHAINS = (
@@ -384,6 +384,28 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
         # the starter's file that reads every setting at startup and refuses bad values; it is named in the README
         if not (isinstance(path, str) and path and not path.startswith("/") and SAFE.fullmatch(path) and ".." not in path.split("/")):
             out.append(f"{who}: config_check: must be a relative file such as internal/config/config.go")
+    if "admin" in pack:
+        # #99: the admin page and the command that creates its first user, for the README's run steps
+        admin = pack["admin"]
+        if not (isinstance(admin, dict) and set(admin) == {"path", "create"}):
+            out.append(f"{who}: admin: needs exactly path and create")
+        else:
+            if not (isinstance(admin["path"], str) and admin["path"].startswith("/") and SAFE.fullmatch(admin["path"])):
+                out.append(f"{who}: admin: path must start with /, such as /admin/")
+            _argv(admin["create"], f"{who}: admin: create", out)
+    if "secrets" in pack:
+        # #99: a value the app needs locally, and the command that writes it into the app's settings file
+        secrets = pack["secrets"]
+        if not (isinstance(secrets, list) and secrets):
+            out.append(f"{who}: secrets: must be a non-empty list")
+        else:
+            for i, secret in enumerate(secrets):
+                if not (isinstance(secret, dict) and set(secret) == {"name", "command"}):
+                    out.append(f"{who}: secrets[{i}]: needs exactly name and command")
+                    continue
+                if not (isinstance(secret["name"], str) and ENV_NAME.fullmatch(secret["name"])):
+                    out.append(f"{who}: secrets[{i}]: name must be an environment variable name")
+                _argv(secret["command"], f"{who}: secrets[{i}]: command", out)
     if "coverage" in pack:
         _coverage(pack["coverage"], f"{who}: coverage", out)
     if "compose" in pack:

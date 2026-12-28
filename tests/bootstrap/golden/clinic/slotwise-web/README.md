@@ -27,15 +27,66 @@ Before the first pull request, put the real owner in `CODEOWNERS` (it names a pl
 
 ## Run it locally
 
-1. **Programs.** `./setup` (Windows: `.\setup.cmd`; or `make setup`) installs the tools pinned in `mise.toml`, then checks for the programs below (`.buildstrata/tools.json` lists them) and names what only you can install.
-2. **Create the apps that are not there yet.**
-   - `this folder` (Next.js (React)): if there is no `package.json` there, the app was not created. Run `/buildstrata:bootstrap` again in the workspace folder (the one with the workspace's `project-profile.yaml`): it offers the project generator again; answer yes. Install what it says is missing first.
-3. **Dependencies.** `./setup` installs each app's dependencies.
-4. **Settings.** `./setup` creates `.env` from the `.env.example` beside it when there is none (it never overwrites one): fill in what is empty. `.env` is never committed.
-5. **Run.** `make up` starts the app in Docker. Each app installs and starts with live reload: the app on http://localhost:3000/healthz. `make logs` follows them, `make down` stops them, `make reset` also deletes their data.
-6. **Check.** `make test`, `make lint`, `make typecheck`, `make e2e` run what CI runs.
+You need:
 
-To run the app on this machine instead: `make dev`.
+- [Git](https://git-scm.com/downloads)
+- [Docker Desktop](https://docs.docker.com/get-started/get-docker/) (on Linux, Docker Engine with its Compose plugin)
+- Nothing else by hand: `./setup` (step 2) installs mise and the tools pinned in `mise.toml`, and names any program only you can install (`.buildstrata/tools.json` lists them).
+
+1. **Clone the repo.**
+
+   ```sh
+   git clone <this repo's URL> slotwise-web
+   cd slotwise-web
+   ```
+
+2. **Install the tools and dependencies.** `./setup` installs the pinned tools and each app's dependencies, creates each `.env` (next step) and installs the git hooks, then checks for the programs only you can install. Run it again at any time: it changes nothing that is already set up.
+
+   ```sh
+   ./setup
+   ```
+
+   Windows: `.\setup.cmd`.
+
+3. **Settings.** `./setup` already copied each `.env.example` to `.env` where there was none (it never overwrites one). To start again from the example:
+
+   ```sh
+   cp .env.example .env
+   ```
+
+   Windows: `copy .env.example .env`.
+
+   Then fill in the empty values for the services you use: the comment above each says what it is. `.env` is never committed.
+
+4. **Start everything.** `make up` starts the app in Docker: the app installs and starts with live reload. Ctrl-C stops it.
+
+   ```sh
+   make up
+   ```
+
+   Windows without make: `docker compose up --build`.
+
+5. **Git hooks.** `./setup` installed them; this installs them again. Before each commit they format, lint and scan for secrets, and they check the commit message: [docs/git-hooks.md](docs/git-hooks.md).
+
+   ```sh
+   lefthook install
+   ```
+
+6. **Open it.**
+   - The web app: http://localhost:3000
+
+7. **Check.** These run what CI runs.
+
+   ```sh
+   make test
+   make lint
+   make typecheck
+   make e2e
+   ```
+
+   Windows without make: `bin\mise run test`, `bin\mise run lint`, `bin\mise run typecheck`, `bin\mise run e2e`.
+
+Logs, stopping, a clean restart and running the apps outside Docker: [docs/docker.md](docs/docker.md).
 
 This project has other repos too: `slotwise-api` (backend), `slotwise-mobile` (mobile), `slotwise-infra` (infra), beside this one in the workspace folder. Start the backend first (`make up` in its repo): this app calls its API on port 8000.
 

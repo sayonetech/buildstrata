@@ -89,3 +89,6 @@ coverage:
   all: ["app/**/*.php"]
   logic: ["app/Services/**/*.php", "app/Domain/**/*.php", "app/Actions/**/*.php"]
   exclude: ["tests/**", "vendor/**", "database/**", "config/**", "routes/**", "bootstrap/**"]
+# The README's run steps (#99): APP_KEY is needed locally too, and this writes it into the app's settings file.
+secrets:
+  - {name: APP_KEY, command: [php, artisan, key:generate]}
