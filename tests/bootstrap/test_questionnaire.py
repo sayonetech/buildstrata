@@ -726,3 +726,19 @@ class CheckSummaryCliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QuestionNoteTest(unittest.TestCase):
+    """#113: a question's `note` travels on its screen; G1's says the settings do not make a product compliant."""
+
+    def test_g1_screen_carries_the_not_legal_advice_note(self):
+        qs = qn.load_questions(ROOT / "data" / "questionnaire.yaml")
+        g1 = next(q for q in qs if q["id"] == "G1")
+        screen = qn.build_question(g1, {}, {}, {q["id"]: q for q in qs})
+        self.assertIn("not legal advice", screen["note"])
+        self.assertIn("do not make your product compliant", screen["note"])
+
+    def test_a_question_without_a_note_has_none(self):
+        qs = qn.load_questions(ROOT / "data" / "questionnaire.yaml")
+        a1 = next(q for q in qs if q["id"] == "A1")
+        self.assertIsNone(qn.build_question(a1, {}, {}, {q["id"]: q for q in qs})["note"])

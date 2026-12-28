@@ -560,6 +560,22 @@ class RealTemplatesTest(unittest.TestCase):
         fn(data)
         self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
 
+    def test_compliance_answer_carries_the_starting_point_note(self):
+        """#113: G1 set to a framework puts the answer and the not-legal-advice note in CLAUDE.md; None puts neither."""
+        self.run_gen()
+        text = (self.ws / "slotwise-api" / "CLAUDE.md").read_text()
+        self.assertIn("- Compliance: DPDP Act (India).", text)
+        self.assertIn("They do not make your product compliant and are not legal advice.", text)
+
+        def none(d):
+            d["answers"]["G1"] = {"value": ["None"], "source": "user"}
+
+        self.edit(none)
+        self.run_gen()
+        text = (self.ws / "slotwise-api" / "CLAUDE.md").read_text()
+        self.assertNotIn("Compliance:", text)
+        self.assertNotIn("not legal advice", text)
+
     def test_golden_tree_matches(self):
         self.run_gen()
         if os.environ.get("UPDATE_GOLDEN"):
