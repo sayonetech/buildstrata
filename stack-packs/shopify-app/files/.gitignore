@@ -1,5 +1,5 @@
 # Adapted from Shopify's shopify-app-template-react-router (MIT, Copyright 2025-present, Shopify Inc.); see
-# stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata. Changed: pnpm-lock.yaml is committed, coverage/ is ignored.
+# THIRD_PARTY_NOTICES.md at the repository root. Changed: pnpm-lock.yaml is committed, coverage/ is ignored.
 node_modules
 
 # macOS

@@ -55,6 +55,32 @@ class OurNoticesTest(unittest.TestCase):
         self.assertIn("MIT License", sections["templates/mise-launcher/bin/mise"].text)
 
 
+class PackFilesTest(unittest.TestCase):
+    """Every pack, not only the clinic fixture's (review of #125)."""
+
+    def test_no_pack_file_points_at_buildstrata_s_notices(self):
+        for f in (ROOT / "stack-packs").rglob("*"):
+            if f.is_file() and f.name != "THIRD_PARTY_NOTICES.md":
+                with self.subTest(file=f.relative_to(ROOT).as_posix()):
+                    self.assertNotIn("stack-packs/THIRD_PARTY_NOTICES.md", f.read_text(encoding="utf-8", errors="ignore"))
+
+    def test_every_adapted_pack_file_has_a_section(self):
+        sections = notices.load(ROOT)
+        for f in (ROOT / "stack-packs").glob("*/files/**/*"):
+            if not f.is_file():
+                continue
+            head = "\n".join(f.read_text(encoding="utf-8", errors="ignore").splitlines()[:5])
+            if ADAPTED.search(head):
+                with self.subTest(file=f.relative_to(ROOT).as_posix()):
+                    self.assertIn(f.relative_to(ROOT).as_posix(), sections)
+
+    def test_apache_sections_carry_the_licence_text_and_change_notes_survive(self):
+        text = notices.render({".gitignore": "stack-packs/spring-boot/files/.gitignore"})
+        self.assertIn("- `.gitignore` (changed: secret patterns added)", text)
+        self.assertIn("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION", text)
+        self.assertNotIn("../LICENSE", text)
+
+
 class GeneratedNoticesTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

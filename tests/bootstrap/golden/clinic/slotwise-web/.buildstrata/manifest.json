@@ -57,7 +57,7 @@
     "README.md": "9633f89c40b9b1f573e2ee994ced40de553f97fa989f05508c20ff8e29ecc6b3",
     "ROADMAP.md": "6f6232464cfee2fd84521d88d9e69ed7ab1f3236eb7d012c65e917cf97ceb1f6",
     "STATE.md": "3dc16c2f5bd62d83bdd9b92021b037fc9a73184c103165b9268d4e71ae6d50c6",
-    "THIRD_PARTY_NOTICES.md": "e2e94eeeb1f923fedecd4bbb86aacd0a84f6f299c72f943224917f58be5c7118",
+    "THIRD_PARTY_NOTICES.md": "712a7db633d2cdb532b04b18f93eb10a38ed05c0e2bf1cf767e0d98fab0ccfa2",
     "app/api/[...path]/route.ts": "a875c578b15aa77e6ac6c1696b3917683baa9881ff7a5fc8405a9e7e8495b688",
     "app/healthz/route.ts": "b2454c3c50d50c48ff9219ecfc180342aacf978adb489f0bcaae08b8c24c213f",
     "app/layout.tsx": "b983ffc3111d2df6d0170fafb392e9b700f4296abcec3c02e914114eadaf9b63",

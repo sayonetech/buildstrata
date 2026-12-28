@@ -9,7 +9,7 @@ Apache-2.0.
 
 <https://github.com/jdx/mise>
 
-Buildstrata writes these two files into every generated repository as `bin/mise` and `bin/mise.cmd` (ADR 0027).
+Buildstrata writes these two files into every generated repository as `bin/mise` and `bin/mise.cmd`.
 
 - `templates/mise-launcher/bin/mise`
 - `templates/mise-launcher/bin/mise.cmd`

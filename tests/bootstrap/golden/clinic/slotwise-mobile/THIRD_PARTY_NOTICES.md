@@ -1,7 +1,8 @@
 # Third-party notices
 
-Buildstrata adapted the files listed below from other projects' templates when it generated this repository. Each
-keeps the licence of its project, copied here. The other files in this repository did not come from these projects.
+Buildstrata copied or adapted the files listed below from other projects when it generated this repository. Each
+keeps the licence of its project, copied here; "changed" says what was altered. The other files in this repository did
+not come from these projects.
 
 ## Flutter 3.50.4 (`flutter create` templates)
 
@@ -44,7 +45,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 <https://github.com/jdx/mise>
 
-Buildstrata writes these two files into every generated repository as `bin/mise` and `bin/mise.cmd` (ADR 0027).
+Buildstrata writes these two files into every generated repository as `bin/mise` and `bin/mise.cmd`.
 
 ```text
 MIT License

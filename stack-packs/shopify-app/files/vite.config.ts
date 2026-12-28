@@ -1,5 +1,5 @@
 // Adapted from Shopify's shopify-app-template-react-router (MIT, Copyright 2025-present, Shopify Inc.); see
-// stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata. Changed: .env is loaded in development.
+// THIRD_PARTY_NOTICES.md at the repository root. Changed: .env is loaded in development.
 import { reactRouter } from "@react-router/dev/vite";
 import { defineConfig, loadEnv, type UserConfig } from "vite";
 import tsconfigPaths from "vite-tsconfig-paths";
