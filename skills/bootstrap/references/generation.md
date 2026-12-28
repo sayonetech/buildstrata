@@ -18,7 +18,7 @@ python3 -I <this skill's folder>/scripts/generate.py --profile project-profile.y
 | `repos[]` | One entry per repo: `name`, `path`, `existed` (it was a git repo already), `written`, `kept`, `new`, `skipped`, `stale` |
 | `prose[]` | Every prose slot still empty: `{repo, file, slot, brief}` |
 
-It runs `git init` in each new repo; it never commits.
+It runs `git init` in each new repo, on a `main` branch (the generated workflows' push triggers name it); it never commits.
 
 `--dry-run` prints the same report, plus `"dry_run": true`, `gitignore` (the lines it would add) and, per repo, `unchanged` (files it would render to the same bytes), and writes nothing. It accepts a draft that passes `check --ready`, deriving `project` from A1 in memory as approval will. `scripts/preview.py` (SKILL.md Step 7.4) runs it with `stackpack.py plan --draft` and the installer's `--dry-run`, and prints the short summary shown before approval.
 

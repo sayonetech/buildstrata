@@ -126,7 +126,7 @@ repos:                           # derived at approval, editable before it
 
 `generate.py --profile project-profile.yaml --out .` does, for each entry in `repos`:
 
-1. Create the folder, `git init`, and render the templates for its kind. Template files use `{{ID}}`/`{{project.name}}` placeholders and `{{#if ID = value}}...{{/if}}` blocks with the `ask_if` grammar; nothing else (no template engine dependency).
+1. Create the folder, `git init` on `main`, and render the templates for its kind. Template files use `{{ID}}`/`{{project.name}}` placeholders and `{{#if ID = value}}...{{/if}}` blocks with the `ask_if` grammar; nothing else (no template engine dependency).
 2. Copy `project-profile.yaml` and the workspace's `docs/requirements/` into the repo.
 3. Write `.buildstrata/manifest.json`: each generated file with the SHA-256 of what was rendered.
 4. Report the prose slots it left empty: each slot is `<!-- buildstrata:prose <slot>: <brief> -->`, a body, then `<!-- /buildstrata:prose -->`, and the brief says what goes there.
