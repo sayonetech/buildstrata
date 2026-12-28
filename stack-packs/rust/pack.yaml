@@ -33,6 +33,9 @@ compose:
   dev: [bacon, --headless, serve]
   # The build output stays in a volume, not in the mounted folder (another OS's target/ would clash).
   env: {APP_ENV: development, CARGO_TARGET_DIR: /cargo-target}
+# What the pack sets whatever the answers say, shown before approval to hold against the requirements (ADR 0040);
+# the health check comes from `health` below.
+fixed: ["Readiness check: GET /readyz"]
 # The dev server takes another port from PORT.
 health:
   path: /healthz

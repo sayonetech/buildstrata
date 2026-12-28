@@ -13,6 +13,9 @@ create:
   run:
     # The official CLI, with its Prettier and ESLint set-up and the Node adapter (the app runs as a Node server).
     - [npx, --yes, sv@1.12.1, create, "{name}", --template, minimal, --types, ts, --add, prettier, eslint, "sveltekit-adapter=adapter:node", --no-install, --package-manager, pnpm]
+  # pnpm-workspace.yaml (build scripts) goes in before the `pnpm add` steps; .shadcn-svelte/app.css is the Tailwind
+  # import shadcn-svelte's CLI starts from (C4 = shadcn-svelte).
+  seed: [pnpm-workspace.yaml, .shadcn-svelte/app.css]
   after:
     # sv writes the Node and pnpm it ran with as devEngines, which would make pnpm download that Node; npm refuses
     # to touch package.json while they do not match it, hence --force.
@@ -22,11 +25,30 @@ create:
     # for the Node CI and the image run (22), not the one sv ran on. svelte-check needs the TypeScript 6 compiler API.
     - [pnpm, add, --save-dev, --save-exact, "@sveltejs/kit@3.7.0", "@sveltejs/adapter-node@6.0.8", "@sveltejs/vite-plugin-svelte@7.4.0", svelte@5.63.0, svelte-check@4.8.2, vite@8.4.6, typescript@6.0.3, eslint@10.17.0, "@eslint/js@10.0.1", typescript-eslint@8.77.0, eslint-plugin-svelte@3.24.1, eslint-config-prettier@10.2.0, globals@17.15.1, prettier@3.10.3, prettier-plugin-svelte@4.2.0, vitest@5.1.2, "@vitest/coverage-v8@5.1.2", "@playwright/test@1.66.1", "@types/node@22.20.8", --lockfile-only]
   extras:
-    - when: C4 = Tailwind only
+    - when: C4 = shadcn-svelte or C4 = Skeleton or C4 = Tailwind only
       run:
         - [pnpm, add, --save-dev, --save-exact, tailwindcss@4.3.5, "@tailwindcss/vite@4.3.5", --lockfile-only]
-  # The starter's sample page and the generated README; src/routes/+page.svelte comes from this pack.
-  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", ".svelte-kit/**", "build/**"]
+    # ADR 0042: shadcn-svelte's CLI writes components.json, its theme into src/app.css (which starts as the seeded
+    # Tailwind import), the `cn` helper and the Button. Every answer is a flag, so it asks nothing; the aliases are
+    # SvelteKit's `#lib` package imports. Its packages are then pinned exactly and its files formatted like the rest.
+    - when: C4 = shadcn-svelte
+      run:
+        - [cp, .shadcn-svelte/app.css, src/app.css]
+        - [npx, --yes, shadcn-svelte@1.8.2, init, --overwrite, --preset, nova, --base-color, neutral, --css, src/app.css, --lib-alias=#lib, --components-alias=#lib/components, --utils-alias=#lib/utils, --hooks-alias=#lib/hooks, --ui-alias=#lib/components/ui, --no-deps-install]
+        - [npx, --yes, shadcn-svelte@1.8.2, add, button, --yes, --no-deps-install]
+        - [pnpm, add, --save-dev, --save-exact, "@fontsource-variable/geist@6.0.1", "@lucide/svelte@1.96.0", cn@0.5.2, shadcn-svelte@1.8.2, tailwind-variants@3.3.1, tw-animate-css@1.5.0, --lockfile-only]
+        - [pnpm, install, --frozen-lockfile, --ignore-scripts]
+        - [pnpm, exec, prettier, --write, src/lib, src/app.css, components.json]
+  edits:
+    # shadcn-svelte's components take an `href` from their caller, who resolves it; the rule that every link goes
+    # through resolve() is for the app's own pages, so it is off for the copied components only.
+    - when: C4 = shadcn-svelte
+      file: eslint.config.js
+      find: "\t{\n\t\t// Override or add rule settings here, such as:\n"
+      replace: "\t{\n\t\t// shadcn-svelte's components: the caller resolves the href it passes in.\n\t\tfiles: ['src/lib/components/ui/**'],\n\t\trules: { 'svelte/no-navigation-without-resolve': 'off' }\n\t},\n\t{\n\t\t// Override or add rule settings here, such as:\n"
+  # The starter's sample page and the generated README; src/routes/+page.svelte comes from this pack. .shadcn-svelte/
+  # holds the seeded starting point of src/app.css.
+  drop: [AGENTS.md, CLAUDE.md, README.md, ".github/**", ".claude/**", "node_modules/**", ".venv/**", ".svelte-kit/**", "build/**", ".shadcn-svelte/**"]
 commands:
   install: [pnpm, install]
   # 127.0.0.1: without --host, Vite may listen on ::1 only.

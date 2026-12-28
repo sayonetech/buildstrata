@@ -45,11 +45,12 @@ Choose with 2-3 candidates and the needs that differ, one line each.
 | React + Vite SPA | App-like product behind a login, or code shared with React Native |
 | Server-rendered by the backend (templates + HTMX / Hotwire) | Pages, forms and lists in a monolith; least code to build and run |
 | SvelteKit | Small downloads on slow phones or embedded widgets, small team |
-| Vue / Nuxt | App-like product grown from existing HTML, or a Vue team; Nuxt when pages must rank |
+| Nuxt | A Vue team whose pages must rank, or that wants server routes beside the UI |
+| Vue (Vite SPA) | App-like product behind a login, grown from existing HTML, or a Vue team (ADR 0041) |
 | Flutter | The same custom-drawn screens on both phone systems |
 | Native (Swift + Kotlin) | Deep phone use: background Bluetooth or location, widgets, watch, heavy camera |
 | PWA only | No app store, no deep phone features |
 | React Native (Expo) | A TypeScript team, or logic shared with a React web app |
 
 - D2 = "Next.js (full-stack)": C2 follows it.
-- C5, C6 and E7 follow the chosen frontend. E7 applies only when E1 = Yes and E2 is not Native (Swift + Kotlin) or PWA only; changing E2 to one of those deletes E7. Use `Other` when the framework has its own (Pinia for Vue; "none, server-rendered", also for C3).
+- C5, C6 and E7 follow the chosen frontend. E7 applies only when E1 = Yes and E2 is not Native (Swift + Kotlin) or PWA only; changing E2 to one of those deletes E7. C5 is asked only when C2 = Next.js or React: the Vue (Vite SPA) pack sets up Pinia and Nuxt brings its own, so neither needs a C5 answer. Use `Other` for C6 or C3 when the framework has its own ("none, server-rendered").

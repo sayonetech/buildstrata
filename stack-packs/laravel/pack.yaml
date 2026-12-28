@@ -75,6 +75,9 @@ compose:
   workers:
     - {name: worker, when: "D8 = Laravel queues", command: [php, artisan, queue:work, --tries=3]}
     - {name: scheduler, when: "D8 = Laravel queues", command: [php, artisan, schedule:work]}
+# What the pack sets whatever the answers say, shown before approval to hold against the requirements (ADR 0040);
+# the health check comes from `health` below.
+fixed: ["Readiness check: GET /readyz"]
 health:
   # /readyz also checks the database, the migrations and the cache (app/Http/Controllers/HealthController.php)
   path: /healthz

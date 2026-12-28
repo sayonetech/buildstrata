@@ -37,6 +37,7 @@ sys.path.insert(0, str(HERE))
 
 import yaml  # noqa: E402
 from generate import DEFAULT_ROOT, MANIFEST, GenerateError, generate  # noqa: E402
+from packs import fixed_choices  # noqa: E402
 from render import RenderError  # noqa: E402
 from stackpack import _see_installed_programs  # noqa: E402
 from stackpack import load as load_packs_for_plan  # noqa: E402
@@ -205,6 +206,33 @@ def repos_text(part: dict, full: bool = False) -> list[str]:
     return lines
 
 
+def fixed_part(profile_path: Path, root: Path, out: Path | None = None) -> dict:
+    """What each repo's stack pack sets whatever the answers say (ADR 0040), by repo and part."""
+    try:
+        profile, loaded = load_packs_for_plan(profile_path, root, draft_ok=True)
+        entries = stack_plan(profile, loaded, out or profile_path.parent)
+    except (GenerateError, OSError, ValueError, yaml.YAMLError) as e:
+        return {"error": "; ".join(getattr(e, "problems", None) or [str(e)])}
+    repos: dict[str, list[str]] = {}
+    for e in entries:
+        pack = loaded.get(e.get("pack") or "")
+        if pack is None:
+            continue
+        choices = fixed_choices(pack)
+        if choices:
+            where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e.get("prefix") else "")
+            repos.setdefault(e["name"], []).append(f"{where} ({pack['id']}): " + "; ".join(choices))
+    return {"repos": repos}
+
+
+def fixed_text(f: dict) -> list[str]:
+    lines = ['Fixed by the stack packs; any that differs from the requirements goes under "Not as written in the requirements"']
+    if "error" in f:
+        return lines + [f"  Could not preview them: {f['error']}"]
+    rows = [row for repo in f["repos"].values() for row in repo]
+    return lines + ([f"  {row}" for row in rows] or ["  None"])
+
+
 def commands_text(c: dict) -> list[str]:
     lines = ["Generators offered after approval (Step 9 shows them again and asks before running any)"]
     if "error" in c:
@@ -268,6 +296,7 @@ def main(argv=None) -> int:
         return 1 if "error" in p["repos"] else 0
     repos = repos_part(profile, out, root)
     print("\n".join(repos_text(repos, args.full)), flush=True)
+    print("\n".join(fixed_text(fixed_part(profile, root, out))), flush=True)
     print("\n".join(commands_text(commands_part(profile, root, out))), flush=True)
     print("\n".join(machine_text(machine_part(profile))), flush=True)
     print("\n".join(project_text(project_part(profile))), flush=True)

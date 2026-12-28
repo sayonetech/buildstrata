@@ -6,7 +6,7 @@ check and a first test).
 
 | How the project starts | Stacks (v1) |
 |---|---|
-| Official generator + our layer | Django, FastAPI, NestJS, Fastify, Rails, Laravel, Spring Boot (Java or Kotlin, by D1), ASP.NET Core; React with Vite, Next.js, Nuxt (for "Vue / Nuxt"), Angular, SvelteKit, Shopify app; Flutter, React Native (Expo) |
+| Official generator + our layer | Django, FastAPI, NestJS, Fastify, Rails, Laravel, Spring Boot (Java or Kotlin, by D1), ASP.NET Core; React with Vite, Vue with Vite, Next.js, Nuxt, Angular, SvelteKit, Shopify app; Flutter, React Native (Expo) |
 | Our small starter template + our layer | Go, Rust (no official web-service generator found), native mobile |
 | By hand + our layer | "Other" (any stack with no pack) |
 
@@ -43,12 +43,13 @@ The top keys `id`, `matches`, `toolchain`, `create` and `commands` are required;
 | `create.after` | list of argv | Generator only, optional |
 | `create.edits` | list of `{file, find, replace, when}` | Generator only, optional. Text replacements in files the generator wrote, made in the temp folder after `after` and the extras, before the copy: for a setting the generator has no flag for (the Flutter pack's Android permission, `minSdk` from E9). `file` is a path in the generated project; every `find` in it becomes `replace`. A `find` the file does not have fails the part (nothing is copied), so a generator update that changes the file is noticed. `when` (optional) is a condition as in `create.extras`. No program runs for them |
 | `create.cwd` | `parent` or `project` | Generator only, optional, default `parent`. Where `create.run` runs: `parent` is the temp folder, `project` is an empty `{name}` folder made in it first, for a generator that writes into the current folder. `create.after` always runs in `{name}` |
-| `create.seed` | list of paths | Generator only, optional. Files from `files/` (not `.tmpl`) copied into `{name}` after `create.run` and before `create.after`, for settings those commands must see. The Nuxt pack seeds `pnpm-workspace.yaml`, so the lockfile `pnpm add` writes records its overrides |
+| `create.seed` | list of paths | Generator only, optional. Files from `files/` (not `.tmpl`) copied into `{name}` after `create.run` and before `create.after`, for settings those commands must see. The Nuxt pack seeds `pnpm-workspace.yaml`, so the lockfile `pnpm add` writes records its overrides; the SvelteKit pack also seeds the Tailwind `app.css` that shadcn-svelte's CLI starts from |
 | `create.drop` | list of globs | Generated files that are not copied |
 | `commands` | name to argv | `install`, `dev`, `build`, `test`, `lint`, `format`, `typecheck`, `migrate`, `e2e`. Leave out what the stack lacks. `e2e` runs the browser smoke test that `e2e.yml` runs when N2 includes it; its browser is installed in CI with `playwright install` |
 | `health.path` | string | Starts with `/` |
 | `health.port` | integer | |
 | `config_check` | relative file | Optional. The starter's file that reads every setting from the environment at startup and refuses bad values (D17). The README names it, and says only the CI check of `.env.example` is left to do |
+| `fixed` | list of one-line strings | Optional. What the pack sets whatever the answers say, such as a `/readyz` readiness check. The preview lists them with the health check (from `health`) under "Fixed by the stack packs", so the person can hold them against the requirements before approving (ADR 0040) |
 | `bundle` | relative folder | Optional, a web pack only (H10, ADR 0030). Where the build writes the browser's JavaScript (`dist/assets`); the generated JS bundle size job measures it |
 | `coverage.run` | argv | Optional block (#54, ADR 0015). Runs the unit tests once and writes a coverage report. Unlike other argv it may hold globs (`*`, `{`, `}`): it is always rendered with `shlex.join` |
 | `coverage.report`, `coverage.format` | path, `cobertura`, `lcov`, `jacoco`, `go` or `simplecov` | Where the run writes its report, and its format. `skills/bootstrap/scripts/check_coverage.py` (generated as `scripts/check-coverage.py`) reads it |

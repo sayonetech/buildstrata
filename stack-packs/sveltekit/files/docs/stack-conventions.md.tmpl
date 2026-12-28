@@ -44,7 +44,17 @@ Run them in this folder.
 - `src/lib/`: shared code, imported as `#lib/...`.
 - `src/**/*.test.ts`: Vitest tests, in Node. `e2e/`: Playwright tests.
 - Components use Svelte 5 runes (`$state`, `$props`, `$derived`).
-{{#if C4 = Tailwind only}}
+{{#if C4 = shadcn-svelte}}
+- shadcn-svelte: `components.json` tells its CLI where things go; its theme is in `src/app.css`, the `cn` helper in
+  `src/lib/utils.ts`, components in `src/lib/components/ui/`. Add more with
+  `pnpm dlx shadcn-svelte@1.8.2 add <component>`. The components are this project's code now; edit them freely.
+{{/if}}
+{{#if C4 = Skeleton}}
+- Skeleton: Tailwind CSS is set up (`src/app.css`, `vite.config.ts`). Add Skeleton with
+  `pnpm add --save-exact @skeletonlabs/skeleton@5.0.7 @skeletonlabs/skeleton-svelte@5.0.7`, then import its theme in
+  `src/app.css` as Skeleton's SvelteKit guide shows.
+{{/if}}
+{{#if C4 = Skeleton or C4 = Tailwind only}}
 - Tailwind CSS: `src/app.css` imports it and `src/routes/+layout.svelte` imports that file; the Vite plugin is in
   `vite.config.ts`.
 {{/if}}

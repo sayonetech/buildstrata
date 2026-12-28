@@ -38,6 +38,9 @@ compose:
   env: {APP_ENV: development}
 # D17: reads every setting at startup and refuses bad values (#106)
 config_check: internal/config/config.go
+# What the pack sets whatever the answers say, shown before approval to hold against the requirements (ADR 0040);
+# the health check comes from `health` below.
+fixed: ["Readiness check: GET /readyz"]
 health:
   # /readyz also checks the database when DATABASE_URL is set (internal/app)
   path: /healthz

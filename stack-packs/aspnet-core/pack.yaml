@@ -74,6 +74,9 @@ compose:
   env: {ASPNETCORE_ENVIRONMENT: Development, DOTNET_USE_POLLING_FILE_WATCHER: "true", DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1"}
   # exits 0 once /healthz answers inside the container
   healthcheck: [curl, -fsS, -o, /dev/null, "http://127.0.0.1:8000/healthz"]
+# What the pack sets whatever the answers say, shown before approval to hold against the requirements (ADR 0040);
+# the health check comes from `health` below.
+fixed: ["Readiness check: GET /readyz"]
 health:
   # /readyz also checks the database, the migrations and the cache (src/Api/Infrastructure/Health.cs)
   path: /healthz

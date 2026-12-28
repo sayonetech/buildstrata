@@ -77,6 +77,12 @@ def deploy_values(repo: dict, served: list[tuple[dict, str]], answers: dict, dat
     out = {"pack.deploy": "yes"}
     cloud_answer = _value(answers, "F2")
     cloud = next((c for name, c in CLOUDS.items() if cloud_answer.startswith(name)), None)
+    if cloud_answer.startswith("Not yet"):  # ADR 0039
+        out["pack.deploy_todo"] = (
+            "Not hosted yet (F2 = Not yet (local only)): no deploy workflow and no infra repo. "
+            "Re-run `buildstrata:bootstrap` with a cloud to add them."
+        )
+        return out
     if cloud is None:
         out["pack.deploy_todo"] = f"no deploy workflow is generated for {cloud_answer or 'an unanswered cloud (F2)'}. " + (
             "Vercel and Netlify deploy from their own git integration: connect the repo there."

@@ -1,4 +1,29 @@
 {{#if I6 = ADRs or I6 = Both}}
+{{#if F2 = Not yet}}
+# 0005. Hosting
+
+- Status: Accepted
+- Date: {{approved.date}}
+
+## Context
+
+The project has no hosting yet: it runs on developers' machines only (F2 = Not yet (local only), ADR 0039 of Buildstrata).
+
+## Decision
+
+- Not hosted yet: no cloud, no deploy workflow and no infra repo.
+{{#if F4 set}}
+- Environments: {{F4}}
+{{/if}}
+- Rule: nothing may assume a cloud service until this ADR is superseded.
+
+## Consequences
+
+- The cloud questions (infra tool, compute, secrets store, region, logs, budget, dashboards, deploy flow, preview
+  environments, rollback, backups) were not asked.
+- Choosing a cloud later: re-run `buildstrata:bootstrap` with it, which asks them and adds the infra repo and
+  deploy workflows; record that choice in a new ADR that supersedes this one.
+{{else}}
 {{#if F2 set}}
 # 0005. Hosting
 
@@ -36,5 +61,6 @@
 
 - Add what becomes easier and what becomes harder.
 - Reversibility: Add cheap or costly; exit cost: what leaving {{F2}} would take.
+{{/if}}
 {{/if}}
 {{/if}}

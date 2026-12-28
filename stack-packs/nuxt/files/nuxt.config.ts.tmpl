@@ -1,5 +1,5 @@
 // Adapted from the Nuxt starter's minimal template (nuxt/starter, fetched by create-nuxt 4.2.0), Copyright (c) 2022 - Nuxt Project (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
-{{#if C4 = Tailwind only}}
+{{#if C4 = shadcn-vue or C4 = Tailwind only}}
 import tailwindcss from '@tailwindcss/vite'
 
 {{/if}}
@@ -8,8 +8,19 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
   telemetry: false,
+{{#if C6 = SPA}}
+  // C6 = SPA: rendered in the browser only. `nuxt build` still builds the Nitro server, which serves the app and
+  // keeps server/ (the API proxy and the health route) (ADR 0041).
+  ssr: false,
+{{/if}}
+{{#if C4 = Nuxt UI}}
+  // ADR 0042: Nuxt UI, with its styles in app/assets/css/main.css.
+  modules: ['@nuxt/eslint', '@nuxt/test-utils/module', '@nuxt/ui'],
+  css: ['~/assets/css/main.css'],
+{{else}}
   modules: ['@nuxt/eslint', '@nuxt/test-utils/module'],
-{{#if C4 = Tailwind only}}
+{{/if}}
+{{#if C4 = shadcn-vue or C4 = Tailwind only}}
   css: ['~/assets/css/main.css'],
   vite: { plugins: [tailwindcss()] },
 {{/if}}

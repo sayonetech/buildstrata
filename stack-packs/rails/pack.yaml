@@ -57,6 +57,9 @@ compose:
   # would stop the next start with "A server is already running".
   prepare: [[rm, -f, /tmp/server.pid]]
   dev: [bin/dev, --binding=0.0.0.0, --pid=/tmp/server.pid]
+# What the pack sets whatever the answers say, shown before approval to hold against the requirements (ADR 0040);
+# the health check comes from `health` below.
+fixed: ["Readiness check: GET /readyz"]
 health:
   # /readyz also checks the database, the cache and the migrations (app/controllers/health_controller.rb)
   path: /healthz

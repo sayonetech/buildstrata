@@ -1478,7 +1478,7 @@
     {
       "id": 90,
       "name": "Nuxt MCP server (nuxt.com/mcp)",
-      "when": "C2 = Vue / Nuxt",
+      "when": "C2 = Nuxt",
       "kind": "mcp",
       "upstream": "https://nuxt.com/docs/4.x/guide/ai/mcp",
       "license": "Hosted service",
@@ -1488,7 +1488,7 @@
         "url": "https://nuxt.com/mcp"
       },
       "project": {
-        "web": "C2 = Vue / Nuxt"
+        "web": "C2 = Nuxt"
       }
     },
     {
@@ -1686,7 +1686,8 @@
         "jdtls-lsp"
       ],
       "cli": {
-        "macos": "brew install jdtls",
+        "macos": "python3 -I {scripts}/jdtls.py --version 1.64.0 --stamp 202612071418 --sha256 3621cbc4649c676873676bfde8bcf07bf3ed08da19e04bd98ab8aff5debdf6fd || { [ $? -eq 3 ] && echo 'No Java 25 or newer: installing Homebrew jdtls, which brings its own JDK.' >&2 && brew install jdtls; }",
+        "linux": "python3 -I {scripts}/jdtls.py --version 1.64.0 --stamp 202612071418 --sha256 3621cbc4649c676873676bfde8bcf07bf3ed08da19e04bd98ab8aff5debdf6fd",
         "check": "which jdtls"
       },
       "project": {

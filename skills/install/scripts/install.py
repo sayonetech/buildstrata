@@ -30,6 +30,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -293,6 +294,13 @@ def known_mcp_servers(cwd: Path | None = None) -> set[str]:
 
 def os_key() -> str:
     return {"Darwin": "macos", "Windows": "windows"}.get(platform.system(), "linux")
+
+
+def cli_command(c: dict) -> str | None:
+    """This system's install command of a `cli` part, with `{scripts}` naming this folder (for helpers such as
+    jdtls.py that ship with the installer); None when the part has none for this system."""
+    command = c.get(os_key())
+    return command.replace("{scripts}", shlex.quote(str(Path(__file__).resolve().parent))) if command else None
 
 
 def skill_paths(s: dict) -> tuple[Path, Path, str]:
@@ -618,7 +626,7 @@ class Installer:
         found = run(check, shell=True) if check else None
         # an older version than the pin is installed again; one that prints no version is left alone
         already = found is not None and found.returncode == 0 and pin_status(c, found.stdout + found.stderr) is not False
-        command = c.get(os_key())
+        command = cli_command(c)
         if not already and not command:
             self.manual(f"{item['name']}: no automatic install on this system; see {item.get('upstream', 'its docs')}")
             return

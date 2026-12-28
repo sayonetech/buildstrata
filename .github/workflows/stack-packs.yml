@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pack: [fastapi, nestjs, nextjs, django, rails, spring-boot, spring-boot-kotlin, react-vite, go, rust, expo, flutter, fastify, nuxt, angular, sveltekit, aspnet-core, laravel, native-mobile, shopify-app]
+        pack: [fastapi, nestjs, nextjs, django, rails, spring-boot, spring-boot-kotlin, react-vite, go, rust, expo, flutter, fastify, nuxt, angular, sveltekit, aspnet-core, laravel, native-mobile, shopify-app, vue-vite]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
