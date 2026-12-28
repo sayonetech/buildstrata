@@ -25,3 +25,8 @@ def fit_backend(answers: dict, d2: str) -> None:
             answers[qid]["value"] = value
         else:
             answers[qid] = {"value": value, "source": "user"}
+    # D18 (Django admin, ADR 0036) is asked only for Django: answered with its default there, gone elsewhere.
+    if d2 == "Django":
+        answers.setdefault("D18", {"value": "No", "source": "user"})
+    else:
+        answers.pop("D18", None)

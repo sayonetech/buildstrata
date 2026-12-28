@@ -1,0 +1,13 @@
+# pnpm runs no dependency's install script unless it is listed here (true runs it, false skips it quietly).
+engineStrict: true
+allowBuilds:
+  # Its script only switches between its Vue 2 and Vue 3 builds; it ships the Vue 3 one.
+  vue-demi: false
+# Agent skills a dependency ships: none are installed (vue-router offers some).
+permissions:
+  vue-router:
+    skills: false
+# Known advisories in transitive dependencies with no fixed release in range (Buildstrata #101). Each moves only the
+# vulnerable versions to the fixed major. Drop an entry when its parent depends on the fixed major itself.
+overrides:
+  "glob@<14.0.6": "14.0.9" # via js-beautify (@vue/test-utils), dev only

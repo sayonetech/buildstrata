@@ -2,7 +2,7 @@
 # Deploying {{project.name}}
 
 How this repo reaches its environments, and what to set up once before the first deploy. The day-to-day steps are in
-{{#if K6 set or K1 includes Runbooks}}`docs/runbooks/deploy.md` and `docs/runbooks/rollback.md`{{else}}the workflows below{{/if}}.
+{{#if pack.deploy_hosted set and K6 set or pack.deploy_hosted set and K1 includes Runbooks}}`docs/runbooks/deploy.md` and `docs/runbooks/rollback.md`{{else}}the workflows below{{/if}}.
 
 {{#if pack.deploy_todo set}}
 - TODO: {{pack.deploy_todo}}

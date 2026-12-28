@@ -1,0 +1,63 @@
+// Adapted from create-vue, Copyright (c) 2021-present vuejs (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+import type { ServerResponse } from 'node:http'
+import { fileURLToPath, URL } from 'node:url'
+{{#if C4 = Nuxt UI}}
+import ui from '@nuxt/ui/vite'
+{{/if}}
+{{#if C4 = shadcn-vue or C4 = Tailwind only}}
+import tailwindcss from '@tailwindcss/vite'
+{{/if}}
+import vue from '@vitejs/plugin-vue'
+import { type Connect, defineConfig, type Plugin } from 'vite'
+
+/** GET {{pack.health_path}} answers {"status":"ok"} in `vite` and `vite preview`, as nginx.conf does in the image. */
+function healthz(): Plugin {
+  const answer = (
+    req: Connect.IncomingMessage,
+    res: ServerResponse,
+    next: Connect.NextFunction,
+  ) => {
+    if (req.url?.split('?')[0] !== '{{pack.health_path}}') {
+      next()
+      return
+    }
+    res.setHeader('Content-Type', 'application/json')
+    res.end('{"status":"ok"}')
+  }
+  return {
+    name: 'healthz',
+    configureServer: (server) => {
+      server.middlewares.use(answer)
+    },
+    configurePreviewServer: (server) => {
+      server.middlewares.use(answer)
+    },
+  }
+}
+
+// The backend's origin, no path. The dev server forwards /api to it, so the browser stays on one origin (#103).
+const apiProxyTarget = process.env.API_PROXY_TARGET || 'http://127.0.0.1:8000'
+
+// https://vite.dev/config/
+export default defineConfig({
+{{#if C4 = Nuxt UI}}
+  plugins: [vue(), ui(), healthz()],
+{{else}}
+{{#if C4 = shadcn-vue or C4 = Tailwind only}}
+  plugins: [vue(), tailwindcss(), healthz()],
+{{else}}
+  plugins: [vue(), healthz()],
+{{/if}}
+{{/if}}
+  // `@/` is src/, here and in tsconfig.app.json (`paths`).
+  resolve: {
+    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+  },
+  // `vite preview` uses the same proxy. The backend gets its own Host, as from every web pack;
+  // xfwd sends the browser's host and scheme in X-Forwarded-Host and -Proto.
+  server: {
+    proxy: {
+      '/api': { target: apiProxyTarget, changeOrigin: true, xfwd: true },
+    },
+  },
+})

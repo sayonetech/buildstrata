@@ -1,3 +1,4 @@
+{{#if D18 = Yes}}
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
@@ -29,3 +30,4 @@ def test_it_creates_the_admin_once(monkeypatch: pytest.MonkeyPatch) -> None:
     user = get_user_model().objects.get()
     assert user.is_superuser
     assert user.check_password("a-long-local-password")
+{{/if}}

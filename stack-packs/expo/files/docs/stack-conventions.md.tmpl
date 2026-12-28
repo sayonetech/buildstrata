@@ -42,10 +42,10 @@ What the native projects allow (Expo's defaults; `pnpm exec expo prebuild` write
 Expo SDK 58 needs at least iOS 16.4 and Android 7, API 24 (the Expo SDK reference, "Support for Android and iOS versions"), and the project has those minimums.
 
 {{#if E9 = iOS 15 / Android 8 (API 26)}}
-E9 asks for iOS 15 / Android 8 (API 26). This Expo SDK needs at least iOS 16.4, so E9's iOS 15 is raised to iOS 16.4. Android API 26 is not set yet: see the TODO below.
+E9 asks for iOS 15 / Android 8 (API 26). This Expo SDK needs at least iOS 16.4, so E9's iOS 15 is raised to iOS 16.4. Android's minimum is API 26: `app.config.ts` sets it with the `expo-build-properties` plugin.
 {{/if}}
 {{#if E9 = iOS 16 / Android 10 (API 29)}}
-E9 asks for iOS 16 / Android 10 (API 29). This Expo SDK needs at least iOS 16.4, so E9's iOS 16 is raised to iOS 16.4. Android API 29 is not set yet: see the TODO below.
+E9 asks for iOS 16 / Android 10 (API 29). This Expo SDK needs at least iOS 16.4, so E9's iOS 16 is raised to iOS 16.4. Android's minimum is API 29: `app.config.ts` sets it with the `expo-build-properties` plugin.
 {{/if}}
 {{#if E9 = Latest two major versions or E9 = Other}}
 Not set yet: E9's answer is "{{E9}}". See the TODO below.
@@ -76,11 +76,9 @@ They read the store credentials from the environment, never from a file in the r
 - TODO: set your own `APP_ID` (reverse domain, such as `com.yourcompany.app`) in `app.config.ts` before the first store build.
 {{#if E9 = iOS 15 / Android 8 (API 26)}}
 - TODO: E9 asks for iOS 15, but Expo SDK 58 needs at least iOS 16.4, so the app needs iOS 16.4. Tell whoever chose E9.
-- TODO: set Android's minimum to API 26 (E9): run `pnpm exec expo install expo-build-properties`, then add `["expo-build-properties", { "android": { "minSdkVersion": 26 } }]` to `plugins` in `app.json`.
 {{/if}}
 {{#if E9 = iOS 16 / Android 10 (API 29)}}
 - TODO: E9 asks for iOS 16, but Expo SDK 58 needs at least iOS 16.4, so the app needs iOS 16.4. Tell whoever chose E9.
-- TODO: set Android's minimum to API 29 (E9): run `pnpm exec expo install expo-build-properties`, then add `["expo-build-properties", { "android": { "minSdkVersion": 29 } }]` to `plugins` in `app.json`.
 {{/if}}
 {{#if E9 = Latest two major versions}}
 - TODO: set the minimum OS versions E9 asks for (the latest two major versions): `ios.deploymentTarget` in `app.json`, and Android's `minSdkVersion` with `expo-build-properties` (`pnpm exec expo install expo-build-properties`, then `["expo-build-properties", { "android": { "minSdkVersion": <API level> } }]` in `plugins` in `app.json`). They move with each iOS and Android release, so check them again before each store release.

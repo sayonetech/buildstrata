@@ -9,8 +9,9 @@ matches:
   - "Next.js (React)"
   - "React + Vite SPA"
   - "Server-rendered by the backend (templates + HTMX / Hotwire)"
+  - "Nuxt"
   - "SvelteKit"
-  - "Vue / Nuxt"
+  - "Vue (Vite SPA)"
 when: "A12 = Shopify app and P10 = Shopify CLI"
 toolchain:
   name: node-pnpm
@@ -61,6 +62,9 @@ commands:
   migrate: [pnpm, exec, prisma, migrate, deploy]
 # The folder the build writes the browser's JavaScript to: the JS bundle size job measures it (H10, ADR 0030).
 bundle: build/client
+# What the pack sets whatever the answers say, shown before approval to hold against the requirements (ADR 0040);
+# the health check comes from `health` below.
+fixed: ["Readiness check: GET /readyz"]
 health:
   path: /healthz
   # Vite's port; the server also reads PORT, as `shopify app dev` sets it

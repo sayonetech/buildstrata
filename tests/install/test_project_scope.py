@@ -214,12 +214,12 @@ class ProjectScopeTest(ScopeBase):
         item = {
             "id": 90,
             "name": "Nuxt MCP",
-            "when": "C2 = Vue / Nuxt",
+            "when": "C2 = Nuxt",
             "kind": "mcp",
-            "project": {"web": "C2 = Vue / Nuxt"},
+            "project": {"web": "C2 = Nuxt"},
             "mcp": {"name": "nuxt", "transport": "http", "url": "https://nuxt.com/mcp"},
         }
-        p, r = self.run_installer(self.plan(item), "--profile", str(self.profile({"C2": "Vue / Nuxt"})))
+        p, r = self.run_installer(self.plan(item), "--profile", str(self.profile({"C2": "Nuxt"})))
         self.assertEqual(r["installed"], ["mcp:nuxt [shop-web]"])
         adds = self.cwd_calls("mcp add")
         self.assertIn("--scope local", adds[0][1])
@@ -321,12 +321,12 @@ class RepoPartsTest(ScopeBase):
         item = {
             "id": 90,
             "name": "Nuxt MCP server",
-            "when": "C2 = Vue / Nuxt",
+            "when": "C2 = Nuxt",
             "kind": "mcp",
             "mcp": {"name": "nuxt", "transport": "http", "url": "https://nuxt.com/mcp"},
-            "project": {"web": "C2 = Vue / Nuxt"},
+            "project": {"web": "C2 = Nuxt"},
         }
-        p, r = self.run_installer(self.plan(item), "--profile", str(self.profile({"C2": "Vue / Nuxt"})))
+        p, r = self.run_installer(self.plan(item), "--profile", str(self.profile({"C2": "Nuxt"})))
         self.assertEqual(p.returncode, 0, (p.stderr, r))
         self.assertEqual(r["failed"], [])
         self.assertTrue(any("nuxt" in k for k in r["installed"]), r)
@@ -570,7 +570,7 @@ class RealPlanTest(unittest.TestCase):
             ({"D1": "TypeScript (Node)", "D2": "Next.js (full-stack)"}, {86, 87, 96}),
             ({"C2": "Angular", "C3": "TypeScript"}, {86, 88, 96}),
             ({"C2": "SvelteKit", "C3": "JavaScript"}, {89}),
-            ({"C2": "Vue / Nuxt", "C3": "JavaScript"}, {90}),
+            ({"C2": "Nuxt", "C3": "JavaScript"}, {90}),
             ({"C2": "Next.js (React)", "C3": "JavaScript"}, {87}),
             ({"E2": "Flutter"}, {35}),
             ({"E2": "React Native (Expo)"}, {36}),

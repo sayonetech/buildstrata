@@ -13,7 +13,9 @@ Run them in this folder.
 - `{{pack.format}}`: format.
 - `{{pack.typecheck}}`: type check (mypy with django-stubs and djangorestframework-stubs).
 - `{{pack.migrate}}`: apply database migrations (development). Make new ones with `{{pack.migration}}`.
+{{#if D18 = Yes}}
 - `uv run python manage.py create_dev_admin --settings=config.settings.local`: an admin user from `DEV_ADMIN_EMAIL` and `DEV_ADMIN_PASSWORD` (development only).
+{{/if}}
 {{#if D8 = Celery}}
 - `DJANGO_SETTINGS_MODULE=config.settings.local uv run celery -A config worker -l info`: the Celery worker (needs Redis: `REDIS_URL`).
 - `DJANGO_SETTINGS_MODULE=config.settings.local uv run celery -A config beat -l info`: the schedule (`CELERY_BEAT_SCHEDULE` in `config/settings/base.py`). Run exactly one beat.

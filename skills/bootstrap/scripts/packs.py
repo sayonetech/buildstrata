@@ -16,7 +16,7 @@ from conditions import evaluate, parse
 
 # `health` is left out only by a mobile app pack (E2): a mobile app is not a server.
 TOP_KEYS = ("id", "matches", "toolchain", "create", "commands")
-OPTIONAL_TOP_KEYS = ("health", "coverage", "compose", "when", "bundle", "config_check", "admin", "secrets")
+OPTIONAL_TOP_KEYS = ("health", "coverage", "compose", "when", "bundle", "config_check", "admin", "secrets", "fixed")
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 COVERAGE_FORMATS = ("cobertura", "lcov", "jacoco", "go", "simplecov")  # what check_coverage.py reads
 TOOLCHAINS = (
@@ -76,7 +76,8 @@ DROP_ALWAYS = ("AGENTS.md", ".github/**", ".claude/**", "node_modules/**", ".ven
 NAME = "{name}"  # the project name; only as a whole element of create.run
 PORT = "{port}"  # the port number; only in health.port_arg, as a whole element or part of one
 CWDS = ("parent", "project")
-SAFE = re.compile(r"[A-Za-z0-9_./:=@+,%-]+")
+# `#` only inside an argument (`--lib-alias=#lib`): at the start of a word a shell would read a comment.
+SAFE = re.compile(r"[A-Za-z0-9_./:=@+,%-][A-Za-z0-9_./:=@+,%#-]*")
 # coverage.run may also hold globs (`--coverage.include=src/**/*.ts`); every argv is rendered with shlex.join, so
 # a shell never expands them.
 SAFE_GLOB = re.compile(r"[A-Za-z0-9_./:=@+,%*{}-]+")
@@ -229,6 +230,15 @@ def _edits(value, where: str, generator: bool, out: list[str]) -> None:
                 out.append(f"{at}.when: {e}")
 
 
+def fixed_choices(pack: dict) -> list[str]:
+    """What the pack sets whatever the answers say (ADR 0040), to hold against the requirements before approval: its
+    health check, from `health`, then its own `fixed` lines (a readiness route, a folder layout)."""
+    out = []
+    if isinstance(pack.get("health"), dict):
+        out.append(f"Health check: GET {pack['health']['path']} on port {pack['health']['port']}")
+    return out + list(pack.get("fixed") or [])
+
+
 def chosen_edits(pack: dict, answers: dict) -> list[dict]:
     """The `create.edits` without `when`, or whose `when` the answers meet, in order."""
     values = {**answers, "pack.id": pack["id"]}
@@ -372,6 +382,10 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
             out.append(f"{who}: health.port: must be a port number")
         if "port_arg" in health:
             _port_arg(health["port_arg"], f"{who}: health.port_arg", out)
+    if "fixed" in pack:  # ADR 0040: what the pack sets whatever the answers say, one line each
+        fixed = pack["fixed"]
+        if not (isinstance(fixed, list) and fixed and all(isinstance(f, str) and f.strip() and "\n" not in f for f in fixed)):
+            out.append(f"{who}: fixed: must be a non-empty list of one-line strings")
     if "bundle" in pack:
         bundle = pack["bundle"]
         # the folder the browser's JavaScript is built into, relative to the app; no `..`, no absolute path
@@ -387,12 +401,14 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
     if "admin" in pack:
         # #99: the admin page and the command that creates its first user, for the README's run steps
         admin = pack["admin"]
-        if not (isinstance(admin, dict) and set(admin) == {"path", "create"}):
-            out.append(f"{who}: admin: needs exactly path and create")
+        if not (isinstance(admin, dict) and {"path", "create"} <= set(admin) <= {"path", "create", "when"}):
+            out.append(f"{who}: admin: needs path and create, and may have when")
         else:
             if not (isinstance(admin["path"], str) and admin["path"].startswith("/") and SAFE.fullmatch(admin["path"])):
                 out.append(f"{who}: admin: path must start with /, such as /admin/")
             _argv(admin["create"], f"{who}: admin: create", out)
+            if "when" in admin:
+                _when(admin["when"], f"{who}: admin: when", out)
     if "secrets" in pack:
         # #99: a value the app needs locally, and the command that writes it into the app's settings file
         secrets = pack["secrets"]
@@ -526,7 +542,11 @@ def pack_for(stack: str, packs: dict, answers: dict | None = None) -> dict | Non
     """The pack for `stack`, the exact option text; None when no pack's `matches` holds it.
 
     Among the packs that hold it, the first (by id) whose `when` the answers (question id -> answer entry) meet wins;
-    else the one without `when`. Without answers, only that one can win."""
+    else the one without `when`. Without answers, only that one can win. A renamed option an older profile still
+    holds (questionnaire.RENAMED_OPTIONS) is read as its new text."""
+    from questionnaire import RENAMED_OPTIONS  # here, not at the top: questionnaire is the heavier module
+
+    stack = next((names[stack] for names in RENAMED_OPTIONS.values() if stack in names), stack)
     serving = [p for _, p in sorted(packs.items()) if stack in p["matches"]]
     picked = [p for p in serving if "when" in p and evaluate(p["when"], answers or {})]
     return next(iter(picked or [p for p in serving if "when" not in p]), None)

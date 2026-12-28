@@ -560,6 +560,47 @@ class RealTemplatesTest(unittest.TestCase):
         fn(data)
         self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
 
+    def test_local_only_has_no_cloud_words(self):
+        """ADR 0039: F2 = Not yet (local only) leaves no cloud wording, deploy workflows or infra repo."""
+        skipped = ("F1", "F3", "F7", "F9", "F14", "F15", "L3", "N4", "N5", "N6", "N8", "K4")
+
+        def local_only(d):
+            d["answers"]["F2"] = {"value": "Not yet (local only)", "source": "user"}
+            d["answers"]["F4"] = {"value": "dev only", "source": "user"}
+            d["answers"]["D7"] = {"value": "The framework's own auth (sessions or JWT)", "source": "user"}
+            for qid in skipped:
+                d["answers"].pop(qid, None)
+            d["repos"] = [r for r in d["repos"] if r["kind"] != "infra"]
+
+        self.edit(local_only)
+        self.run_gen()
+        for name in ("slotwise-api", "slotwise-web"):
+            repo = self.ws / name
+            with self.subTest(repo=name):
+                workflows = {p.name for p in (repo / ".github" / "workflows").glob("*.yml")}
+                for gone in ("deploy.yml", "deploy-main.yml", "deploy-production.yml", "rollback.yml", "infra.yml"):
+                    self.assertNotIn(gone, workflows)
+                docs = {
+                    rel: (repo / rel).read_text()
+                    for rel in ("CLAUDE.md", "docs/deploy.md", "docs/adr/0005-hosting.md")
+                    if (repo / rel).exists()
+                }
+                self.assertIn("CLAUDE.md", docs)
+                for rel, text in docs.items():
+                    with self.subTest(file=rel):
+                        self.assertIn("Not hosted yet", text)
+                        for word in ("AWS", "EC2", "CloudWatch", "Terraform"):
+                            self.assertNotIn(word, text)
+                # no runbook for a deploy that cannot run, and no generated doc names a missing workflow (review)
+                self.assertFalse((repo / "docs/runbooks/deploy.md").exists())
+                self.assertFalse((repo / "docs/runbooks/rollback.md").exists())
+                self.assertFalse((repo / ".claude/agents/deployment-helper.md").exists())
+                for path in [*repo.glob("docs/**/*.md"), *repo.glob(".claude/**/*.md"), repo / "CLAUDE.md"]:
+                    text = path.read_text()
+                    with self.subTest(file=str(path.relative_to(repo))):
+                        for word in ("(local only) console", "rollback.yml", "deploy.yml"):
+                            self.assertNotIn(word, text)
+
     def test_golden_tree_matches(self):
         self.run_gen()
         if os.environ.get("UPDATE_GOLDEN"):
@@ -1720,6 +1761,7 @@ HEALTH_FILES = {  # pack -> the generated files that must name its health path
     "spring-boot": (),  # the actuator serves it; the Dockerfile and README checks cover the path
     "spring-boot-kotlin": (),
     "react-vite": (),  # the page itself
+    "vue-vite": (),  # vite.config.ts serves it in development, nginx.conf in the image
     "go": ("internal/api/api.go", "internal/api/api_test.go"),
     "rust": ("src/app.rs",),
     "fastify": ("src/health/routes.ts", "src/app.test.ts"),
@@ -1730,7 +1772,7 @@ HEALTH_FILES = {  # pack -> the generated files that must name its health path
     "laravel": ("routes/api.php", "tests/Feature/HealthTest.php"),
     "shopify-app": (),  # the route's path is its file name, checked below
 }
-WEB_PACKS = ("nextjs", "react-vite", "sveltekit", "nuxt", "angular")
+WEB_PACKS = ("nextjs", "react-vite", "vue-vite", "sveltekit", "nuxt", "angular")
 MOBILE_PACKS = ("expo", "flutter", "native-mobile")  # no health endpoint, no Dockerfile: they run on a device
 ANSWERS_MARK = "# ---- From your answers ----"
 ANSWER_JOBS = {"licences": "G6", "bundle-size": "H10"}  # ci.yml jobs that an answer other than N2 adds (ADR 0030)
@@ -1781,9 +1823,7 @@ class ShippedPacksTest(unittest.TestCase):
                 f"PORT={port['django']}",
                 "DJANGO_SECRET_KEY=",
                 "DJANGO_ALLOWED_HOSTS=",
-                "DEV_ADMIN_EMAIL=",
-                "DEV_ADMIN_PASSWORD=",
-                "AWS_STORAGE_BUCKET_NAME=",  # the test profile answers D10 = S3
+                "AWS_STORAGE_BUCKET_NAME=",  # the test profile answers D10 = S3; DEV_ADMIN_* only with D18 = Yes
                 "AWS_S3_ENDPOINT_URL=",
             ],
             "fastapi": [
@@ -1792,6 +1832,7 @@ class ShippedPacksTest(unittest.TestCase):
                 "RATE_LIMIT_STORAGE_URL=memory://",
             ],  # API_DOCS_ENABLED commented out (#105)
             "react-vite": [],
+            "vue-vite": [],
             "fastify": [f"PORT={port['fastify']}"],
             "aspnet-core": [f"PORT={port['aspnet-core']}"],
             "laravel": [
@@ -1876,7 +1917,13 @@ class ShippedPacksTest(unittest.TestCase):
                     if "://" in value and "@" in value:  # credentials in a URL only for a local service
                         self.assertRegex(value, r"@localhost[:/]")
                 if name in WEB_PACKS:  # a web part: browser names only, with the bundler's prefix
-                    prefix = {"nextjs": "NEXT_PUBLIC_", "react-vite": "VITE_", "sveltekit": "PUBLIC_", "nuxt": "NUXT_PUBLIC_"}[name]
+                    prefix = {
+                        "nextjs": "NEXT_PUBLIC_",
+                        "react-vite": "VITE_",
+                        "vue-vite": "VITE_",
+                        "sveltekit": "PUBLIC_",
+                        "nuxt": "NUXT_PUBLIC_",
+                    }[name]
                     answers = text.partition(ANSWERS_MARK)[2]
                     self.assertNotIn("API_URL=", text)  # the browser calls its own origin (ADR 0034, #106)
                     self.assertIn(f"{prefix}CLERK_PUBLISHABLE_KEY=\n", answers)
@@ -1942,6 +1989,7 @@ class ShippedPacksTest(unittest.TestCase):
             "rails": None,  # `rails new` writes db/seeds.rb
             "spring-boot": None,  # its `seed` profile runs Seeder on db/seed.sql (SeederTest covers it)
             "react-vite": None,  # a web app with no database
+            "vue-vite": None,
             "fastify": "src/seed.ts",
             "sveltekit": None,  # web apps with no database
             "nuxt": None,
@@ -2238,6 +2286,7 @@ class ShippedPacksTest(unittest.TestCase):
             "nestjs": node + nested_prettier + js + oxlint,
             "nextjs": node + nested_prettier + js,
             "react-vite": node + nested_prettier + js + oxlint,
+            "vue-vite": node + nested_prettier + js + oxlint,
             "fastify": node + nested_prettier + js + oxlint,
             "sveltekit": node + nested_prettier + js + oxlint + ["svelte.config.*"],
             "nuxt": node + nested_prettier + js + oxlint + ["nuxt.config.*"],
@@ -2344,7 +2393,8 @@ class ShippedPacksTest(unittest.TestCase):
         # Prettier reads the nearest config, and a JS one runs code when the hooks format outside the sandbox.
         node_formatters = {n for n, p in self.packs().items() if p["commands"].get("format", [""])[0] in ("pnpm", "npx", "npm")}
         self.assertEqual(
-            node_formatters, {"nestjs", "nextjs", "react-vite", "fastify", "sveltekit", "nuxt", "angular", "expo", "shopify-app"}
+            node_formatters,
+            {"nestjs", "nextjs", "react-vite", "vue-vite", "fastify", "sveltekit", "nuxt", "angular", "expo", "shopify-app"},
         )
         for name in sorted(node_formatters):
             settings = json.loads(self.plan(self.packs()[name], J1=J1_OPTIONS[2])[SETTINGS])
@@ -2379,6 +2429,58 @@ class ShippedPacksTest(unittest.TestCase):
         for rel in ("config/wsgi.py", "config/asgi.py", "config/celery.py"):
             self.assertIn('os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.production")', files[rel])
         self.assertIn("config/settings/**", pack["coverage"]["exclude"])
+
+    def test_django_admin_follows_d18(self):
+        """ADR 0036: no admin site unless D18 = Yes."""
+        pack = self.packs()["django"]
+        env_name = "." + "env.example"  # built, so no line names an env file
+        off = self.plan(pack, D18="No")
+        self.assertNotIn("admin", off["config/urls.py"])
+        self.assertNotIn('"django.contrib.admin"', off["config/settings/base.py"])
+        for rel in (
+            "apps/accounts/admin.py",
+            "apps/accounts/management/commands/create_dev_admin.py",
+            "apps/accounts/tests/test_create_dev_admin.py",
+        ):
+            self.assertNotIn(rel, off)
+        self.assertNotIn("DEV_ADMIN", off[env_name])
+        self.assertNotIn("create_dev_admin", off["docs/stack-conventions.md"])
+        on = self.plan(pack, D18="Yes")
+        self.assertIn('path("admin/", admin.site.urls)', on["config/urls.py"])
+        self.assertIn('"django.contrib.admin"', on["config/settings/base.py"])
+        for rel in (
+            "apps/accounts/admin.py",
+            "apps/accounts/management/commands/create_dev_admin.py",
+            "apps/accounts/tests/test_create_dev_admin.py",
+        ):
+            self.assertIn(rel, on)
+        self.assertIn("DEV_ADMIN_EMAIL=", on[env_name])
+
+    def test_expo_min_sdk_follows_e9(self):
+        """ADR 0038: E9's Android minimum is set with expo-build-properties; "Latest two" keeps the TODO."""
+        pack = self.packs()["expo"]
+
+        def extras(e9):
+            return " ".join(" ".join(c) for c in packs.extra_commands(pack, {"E9": {"value": e9, "source": "user"}}))
+
+        for e9, sdk in (("iOS 15 / Android 8 (API 26)", 26), ("iOS 16 / Android 10 (API 29)", 29)):
+            with self.subTest(e9=e9):
+                files = self.plan(pack, E9=e9)
+                self.assertIn(f"minSdkVersion: {sdk}", files["app.config.ts"])
+                self.assertIn("expo-build-properties@", extras(e9))
+                self.assertNotIn("TODO", files["docs/stack-conventions.md"].split("## Not built yet")[0].split("Minimum OS")[-1])
+        latest = self.plan(pack, E9="Latest two major versions")
+        self.assertNotIn("minSdkVersion", latest["app.config.ts"])
+        self.assertNotIn("expo-build-properties", extras("Latest two major versions"))
+        self.assertIn("TODO", latest["docs/stack-conventions.md"])
+
+    def test_nuxt_spa_follows_c6(self):
+        """ADR 0041: C6 = SPA turns server rendering off; the Nitro server (API proxy, health route) stays."""
+        pack = self.packs()["nuxt"]
+        self.assertIn("ssr: false", self.plan(pack, C6="SPA")["nuxt.config.ts"])
+        for c6 in ("SSR", "Hybrid"):
+            with self.subTest(c6=c6):
+                self.assertNotIn("ssr: false", self.plan(pack, C6=c6)["nuxt.config.ts"])
 
     def test_django_production_needs_an_smtp_host_only_with_an_email_service(self):
         """#103: with D12 = None the production image stopped at startup for want of SMTP_HOST."""
@@ -2639,6 +2741,7 @@ class ShippedPacksTest(unittest.TestCase):
             "spring-boot": {"target/", "HELP.md"},
             "spring-boot-kotlin": {"target/", "HELP.md"},
             "react-vite": {"node_modules", "dist", "*.local"},
+            "vue-vite": {"node_modules", "dist", "*.local", "*.tsbuildinfo"},
             "fastify": {"node_modules/", "dist/", "coverage/"},
             "sveltekit": {"node_modules", "coverage", "/.svelte-kit", "/build"},
             "nuxt": {"node_modules", "coverage", ".nuxt", ".output"},

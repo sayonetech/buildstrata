@@ -2,6 +2,8 @@
 engineStrict: true
 allowBuilds:
   esbuild: true
+  # Through Nuxt UI (C4): its script only switches between its Vue 2 and Vue 3 builds; it ships the Vue 3 one.
+  vue-demi: false
 # Agent skills a dependency ships: none are installed (vue-router offers some).
 permissions:
   vue-router:

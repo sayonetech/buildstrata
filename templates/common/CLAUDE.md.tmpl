@@ -32,6 +32,9 @@ The whole project, across its repos (every repo carries this file):
 {{#if E2 set}}
 - Mobile: {{E2}}{{#if E3 set}}, {{E3}}{{/if}}{{#if E7 set}}, state with {{E7}}{{/if}}
 {{/if}}
+{{#if F2 = Not yet}}
+- Hosting: Not hosted yet (F2 = Not yet (local only)): no deploy workflow and no infra repo. Re-run `buildstrata:bootstrap` with a cloud to add them.
+{{/if}}
 {{#if F1 set}}
 - Infrastructure: {{F1}}{{#if F2 set}} on {{F2}}{{/if}}{{#if F3 set}}, {{F3}}{{/if}}
 {{/if}}

@@ -123,6 +123,13 @@ unasked:
 
 # Suggestions the architect writes (still asked, option pre-selected).
 suggestions:
+  # C4 per web framework (ADR 0042); the questionnaire recommends these too
+  - when: "C2 = Angular"
+    C4: "Angular Material"
+  - when: "C2 = Nuxt or C2 = Vue"
+    C4: "Nuxt UI"
+  - when: "C2 = SvelteKit"
+    C4: "shadcn-svelte + Tailwind"
   - when: "A22 = Under 5 minutes a month"
     K4: "30-day point-in-time restore + copy in a second region (lose at most 15 min, back in 1 h)"
   - when: "F2 != AWS"

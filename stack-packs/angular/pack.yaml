@@ -27,7 +27,12 @@ create:
     # The two generated files the pack keeps that are not in the CLI's own Prettier style.
     - [npx, --yes, prettier@3.10.3, --write, src/index.html, src/main.ts]
   extras:
-    - when: C4 = Tailwind only
+    # ADR 0042: Angular Material; src/styles.css imports its prebuilt Material 3 theme (plain CSS, no Sass).
+    - when: C4 = Angular Material
+      run:
+        - [pnpm, add, --save-exact, "@angular/material@22.3.5", "@angular/cdk@22.3.5", --lockfile-only]
+    # spartan/ui's CLI is a schematic with questions: the pack sets up Tailwind and the conventions doc says how to add it.
+    - when: C4 = spartan/ui or C4 = Tailwind only
       run:
         # The Angular build runs PostCSS when .postcssrc.json is there (this pack writes it).
         - [pnpm, add, --save-dev, --save-exact, tailwindcss@4.3.5, "@tailwindcss/postcss@4.3.5", --lockfile-only]

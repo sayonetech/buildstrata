@@ -29,7 +29,9 @@ A mark is not part of the value: save the bare option text.
 
 ## Text screens
 
-Ask text questions in one plain message, one numbered line per question, starting with its id: `A1. Project name`. For a pre-fill, add `From the PRD: "<value>" (reply "ok" to keep it)`. Then wait for the reply.
+Ask text questions in one plain message, one numbered line per question, starting with its id: `A1. Project name`.
+
+A requirements document may number its own items with the same letters and digits as the questionnaire (its R1 is not question R1). Wherever both could be meant, in a pre-fill's quote note, a follow-up, an open question or the "Not as written in the requirements" list, write `requirements R1` for the document's item and `question R1` for the questionnaire's (ADR 0044). The ids themselves never change. For a pre-fill, add `From the PRD: "<value>" (reply "ok" to keep it)`. Then wait for the reply.
 
 ## Follow-ups (R5)
 

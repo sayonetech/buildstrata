@@ -38,6 +38,15 @@ Run them in this folder.
   `delete`). It uses HttpClient and turns an error response into `ApiError` with the backend's problem+json body.
 - Components are standalone. Keep shared services and helpers in `src/app/core/`.
 - `*.spec.ts` next to the code: unit and component tests. `e2e/`: Playwright tests.
+{{#if C4 = Angular Material}}
+- Angular Material: `src/styles.css` imports its prebuilt Material 3 theme
+  `azure-blue.css`. Import each component from its own entry point (`MatButton` from `@angular/material/button`).
+  For your own colours, switch to a Sass theme (`mat.theme`) as Angular Material's theming guide shows.
+{{/if}}
+{{#if C4 = spartan/ui}}
+- spartan/ui: Tailwind CSS is set up (`src/styles.css`, `.postcssrc.json`). Its CLI asks questions, so run it once
+  yourself: `pnpm dlx @spartan-ng/cli@1.11.3 init`, then add the components you need with it.
+{{/if}}
 {{#if C4 = Tailwind only}}
 - Tailwind CSS: `src/styles.css` imports it; the Angular build runs it through PostCSS (`.postcssrc.json`).
 {{/if}}

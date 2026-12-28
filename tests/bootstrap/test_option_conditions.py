@@ -67,11 +67,9 @@ class OfferedOptionsTest(unittest.TestCase):
 
     def test_shadcn_only_with_react_and_never_recommended_for_angular(self):
         # Found in the group 1 trial (#46): shadcn/ui is C4's default, so Angular got a React library recommended (#45).
-        for c2 in ("Angular", "SvelteKit", "Vue / Nuxt"):
+        for c2 in ("Angular", "SvelteKit", "Nuxt"):
             with self.subTest(c2=c2):
                 self.assertNotIn("shadcn/ui + Tailwind", offered("C4", C1="Yes", C2=c2))
-                q = qn.build_question(BY_ID["C4"], {"answers": answers(C1="Yes", C2=c2)}, DEFAULTS, BY_ID)
-                self.assertIsNone(q.get("recommended"))
         self.assertIn("shadcn/ui + Tailwind", offered("C4", C1="Yes", C2="React + Vite SPA"))
         q = qn.build_question(BY_ID["C4"], {"answers": answers(C1="Yes", C2="Next.js (React)")}, DEFAULTS, BY_ID)
         self.assertEqual(q.get("recommended"), "shadcn/ui + Tailwind")
@@ -209,6 +207,59 @@ class OptionIfDataTest(unittest.TestCase):
             self.assertIn("names the question itself", joined)
         finally:
             check.errors.clear()
+
+
+LOCAL = "Not yet (local only)"
+CLOUD_ONLY = ("F1", "F3", "F7", "F9", "F14", "F15", "L3", "N4", "N5", "N6", "N8", "K4")
+
+
+class TrialDecisionsTest(unittest.TestCase):
+    """ADRs 0037, 0039, 0041 and 0042 (#108, #94)."""
+
+    def recommended(self, qid, **values):
+        return qn.build_question(BY_ID[qid], {"answers": answers(**values)}, DEFAULTS, BY_ID).get("recommended")
+
+    def test_c2_offers_vue_vite_and_nuxt(self):
+        self.assertIn("Vue (Vite SPA)", BY_ID["C2"]["options"])
+        self.assertIn("Nuxt", BY_ID["C2"]["options"])
+        self.assertNotIn("Vue / Nuxt", BY_ID["C2"]["options"])
+
+    def test_old_vue_nuxt_answer_reads_as_nuxt(self):
+        profile = {"answers": {"C2": {"value": "Vue / Nuxt", "source": "user"}}}
+        self.assertEqual(qn.confirmed_answers(profile)["C2"]["value"], "Nuxt")
+
+    def test_c4_recommendation_follows_c2(self):
+        self.assertEqual(
+            offered("C4", C1="Yes", C2="Angular"), ["Angular Material", "spartan/ui + Tailwind", "Tailwind only", "Custom design system"]
+        )
+        for c2, want in (
+            ("Angular", "Angular Material"),
+            ("Nuxt", "Nuxt UI"),
+            ("Vue (Vite SPA)", "Nuxt UI"),
+            ("SvelteKit", "shadcn-svelte + Tailwind"),
+            ("React + Vite SPA", "shadcn/ui + Tailwind"),
+        ):
+            with self.subTest(c2=c2):
+                self.assertEqual(self.recommended("C4", C1="Yes", C2=c2), want)
+        # C2 still pending: every option is offered and the plain default is recommended
+        self.assertEqual(offered("C4", C1="Yes"), BY_ID["C4"]["options"])
+        self.assertEqual(self.recommended("C4", C1="Yes"), "shadcn/ui + Tailwind")
+
+    def test_b12_has_dart_and_swift(self):
+        opts = BY_ID["B12"]["options"]
+        self.assertIn("Dart", opts)
+        self.assertIn("Swift", opts)
+        self.assertEqual(opts[-1], "No constraint, choose the best")
+
+    def test_local_only_skips_cloud_questions(self):
+        local = answers(F2=LOCAL, D3="PostgreSQL", C1="Yes")
+        cloud = answers(F2="AWS", D3="PostgreSQL", C1="Yes")
+        for qid in CLOUD_ONLY:
+            with self.subTest(qid=qid):
+                self.assertFalse(qn.evaluate(BY_ID[qid].get("ask_if", "always"), local))
+                self.assertTrue(qn.evaluate(BY_ID[qid].get("ask_if", "always"), cloud))
+        self.assertEqual(offered("F4", F2=LOCAL), ["dev only"])
+        self.assertNotIn("dev only", offered("F4", F2="AWS"))
 
 
 if __name__ == "__main__":

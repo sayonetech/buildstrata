@@ -41,6 +41,14 @@ Run them in this folder.
 - `server/routes/`: the app's own server routes (`server/routes/healthz.ts`). `server/api/[...path].ts`: the backend
   proxy; `/api/**` belongs to the backend, so do not add other routes under `server/api/`.
 - `test/`: Vitest tests (`mountSuspended` mounts a page or component inside Nuxt). `e2e/`: Playwright tests.
+{{#if C4 = Nuxt UI}}
+- Nuxt UI: the `@nuxt/ui` module in `nuxt.config.ts`, its styles in `app/assets/css/main.css`. Use its `U*`
+  components (`UButton`, `UForm`, ...); `app/app.vue` wraps the pages in `<UApp>`, which toasts and overlays need.
+{{/if}}
+{{#if C4 = shadcn-vue}}
+- shadcn-vue: Tailwind CSS is set up (`app/assets/css/main.css`, `nuxt.config.ts`). Its CLI asks questions, so run
+  it once yourself: `pnpm dlx shadcn-vue@2.9.0 init`, then `pnpm dlx shadcn-vue@2.9.0 add <component>`.
+{{/if}}
 {{#if C4 = Tailwind only}}
 - Tailwind CSS: `app/assets/css/main.css` imports it and `nuxt.config.ts` loads that file and the Vite plugin.
 {{/if}}

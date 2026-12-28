@@ -1,0 +1,22 @@
+// Adapted from create-vue, Copyright (c) 2021-present vuejs (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+{{#if C4 = Nuxt UI or C4 = shadcn-vue or C4 = Tailwind only}}
+import './main.css'
+{{/if}}
+{{#if C4 = Nuxt UI}}
+import ui from '@nuxt/ui/vue-plugin'
+{{/if}}
+import { createPinia } from 'pinia'
+import { createApp } from 'vue'
+
+import App from './App.vue'
+import router from './router'
+
+const app = createApp(App)
+
+app.use(createPinia())
+app.use(router)
+{{#if C4 = Nuxt UI}}
+app.use(ui)
+{{/if}}
+
+app.mount('#app')

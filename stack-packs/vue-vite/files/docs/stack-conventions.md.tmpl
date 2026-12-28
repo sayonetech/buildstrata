@@ -1,0 +1,65 @@
+# Stack conventions
+
+Paths are relative to this project's folder.
+
+## Commands
+
+Run them in this folder.
+
+- `{{pack.install}}`: install dependencies.
+- `{{pack.dev}}`: run the app with hot reload on port {{pack.health_port}}.
+- `{{pack.test}}`: unit tests (Vitest, Vue Test Utils).
+- `{{pack.lint}}`: lint (ESLint with the Vue and TypeScript rules, plus oxlint's).
+- `{{pack.format}}`: format (Prettier).
+- `{{pack.typecheck}}`: type check (vue-tsc).
+- `{{pack.build}}`: type check and production build, into `dist/`.
+- `{{pack.e2e}}`: end-to-end smoke test (Playwright) against the production build.
+
+## Settings
+
+- The browser calls the API on this app's own origin (`/api/...`), so cookies and same-origin rules work with no
+  CORS. `vite`, `vite preview` (`vite.config.ts`) and the image's nginx (`nginx/api.conf.template`) forward `/api` to
+  the backend. `API_PROXY_TARGET` is the backend's origin with no path (`http://127.0.0.1:8000` when unset in
+  development; the image's nginx will not start without it). It is read when they start and never reaches the
+  browser. In production set it in the web app's environment, e.g. `http://backend:8000` or
+  `https://api.example.com`. The backend sees its own host name; the browser's host and scheme arrive in
+  `X-Forwarded-Host` and `X-Forwarded-Proto`, as from every web pack. A backend that checks the origin of a signed-in
+  request (Django's CSRF check) needs this app's origin in its trusted origins.
+- `VITE_*` values are built into the files anyone can download: never put a secret in one. They are fixed at build
+  time, and `.env` files are left out of the image build.
+- Vite reads `.env` in development; only `VITE_*` names reach the app. Tests do not read it.
+
+## Layout
+
+- `src/main.ts` starts the app with Pinia and Vue Router; `src/App.vue` is the first page.
+  `src/__tests__/App.spec.ts` looks for its "Get started" heading: change the test with the page.
+- `src/router/index.ts`: the routes. Pages go in `src/views/`, shared components in `src/components/`.
+- `src/stores/`: Pinia stores (`defineStore`), one per concern. Keep server data next to the calls that load it.
+- `src/lib/api.ts`: the one way to call the backend: `api<T>(path, init)`. It sends and reads JSON and throws
+  `ApiError` with the backend's problem+json body on an error.
+{{#if C4 = Nuxt UI}}
+- Nuxt UI (its Vue build): `ui()` in `vite.config.ts`, `app.use(ui)` in `src/main.ts`, its styles in `src/main.css`.
+  Use its `U*` components (`UButton`, `UForm`, ...); the page sits inside `<UApp>`, which toasts and overlays need.
+{{/if}}
+{{#if C4 = shadcn-vue}}
+- shadcn-vue: Tailwind CSS is set up (`src/main.css`, `vite.config.ts`). Its CLI asks questions, so run it once
+  yourself: `pnpm dlx shadcn-vue@2.9.0 init`, then `pnpm dlx shadcn-vue@2.9.0 add <component>`. The components it
+  copies into `src/components/ui/` are this project's code.
+{{/if}}
+{{#if C4 = Tailwind only}}
+- Tailwind CSS: `src/main.css` imports it, `vite.config.ts` loads its plugin. Style with its classes.
+{{/if}}
+- `@/` imports point at `src/` (`vite.config.ts` and `paths` in `tsconfig.app.json`).
+- `src/**/__tests__/*.spec.ts`: Vitest tests. `vitest.config.ts` adds the test settings to `vite.config.ts`.
+- `e2e/`: Playwright tests.
+
+## Health check
+
+`GET {{pack.health_path}}` on port {{pack.health_port}} returns `{"status": "ok"}`: `vite.config.ts` answers it in
+development and preview, `nginx.conf` in the Docker image, which also sends unknown paths to `index.html`.
+
+## Rules
+
+- Run `{{pack.format}}`, `{{pack.lint}}` and `{{pack.typecheck}}` before a pull request.
+- Call the backend only through `src/lib/api.ts`.
+- Add a dependency with `pnpm add --save-exact` and commit `pnpm-lock.yaml`.

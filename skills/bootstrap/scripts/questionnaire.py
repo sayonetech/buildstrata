@@ -41,6 +41,9 @@ ARCHITECT_IDS = {"A18", "A19", "A20", "A21", "A22"}
 # Questions removed from data/questionnaire.yaml. Older profiles may still hold them: they are ignored,
 # never an error, and never reach generation. M2, M3: the report runs on demand only (ADR 0008).
 RETIRED_IDS = frozenset({"M2", "M3"})
+# Options renamed in data/questionnaire.yaml: an older profile's answer reads as the new text.
+# C2 "Vue / Nuxt" generated Nuxt, so it is "Nuxt" now (ADR 0041).
+RENAMED_OPTIONS = {"C2": {"Vue / Nuxt": "Nuxt"}}
 
 
 def load_questions(path) -> list[dict]:
@@ -59,7 +62,19 @@ def load_defaults(path) -> dict:
 
 
 def _answers(profile: dict) -> dict:
-    return (profile or {}).get("answers") or {}
+    answers = (profile or {}).get("answers") or {}
+    if not any(qid in answers for qid in RENAMED_OPTIONS):
+        return answers
+    return {qid: _renamed(qid, a) for qid, a in answers.items()}
+
+
+def _renamed(qid: str, answer):
+    names = RENAMED_OPTIONS.get(qid)
+    if not names or not isinstance(answer, dict) or "value" not in answer:
+        return answer
+    v = answer["value"]
+    new = [names.get(x, x) for x in v] if isinstance(v, list) else names.get(v, v)
+    return answer if new == v else {**answer, "value": new}
 
 
 def is_prefill(answer) -> bool:
@@ -163,10 +178,11 @@ def due_questions(qs: list[dict], profile: dict, defaults: dict) -> list[dict]:
     return due
 
 
-def recommended_for(q: dict, defaults: dict, offered: list[str] | None = None):
+def recommended_for(q: dict, defaults: dict, offered: list[str] | None = None, answers: dict | None = None):
     """The design recommendation as exact option text, or None.
 
-    Single: the questionnaire default, only when it is one of the options. Multi: the house `b11` list for the id,
+    Single: a house `suggestions` entry whose `when` holds for `answers` (C4 per C2, ADR 0042), else the
+    questionnaire default, only when it is one of the options. Multi: the house `b11` list for the id,
     only when every entry is an option. Never for facts, limits or `no_default` ids; never a PRD pre-fill.
     """
     if q["id"] in (defaults.get("no_default") or []) or q["id"] in NEVER_RECOMMENDED:
@@ -177,6 +193,10 @@ def recommended_for(q: dict, defaults: dict, offered: list[str] | None = None):
         if isinstance(house, list) and house:
             return list(house) if all(v in options for v in house) else None
         return default_options(q, options)
+    for s in defaults.get("suggestions") or [] if answers else []:
+        value = s.get(q["id"])
+        if isinstance(value, str) and value in options and evaluate(s.get("when", "never"), answers):
+            return value
     default = q.get("default")
     return default if default in options else None
 
@@ -200,7 +220,7 @@ def build_question(q: dict, profile: dict, defaults: dict, by_id: dict | None = 
     quote = answer.get("quote") if is_prefill(answer) else None
     answers = {k: v for k, v in confirmed_answers(profile).items() if k != q["id"]}
     offered = offered_options(q, answers, by_id or {q["id"]: q})
-    recommended = recommended_for(q, defaults, offered)
+    recommended = recommended_for(q, defaults, offered, answers)
     fits = q["type"] == "text" or all(v == "Other" or v in offered for v in (prefill if isinstance(prefill, list) else [prefill]))
     if prefill is not None and not fits:
         prefill, quote = None, None  # a pre-fill that does not fit the earlier answers is not offered

@@ -70,6 +70,13 @@ compose:
     - {name: flower, when: "D8 = Celery + Beat", command: [uv, run, celery, -A, config, flower, --port=5555, --address=0.0.0.0], port: 5555}
 # D17: reads every setting at startup and refuses bad values (#106)
 config_check: config/settings/production.py
+# What the pack sets whatever the answers say, shown before approval to hold against the requirements (ADR 0040);
+# the health check comes from `health` below.
+fixed:
+  - "Readiness check: GET /readyz"
+  - "Error responses: RFC 9457 problem details (D16 is not read)"
+  - "Rate limit: one general limit per client (G7 is not read)"
+  - "Folder layout: the pack's own, described in docs/stack-conventions.md"
 health:
   # /readyz also checks the database, the cache and the migrations (apps/common/views.py)
   path: /healthz
@@ -86,5 +93,6 @@ coverage:
   exclude: ["tests/**", "**/tests/**", "**/test_*.py", "conftest.py", ".venv/**", "manage.py", "config/wsgi.py", "config/asgi.py", "**/migrations/**", "scripts/seed.py", "scripts/healthcheck.py", "config/settings/**"]
 # The README's run steps (#99): Django's admin page, and the command that creates its first user (a superuser).
 admin:
+  when: D18 = Yes  # ADR 0036: no admin site unless asked for
   path: /admin/
   create: [uv, run, python, manage.py, createsuperuser, --settings=config.settings.local]

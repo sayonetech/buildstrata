@@ -103,7 +103,7 @@
       "Edit(./mvnw.cmd)",
       "Edit(./.mvn/**)",
 {{/if}}
-{{#if pack.id = react-vite}}
+{{#if pack.id = react-vite or pack.id = vue-vite}}
       "Edit(./package.json)",
       "Edit(./**/package.json)",
       "Edit(./.npmrc)",
@@ -521,7 +521,7 @@
         "./mvnw.cmd",
         "./.mvn",
 {{/if}}
-{{#if pack.id = react-vite}}
+{{#if pack.id = react-vite or pack.id = vue-vite}}
         "./package.json",
         "./**/package.json",
         "./.npmrc",
