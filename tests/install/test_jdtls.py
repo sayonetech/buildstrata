@@ -53,7 +53,8 @@ class JdtlsTest(unittest.TestCase):
             return io.BytesIO(self.data)
 
         argv = ["--version", "1.64.0", "--stamp", "202612071418", "--sha256", sha, "--home", str(self.home)]
-        with mock.patch.dict(os.environ, {"PATH": f"{self.bin}:/usr/bin:/bin"}), mock.patch.object(jdtls, "urlopen", urlopen):
+        # PATH holds only the stub: a CI runner has a real java in /usr/bin
+        with mock.patch.dict(os.environ, {"PATH": str(self.bin)}), mock.patch.object(jdtls, "urlopen", urlopen):
             return jdtls.main(argv), fetched
 
     def test_jdtls_needs_java_25(self):
