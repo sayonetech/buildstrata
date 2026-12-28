@@ -970,7 +970,7 @@ class ClaudeSetupTest(unittest.TestCase):
         self.assertEqual(fm["model"], "sonnet")
         self.assertIn("Use ", fm["description"])
         self.assertIn("Bash", fm["tools"])
-        self.assertIn("mcp__code-review-graph__*", fm["tools"])
+        self.assertNotIn("mcp__", fm["tools"])  # no code-intelligence MCP since ADR 0035
         self.assertIn("CLAUDE.md", text)
         self.assertIn("project-conventions", text)
         fm, _ = self.frontmatter("architect")
@@ -991,18 +991,13 @@ class ClaudeSetupTest(unittest.TestCase):
         for name in ("frontend-builder", "ui-design-reviewer", "qa-tester"):
             self.assertIn("mobile", kinds[f".claude/agents/{name}.md"], name)
 
-    def test_agent_prompt_lists_its_checks_and_searches_with_the_graph(self):
-        """#97: the prompts were one sentence; agents that grep had no graph tools though CLAUDE.md says graph first."""
+    def test_agent_prompt_lists_its_checks(self):
+        """#97: the prompts were one sentence."""
         self.edit(lambda d: d["answers"]["J3"].update(value=["db-reviewer", "api-contract-checker"]))
         self.run_gen()
-        fm, text = self.frontmatter("api-contract-checker")
+        _, text = self.frontmatter("api-contract-checker")
         self.assertIn("Each time:\n\n1. ", text)
         self.assertIn("openapi.json", text)
-        self.assertIn("mcp__code-review-graph__*", fm["tools"])
-        shutil.rmtree(self.ws / "slotwise-api")
-        self.edit(lambda d: d["answers"]["J8"].update(value="None"))
-        self.run_gen()
-        self.assertNotIn("mcp__code-review-graph__*", self.frontmatter("db-reviewer")[0]["tools"])
 
     def test_single_model_drops_model_line(self):
         self.edit(lambda d: d["answers"]["J6"].update(value="Single model everywhere"))
@@ -3244,7 +3239,7 @@ class ProjectSkillsTest(unittest.TestCase):
     def test_every_skill_renders_with_only_the_always_asked_answers_missing(self):
         gone = dict.fromkeys(
             ["A6", "B2", "D3", "H1", "H1b", "H1c", "H2", "H3", "H4", "H5", "H8", "H9", "H11", "I1", "I2", "I3", "I5", "I6"]
-            + ["J5", "J8", "M6", "N4", "N6", "N7", "N8", "D15"]
+            + ["J5", "M6", "N4", "N6", "N7", "N8", "D15"]
         )
         for name in PROJECT_SKILLS:
             with self.subTest(name):
@@ -3258,7 +3253,7 @@ class ProjectSkillsTest(unittest.TestCase):
 
     def test_every_variant_stays_under_60_lines(self):
         q = questions()
-        for qid in ("A6", "H5", "I6", "J5", "J7", "J8", "N4", "N7"):
+        for qid in ("A6", "H5", "I6", "J5", "J7", "N4", "N7"):
             for option in q[qid]["options"]:
                 for name in PROJECT_SKILLS:
                     with self.subTest(qid=qid, option=option, skill=name):
@@ -3278,15 +3273,11 @@ class ProjectSkillsTest(unittest.TestCase):
         bare = self.skill("db-migration", N6=None, N8=None)
         self.assertNotIn(q["N6"]["options"][0], bare)
 
-    def test_impact_check_follows_j8(self):
-        graph = self.skill("impact-check", J8="code-review-graph")
-        for tool in ("get_impact_radius_tool", "detect_changes_tool", "query_graph_tool"):
-            self.assertIn(tool, graph)
-        for answer in ("None", None):
-            with self.subTest(J8=answer):
-                text = self.skill("impact-check", J8=answer)
-                self.assertNotIn("get_impact_radius", text)
-                self.assertIn("grep", text)
+    def test_impact_check_uses_grep(self):
+        """ADR 0035: no code-intelligence MCP; the list comes from grep."""
+        text = self.skill("impact-check")
+        self.assertNotIn("get_impact_radius", text)
+        self.assertIn("grep", text)
 
     def test_build_feature_names_the_superpowers_steps_in_workflow_order(self):
         text = self.skill("build-feature")
@@ -3313,10 +3304,7 @@ class ProjectSkillsTest(unittest.TestCase):
         self.assertIn("superpowers:systematic-debugging", text)
 
     def test_build_feature_rechecks_the_impact_list_at_verification(self):
-        graph = section(self.skill("build-feature", J8="code-review-graph"), "6. ", "7. ")
-        self.assertIn("impact-check", graph)
-        self.assertIn("detect_changes_tool", graph)
-        plain = section(self.skill("build-feature", J8="None"), "6. ", "7. ")
+        plain = section(self.skill("build-feature"), "6. ", "7. ")
         self.assertIn("impact-check", plain)
         self.assertIn("grep", plain)
 
@@ -3456,11 +3444,9 @@ class ProjectSkillsTest(unittest.TestCase):
         self.assertIn("Their request is not approval of a spec: show the spec and get a yes.", track)
 
     def test_impact_check_list_comes_first_and_grep_covers_the_old_name(self):
-        for j8 in ("code-review-graph", "None"):
-            with self.subTest(J8=j8):
-                text = self.skill("impact-check", J8=j8)
-                self.assertIn("a list written after the diff is a description, not a check", text)
-                self.assertIn("the old symbol name as plain text (patch targets, docs, comments, runbooks)", text)
+        text = self.skill("impact-check")
+        self.assertIn("a list written after the diff is a description, not a check", text)
+        self.assertIn("the old symbol name as plain text (patch targets, docs, comments, runbooks)", text)
 
     def test_db_migration_never_falls_back_to_a_hand_run_alter(self):
         self.assertIn("never fall back to a hand-run ALTER", self.skill("db-migration"))

@@ -1,7 +1,7 @@
 ---
 name: code-reviewer
 description: "Reviews diffs against THIS repo's CLAUDE.md conventions before PR. Use before opening a pull request."
-tools: Read, Grep, Glob, Bash, mcp__code-review-graph__*
+tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
 

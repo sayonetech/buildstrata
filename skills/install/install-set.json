@@ -811,32 +811,6 @@
       ]
     },
     {
-      "id": 46,
-      "name": "code-review-graph MCP",
-      "when": "J8 = code-review-graph",
-      "kind": "mcp",
-      "upstream": "https://github.com/tirth8205/code-review-graph",
-      "license": "MIT",
-      "mcp": {
-        "name": "code-review-graph",
-        "command": "uvx",
-        "args": [
-          "code-review-graph",
-          "serve"
-        ]
-      },
-      "cli": {
-        "macos": "uv tool install code-review-graph==2.4.0.1",
-        "linux": "uv tool install code-review-graph==2.4.0.1",
-        "windows": "uv tool install code-review-graph==2.4.0.1",
-        "check": "code-review-graph --version",
-        "version": "2.4.0.1"
-      },
-      "after_install": [
-        "In each repo: code-review-graph build"
-      ]
-    },
-    {
       "id": 47,
       "name": "Project skills generated from profile: project-conventions, requirements-lifecycle, impact-check, new-adr, db-migration, release-check, build-feature",
       "when": "always",

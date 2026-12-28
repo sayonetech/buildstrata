@@ -693,7 +693,7 @@ class PinStatusTest(unittest.TestCase):
 
     def test_compares_the_printed_version_with_the_pin(self):
         cli = {"version": "2.4.0.1"}
-        self.assertIs(install.pin_status(cli, "code-review-graph 2.4.0.1"), True)
+        self.assertIs(install.pin_status(cli, "some-tool 2.4.0.1"), True)
         self.assertIs(install.pin_status(cli, "2.5.0"), True)  # newer: someone updated it on purpose
         self.assertIs(install.pin_status(cli, "2.4.0"), False)
         self.assertIsNone(install.pin_status(cli, "no version"))

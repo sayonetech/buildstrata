@@ -519,9 +519,6 @@ answers:
   J7:
     value: Thin constitution that points to docs + skills
     source: default
-  J8:
-    value: code-review-graph
-    source: default
   H4:
     value: Critical paths + features Claude tested in the browser
     source: default

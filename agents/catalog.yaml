@@ -13,7 +13,7 @@ agents:
     generate_if: "always"
     trigger: "before building a feature"
     model: "opus"
-    tools: "Read, Grep, Glob, Bash + code-review-graph"
+    tools: "Read, Grep, Glob, Bash"
     checks:
       - "Read the feature's spec and the files the Impact list names."
       - "Say where each new piece goes, by folder and file, and why, following `project-conventions`."
@@ -47,7 +47,7 @@ agents:
     generate_if: "always"
     trigger: "before opening a pull request"
     model: "sonnet"
-    tools: "Read, Grep, Glob, Bash + code-review-graph"
+    tools: "Read, Grep, Glob, Bash"
     checks:
       - "Read the whole diff and the spec it implements."
       - "Check it against `CLAUDE.md` and `project-conventions`: structure, naming, errors, logging, tests."
@@ -80,7 +80,7 @@ agents:
     generate_if: "A5 = Multi-tenant"
     trigger: "on any change to a tenant-scoped query, task or endpoint"
     model: "opus"
-    tools: "Read, Grep, Glob, Bash + code-review-graph"
+    tools: "Read, Grep, Glob, Bash"
     repos: ["backend"]
     checks:
       - "Check that every query, task and endpoint on tenant data filters by tenant."

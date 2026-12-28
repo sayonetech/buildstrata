@@ -1,7 +1,7 @@
 ---
 name: infra-reviewer
 description: "Terraform plan review: destroy/replace flags, IAM and secrets two-person rule; never applies. Use on any infrastructure-as-code plan, before apply."
-tools: Read, Grep, Glob, Bash, mcp__code-review-graph__*
+tools: Read, Grep, Glob, Bash
 model: opus
 ---
 
