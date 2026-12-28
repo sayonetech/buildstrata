@@ -1,6 +1,6 @@
 {{#if F11 = Dockerfile per app}}
 # Adapted from Shopify's shopify-app-template-react-router (MIT, Copyright 2025-present, Shopify Inc.); see
-# stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata. Changed: pnpm, a build stage, a pinned base image, a non-root user.
+# THIRD_PARTY_NOTICES.md at the repository root. Changed: pnpm, a build stage, a pinned base image, a non-root user.
 FROM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS build
 # corepack runs the pnpm that `packageManager` in package.json names.
 RUN corepack enable

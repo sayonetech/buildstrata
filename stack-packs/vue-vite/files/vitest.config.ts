@@ -1,4 +1,4 @@
-// Adapted from create-vue, Copyright (c) 2021-present vuejs (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+// Adapted from create-vue, Copyright (c) 2021-present vuejs (MIT); see THIRD_PARTY_NOTICES.md at the repository root.
 import { fileURLToPath } from 'node:url'
 import { configDefaults, defineConfig, mergeConfig } from 'vitest/config'
 import viteConfig from './vite.config.ts'

@@ -1,4 +1,4 @@
-# Adapted from the Rails application template, Copyright (c) David Heinemeier Hansson (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+# Adapted from the Rails application template, Copyright (c) David Heinemeier Hansson (MIT); see THIRD_PARTY_NOTICES.md at the repository root.
 # Puma, the app server: `bin/dev` in development, the Docker image in production. https://puma.io/puma/Puma/DSL.html
 #
 # Threads per process (RAILS_MAX_THREADS, also the database pool size in config/database.yml). WEB_CONCURRENCY sets the

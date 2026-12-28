@@ -1,5 +1,5 @@
 # Adapted from Shopify's shopify-app-template-react-router (MIT, Copyright 2025-present, Shopify Inc.): its
-# shopify.web.toml.liquid as `shopify app init` renders it for pnpm. See stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+# shopify.web.toml.liquid as `shopify app init` renders it for pnpm. See THIRD_PARTY_NOTICES.md at the repository root.
 # How `shopify app dev` starts this app.
 name = "React Router"
 roles = ["frontend", "backend"]
