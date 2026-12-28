@@ -1,4 +1,4 @@
-// Adapted from create-next-app, Copyright (c) 2025 Vercel, Inc. (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+// Adapted from create-next-app, Copyright (c) 2025 Vercel, Inc. (MIT); see THIRD_PARTY_NOTICES.md at the repository root.
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import type { ReactNode } from "react";

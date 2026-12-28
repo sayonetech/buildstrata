@@ -8,9 +8,6 @@ rest of Buildstrata is under Apache-2.0.
 
 <https://github.com/nestjs/schematics>
 
-- `nestjs/files/src/app.controller.ts.tmpl`
-- `nestjs/files/src/app.service.ts.tmpl`
-- `nestjs/files/src/app.controller.spec.ts.tmpl`
 - `nestjs/files/test/app.e2e-spec.ts.tmpl`
 
 ```text

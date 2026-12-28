@@ -1,4 +1,4 @@
-// Adapted from create-vue, Copyright (c) 2021-present vuejs (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+// Adapted from create-vue, Copyright (c) 2021-present vuejs (MIT); see THIRD_PARTY_NOTICES.md at the repository root.
 // The config files run in Node 22, the version CI and the image use.
 {
   "extends": "@tsconfig/node22/tsconfig.json",

@@ -1,4 +1,4 @@
-// Adapted from sv (the Svelte CLI) 1.12.1, Copyright (c) 2024 the sveltejs/cli contributors (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+// Adapted from sv (the Svelte CLI) 1.12.1, Copyright (c) 2024 the sveltejs/cli contributors (MIT); see THIRD_PARTY_NOTICES.md at the repository root.
 {
 	"extends": "$app/tsconfig",
 	"compilerOptions": {

@@ -1,4 +1,4 @@
-# Adapted from the Rails application template, Copyright (c) David Heinemeier Hansson (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+# Adapted from the Rails application template, Copyright (c) David Heinemeier Hansson (MIT); see THIRD_PARTY_NOTICES.md at the repository root.
 ENV["RAILS_ENV"] ||= "test"
 
 # Coverage (`make coverage` and CI set COVERAGE): started before the app loads, with the settings in .simplecov.

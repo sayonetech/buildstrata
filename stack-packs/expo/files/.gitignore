@@ -1,4 +1,4 @@
-# Adapted from create-expo-app's default template, Copyright (c) 2015-present 650 Industries, Inc. (aka Expo) (MIT); see stack-packs/THIRD_PARTY_NOTICES.md in Buildstrata.
+# Adapted from create-expo-app's default template, Copyright (c) 2015-present 650 Industries, Inc. (aka Expo) (MIT); see THIRD_PARTY_NOTICES.md at the repository root.
 # Secrets: never commit them. .env.example holds names only.
 .env
 .env.*
