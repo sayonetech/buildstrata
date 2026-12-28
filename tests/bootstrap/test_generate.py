@@ -928,8 +928,8 @@ class ClaudeSetupTest(unittest.TestCase):
 
     def test_agents_follow_j3_and_generate_if(self):
         self.run_gen()  # the fixture: Terraform, REST, single tenant, PostgreSQL, no AI
-        web_only = {"frontend-builder", "ui-design-reviewer", "qa-tester"}  # `repos` in agents/catalog.yaml
-        self.assertEqual(self.agents(), sorted(set(self.profile_j3()) - web_only))
+        app_only = {"frontend-builder", "ui-design-reviewer", "qa-tester"}  # `repos` in agents/catalog.yaml
+        self.assertEqual(self.agents(), sorted(set(self.profile_j3()) - app_only))
         shutil.rmtree(self.ws / "slotwise-api")
         # choose agents whose generate_if is false for this profile, and one that holds
         self.edit(lambda d: d["answers"]["J3"].update(value=["code-reviewer", "tenant-security-auditor", "ai-engineer", "eval-auditor"]))
@@ -973,6 +973,10 @@ class ClaudeSetupTest(unittest.TestCase):
         self.assertEqual(self.agents("slotwise-api"), ["code-reviewer", "db-reviewer"])
         self.assertEqual(self.agents("slotwise-web"), ["code-reviewer", "frontend-builder", "qa-tester"])
         self.assertEqual(self.agents("slotwise-infra"), ["code-reviewer"])
+        # a mobile-only repo builds UI too, so it gets the UI builder beside its reviewer and tester (PR #104 review)
+        _, _, kinds = generate.plan_agents(yaml.safe_load(self.profile.read_text()), ROOT / "agents/catalog.yaml")
+        for name in ("frontend-builder", "ui-design-reviewer", "qa-tester"):
+            self.assertIn("mobile", kinds[f".claude/agents/{name}.md"], name)
 
     def test_agent_prompt_lists_its_checks_and_searches_with_the_graph(self):
         """#97: the prompts were one sentence; agents that grep had no graph tools though CLAUDE.md says graph first."""

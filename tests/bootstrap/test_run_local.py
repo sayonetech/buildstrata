@@ -138,12 +138,60 @@ class ComposeTest(unittest.TestCase):
         self.assertNotIn("extra_hosts", web)
         a = answers()
         services = run_local.services_for(a, run_local.load_services())
-        alone = yaml.safe_load(run_local.compose_file({"name": "w", "kind": "web"}, [(PACKS["react-vite"], "")], a, "s", services))
-        web = alone["services"]["web"]  # multi-repo: the backend's own Compose publishes it on this machine
+        web_repo = {"name": "w", "kind": "web"}
+        alone = yaml.safe_load(run_local.compose_file(web_repo, [(PACKS["react-vite"], "")], a, "s", services))
+        web = alone["services"]["web"]  # no backend repo in the project: a backend on this machine
         self.assertEqual(web["environment"]["API_PROXY_TARGET"], "http://host.docker.internal:8000")
         self.assertEqual(web["extra_hosts"], ["host.docker.internal:host-gateway"])
         self.assertNotIn("backend", web.get("depends_on", {}))
+        self.assertNotIn("networks", alone)
         self.assertNotIn("API_PROXY_TARGET", self.compose()["services"]["backend"].get("environment", {}))
+
+    def test_web_repo_reaches_the_backend_repo_over_its_network(self):
+        """PR #104 review: the backend repo publishes its port on 127.0.0.1 only, which a container cannot reach on
+        Linux Docker Engine, so the web repo's container joins the backend repo's Compose network instead."""
+        a = answers()
+        others = [{"name": "Slotwise-API", "kind": "backend"}, {"name": "slotwise-infra", "kind": "infra"}]
+        text = run_local.compose_file({"name": "slotwise-web", "kind": "web"}, [(PACKS["react-vite"], "")], a, "slotwise", [], others)
+        compose = yaml.safe_load(text)
+        web = compose["services"]["web"]
+        self.assertEqual(web["environment"]["API_PROXY_TARGET"], "http://backend:8000")
+        self.assertEqual(web["networks"], ["default", run_local.BACKEND_NETWORK])
+        self.assertNotIn("extra_hosts", web)
+        self.assertEqual(web["ports"], ["127.0.0.1:5173:5173"])  # still this machine only
+        self.assertEqual(compose["networks"][run_local.BACKEND_NETWORK], {"name": "slotwise-api_default", "external": True})
+        # the backend repo's own Compose: that project name, and a service called backend
+        backend = yaml.safe_load(
+            run_local.compose_file(others[0], [(PACKS["fastapi"], "")], a, "slotwise", run_local.services_for(a, run_local.load_services()))
+        )
+        self.assertEqual(f"{backend['name']}_default", "slotwise-api_default")
+        self.assertIn("backend", backend["services"])
+        steps = run_local.run_steps(
+            {"name": "slotwise-web", "kind": "web"}, [("web", "")], [(PACKS["react-vite"], "")], a, [], True, others
+        )
+        self.assertIn("network ... not found", steps)
+
+    def test_every_web_pack_sends_the_backend_its_own_host(self):
+        """PR #104 review: one Host contract. The backend gets its own Host (a hosted backend routes by it), the
+        browser's host and scheme in X-Forwarded-Host and -Proto. Node's fetch and h3 send the target's Host; the
+        dev servers need changeOrigin, nginx $proxy_host. The Node proxies' own tests check their headers."""
+        packs = ROOT / "stack-packs"
+        self.assertIn("changeOrigin: true, xfwd: true", (packs / "react-vite/files/vite.config.ts.tmpl").read_text())
+        angular = (packs / "angular/files/proxy.conf.mjs").read_text()
+        self.assertIn("changeOrigin: true,", angular)
+        self.assertIn("xfwd: true", angular)
+        for pack in ("react-vite", "angular"):
+            conf = (packs / pack / "files/nginx/api.conf.template").read_text()
+            self.assertIn("proxy_set_header Host $proxy_host;", conf)
+            self.assertIn("proxy_set_header X-Forwarded-Host $http_host;", conf)
+        for test in (
+            "sveltekit/files/src/lib/server/proxy.test.ts",
+            "nextjs/files/tests/api-proxy.test.ts",
+            "nuxt/files/test/proxy.test.ts",
+        ):
+            self.assertRegex((packs / test).read_text(), r"(?i)x-forwarded-host", test)
+        # Rails answers only localhost in development unless told: the Compose service name a proxy sends
+        self.assertIn('config.hosts << "backend"', (packs / "rails/files/config/initializers/hosts.rb").read_text())
 
     def test_image_proxy_checks_an_https_backends_certificate(self):
         """nginx checks neither the name nor the chain of an https upstream unless told to (#103)."""

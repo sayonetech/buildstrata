@@ -22,7 +22,9 @@ Run them in this folder.
   CORS. `ng serve` (`proxy.conf.mjs`) and the image's nginx (`nginx/api.conf.template`) forward `/api` to the backend. `API_PROXY_TARGET` is the backend's origin with no path
   (`http://127.0.0.1:8000` when unset in development; the image's nginx will not start without it). It is read when
   they start and never reaches the browser. In production set it in the web app's environment, e.g.
-  `http://backend:8000` or `https://api.example.com`, and add the web domain to the backend's allowed hosts.
+  `http://backend:8000` or `https://api.example.com`. The backend sees its own host name; the browser's host
+  and scheme arrive in `X-Forwarded-Host` and `X-Forwarded-Proto`, as from every web pack. A backend that
+  checks the origin of a signed-in request (Django's CSRF check) needs this app's origin in its trusted origins.
 - `src/environments/environment.ts` holds the settings the app is built with; `apiUrl` is `''`, this origin.
   Angular builds them into the bundle, so every value reaches the browser: never put a secret there.
 - For another environment add a file such as `environment.production.ts` and a `fileReplacements` entry for that

@@ -231,14 +231,29 @@ def app_env(kind: str, pack: dict, answers: dict, fields: dict, services: list[d
 BACKEND_PORT = 8000
 
 
-def api_proxy(repo: dict, served: list[tuple[dict, str]]) -> tuple[str, str]:
-    """(API_PROXY_TARGET for this repo's web app, the Compose service it waits for or ""). The web app forwards /api
-    to the backend, so the browser stays on one origin (#103): the `backend` service when this repo holds it, else
-    the backend another repo's Compose publishes on this machine."""
+def compose_project(repo: dict, slug: str) -> str:
+    """The Compose project name of a repo: the repo's name, not the project's, so two repos of one project never
+    share volumes (#102). Its network is `<name>_default`."""
+    return _name(str(repo.get("name") or slug).lower())
+
+
+def api_proxy(repo: dict, served: list[tuple[dict, str]], others: list[dict] = (), slug: str = "app") -> tuple[str, str, str]:
+    """(API_PROXY_TARGET for this repo's web app, the Compose service it waits for or "", the other repo's Compose
+    network it joins or ""). The web app forwards /api to the backend, so the browser stays on one origin (#103):
+    the `backend` service when this repo holds it; else the `backend` service of the backend repo's Compose, over
+    that repo's network (its ports are published on 127.0.0.1 only, which a container cannot reach on Linux Docker
+    Engine); else, with no backend repo in the project, the backend on this machine."""
     for pack, prefix in served:
         if (prefix.split("/")[1] if prefix else repo["kind"]) == "backend" and "health" in pack:
-            return f"http://backend:{pack['health']['port']}", "backend"
-    return f"http://host.docker.internal:{BACKEND_PORT}", ""
+            return f"http://backend:{pack['health']['port']}", "backend", ""
+    for other in others:
+        if other.get("kind") in ("backend", "apps"):
+            return f"http://backend:{BACKEND_PORT}", "", f"{compose_project(other, slug)}_default"
+    return f"http://host.docker.internal:{BACKEND_PORT}", "", ""
+
+
+# The name a web repo's Compose gives the backend repo's network.
+BACKEND_NETWORK = "backend-repo"
 
 
 def _app_service(
@@ -250,6 +265,7 @@ def _app_service(
     services: list[dict],
     volumes: list[str],
     after: str = "",
+    network: str = "",
 ) -> list[str]:
     """One app in Compose. A pack with a dev container (`compose.image`) runs its toolchain image on the mounted
     source: install, migrate, then the dev server with live reload. Otherwise the app's Dockerfile is built (F11)."""
@@ -278,9 +294,11 @@ def _app_service(
         out.append(f"    build: {folder}")
     out += _app_env_lines(folder, env)
     if env.get("API_PROXY_TARGET", "").startswith("http://host.docker.internal:"):
-        # Docker Desktop has the name; Docker Engine on Linux needs this line. There the backend's port must also be
-        # published on an address the containers reach, not only 127.0.0.1.
+        # Docker Desktop has the name; Docker Engine on Linux needs this line. The app must listen on an address the
+        # containers reach there, not only 127.0.0.1.
         out += ["    extra_hosts:", f"      - {_quote('host.docker.internal:host-gateway')}"]
+    if network:  # this repo's own network for its services, the backend repo's for the API
+        out += ["    networks:", "      - default", f"      - {BACKEND_NETWORK}"]
     out += ["    ports:", f"      - {_quote(f'127.0.0.1:{port}:{port}')}"]  # this machine only
     if check := spec.get("healthcheck") or default_healthcheck(spec.get("image") or "", pack["health"]):
         test = ", ".join(_quote(a) for a in check)
@@ -348,8 +366,16 @@ def _worker_services(name: str, folder: str, pack: dict, answers: dict, env: dic
     return out
 
 
-def compose_file(repo: dict, served: list[tuple[dict, str]], answers: dict, slug: str, services: list[dict]) -> str:
-    """docker-compose.yml for this repo: the backing services, then every app this repo holds."""
+def compose_file(
+    repo: dict,
+    served: list[tuple[dict, str]],
+    answers: dict,
+    slug: str,
+    services: list[dict],
+    others: list[dict] = (),
+) -> str:
+    """docker-compose.yml for this repo: the backing services, then every app this repo holds. `others` are the
+    project's other repos: a web app reaches a backend in one of them over that repo's Compose network."""
     db = env_example.db_name(slug)
     groups = env_example.load_groups()
     fields = {"slug": slug, "db": db}
@@ -360,10 +386,10 @@ def compose_file(repo: dict, served: list[tuple[dict, str]], answers: dict, slug
         + " and starts with live reload.",  # #106: only an app with migrations migrates
         "# Images are pinned by digest, like the Dockerfiles. Local use only: the passwords here are not secrets.",
         # the repo's name, not the project's: two repos of one project must never share volumes (#102)
-        f"name: {_name(str(repo.get('name') or slug).lower())}",
+        f"name: {compose_project(repo, slug)}",
         "services:",
     ]
-    volumes = []
+    volumes, networks = [], []
     for s in services:
         out.append(f"  {s['name']}:")
         out.append(f"    image: {s['image']}")
@@ -390,14 +416,17 @@ def compose_file(repo: dict, served: list[tuple[dict, str]], answers: dict, slug
             out.append(f"  # {_name(kind)}: runs on this machine with `make dev` (F11)")
             continue
         env = app_env(kind, pack, answers, fields, services, groups)
-        after = ""
+        after = network = ""
         if kind == "web":
-            env["API_PROXY_TARGET"], after = api_proxy(repo, served)
-        out += _app_service(_name(kind), folder, pack, answers, env, services, volumes, after)
+            env["API_PROXY_TARGET"], after, network = api_proxy(repo, served, others, slug)
+            networks += [network] if network else []
+        out += _app_service(_name(kind), folder, pack, answers, env, services, volumes, after, network)
         out += _worker_services(_name(kind), folder, pack, answers, env, services)
     if volumes:
         out.append("volumes:")
         out += [f"  {v}:" for v in volumes]
+    if networks:  # made by the backend repo's `make up`: until then this one stops with "network ... not found"
+        out += ["networks:", "  default: {}", f"  {BACKEND_NETWORK}:", f"    name: {networks[0]}", "    external: true"]
     return "\n".join(out) + "\n"
 
 
@@ -628,7 +657,12 @@ def run_steps(
     if others:  # #102: neither README said there was another repo, or which to start first
         others_ = ", ".join(f"`{o['name']}` ({o['kind']})" for o in others)
         line = f"This project has other repos too: {others_}, beside this one in the workspace folder."
-        if repo["kind"] in ("web", "mobile") and any(o["kind"] in ("backend", "apps") for o in others):
+        if repo["kind"] == "web" and compose and full_stack(answers) and any(o["kind"] in ("backend", "apps") for o in others):
+            line += (
+                " Start the backend first (`make up` in its repo): this app's container calls it over that repo's"
+                ' Docker network, and `make up` here stops with "network ... not found" until it exists.'
+            )
+        elif repo["kind"] in ("web", "mobile") and any(o["kind"] in ("backend", "apps") for o in others):
             line += f" Start the backend first (`make up` in its repo): this app calls its API on port {BACKEND_PORT}."
         elif repo["kind"] == "backend" and any(o["kind"] in ("web", "mobile") for o in others):
             line += f" Start this one first: the web and mobile apps call its API on port {BACKEND_PORT}."

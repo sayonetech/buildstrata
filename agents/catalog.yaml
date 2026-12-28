@@ -116,7 +116,7 @@ agents:
     trigger: "when building or changing UI"
     model: "sonnet"
     tools: "Read, Write, Edit, Grep, Glob, Bash"
-    repos: ["web"]
+    repos: ["web", "mobile"]
     checks:
       - "Build the screen with the UI kit and tokens in `project-conventions`."
       - "Give every screen its loading, empty and error states."

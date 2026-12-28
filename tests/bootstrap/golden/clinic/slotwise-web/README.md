@@ -88,7 +88,7 @@ You need:
 
 Logs, stopping, a clean restart and running the apps outside Docker: [docs/docker.md](docs/docker.md).
 
-This project has other repos too: `slotwise-api` (backend), `slotwise-mobile` (mobile), `slotwise-infra` (infra), beside this one in the workspace folder. Start the backend first (`make up` in its repo): this app calls its API on port 8000.
+This project has other repos too: `slotwise-api` (backend), `slotwise-mobile` (mobile), `slotwise-infra` (infra), beside this one in the workspace folder. Start the backend first (`make up` in its repo): this app's container calls it over that repo's Docker network, and `make up` here stops with "network ... not found" until it exists.
 
 ## Base images
 

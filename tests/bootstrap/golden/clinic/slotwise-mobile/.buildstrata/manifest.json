@@ -7,6 +7,7 @@
     ".claude/agents/architect.md": "59c1137e456f6cc947e218899b345b9876c5ff7ef2f599b0a9a7d0d56a702111",
     ".claude/agents/code-reviewer.md": "c600e113ba406344a7c0ae201618bd7e9bcfb5bfcc0fc1f28daedb1ca830a69f",
     ".claude/agents/deployment-helper.md": "39dd79ff3ea63e636c7c9d772e4ab3dc69ad63b7db52143189598ceefc55363e",
+    ".claude/agents/frontend-builder.md": "008707c3d481ceff4a14d2f2c4d521fc1c97965ff00ffad0a2fb9c063b5ede8a",
     ".claude/agents/infra-reviewer.md": "98679b348854262a4d739f2092e84c0a4e69eb4752d67a0430cc490588ce468e",
     ".claude/agents/qa-tester.md": "6d1d23b138b3872a2562032c5a131beea93aca55e3c77e3340606d811dfcf8fa",
     ".claude/agents/security-reviewer.md": "0c7a2324c94ac8fafce8a9e4be7c9b8fa2d54922f2415315d7f867daca83f91f",

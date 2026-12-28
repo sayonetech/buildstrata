@@ -25,6 +25,9 @@ Run them in this folder.
   (method, query, headers with the cookies, body) to `API_PROXY_TARGET`, the backend's origin: scheme, host and port,
   no path (`http://127.0.0.1:8000` when unset). It is read on each request, in development and in production, and
   never reaches the browser.
+  The backend sees its own host name; the browser's host and scheme arrive in `X-Forwarded-Host` and
+  `X-Forwarded-Proto`, as from every web pack. A backend that checks the origin of a signed-in request (Django's
+  CSRF check) needs this app's origin in its trusted origins.
 - Nuxt reads `.env` in development. Tests do not read it.
 
 ## Layout

@@ -412,7 +412,7 @@ def plan_repo(
     templates: Path,
     profile_text: str,
     skeletons: bool = True,
-    agents: tuple[dict, list[str]] = ({}, []),
+    agents: tuple[dict, list[str], dict] = ({}, [], {}),
     packs: dict | None = None,
     repo_dir: Path | None = None,
     starters: dict | None = None,
@@ -523,9 +523,9 @@ def plan_repo(
         if COMPOSE_FILE in files:
             raise GenerateError(f"{repo['name']}: a template and the Compose generator both produce {COMPOSE_FILE}")
         slug = str((profile.get("project") or {}).get("slug") or "app")
-        files[COMPOSE_FILE] = (run_local.compose_file(repo, served, answers_, slug, services), 0o644)
-    agent_files, agent_skipped = agents
-    kinds = agent_repo_kinds(templates.parent / "agents" / "catalog.yaml")
+        others = [r for r in profile.get("repos", []) if r.get("name") != repo.get("name")]
+        files[COMPOSE_FILE] = (run_local.compose_file(repo, served, answers_, slug, services, others), 0o644)
+    agent_files, agent_skipped, kinds = agents
     # a multi-repo project: the web repo gets no db-reviewer, the API repo no frontend-builder (#102)
     agent_files = {rel: v for rel, v in agent_files.items() if repo["kind"] in kinds.get(rel, (repo["kind"],))}
     for rel in agent_files:
@@ -675,26 +675,22 @@ def agent_file(agent: dict, single_model: bool, graph: bool = False) -> str:
     return "\n".join(lines)
 
 
-def agent_repo_kinds(catalog_path: Path) -> dict[str, tuple[str, ...]]:
-    """{agent relpath: the repo kinds it is written to}, for the agents whose catalog entry has `repos`; the others
-    go to every repo. An apps repo (monorepo) holds every part, so it always gets them."""
-    if not catalog_path.is_file():
-        return {}
-    out = {}
-    for a in (load_yaml_file(catalog_path) or {}).get("agents", []):
-        if a.get("repos"):
-            out[f"{AGENTS_DIR}{a['name']}.md"] = (*a["repos"], "apps")
-    return out
+def agent_repo_kinds(entries: list[dict]) -> dict[str, tuple[str, ...]]:
+    """{agent relpath: the repo kinds it is written to}, for the catalog entries that have `repos`; the others go to
+    every repo. An apps repo (monorepo) holds every part, so it always gets them."""
+    return {f"{AGENTS_DIR}{a['name']}.md": (*a["repos"], "apps") for a in entries if a.get("repos")}
 
 
-def plan_agents(profile: dict, catalog_path: Path) -> tuple[dict, list[str]]:
-    """({relpath: (content, mode)}, skipped relpaths) for the agents chosen in J3. No catalog file means no agents."""
+def plan_agents(profile: dict, catalog_path: Path) -> tuple[dict, list[str], dict[str, tuple[str, ...]]]:
+    """({relpath: (content, mode)}, skipped relpaths, {relpath: repo kinds}) for the agents chosen in J3, all from
+    one read of the catalog. No catalog file means no agents."""
     if not catalog_path.is_file():
-        return {}, []
+        return {}, [], {}
     answers = confirmed_answers(profile)
     chosen = (answers.get("J3") or {}).get("value") or []
     chosen = chosen if isinstance(chosen, list) else [chosen]
-    catalog = {a["name"]: a for a in (load_yaml_file(catalog_path) or {}).get("agents", [])}
+    entries = (load_yaml_file(catalog_path) or {}).get("agents", [])
+    catalog = {a["name"]: a for a in entries}
     other = [str(n) for n in chosen if str(n).strip().lower() == "other"]  # a typed-in agent: nothing to generate from
     chosen = [n for n in chosen if str(n).strip().lower() != "other"]
     unknown = [n for n in chosen if n not in catalog]
@@ -717,7 +713,7 @@ def plan_agents(profile: dict, catalog_path: Path) -> tuple[dict, list[str]]:
             files[rel] = (agent_file(catalog[name], single, graph=graph), 0o644)
         else:
             skipped.append(rel)
-    return files, skipped
+    return files, skipped, agent_repo_kinds(entries)
 
 
 # ---- writing ----------------------------------------------------------------------------------------------

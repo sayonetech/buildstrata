@@ -29,6 +29,9 @@ Run them in this folder.
 - `app/api/[...path]/route.ts`: forwards every `/api/...` request, cookies and body included, to `API_PROXY_TARGET`
   and streams the answer back, so the browser and the API share one origin (no CORS). Keep app routes out of
   `app/api/`. Next.js redirects a path ending in `/` to the one without it, so API routes take no trailing slash.
+  The backend sees its own host name; the browser's host and scheme arrive in `X-Forwarded-Host` and
+  `X-Forwarded-Proto`, as from every web pack. A backend that checks the origin of a signed-in request (Django's
+  CSRF check) needs this app's origin in its trusted origins.
 - `lib/api.ts`: the one way to call the backend: `api<T>(path, init)`. It sends and reads JSON and throws
   `ApiError` with the backend's problem+json body on an error. In the browser it calls the relative `/api/...`;
   code on the server (server components, route handlers) passes an absolute base as the third argument.
