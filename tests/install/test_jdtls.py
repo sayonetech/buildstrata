@@ -94,6 +94,17 @@ class JdtlsTest(unittest.TestCase):
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.resolve(), (self.home / ".local/share/buildstrata/jdtls/1.64.0/bin/jdtls").resolve())
 
+    def test_a_reinstall_swaps_in_place_and_leaves_nothing_behind(self):
+        self.java("25.0.5")
+        sha = hashlib.sha256(self.data).hexdigest()
+        self.assertEqual(self.run_main(sha)[0], 0)
+        self.assertEqual(self.run_main(sha)[0], 0)
+        link = self.home / ".local" / "bin" / "jdtls"
+        self.assertTrue(link.resolve().is_file())
+        share = self.home / ".local/share/buildstrata/jdtls"
+        self.assertEqual(sorted(p.name for p in share.iterdir()), ["1.64.0"])
+        self.assertEqual(sorted(p.name for p in link.parent.iterdir()), ["jdtls"])
+
     def test_never_replaces_a_jdtls_it_did_not_install(self):
         self.java("25.0.5")
         mine = self.home / ".local" / "bin" / "jdtls"
@@ -127,3 +138,17 @@ class InstallSetJdtlsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JdtlsPinTest(unittest.TestCase):
+    """The version, stamp and sha256 are held by hand: every copy must agree."""
+
+    def test_every_copy_of_the_pin_agrees(self):
+        import json
+        import re
+
+        pin = re.compile(r"jdtls\.py --version (\S+) --stamp (\S+) --sha256 ([0-9a-f]{64})")
+        texts = [(ROOT / "defaults" / "plugins.yaml").read_text(encoding="utf-8")]
+        texts.append(json.dumps(json.loads((ROOT / "skills" / "install" / "install-set.json").read_text(encoding="utf-8"))))
+        found = {m.groups() for t in texts for m in pin.finditer(re.sub(r"\s+", " ", t))}
+        self.assertEqual(len(found), 1, found)

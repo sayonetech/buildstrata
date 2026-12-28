@@ -2,6 +2,7 @@
 
 import copy
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -843,3 +844,26 @@ class PackCoverageGlobsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ApiProxyTargetTest(unittest.TestCase):
+    """The web packs' nginx entrypoint check: API_PROXY_TARGET must be an origin (proxy_pass with a variable)."""
+
+    def run_check(self, pack: str, value: str | None) -> int:
+        env = {"PATH": "/usr/bin:/bin"} | ({} if value is None else {"API_PROXY_TARGET": value})
+        script = PACKS / pack / "files" / "nginx" / "10-api-proxy-target.sh"
+        return subprocess.run(["sh", str(script)], env=env, capture_output=True).returncode
+
+    def test_only_an_origin_passes(self):
+        for pack in ("react-vite", "vue-vite", "angular"):
+            for value, ok in (
+                ("http://backend:8000", True),
+                ("https://api.example.com", True),
+                ("http://backend:8000/", False),
+                ("https://api.example.com/v1", False),
+                ("backend:8000", False),
+                ("", False),
+                (None, False),
+            ):
+                with self.subTest(pack=pack, value=value):
+                    self.assertEqual(self.run_check(pack, value) == 0, ok)
