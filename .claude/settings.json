@@ -38,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v python3 >/dev/null 2>&1 || { echo 'Blocked: python3 is missing, so the .env guard cannot run.' >&2; exit 2; }; exec python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-env.py\"",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-env.py\" || { echo 'Blocked: the .env guard did not allow this, or could not run (is python3 installed?).' >&2; exit 2; }",
             "onFailure": "block"
           }
         ]

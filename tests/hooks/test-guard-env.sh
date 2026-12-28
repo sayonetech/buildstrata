@@ -23,6 +23,11 @@ via_settings() { # expected_exit description path_for_PATH
 }
 via_settings 2 "the settings command blocks when python3 is missing" "/nonexistent"
 via_settings 0 "the settings command runs the hook when python3 is there" "$(dirname "$(command -v python3)"):/usr/bin:/bin"
+STUB=$(mktemp -d)
+printf '#!/bin/sh\nexit 1\n' >"$STUB/python3"
+chmod +x "$STUB/python3"
+via_settings 2 "the settings command blocks when python3 fails (exit 1)" "$STUB:/usr/bin:/bin"
+rm -rf "$STUB"
 run 2 "blocks reading the root env file"      Read  file_path "$REPO_ROOT/$E"
 run 2 "blocks an unlisted env file (.prod)"    Read  file_path "$REPO_ROOT/$E.prod"
 run 2 "blocks an env file in a subfolder"      Read  file_path "$REPO_ROOT/apps/api/$E.local"

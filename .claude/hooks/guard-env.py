@@ -6,9 +6,12 @@ symlink, and allows only the committed templates: `.env.example`, `.env.sample`,
 A search glob that could match a real one, a search over a folder holding one, and a shell command that names one
 are blocked too. It backs the deny rules in .claude/settings.json (`.env` and `.env.*` at any depth, the templates
 carved out with `!` rules), which cover Read only; the hook covers searches, edits and shell commands. Its settings
-entry exits 2 when python3 is missing, and sets `onFailure: block` for any other failure to start.
+entry turns every non-zero exit into 2 (python3 missing, too old or crashing),
+and sets `onFailure: block`.
 Shell parsing can be evaded: this is a guard, not a sandbox.
 Exit 2 = block, stderr goes back to Claude."""
+
+from __future__ import annotations  # parses on python3 older than 3.10 too
 
 import fnmatch
 import json
