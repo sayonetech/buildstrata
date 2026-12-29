@@ -1,6 +1,6 @@
 # Git hooks
 
-[Lefthook](https://lefthook.dev) runs these on your machine; `lefthook.yml` lists them. `./setup` installs them, and `lefthook install` installs them again (after a fresh clone, or if they stop running).
+[Lefthook](https://lefthook.dev) runs these on your machine; `lefthook.yml` lists them. `./setup` installs them, and `lefthook install` installs them again (after a fresh clone, or if they stop running). They use the tools that `./setup` installed, so your shell needs no change (`scripts/tools-path.sh`).
 
 Before each commit:
 
