@@ -30,6 +30,7 @@ TOOLCHAINS = (
     "php-composer",
     "dotnet",
     "native-mobile",
+    "mise",  # any tools mise can install, listed in `tools`: only in a project's own pack (ADR 0047)
 )
 # toolchains whose first floor entry templates may read, and the value name it gets
 FLOOR_VALUES = {
@@ -60,6 +61,7 @@ VALUE_NAMES = (
     "flutter_commit",
     "php_version",
     "dotnet_version",
+    "mise_version",
     "health_path",
     "health_port",
     "bundle_dir",  # a web pack's client build folder (H10, ADR 0030)
@@ -84,6 +86,8 @@ SAFE_GLOB = re.compile(r"[A-Za-z0-9_./:=@+,%*{}-]+")
 GLOB = re.compile(r"[A-Za-z0-9_./*{},@+-]+")
 PINNED = re.compile(r"==|@\d|_\d|^(--version|bootVersion)=\d")
 VERSION = re.compile(r"\d+(\.\d+)*")
+MISE_TOOL = re.compile(r"[a-z0-9][a-z0-9._-]*")  # a name in mise's registry; never a backend (npm:x) or an option
+MISE_PIN = re.compile(r"\d[A-Za-z0-9.+_-]*")  # an exact version, such as 1.19.0-otp-28; never `latest`
 
 
 class PackError(Exception):
@@ -101,6 +105,7 @@ class Pack(dict):
     def __init__(self, data: dict, folder: Path):
         super().__init__(data)
         self.folder = folder
+        self.project = False  # True for a pack made for one project, not a tested starter (ADR 0047)
 
 
 def _keys(value, where: str, required: tuple, optional: tuple, out: list[str]) -> bool:
@@ -148,8 +153,21 @@ def _coverage(value, where: str, out: list[str]) -> None:
 
 
 def _toolchain(value, where: str, out: list[str]) -> None:
-    if not _keys(value, where, ("name", "floor", "check"), ("pnpm", "commit"), out):
+    if not _keys(value, where, ("name", "floor", "check"), ("pnpm", "commit", "tools", "manifest"), out):
         return
+    if value.get("name") == "mise":
+        tools, manifest = value.get("tools"), value.get("manifest")
+        if not (
+            isinstance(tools, dict)
+            and tools
+            and all(isinstance(t, str) and MISE_TOOL.fullmatch(t) for t in tools)
+            and all(isinstance(v, str) and MISE_PIN.fullmatch(v) for v in tools.values())
+        ):
+            out.append(f"{where}.tools: a mise pack needs {{tool: 'exact version'}}, with names from mise's registry")
+        if not (isinstance(manifest, str) and SAFE.fullmatch(manifest) and manifest[0] != "/" and ".." not in manifest.split("/")):
+            out.append(f"{where}.manifest: a mise pack names the file that shows the app exists, such as mix.exs")
+    else:
+        out += [f"{where}.{key}: only a mise pack has it" for key in ("tools", "manifest") if key in value]
     if value.get("name") == "flutter":
         if not (isinstance(value.get("commit"), str) and re.fullmatch(r"[0-9a-f]{40}", value["commit"])):
             out.append(f"{where}.commit: a flutter pack needs the full commit SHA of its floor tag, so CI checks the clone")
@@ -495,11 +513,12 @@ def _compose(value, where: str, out: list[str]) -> None:
         _argv(value["migrate"], f"{where}.migrate", out)
 
 
-def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:
+def load_packs(root: Path, options: set[str] | None = None, project: bool = False) -> dict[str, dict]:
     """Every pack under `root`, the folder that holds the pack folders (the repo's `stack-packs/`).
 
     Returns id to Pack.
-    Pass `options` (D2 and C2 option texts) to check `matches` against them.
+    Pass `options` (D2 and C2 option texts) to check `matches` against them. `project`: these are packs made for one
+    project (ADR 0047), which may use the generic mise toolchain.
     Raises PackError listing every problem in every pack.
     """
     root = Path(root)
@@ -519,6 +538,8 @@ def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:
             problems.append(f"{where}: must be a mapping")
             continue
         own = pack_problems(pack, options)
+        if not project and isinstance(pack.get("toolchain"), dict) and pack["toolchain"].get("name") == "mise":
+            own.append("toolchain.name: mise is only for a pack made for one project")
         if pack.get("id") != folder.name:
             own.append(f"id {pack.get('id')!r} must equal the folder name")
         problems += [f"{where}: {p}" for p in own]
@@ -530,6 +551,7 @@ def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:
                 problems.append(f"{where}: {match!r} is already served by {served[match]}")
             served[match] = folder.name
         found[folder.name] = Pack(pack, folder)
+        found[folder.name].project = project
     for name, pack in found.items():
         if "when" in pack and not any(m in served for m in pack["matches"]):
             problems.append(f"{name}/pack.yaml: when: no pack without `when` serves {', '.join(map(repr, pack['matches']))}")
@@ -576,6 +598,10 @@ def pack_values(pack: dict) -> dict[str, str]:
         values[f"pack.{FLOOR_VALUES[toolchain]}"] = pack["toolchain"]["floor"][0]
     if toolchain == "node-pnpm":
         values["pack.pnpm_version"] = pack["toolchain"]["pnpm"]
+    if toolchain == "mise":
+        from setup_files import MISE_VERSION  # here, not at the top: setup_files imports this module
+
+        values["pack.mise_version"] = MISE_VERSION
     if toolchain == "flutter":
         values["pack.flutter_commit"] = pack["toolchain"]["commit"]
     if "bundle" in pack:

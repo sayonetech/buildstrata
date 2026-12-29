@@ -36,7 +36,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import yaml  # noqa: E402
-from generate import DEFAULT_ROOT, MANIFEST, GenerateError, generate  # noqa: E402
+from generate import DEFAULT_ROOT, MANIFEST, STACK_QUESTION, GenerateError, generate  # noqa: E402
 from packs import fixed_choices  # noqa: E402
 from render import RenderError  # noqa: E402
 from stackpack import _see_installed_programs  # noqa: E402
@@ -106,14 +106,28 @@ def commands_part(profile_path: Path, root: Path, out: Path) -> dict:
     by_repo: dict[str, list[dict]] = {}
     for e in entries:
         by_repo.setdefault(e["name"], []).append(e)
-    offered, other = [], []
+    offered, other, missing = [], [], []
     for parts in by_repo.values():
         for e in parts:
             if e["status"] == "ready":  # a part whose toolchain is missing is skipped by `run`, not a reason to wait
                 offered.append(e)
-            elif e["status"] not in ("no-pack", "none", "template"):
+            elif e["status"] == "no-pack":
+                if e["kind"] in STACK_QUESTION:  # infrastructure has its own starter (infra.py)
+                    missing.append(e)
+            elif e["status"] not in ("none", "template"):
                 other.append(e)
-    return {"offered": offered, "not_offered": other}
+    return {"offered": offered, "not_offered": other, "missing": missing}
+
+
+def missing_text(c: dict) -> list[str]:
+    """The parts no tested starter serves, with the text the person typed (#119)."""
+    if not c.get("missing"):
+        return []
+    lines = ["Parts with no tested starter"]
+    for e in c["missing"]:
+        where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e["prefix"] else "")
+        lines.append(f"  {where}: {e['stack']}. No tested starter, so no app is created unless you choose how below.")
+    return lines
 
 
 def machine_part(profile_path: Path) -> dict:
@@ -297,7 +311,8 @@ def main(argv=None) -> int:
     repos = repos_part(profile, out, root)
     print("\n".join(repos_text(repos, args.full)), flush=True)
     print("\n".join(fixed_text(fixed_part(profile, root, out))), flush=True)
-    print("\n".join(commands_text(commands_part(profile, root, out))), flush=True)
+    commands = commands_part(profile, root, out)
+    print("\n".join(missing_text(commands) + commands_text(commands)), flush=True)
     print("\n".join(machine_text(machine_part(profile))), flush=True)
     print("\n".join(project_text(project_part(profile))), flush=True)
     return 1 if "error" in repos else 0

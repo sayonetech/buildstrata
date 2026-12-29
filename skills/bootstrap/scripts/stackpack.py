@@ -3,6 +3,7 @@
 
     stackpack.py plan --profile project-profile.yaml --out DIR
     stackpack.py run  --profile project-profile.yaml --out DIR --repo NAME --yes
+    stackpack.py check  --profile project-profile.yaml --out DIR --repo NAME --yes
     stackpack.py notice --profile project-profile.yaml --out DIR
 
 `plan` changes nothing; with `--draft` it also accepts a draft profile that passes the ready check (the preview
@@ -27,12 +28,17 @@ and, whatever the pack says, `.claude/`, `.github/`, `.buildstrata/`, `.husky/`,
 toolchain is missing is skipped (and named on stderr) while the others run; only when no pending part can run is
 the repo refused (exit 2).
 
+`check` runs the commands of each part made for this project (ADR 0047): install, format, build, test, lint and
+typecheck, then it starts the app and waits for its health check. It stops at the first that fails, records the result in
+`<prefix>.buildstrata/check.json`, and `notice` puts a failure in the README. It prints
+`{"repo": NAME, "parts": [{"prefix", "pack", "passed", "failed", "error"}]}`.
+
 `notice` runs nothing. It writes, at the top of each repo's README, which apps are not created yet, what this machine
 is missing for each and the command that finishes it, and takes that out once they are there (#122). A `run`
 that did not fail does the same for its repo. A README a person edited gets the new text only inside the notice's own markers. It prints
 `{"unfinished": [{"repo", "prefix", "pack", "missing"}], "not_written": [README paths]}`.
 
-Exit codes: 0 done; 1 a generator failed (that part copies nothing); 2 refused before running anything (no `--yes`,
+Exit codes: 0 done; 1 a generator failed (that part copies nothing), or a check did; 2 refused before running anything (no `--yes`,
 every pending part's toolchain missing, profile or repo not usable); 3 already done, or the app is already there.
 """
 
@@ -41,15 +47,19 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
+import http.client
 import json
 import os
 import re
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.request
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -68,6 +78,7 @@ from generate import (  # noqa: E402
     holds_back,
     load_stack_packs,
     packs_of,
+    part_stack,
     parts_of,
     preflight,
     validate,
@@ -77,6 +88,9 @@ from packs import NAME, chosen_edits, extra_commands  # noqa: E402
 from questionnaire import confirmed_answers, load_yaml_file  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
+CHECKED = ".buildstrata/check.json"  # what `check` found for a part made for this project
+CHECKS = ("install", "format", "build", "test", "lint", "typecheck")
+START_TIMEOUT = 120
 
 
 def _see_installed_programs() -> None:
@@ -192,7 +206,7 @@ def entry(repo: dict, out: Path, prefix: str, pack: dict | None, answers: dict |
         item["status"] = "app-exists"
     elif kind != "generator":
         item["status"] = kind
-    elif app_file(out / repo["path"] / prefix, written(out / repo["path"], prefix)):  # a pack may ship pom.xml
+    elif app_file(out / repo["path"] / prefix, written(out / repo["path"], prefix), pack):  # a pack may ship pom.xml
         item["status"] = "app-exists"
     else:
         item["missing"] = toolchain_problems(pack)
@@ -209,7 +223,7 @@ def load(profile_path: Path, root: Path, draft_ok: bool = False) -> tuple[dict, 
     profile = load_yaml_file(profile_path)
     if problems := validate(profile, root, draft_ok=draft_ok):
         raise GenerateError(problems)
-    return profile, load_stack_packs(root)
+    return profile, load_stack_packs(root, profile_path.resolve().parent)
 
 
 def plan(profile: dict, packs: dict, out: Path) -> list[dict]:
@@ -217,7 +231,9 @@ def plan(profile: dict, packs: dict, out: Path) -> list[dict]:
     for repo in profile["repos"]:
         served = {prefix: pack for pack, prefix in _served(repo, profile, packs, out)}
         answers = confirmed_answers(profile)
-        entries += [entry(repo, out, prefix, served.get(prefix), answers) for _, prefix in parts_of(repo, profile)]
+        for kind, prefix in parts_of(repo, profile):
+            named = {"kind": kind, "stack": part_stack(repo, profile, kind)}
+            entries.append(entry(repo, out, prefix, served.get(prefix), answers) | named)
     return entries
 
 
@@ -234,8 +250,13 @@ def notice_text(items: list[dict]) -> str:
     lines = [NOTICE_START, "## Not finished yet", ""]
     for item in items:
         where = f"`{item['prefix'].rstrip('/')}`" if item["prefix"] else "The app in this repo"
+        if item.get("failed"):
+            lines.append(f"- {where} ({item['pack']}) was made for this project, and `{item['failed']}` fails: {item['error']}")
+            continue
         why = "; ".join(item["missing"]) if item["missing"] else "its project generator has not run, or it failed"
         lines.append(f"- {where} ({item['pack']}) is not created yet: {why}.")
+    if all(item.get("failed") for item in items):
+        return "\n".join([*lines, "", "Fix it, then delete this section.", NOTICE_END, "", ""])
     lines += [
         "",
         "To finish: install what is missing, then run `/buildstrata:bootstrap` again in the workspace folder (the one with the"
@@ -280,10 +301,124 @@ def notice(profile: dict, packs: dict, out: Path, only: str | None = None) -> di
         if (only and repo["name"] != only) or not (repo_dir / MANIFEST).is_file():
             continue
         items = [e for e in entries if e["name"] == repo["name"] and e["status"] in ("ready", "toolchain-missing")]
-        found += [{"repo": repo["name"], **{k: e[k] for k in ("prefix", "pack", "missing")}} for e in items]
+        items += failed_checks(repo, repo_dir, profile, packs)
+        found += [{"repo": repo["name"], **{k: e[k] for k in ("prefix", "pack", "missing", "failed", "error") if k in e}} for e in items]
         if not write_notice(repo_dir, items):
             not_written.append(f"{repo['path']}/README.md")
     return {"unfinished": found, "not_written": not_written}
+
+
+# ---- check ------------------------------------------------------------------------------------------------
+
+
+def failed_checks(repo: dict, repo_dir: Path, profile: dict, packs: dict) -> list[dict]:
+    """The parts made for this project whose last `check` failed, as notice items."""
+    out = []
+    for pack, prefix in packs_of(repo, profile, packs):
+        path = repo_dir / prefix / CHECKED
+        if not pack.project or path.is_symlink() or not path.is_file():
+            continue
+        result = json.loads(path.read_text(encoding="utf-8"))
+        if result.get("failed"):
+            out.append({"prefix": prefix, "pack": pack["id"], "missing": [], "failed": result["failed"], "error": result["error"]})
+    return out
+
+
+def _last_line(text: str) -> str:
+    """The last line a failed command printed, fit for a README: no colour codes, no home folder, no Markdown."""
+    lines = [line.strip() for line in re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text).splitlines() if line.strip()]
+    line = (lines[-1] if lines else "it printed nothing").replace(str(Path.home()), "~")
+    return re.sub(r"[`<>\x00-\x1f]", "", line)[:200]
+
+
+def _in_tools(pack: dict, argv: list[str]) -> list[str]:
+    """The command with the pack's own tools on PATH: a mise pack's come from `mise exec`, at the pack's versions."""
+    tools = pack["toolchain"].get("tools") or {}
+    return ["mise", "exec", *(f"{t}@{v}" for t, v in tools.items()), "--", *argv] if tools else argv
+
+
+def _launch(pack: dict, argv: list[str], folder: Path, env: dict, log) -> subprocess.Popen:
+    """Start one of the part's commands in its folder, in its own process group, with all it prints going to `log`."""
+    return subprocess.Popen(
+        _in_tools(pack, argv), cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True
+    )
+
+
+def _starts(pack: dict, folder: Path, env: dict) -> str | None:
+    """Start the app and wait for its health check; what went wrong, or None. Always stops what it started."""
+    health = pack["health"]
+    url = f"http://localhost:{health['port']}{health['path']}"
+    with socket.socket() as s:
+        if s.connect_ex(("127.0.0.1", health["port"])) == 0:
+            return f"port {health['port']} is already in use, so the app was not started"
+    with tempfile.TemporaryFile() as log:
+        proc = _launch(pack, pack["commands"]["dev"], folder, env, log)
+        try:
+            end = time.monotonic() + START_TIMEOUT
+            while time.monotonic() < end and proc.poll() is None:
+                with contextlib.suppress(OSError, http.client.HTTPException):  # an HTTP error status is an OSError too
+                    with urllib.request.urlopen(url, timeout=5) as answer:  # noqa: S310 (localhost, from the pack)
+                        if answer.status == 200:
+                            return None
+                time.sleep(1)
+        finally:
+            ended = proc.poll()
+            _kill(proc)
+        log.seek(0)
+        said = _last_line(log.read().decode("utf-8", "replace"))
+        return f"it stopped: {said}" if ended is not None else f"{url} did not answer in {START_TIMEOUT} seconds: {said}"
+
+
+def check_part(pack: dict, repo_dir: Path, prefix: str) -> dict:
+    """Run the part's checks in order, up to the first that fails, and record the result."""
+    folder = repo_dir / prefix
+    env = {**os.environ, "MISE_TRUSTED_CONFIG_PATHS": str(repo_dir.resolve()), "CI": "true"}
+    result = {"prefix": prefix, "pack": pack["id"], "passed": [], "failed": None, "error": None}
+    for name in (n for n in CHECKS if pack["commands"].get(n)):
+        argv = pack["commands"][name]
+        with tempfile.TemporaryFile() as log:
+            try:
+                proc = _launch(pack, argv, folder, env, log)
+            except OSError as e:
+                result.update(failed=shlex.join(argv), error=_last_line(str(e)))
+                break
+            try:
+                proc.wait(timeout=TIMEOUT)
+                why = None
+            except subprocess.TimeoutExpired:
+                why = f"it did not finish within {TIMEOUT} seconds"
+            finally:
+                _kill(proc)
+            log.seek(0)
+            said = log.read().decode("utf-8", "replace")
+        if why or proc.returncode:
+            print(said[-4000:], file=sys.stderr)
+            result.update(failed=shlex.join(argv), error=why or _last_line(said))
+            break
+        result["passed"].append(name)
+    else:
+        if pack.get("health") and pack["commands"].get("dev"):
+            if why := _starts(pack, folder, env):
+                result.update(failed=shlex.join(pack["commands"]["dev"]), error=why)
+            else:
+                result["passed"].append("start")
+    kept = {"date": datetime.date.today().isoformat(), **{k: result[k] for k in ("passed", "failed", "error")}}
+    _write(folder / CHECKED, json.dumps(kept, indent=2) + "\n", 0o644)
+    return result
+
+
+def check_repo(profile: dict, packs: dict, out: Path, name: str) -> int:
+    repo = next((r for r in profile["repos"] if r["name"] == name), None)
+    if repo is None or not (out / repo["path"] / MANIFEST).is_file():
+        raise GenerateError(f"--repo {name}: not in the profile, or not generated yet")
+    repo_dir = out / repo["path"]
+    made = [(pack, prefix) for pack, prefix in packs_of(repo, profile, packs) if pack.project]
+    if problems := preflight(out, repo_dir, [prefix + CHECKED for _, prefix in made]):
+        raise GenerateError(problems)
+    parts = [check_part(pack, repo_dir, prefix) for pack, prefix in made]
+    notice(profile, packs, out, only=name)
+    print(json.dumps({"repo": name, "parts": parts}, indent=2))
+    return 1 if any(p["failed"] for p in parts) else 0
 
 
 # ---- run --------------------------------------------------------------------------------------------------
@@ -490,9 +625,9 @@ def run_repo(profile: dict, packs: dict, out: Path, name: str) -> int:
         raise GenerateError(f"{repo_dir}: not generated yet; run generate.py first")
     served = [(pack, prefix) for pack, prefix in _served(repo, profile, packs, out) if pack["create"]["kind"] == "generator"]
     unmarked = [(pack, prefix) for pack, prefix in served if not (repo_dir / prefix / MARKER).is_file()]
-    pending = [(pack, prefix) for pack, prefix in unmarked if not app_file(repo_dir / prefix, written(repo_dir, prefix))]
+    pending = [(pack, prefix) for pack, prefix in unmarked if not app_file(repo_dir / prefix, written(repo_dir, prefix), pack)]
     if served and not pending:
-        there = [prefix + app_file(repo_dir / prefix, written(repo_dir, prefix)) for _, prefix in unmarked]
+        there = [prefix + app_file(repo_dir / prefix, written(repo_dir, prefix), pack) for pack, prefix in unmarked]
         why = f"the app is already there ({', '.join(there)})" if there else f"already generated ({MARKER} is there)"
         print(f"{name}: {why}", file=sys.stderr)
         return 3
@@ -523,14 +658,14 @@ def main(argv=None) -> int:
     _see_installed_programs()
     ap = argparse.ArgumentParser(description="Run a stack pack's project generator, after consent")
     sub = ap.add_subparsers(dest="action", required=True)
-    for action in ("plan", "run", "notice"):
+    for action in ("plan", "run", "check", "notice"):
         cmd = sub.add_parser(action)
         cmd.add_argument("--profile", required=True, help="the workspace's project-profile.yaml")
         cmd.add_argument("--out", required=True, help="the folder generate.py wrote the repos into")
         cmd.add_argument("--root", default=str(DEFAULT_ROOT), help="plugin root (data/, defaults/, stack-packs/)")
         if action == "plan":
             cmd.add_argument("--draft", action="store_true", help="accept a ready draft: a preview before approval")
-        if action == "run":
+        if action in ("run", "check"):
             cmd.add_argument("--repo", required=True, help="the repo's name in the profile")
             cmd.add_argument("--yes", action="store_true", help="the person has seen the commands and agreed")
     args = ap.parse_args(argv)
@@ -538,14 +673,16 @@ def main(argv=None) -> int:
         for sig in (getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)):
             if signal.getsignal(sig) != signal.SIG_IGN:  # under nohup a hangup stays ignored
                 signal.signal(sig, lambda signum, _frame: sys.exit(128 + signum))
-    if args.action == "run" and not args.yes:
-        print("run needs --yes: show the commands from `plan` and ask the person first", file=sys.stderr)
+    if args.action in ("run", "check") and not args.yes:
+        print(f"{args.action} needs --yes: show the commands from `plan` and ask the person first", file=sys.stderr)
         return 2
     try:
         profile, packs = load(Path(args.profile), Path(args.root), draft_ok=getattr(args, "draft", False))
         out = Path(args.out)
         if args.action == "run":
             return run_repo(profile, packs, out, args.repo)
+        if args.action == "check":
+            return check_repo(profile, packs, out, args.repo)
         if args.action == "notice":
             print(json.dumps(notice(profile, packs, out), ensure_ascii=False, indent=2))
             return 0

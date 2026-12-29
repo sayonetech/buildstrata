@@ -100,6 +100,9 @@ def mise_toml(
         "[tools]",
     ]
     pins = tool_pins(tools, data)
+    for pack, _ in served:  # a pack made for this project lists its own tools (ADR 0047)
+        for name, version in (pack["toolchain"].get("tools") or {}).items():
+            pins.setdefault(name, version)
     lines += [f"{_toml(name)} = {_toml(version)}" for name, version in pins.items()] or [
         "# none: this repo's programs are not installed through mise"
     ]
@@ -110,7 +113,7 @@ def mise_toml(
         where_win = f'cd /d "{folder}" && ' if folder else ""
         if argvs.get("install"):
             pack = next(p for p, pr in served if pr.rstrip("/") == folder)
-            manifest, absent = run_local.MANIFESTS.get(pack["toolchain"]["name"]), run_local.unfinished(pack, folder)
+            manifest, absent = run_local.manifest_of(pack), run_local.unfinished(pack, folder)
             if manifest:
                 at = f"{folder}/{manifest}" if folder else manifest
                 missing = f"echo '{absent[1] if absent else f'No {at}, so no dependencies to install'}'"

@@ -2604,7 +2604,7 @@ class ShippedPacksTest(unittest.TestCase):
         self.assertIn("backend-test:\n\tcd apps/backend && uv run pytest\n", makefile)
         self.assertIn("\t$(MAKE) -j2 --no-print-directory backend-dev web-dev\n", makefile)  # mobile-dev needs a device: alone
         self.assertIn("mobile-dev:\n\tcd apps/mobile && flutter run --dart-define-from-file=.env\n", makefile)
-        self.assertNotIn("Buildstrata has no stack pack for it yet", (repo / "README.md").read_text())
+        self.assertNotIn("## Not here yet", (repo / "README.md").read_text())
         self.assertIn(
             "if [ -f apps/backend/pyproject.toml ]; then", (repo / "mise.toml").read_text()
         )  # ./setup skips an app not created yet
@@ -2633,8 +2633,8 @@ class ShippedPacksTest(unittest.TestCase):
             E11="None (store releases only)",
         )
         readme = (repo / "README.md").read_text()
-        self.assertIn("the mobile app (PWA only) is not generated", readme)
-        self.assertIn("`apps/mobile` (PWA only) is not generated: Buildstrata has no stack pack for it yet", readme)
+        self.assertIn("## Not here yet", readme)
+        self.assertIn("- `apps/mobile/`: the mobile app (PWA only).", readme)
         self.assertIn(
             "repo-level commands are not set for a repo with several apps (apps/backend (Express / Fastify))",
             (repo / ".github/workflows/ci.yml").read_text(),
