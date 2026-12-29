@@ -87,7 +87,7 @@ from generate import (  # noqa: E402
     validate,
     written,
 )
-from packs import NAME, chosen_edits, extra_commands  # noqa: E402
+from packs import NAME, NAME_DROP, PROTECTED_FOLDERS, chosen_edits, extra_commands  # noqa: E402
 from questionnaire import confirmed_answers, load_yaml_file  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
@@ -112,8 +112,7 @@ MARKER_FORMAT = 1  # the marker stays in the person's repo: bump this when its k
 TIMEOUT = 900
 # never taken from a generator, whatever the pack's `drop` says: the agent setup and CI are our layer, and git hooks
 # and pnpm's install hook are code that runs without being asked for
-NAME_DROP = ("agents.md", "claude.md", ".mcp.json", ".pnpmfile.cjs", ".pnpmfile.mjs")  # at any depth: Claude Code loads nested ones too
-FOLDER_DROP = (".github/**", ".claude/**", ".buildstrata/**", ".husky/**")  # at any depth
+FOLDER_DROP = tuple(f"{name}/**" for name in PROTECTED_FOLDERS)  # at any depth
 DOTTED = re.compile(r"\d+(?:\.\d+)+")
 # a JDK's first release of a feature version has no dot: `openjdk version "25"`
 JAVA_VERSION = re.compile(r'version "(\d+(?:\.\d+)*)')
@@ -203,7 +202,7 @@ def entry(repo: dict, out: Path, prefix: str, pack: dict | None, answers: dict |
         return item
     item["pack"] = pack["id"]
     if pack.project:  # what `check` runs, to show before the yes: always, as check.json may come from someone else
-        checks = [shlex.join(argv) for argv in check_commands(pack)]
+        checks = [shlex.join(argv) for argv in check_commands(pack, _repo_pins(out / repo["path"]))]
         item.update(project=True, checks=checks, checked=passed_before(out / repo["path"], prefix))
     kind = pack["create"]["kind"]
     if (out / repo["path"] / prefix / MARKER).is_file():
@@ -326,6 +325,9 @@ def notice(profile: dict, packs: dict, out: Path, only: str | None = None) -> di
 # ---- check ------------------------------------------------------------------------------------------------
 
 
+NOTHING_CHECKED = 3  # exit code of `check` when no app of the repo is ours to check: neither passed nor failed
+
+
 def last_check(repo_dir: Path, prefix: str) -> dict:
     """What `check` recorded for the part the last time, or {}."""
     path = repo_dir / prefix / CHECKED
@@ -346,9 +348,14 @@ def failed_checks(repo: dict, repo_dir: Path, profile: dict, packs: dict) -> lis
     out = []
     for pack, prefix in packs_of(repo, profile, packs):
         result = last_check(repo_dir, prefix)
-        if result.get("failed"):
+        if failed := result.get("failed"):
+            # the record sits in the repo, where anyone can write it, and this goes into the README: only a command the
+            # pack has, and the error cleaned again
+            known = {shlex.join(argv) for argv in pack["commands"].values()}
+            failed = failed if isinstance(failed, str) and failed in known else "stackpack.py check"
+            error = _last_line(result["error"]) if isinstance(result.get("error"), str) else "no reason recorded"
             item = {"prefix": prefix, "pack": pack["id"], "missing": [], "project": pack.project}
-            out.append(item | {"failed": result["failed"], "error": result.get("error")})
+            out.append(item | {"failed": failed, "error": error})
     return out
 
 
@@ -428,10 +435,11 @@ def passed_before(repo_dir: Path, prefix: str) -> bool:
     return bool(last.get("passed")) and not last.get("failed")
 
 
-def check_commands(pack: dict) -> list[list[str]]:
-    """Every command `check` runs for the part, in order; `dev` is stopped once the health check answers."""
+def check_commands(pack: dict, pins: dict | None = None) -> list[list[str]]:
+    """Every command `check` runs for the part, in order, with the tool versions the repo pins; `dev` is stopped once
+    the health check answers."""
     names = [*CHECKS, *(["dev"] if pack.get("health") else [])]
-    return [_in_tools(pack, pack["commands"][n]) for n in names if pack["commands"].get(n)]
+    return [_in_tools(pack, pack["commands"][n], pins) for n in names if pack["commands"].get(n)]
 
 
 def created(repo_dir: Path, prefix: str, pack: dict) -> bool:
@@ -478,7 +486,8 @@ def check_part(pack: dict, repo_dir: Path, prefix: str, added: list[str]) -> dic
                 result.update(failed=shlex.join(pack["commands"]["dev"]), error=why)
             else:
                 result["passed"].append("start")
-    added = sorted({*last_check(repo_dir, prefix).get("added", []), *added})
+    # an addition counts as made only once the app passes with it
+    added = sorted({*last_check(repo_dir, prefix).get("added", []), *([] if result["failed"] else added)})
     kept = {"added": added} if added else {}
     kept |= {"date": datetime.date.today().isoformat(), **{k: result[k] for k in ("passed", "failed", "error")}}
     _write(folder / CHECKED, json.dumps(kept, indent=2) + "\n", 0o644)
@@ -504,6 +513,9 @@ def check_repo(profile: dict, packs: dict, out: Path, name: str, added: list[str
     notice(profile, packs, out, only=name)
     skipped = [prefix for pack, prefix in wanted if (pack, prefix) not in made]  # not created by us: nothing ran there
     print(json.dumps({"repo": name, "parts": parts, "skipped": skipped}, indent=2))
+    if not parts:
+        print(f"stackpack.py: nothing was checked in {name}", file=sys.stderr)
+        return NOTHING_CHECKED
     return 1 if any(p["failed"] for p in parts) else 0
 
 

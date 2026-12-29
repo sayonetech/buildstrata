@@ -76,6 +76,25 @@ VALUE_NAMES = (
     "coverage_logic",  # the gate measures the logic scope
     "coverage_todo",  # an answer asks for a coverage target this repo has no gate for
 ) + COMMANDS
+# What neither a generator nor a project's own pack may put in a repo, at any depth, compared in lower case: git's own
+# folder (hooks run on commit), and files that Claude Code, GitHub, Husky or pnpm run or obey without being asked.
+UNSAFE_PARTS = {".git", "git~1"}  # `git~1` is the NTFS short name of `.git`
+NAME_DROP = ("agents.md", "claude.md", ".mcp.json", ".pnpmfile.cjs", ".pnpmfile.mjs")  # Claude Code loads nested ones too
+PROTECTED_FOLDERS = (".github", ".claude", ".buildstrata", ".husky")
+# The version check of each toolchain. It runs for the preview, before any yes, so a project's pack cannot choose it.
+VERSION_CHECKS = {
+    "python-uv": ["uv", "python", "list"],
+    "node-pnpm": ["node", "--version"],
+    "ruby-bundler": ["ruby", "--version"],
+    "java-maven": ["java", "-version"],
+    "go": ["go", "version"],
+    "rust-cargo": ["cargo", "--version"],
+    "flutter": ["flutter", "--version"],
+    "php-composer": ["php", "--version"],
+    "dotnet": ["dotnet", "--version"],
+    "native-mobile": ["java", "-version"],
+    "mise": ["mise", "--version"],
+}
 DROP_ALWAYS = ("AGENTS.md", ".github/**", ".claude/**", "node_modules/**", ".venv/**")
 NAME = "{name}"  # the project name; only as a whole element of create.run
 PORT = "{port}"  # the port number; only in health.port_arg, as a whole element or part of one
@@ -388,7 +407,7 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
         elif any(not m.isprintable() for m in matches):
             out.append(f"{who}: matches must be one line of text each")
         elif options is not None:
-            out += [f"{who}: matches {m!r} is not a D2, C2 or E2 option" for m in matches if m not in options]
+            out += [f"{who}: matches {m!r} is not an option of D2, C2, E2 or F1" for m in matches if m not in options]
     if "when" in pack:
         _when(pack["when"], f"{who}: when", out)
     if "toolchain" in pack:
@@ -522,6 +541,52 @@ def _compose(value, where: str, out: list[str]) -> None:
         _argv(value["migrate"], f"{where}.migrate", out)
 
 
+# Infrastructure is validated, never applied (ADR 0047): what a project's pack may not do with these tools
+CLOUD_TOOLS = set("pulumi cdk aws-cdk cdktf terraform tofu terragrunt sst sam serverless sls azd az gcloud aws kubectl helm".split())
+APPLIES = set("apply up update deploy destroy bootstrap import refresh watch create delete install -auto-approve --auto-approve".split())
+
+SCRIPTS = {"apply", "up", "deploy", "destroy", "bootstrap"}
+
+
+def _applies(value) -> list[str]:
+    """The commands anywhere in `value` that would change a cloud account: a cloud tool with an applying verb, or a
+    package script named after one. A script that hides it behind another name cannot be seen here."""
+    if isinstance(value, dict):
+        return [c for v in value.values() for c in _applies(v)]
+    if not isinstance(value, list):
+        return []
+    if not all(isinstance(e, str) for e in value):
+        return [c for v in value for c in _applies(v)]
+    words = [w for e in value for w in e.split()]
+    tools = [re.split(r"@|==", w.rsplit("/", 1)[-1])[0] for w in words]
+    first = next((i for i, w in enumerate(tools) if w in CLOUD_TOOLS), len(words))
+    # `pnpm add aws-cdk@2` installs the tool: only what follows the tool's name is its verb
+    found = APPLIES & set(words[first + 1 :]) or {w for i, w in enumerate(words) if i and words[i - 1] == "run" and w in SCRIPTS}
+    return [" ".join(value)] if found else []
+
+
+def project_pack_problems(pack: dict, folder: Path) -> list[str]:
+    """What a pack made for one project may not hold. Its workspace can come from someone else, and the preview reads it
+    before the person agrees to anything."""
+    out = []
+    toolchain = pack.get("toolchain") if isinstance(pack.get("toolchain"), dict) else {}
+    want = VERSION_CHECKS.get(str(toolchain.get("name")))
+    if want is None:
+        out.append("toolchain.name: not one a project's pack can use")
+    elif toolchain.get("check") != want:
+        out.append(f"toolchain.check: must be [{', '.join(want)}]")
+    for name in ("create", "commands", "compose"):
+        out += [f"{name}: `{c}` would change a cloud account; a person does that" for c in _applies(pack.get(name))]
+    files = folder / "files"
+    for f in sorted(files.rglob("*")):
+        rel = f.relative_to(files)
+        parts = [p.rstrip(" .").casefold() for p in rel.parts]
+        name = parts[-1].removesuffix(".tmpl")
+        if UNSAFE_PARTS & {*parts, name} or name in NAME_DROP or set(PROTECTED_FOLDERS) & set(parts):
+            out.append(f"files/{rel.as_posix()}: a project's pack may not write this")
+    return out
+
+
 def load_packs(root: Path, options: set[str] | None = None, project: bool = False) -> dict[str, dict]:
     """Every pack under `root`, the folder that holds the pack folders (the repo's `stack-packs/`).
 
@@ -553,6 +618,8 @@ def load_packs(root: Path, options: set[str] | None = None, project: bool = Fals
         own = pack_problems(pack, options)
         if not project and isinstance(pack.get("toolchain"), dict) and pack["toolchain"].get("name") == "mise":
             own.append("toolchain.name: mise is only for a pack made for one project")
+        if project:
+            own += project_pack_problems(pack, folder)
         if pack.get("id") != folder.name:
             own.append(f"id {pack.get('id')!r} must equal the folder name")
         problems += [f"{where}: {p}" for p in own]

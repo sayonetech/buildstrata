@@ -19,6 +19,7 @@ answers:
 extra_questions:                 # R5: the follow-ups asked, at most 10
   - {question: "...", answer: "...", prd_ref: "4.2 Offline billing"}
 open_questions: ["..."]          # follow-ups past the 10th, for the first spec
+by_hand: [web]                   # only parts with no tested starter the person makes: backend, web, mobile, infra
 repos:                           # derived before the summary (Approval, below), final at approval
   - {name: "<slug>-api", kind: backend, stack: "<D2 option>", path: "<slug>-api"}
 ```

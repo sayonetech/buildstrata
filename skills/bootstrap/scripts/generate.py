@@ -80,6 +80,7 @@ import yaml  # noqa: E402
 from conditions import evaluate  # noqa: E402
 from deploy import deploy_values  # noqa: E402
 from packs import (  # noqa: E402
+    UNSAFE_PARTS,
     PackError,
     coverage_plan,
     coverage_values,
@@ -154,7 +155,6 @@ PROSE = re.compile(
 OPEN = re.compile(r"<!-- buildstrata:prose (?P<slot>[^\s:]+): [^\n]*? -->")
 CLOSE = "<!-- /buildstrata:prose -->"
 EMPTY_BODY = "\n"  # an emptied slot is `<opener>\n<closer>`
-UNSAFE_PARTS = {".git", "git~1"}  # `git~1` is the NTFS short name of `.git`
 
 
 class GenerateError(ValueError):
@@ -315,7 +315,10 @@ def validate(profile, root: Path, draft_ok: bool = False) -> list[str]:
     )
     if problems:
         return problems
-    return project_problems(profile.get("project")) + repo_path_problems(profile.get("repos"))
+    by_hand = profile.get("by_hand") or []
+    if not isinstance(by_hand, list) or any(k not in STACK_QUESTION for k in by_hand):
+        problems = [f"by_hand: must be a list of {', '.join(STACK_QUESTION)}"]
+    return problems + project_problems(profile.get("project")) + repo_path_problems(profile.get("repos"))
 
 
 # ---- templates --------------------------------------------------------------------------------------------
@@ -367,9 +370,9 @@ def platform_apps(profile: dict) -> list[str]:
 
 
 def platform_host(profile: dict) -> str | None:
-    """The name of the one repo whose README names those platforms: the apps repo, else the backend's, else the web's."""
+    """The name of the one repo whose README names those platforms: the apps repo, else the backend's, and so on."""
     kinds = {r["kind"]: r["name"] for r in reversed(profile["repos"])}
-    return next((kinds[k] for k in ("apps", "backend", "web") if k in kinds), None)
+    return next((kinds[k] for k in ("apps", "backend", "web", "mobile", "infra") if k in kinds), None)
 
 
 def parts_of(repo: dict, profile: dict) -> list[tuple[str, str]]:
@@ -408,15 +411,29 @@ def named_repo(repo: dict, profile: dict) -> dict:
     return {**repo, "stack": " + ".join(s for s in stacks if s) or repo["stack"]}
 
 
+NO_STARTER_HELP = (
+    "Buildstrata has no tested starter for this, and none was made for this project. To have Claude generate it, run "
+    "`/buildstrata:bootstrap` again in the workspace folder (the one with the original `project-profile.yaml`). Or create it "
+    "with the framework's own tool, then add its commands to the Makefile and to CI."
+)
+BY_HAND_HELP = (
+    "You chose to create it by hand: use the framework's own tool, then add its commands to the Makefile and to CI. To have "
+    "Claude generate it instead, take it out of `by_hand` in the original `project-profile.yaml`, then run "
+    "`/buildstrata:bootstrap` again in that folder."
+)
+
+
 def missing_parts(repo: dict, profile: dict, parts: list[tuple[str, str]], served: list[tuple[dict, str]]) -> str:
     """README lines naming each app this repo should hold and has no starter for, as the person named it (#119)."""
     there = {prefix for _, prefix in served}
-    lines = []
+    chosen = profile.get("by_hand") or []
+    lines: dict[str, list[str]] = {}
     for kind, prefix in parts:
         if kind in STACK_QUESTION and kind != "infra" and prefix not in there:  # infra.py names the infrastructure
             where = f"`{prefix}`" if prefix else "This repo"
-            lines.append(f"- {where}: the {kind} app ({part_stack(repo, profile, kind) or 'no stack chosen'}).")
-    return "\n".join(lines)
+            line = f"- {where}: the {kind} app ({part_stack(repo, profile, kind) or 'no stack chosen'})."
+            lines.setdefault(BY_HAND_HELP if kind in chosen else NO_STARTER_HELP, []).append(line)
+    return "\n\n".join("\n".join(found) + "\n\n" + text for text, found in lines.items())
 
 
 def packs_of(repo: dict, profile: dict, packs: dict) -> list[tuple[dict, str]]:
@@ -942,6 +959,9 @@ def preflight(out: Path, repo_dir: Path, rels: list[str]) -> list[str]:
     if repo_dir.exists() and not repo_dir.is_dir():
         return [f"{repo_dir}: is a file where the repo's folder is needed; move it, then re-run"]
     for rel in [*rels, MANIFEST]:
+        if any(p.rstrip(" .").casefold() in UNSAFE_PARTS for p in rel.split("/")):
+            problems.append(f"{repo_dir / rel}: is inside git's own folder; refusing to write there")
+            continue
         for suffix in ("", ".buildstrata-new"):
             cur = repo_dir
             parts = (rel + suffix).split("/")

