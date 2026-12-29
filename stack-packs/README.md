@@ -8,7 +8,7 @@ check and a first test).
 |---|---|
 | Official generator + our layer | Django, FastAPI, NestJS, Fastify, Rails, Laravel, Spring Boot (Java or Kotlin, by D1), ASP.NET Core; React with Vite, Vue with Vite, Next.js, Nuxt, Angular, SvelteKit, Shopify app; Flutter, React Native (Expo) |
 | Our small starter template + our layer | Go, Rust (no official web-service generator found), native mobile |
-| By hand + our layer | "Other" (any stack with no pack) |
+| A pack Claude makes for that project, or by hand, + our layer | "Other" (any stack with no pack): `skills/bootstrap/references/made-packs.md`, [ADR 0047](../docs/adr/0047-a-part-with-no-starter-gets-a-project-pack.md) |
 
 Format and build order: [ADR 0009](../docs/adr/0009-stack-pack-format-and-build-order.md). Each pack is a folder:
 
@@ -32,7 +32,8 @@ The top keys `id`, `matches`, `toolchain`, `create` and `commands` are required;
 | `id` | string | Same as the folder name |
 | `matches` | list of strings | D2, C2 or E2 option texts, copied exactly. One pack without `when` per option |
 | `when` | condition | Optional (#22). The answers that pick this pack over the pack without `when` that serves the same option, in the grammar of `skills/bootstrap/scripts/conditions.py` over question ids (`pack.<name>` is refused: no pack is chosen yet; so are `always` and `never`). `spring-boot-kotlin` has `D1 = Kotlin`. `packs.pack_for` tries the packs with `when` first, by id, then the one without; every option of a pack with `when` needs a pack without it |
-| `toolchain.name` | `python-uv`, `node-pnpm`, `ruby-bundler`, `java-maven`, `go`, `rust-cargo`, `flutter`, `php-composer`, `dotnet` or `native-mobile` | |
+| `toolchain.name` | `python-uv`, `node-pnpm`, `ruby-bundler`, `java-maven`, `go`, `rust-cargo`, `flutter`, `php-composer`, `dotnet` or `native-mobile` | A pack made for one project may also use `mise` |
+| `toolchain.tools`, `toolchain.manifest` | `{tool: version}`, relative file | `mise` only, required. The tools mise installs, at exact versions, and the file that shows the app exists |
 | `toolchain.floor` | list of version strings | Lowest versions that work (see below). Quote two-part versions: `"3.11"` |
 | `toolchain.commit` | 40-character commit SHA | `flutter` only, required. The commit behind the floor tag; generated CI clones the tag and fails if it is another commit |
 | `toolchain.pnpm` | version string | `node-pnpm` only, required. The pnpm generated CI installs; `create.after` must write it with `npm pkg set packageManager=pnpm@<it>` |

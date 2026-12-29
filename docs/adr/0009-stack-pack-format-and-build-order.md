@@ -33,7 +33,7 @@ Scope was decided earlier: in v1, every backend in the pool (Django, FastAPI, Ne
 - **How each stack starts.**
   - Official generator: Django (`django-admin startproject`), FastAPI (`fastapi-new`), Rails (`rails new --api`), Spring Boot (start.spring.io), NestJS (`@nestjs/cli new`), React with Vite (`create-vite`), Next.js (`create-next-app`).
   - Our own small starter: Go (`net/http`, no framework) and Rust (Axum).
-  - Every other stack starts by hand, with our layer.
+  - Every other stack starts by hand, with our layer. (Replaced by [ADR 0047](0047-a-part-with-no-starter-gets-a-project-pack.md).)
 - **Node floor** for every Node-based pack: 22.22.3, or 24.15 on the 24 line. This is the highest floor among the Node-based packs (the Nest generators).
 - **Build order.** Three PRs, each with smoke tests:
   1. FastAPI, NestJS, Next.js.

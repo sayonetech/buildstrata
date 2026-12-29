@@ -35,8 +35,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import infra  # noqa: E402
 import yaml  # noqa: E402
-from generate import DEFAULT_ROOT, MANIFEST, STACK_QUESTION, GenerateError, generate  # noqa: E402
+from generate import ADDITIONS, DEFAULT_ROOT, MANIFEST, STACK_QUESTION, GenerateError, additions_of, generate  # noqa: E402
 from packs import fixed_choices  # noqa: E402
 from render import RenderError  # noqa: E402
 from stackpack import _see_installed_programs  # noqa: E402
@@ -112,21 +113,30 @@ def commands_part(profile_path: Path, root: Path, out: Path) -> dict:
             if e["status"] == "ready":  # a part whose toolchain is missing is skipped by `run`, not a reason to wait
                 offered.append(e)
             elif e["status"] == "no-pack":
-                if e["kind"] in STACK_QUESTION:  # infrastructure has its own starter (infra.py)
-                    missing.append(e)
+                if e["kind"] in STACK_QUESTION and (e["kind"] != "infra" or infra.unserved(profile)):
+                    missing.append(e | {"by_hand": e["kind"] in (profile.get("by_hand") or [])})
             elif e["status"] not in ("none", "template"):
                 other.append(e)
-    return {"offered": offered, "not_offered": other, "missing": missing}
+    added = [
+        {"name": repo["name"], "prefix": prefix, "adds": ADDITIONS[name]}
+        for repo in profile.get("repos") or []
+        for name, prefix in additions_of(repo, profile)
+    ]
+    return {"offered": offered, "not_offered": other, "missing": missing, "added": added}
+
+
+NO_STARTER = "No tested starter, so nothing is created for it unless you choose how."
+BY_HAND = "No tested starter. You chose to create it by hand; the README says so."
 
 
 def missing_text(c: dict) -> list[str]:
     """The parts no tested starter serves, with the text the person typed (#119)."""
-    if not c.get("missing"):
-        return []
-    lines = ["Parts with no tested starter"]
-    for e in c["missing"]:
-        where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e["prefix"] else "")
-        lines.append(f"  {where}: {e['stack']}. No tested starter, so no app is created unless you choose how below.")
+    where = lambda e: e["name"] + (f"/{e['prefix'].rstrip('/')}" if e["prefix"] else "")  # noqa: E731
+    lines = ["Added to another app, with no repo or folder of its own"] if c.get("added") else []
+    lines += [f"  {where(e)}: {e['adds']}. Claude adds it once that app is created." for e in c.get("added") or []]
+    lines += ["Parts with no tested starter"] if c.get("missing") else []
+    for e in c.get("missing") or []:
+        lines.append(f"  {where(e)}: {e['stack']}. " + (BY_HAND if e.get("by_hand") else NO_STARTER))
     return lines
 
 

@@ -16,11 +16,15 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "skills" / "bootstrap" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "install" / "scripts"))
 
 import generate  # noqa: E402
+import infra  # noqa: E402
 import packs  # noqa: E402
 import preview  # noqa: E402
+import programs  # noqa: E402
 import render  # noqa: E402
+import repo_tools  # noqa: E402
 import run_local  # noqa: E402
 import setup_files  # noqa: E402
 import stackpack  # noqa: E402
@@ -40,10 +44,12 @@ def answer(value, other=None):
     return entry | ({"other": other} if other else {})
 
 
-def profile(layout="apps", web=None):
-    answers = {"D2": answer("Other", "Hono on Bun"), "C1": answer("Yes" if web else "No"), "E1": answer("No")}
+def profile(layout="apps", web=None, mobile=None):
+    answers = {"D2": answer("Other", "Hono on Bun"), "C1": answer("Yes" if web else "No"), "E1": answer("Yes" if mobile else "No")}
     if web:
         answers["C2"] = web
+    if mobile:
+        answers["E2"] = mobile
     repo = {"name": "demo", "path": "demo", "kind": layout, "stack": "Other"}
     return {"answers": answers, "repos": [repo]}
 
@@ -102,6 +108,12 @@ class ProjectPacks(unittest.TestCase):
             part = preview.commands_part(self.ws / "project-profile.yaml", ROOT, self.ws)
         self.assertEqual([e["stack"] for e in part["missing"]], ["Hono on Bun", "Astro"])
         self.assertEqual((part["offered"], part["not_offered"]), ([], []))
+
+    def test_a_part_left_by_hand_is_shown_as_the_persons_choice(self):
+        p = profile(web=answer("Other", "Astro")) | {"by_hand": ["web"]}
+        with unittest.mock.patch.object(preview, "load_packs_for_plan", return_value=(p, generate.load_stack_packs(ROOT))):
+            lines = preview.missing_text(preview.commands_part(self.ws / "project-profile.yaml", ROOT, self.ws))
+        self.assertEqual(["by hand" in line for line in lines], [False, False, True])
 
 
 MISE_PACK = {
@@ -269,6 +281,113 @@ class Readme(unittest.TestCase):
         for pack, says in ((made, True), (packs.Pack(MISE_PACK, ROOT), False)):
             text = run_local.run_steps(repo, [("backend", "")], [(pack, "")], {}, [], False)
             self.assertEqual("was made by Claude for this project" in text, says)
+
+
+PAGES = "Server-rendered by the backend (templates + HTMX / Hotwire)"
+
+
+class AdditionsTest(unittest.TestCase):
+    """Answers that add to another app instead of making a repo or folder of their own (#119)."""
+
+    apps = {"name": "demo", "kind": "apps", "stack": "FastAPI", "path": "demo"}
+
+    def parts(self, **answers):
+        p = profile(**answers)
+        return [prefix for _, prefix in generate.parts_of(self.apps, p)], generate.additions_of(self.apps, p)
+
+    def test_server_rendered_pages_belong_to_the_backend(self):
+        self.assertEqual(self.parts(web=answer(PAGES)), (["apps/backend/"], [("pages", "apps/backend/")]))
+
+    def test_a_pwa_belongs_to_the_web_app(self):
+        found = self.parts(web=answer("Angular"), mobile=answer("PWA only"))
+        self.assertEqual(found, (["apps/backend/", "apps/web/"], [("pwa", "apps/web/")]))
+
+    def test_a_pwa_of_server_rendered_pages_belongs_to_the_backend(self):
+        found = self.parts(web=answer(PAGES), mobile=answer("PWA only"))
+        self.assertEqual(found, (["apps/backend/"], [("pages", "apps/backend/"), ("pwa", "apps/backend/")]))
+
+    def test_a_pwa_without_a_web_app_stays_a_part(self):
+        self.assertEqual(self.parts(mobile=answer("PWA only")), (["apps/backend/", "apps/mobile/"], []))
+
+    def test_a_shopify_app_keeps_its_web_app(self):
+        packs = generate.load_stack_packs(ROOT)
+        self.assertEqual(generate.SHOPIFY_APP, packs["shopify-app"]["when"])
+        p = profile(web=answer(PAGES))
+        p["answers"] |= {"A12": answer("Shopify app"), "P10": answer("Shopify CLI template (React Router)")}
+        self.assertEqual(generate.additions(p), {})
+
+    def test_a_repo_of_its_own_gets_the_addition_of_its_app(self):
+        api = {"name": "demo-api", "kind": "backend", "stack": "FastAPI", "path": "demo-api"}
+        self.assertEqual(generate.additions_of(api, profile(web=answer(PAGES))), [("pages", "")])
+        self.assertEqual(generate.additions_of(api, profile(web=answer("Angular"), mobile=answer("PWA only"))), [])
+
+    def test_the_readme_says_so_until_check_records_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out, p = Path(tmp), profile(web=answer(PAGES))
+            self.assertEqual([i["adds"] for i in stackpack.not_added(self.apps, out, p)], ["pages"])
+            text = stackpack.notice_text(stackpack.not_added(self.apps, out, p))
+            self.assertIn("`apps/backend` does not have the web pages", text)
+            record = out / "apps/backend" / stackpack.CHECKED
+            record.parent.mkdir(parents=True)
+            record.write_text('{"added": ["pages"], "failed": null}')
+            self.assertEqual(stackpack.not_added(self.apps, out, p), [])
+
+
+class InfraPackTest(unittest.TestCase):
+    """Infrastructure the Terraform starter does not serve can have a pack made for the project (#119)."""
+
+    def infra(self, f1, f2="AWS"):
+        p = profile()
+        p["answers"] |= {"F1": f1 if isinstance(f1, dict) else answer(f1), "F2": answer(f2)}
+        return p
+
+    def test_which_choices_have_no_starter(self):
+        for f1, f2, why in (
+            ("Terraform", "AWS", None),
+            ("Manual (console)", "DigitalOcean", None),
+            ("Pulumi", "AWS", "F1 = Pulumi"),
+            ("Terraform", "DigitalOcean", "F2 = DigitalOcean"),
+            (answer("Other", "SST"), "AWS", "F1 = SST"),
+        ):
+            with self.subTest(f1=f1, f2=f2):
+                self.assertEqual(infra.unserved(self.infra(f1, f2)), why)
+
+    def test_where_it_goes(self):
+        one = {"name": "demo", "kind": "apps", "stack": "FastAPI", "path": "demo"}
+        own = {"name": "demo-infra", "kind": "infra", "stack": "Pulumi", "path": "demo-infra"}
+        p = self.infra("Pulumi")
+        self.assertEqual(generate.parts_of(one, p | {"repos": [one]})[-1], ("infra", "apps/infra/"))
+        self.assertEqual(generate.parts_of(one, p | {"repos": [one, own]}), [("backend", "apps/backend/")])
+        self.assertEqual(generate.parts_of(own, p | {"repos": [one, own]}), [("infra", "")])
+        self.assertEqual(generate.parts_of(one, self.infra("Terraform") | {"repos": [one]}), [("backend", "apps/backend/")])
+
+
+class PinTest(unittest.TestCase):
+    def test_a_pin_is_raised_to_the_packs_floor_only_when_it_is_below(self):
+        for pin, floor, want in (
+            ("22.22.3", [], "22.22.3"),
+            ("22.22.3", ["22.22.3", "24.15.0"], "22.22.3"),
+            ("22.22.3", ["22.23.4", "24.15.0"], "22.23.4"),
+            ("22.22.3", ["22.9.0"], "22.22.3"),
+            ("22.22.3", ["24.15.0"], "24.15.0"),
+            ("25", ["21"], "25"),
+        ):
+            with self.subTest(pin=pin, floor=floor):
+                self.assertEqual(repo_tools.pin_for(pin, floor), want)
+
+    def test_install_counts_the_programs_of_a_pack_made_for_the_project(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            folder = ws / "stack-packs/hono"
+            folder.mkdir(parents=True)
+            (folder / "pack.yaml").write_text(PACK.format(id="hono", match="Hono on Bun"))
+            (ws / "project-profile.yaml").write_text(yaml.safe_dump(profile()))
+            found, _ = programs.wanted_from_profile(ws / "project-profile.yaml")
+        self.assertIn(("node", ["22.22.3"]), [(t["id"], t["floor"]) for t in found])
+
+    def test_mise_toml_gets_the_highest_version_two_apps_need(self):
+        tools = [{"id": "node", "floor": ["22.22.3"]}, {"id": "node", "floor": ["22.23.4"]}, {"id": "node", "floor": []}]
+        self.assertEqual(setup_files.tool_pins(tools), {"node": "22.23.4"})
 
 
 if __name__ == "__main__":

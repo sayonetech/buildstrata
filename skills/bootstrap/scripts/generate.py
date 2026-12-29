@@ -94,7 +94,12 @@ from render import RenderError, render  # noqa: E402
 
 DEFAULT_ROOT = HERE.parents[2]
 KINDS = ("backend", "web", "mobile", "infra")
-STACK_QUESTION = {"backend": "D2", "web": "C2", "mobile": "E2"}  # the parts a stack pack can serve, and who names an apps repo's stack
+STACK_QUESTION = {
+    "backend": "D2",
+    "web": "C2",
+    "mobile": "E2",
+    "infra": "F1",
+}  # the parts a stack pack can serve, and who names an apps repo's stack
 PROFILE_HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
 MANIFEST = ".buildstrata/manifest.json"
 REQUIREMENTS_DEST = "docs/requirements/"
@@ -327,14 +332,46 @@ def _tree(base: Path, prefix: str):
         yield prefix + rel, f
 
 
+SHOPIFY_APP = "A12 = Shopify app and P10 = Shopify CLI"  # stack-packs/shopify-app's `when`; a test compares them
+# Answers that add to another part instead of making an app of their own (#119): what is added, in words
+ADDITIONS = {
+    "pages": "the web pages, served by the backend (server-rendered)",
+    "pwa": "what makes the web app installable (PWA)",
+}
+
+
+def additions(profile: dict) -> dict[str, str]:
+    """{addition: the kind of part that gets it}, from C2 = "Server-rendered by the backend" and E2 = "PWA only".
+    A PWA needs a web app: without one (C1 = No) it is a part of its own, with no tested starter."""
+    answers = confirmed_answers(profile)
+    if not evaluate("C1 = Yes", answers):
+        return {}
+    found = {}
+    # a Shopify app is its own web app, whatever C2 says (stack-packs/shopify-app, `when`)
+    if evaluate("C2 = Server-rendered by the backend", answers) and not evaluate(SHOPIFY_APP, answers):
+        found["pages"] = "backend"
+    if evaluate("E1 = Yes and E2 = PWA only", answers):
+        found["pwa"] = "backend" if "pages" in found else "web"
+    return found
+
+
 def parts_of(repo: dict, profile: dict) -> list[tuple[str, str]]:
-    """(kind, destination prefix) for each set of kind templates this repo takes."""
+    """(kind, destination prefix) for each part this repo holds."""
     if repo["kind"] != "apps":
         return [(repo["kind"], "")]
     answers = confirmed_answers(profile)
     gate = lambda qid: (answers.get(qid) or {}).get("value") == "Yes"  # noqa: E731
-    kinds = ["backend"] + (["web"] if gate("C1") else []) + (["mobile"] if gate("E1") else [])
+    added = additions(profile)
+    kinds = ["backend"] + (["web"] if gate("C1") and "pages" not in added else [])
+    kinds += ["mobile"] if gate("E1") and "pwa" not in added else []
+    kinds += ["infra"] if infra.target(repo, profile) and infra.unserved(profile) else []
     return [(k, f"apps/{k}/") for k in kinds]
+
+
+def additions_of(repo: dict, profile: dict) -> list[tuple[str, str]]:
+    """(addition, prefix of the app that gets it) for each addition to an app of this repo."""
+    prefixes = dict(parts_of(repo, profile))
+    return [(name, prefixes[kind]) for name, kind in additions(profile).items() if kind in prefixes]
 
 
 def part_stack(repo: dict, profile: dict, kind: str) -> str | None:
@@ -358,7 +395,7 @@ def missing_parts(repo: dict, profile: dict, parts: list[tuple[str, str]], serve
     there = {prefix for _, prefix in served}
     lines = []
     for kind, prefix in parts:
-        if kind in STACK_QUESTION and prefix not in there:
+        if kind in STACK_QUESTION and kind != "infra" and prefix not in there:  # infra.py names the infrastructure
             where = f"`{prefix}`" if prefix else "This repo"
             lines.append(f"- {where}: the {kind} app ({part_stack(repo, profile, kind) or 'no stack chosen'}).")
     return "\n".join(lines)
@@ -369,7 +406,7 @@ def packs_of(repo: dict, profile: dict, packs: dict) -> list[tuple[dict, str]]:
     answers = confirmed_answers(profile)
     found = []
     for kind, prefix in parts_of(repo, profile):
-        if kind not in STACK_QUESTION:
+        if kind not in STACK_QUESTION or (kind == "infra" and not infra.unserved(profile)):
             continue
         stack = part_stack(repo, profile, kind)
         # the answers also pick between packs of one stack (a pack's `when`, such as D1 = Kotlin)
@@ -514,6 +551,8 @@ def plan_repo(
     if deploy := deploy_values(repo, served, answers_):  # ADR 0026: deploy, rollback and release workflows
         repo_values = {**(repo_values or {}), **deploy}
     infra_files, infra_values, infra_tools = infra_starter(repo, profile, templates, packs or {})
+    if any(kind == "infra" and prefix in {p for _, p in served} for kind, prefix in parts):
+        infra_values.pop("pack.infra_todo", None)  # a pack made for this project serves it
     if infra_values:
         repo_values = {**(repo_values or {}), **infra_values}
     folders = [(base, prefix, templates, "", repo_values) for base, prefix in folders]

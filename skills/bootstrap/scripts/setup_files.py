@@ -63,7 +63,10 @@ def tool_pins(tools: list[dict], data: dict | None = None) -> dict[str, str]:
         cmd, _ = repo_tools.setup_command(t["id"], t.get("floor") or [], "linux", True, data)
         if isinstance(cmd, str) and cmd.startswith("mise use -g "):
             name, _, version = cmd[len("mise use -g ") :].partition("@")
-            out.setdefault(name, version or "latest")
+            version = version or "latest"
+            # two apps can need different versions of one tool: the repo gets the highest
+            if name not in out or repo_tools.version_key(version) > repo_tools.version_key(out[name]):
+                out[name] = version
     return out
 
 

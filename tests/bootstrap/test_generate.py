@@ -2623,7 +2623,7 @@ class ShippedPacksTest(unittest.TestCase):
             doc = (repo / "apps" / app / "docs/stack-conventions.md").read_text()
             self.assertIn(f"`{command}`", doc)
 
-    def test_apps_repo_with_unpacked_parts_says_what_to_create(self):
+    def test_apps_repo_gets_no_folder_for_server_rendered_pages_or_a_pwa(self):
         # Every backend option has a pack now, so an apps repo always has one; its other parts may have none.
         repo = self.apps_repo(
             D2="Express / Fastify",
@@ -2633,8 +2633,8 @@ class ShippedPacksTest(unittest.TestCase):
             E11="None (store releases only)",
         )
         readme = (repo / "README.md").read_text()
-        self.assertIn("## Not here yet", readme)
-        self.assertIn("- `apps/mobile/`: the mobile app (PWA only).", readme)
+        self.assertNotIn("## Not here yet", readme)  # `stackpack.py notice` says what the backend still lacks (#119)
+        self.assertEqual([p.name for p in (repo / "apps").iterdir()], ["backend"])
         self.assertIn(
             "repo-level commands are not set for a repo with several apps (apps/backend (Express / Fastify))",
             (repo / ".github/workflows/ci.yml").read_text(),

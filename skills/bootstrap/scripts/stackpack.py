@@ -68,11 +68,13 @@ sys.path.insert(0, str(HERE))
 
 import yaml  # noqa: E402
 from generate import (  # noqa: E402
+    ADDITIONS,
     DEFAULT_ROOT,
     MANIFEST,
     UNSAFE_PARTS,
     GenerateError,
     _write,
+    additions_of,
     app_file,
     digest,
     holds_back,
@@ -88,7 +90,7 @@ from packs import NAME, chosen_edits, extra_commands  # noqa: E402
 from questionnaire import confirmed_answers, load_yaml_file  # noqa: E402
 
 MARKER = ".buildstrata/stack.json"
-CHECKED = ".buildstrata/check.json"  # what `check` found for a part made for this project
+CHECKED = ".buildstrata/check.json"  # what `check` found, and what `check --added` recorded
 CHECKS = ("install", "format", "build", "test", "lint", "typecheck")
 START_TIMEOUT = 120
 
@@ -251,7 +253,11 @@ def notice_text(items: list[dict]) -> str:
     for item in items:
         where = f"`{item['prefix'].rstrip('/')}`" if item["prefix"] else "The app in this repo"
         if item.get("failed"):
-            lines.append(f"- {where} ({item['pack']}) was made for this project, and `{item['failed']}` fails: {item['error']}")
+            made = " was made for this project, and" if item.get("project", True) else ":"
+            lines.append(f"- {where} ({item['pack']}){made} `{item['failed']}` fails: {item['error']}")
+            continue
+        if item.get("adds"):
+            lines.append(f"- {where} does not have {ADDITIONS[item['adds']]} yet.")
             continue
         why = "; ".join(item["missing"]) if item["missing"] else "its project generator has not run, or it failed"
         lines.append(f"- {where} ({item['pack']}) is not created yet: {why}.")
@@ -304,8 +310,10 @@ def notice(profile: dict, packs: dict, out: Path, only: str | None = None) -> di
         if (only and repo["name"] != only) or not (repo_dir / MANIFEST).is_file():
             continue
         items = [e for e in entries if e["name"] == repo["name"] and e["status"] in ("ready", "toolchain-missing")]
-        items += failed_checks(repo, repo_dir, profile, packs)
-        found += [{"repo": repo["name"], **{k: e[k] for k in ("prefix", "pack", "missing", "failed", "error") if k in e}} for e in items]
+        items += failed_checks(repo, repo_dir, profile, packs) + not_added(repo, repo_dir, profile)
+        found += [
+            {"repo": repo["name"], **{k: e[k] for k in ("prefix", "pack", "missing", "failed", "error", "adds") if k in e}} for e in items
+        ]
         if not write_notice(repo_dir, items):
             not_written.append(f"{repo['path']}/README.md")
     return {"unfinished": found, "not_written": not_written}
@@ -314,17 +322,36 @@ def notice(profile: dict, packs: dict, out: Path, only: str | None = None) -> di
 # ---- check ------------------------------------------------------------------------------------------------
 
 
+def last_check(repo_dir: Path, prefix: str) -> dict:
+    """What `check` recorded for the part the last time, or {}."""
+    path = repo_dir / prefix / CHECKED
+    if path.is_symlink() or not path.is_file():
+        return {}
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def failed_checks(repo: dict, repo_dir: Path, profile: dict, packs: dict) -> list[dict]:
-    """The parts made for this project whose last `check` failed, as notice items."""
+    """The checked parts whose last `check` failed, as notice items."""
     out = []
     for pack, prefix in packs_of(repo, profile, packs):
-        path = repo_dir / prefix / CHECKED
-        if not pack.project or path.is_symlink() or not path.is_file():
-            continue
-        result = json.loads(path.read_text(encoding="utf-8"))
+        result = last_check(repo_dir, prefix)
         if result.get("failed"):
-            out.append({"prefix": prefix, "pack": pack["id"], "missing": [], "failed": result["failed"], "error": result["error"]})
+            item = {"prefix": prefix, "pack": pack["id"], "missing": [], "project": pack.project}
+            out.append(item | {"failed": result["failed"], "error": result.get("error")})
     return out
+
+
+def not_added(repo: dict, repo_dir: Path, profile: dict) -> list[dict]:
+    """The additions to this repo's apps (server-rendered pages, PWA) that no `check --added` recorded, as notice items."""
+    return [
+        {"prefix": prefix, "pack": None, "missing": [], "adds": name}
+        for name, prefix in additions_of(repo, profile)
+        if name not in (last_check(repo_dir, prefix).get("added") or [])
+    ]
 
 
 def _last_line(text: str) -> str:
@@ -372,7 +399,7 @@ def _starts(pack: dict, folder: Path, env: dict) -> str | None:
         return f"it stopped: {said}" if ended is not None else f"{url} did not answer in {START_TIMEOUT} seconds: {said}"
 
 
-def check_part(pack: dict, repo_dir: Path, prefix: str) -> dict:
+def check_part(pack: dict, repo_dir: Path, prefix: str, added: list[str]) -> dict:
     """Run the part's checks in order, up to the first that fails, and record the result."""
     folder = repo_dir / prefix
     env = {**os.environ, "MISE_TRUSTED_CONFIG_PATHS": str(repo_dir.resolve()), "CI": "true"}
@@ -405,20 +432,28 @@ def check_part(pack: dict, repo_dir: Path, prefix: str) -> dict:
                 result.update(failed=shlex.join(pack["commands"]["dev"]), error=why)
             else:
                 result["passed"].append("start")
-    kept = {"date": datetime.date.today().isoformat(), **{k: result[k] for k in ("passed", "failed", "error")}}
+    added = sorted({*(last_check(repo_dir, prefix).get("added") or []), *added})
+    kept = {"added": added} if added else {}
+    kept |= {"date": datetime.date.today().isoformat(), **{k: result[k] for k in ("passed", "failed", "error")}}
     _write(folder / CHECKED, json.dumps(kept, indent=2) + "\n", 0o644)
     return result
 
 
-def check_repo(profile: dict, packs: dict, out: Path, name: str) -> int:
+def check_repo(profile: dict, packs: dict, out: Path, name: str, added: list[str] | None = None) -> int:
     repo = next((r for r in profile["repos"] if r["name"] == name), None)
     if repo is None or not (out / repo["path"] / MANIFEST).is_file():
         raise GenerateError(f"--repo {name}: not in the profile, or not generated yet")
     repo_dir = out / repo["path"]
-    made = [(pack, prefix) for pack, prefix in packs_of(repo, profile, packs) if pack.project]
+    added, hosts = added or [], dict(additions_of(repo, profile))
+    if wrong := [a for a in added if a not in hosts]:
+        raise GenerateError(f"--added {', '.join(wrong)}: the answers add nothing like that to {name}")
+    into = {hosts[a] for a in added}
+    made = [(pack, prefix) for pack, prefix in packs_of(repo, profile, packs) if pack.project or prefix in into]
+    if gone := into - {prefix for _, prefix in made}:
+        raise GenerateError(f"--added: {name}/{min(gone)} has no app to add to")
     if problems := preflight(out, repo_dir, [prefix + CHECKED for _, prefix in made]):
         raise GenerateError(problems)
-    parts = [check_part(pack, repo_dir, prefix) for pack, prefix in made]
+    parts = [check_part(pack, repo_dir, prefix, [a for a in added if hosts[a] == prefix]) for pack, prefix in made]
     notice(profile, packs, out, only=name)
     print(json.dumps({"repo": name, "parts": parts}, indent=2))
     return 1 if any(p["failed"] for p in parts) else 0
@@ -671,6 +706,8 @@ def main(argv=None) -> int:
         if action in ("run", "check"):
             cmd.add_argument("--repo", required=True, help="the repo's name in the profile")
             cmd.add_argument("--yes", action="store_true", help="the person has seen the commands and agreed")
+        if action == "check":
+            cmd.add_argument("--added", action="append", default=[], choices=list(ADDITIONS), help="what was just added to an app")
     args = ap.parse_args(argv)
     if argv is None:  # as a script: end on SIGTERM or SIGHUP through the clean-up, not past it
         for sig in (getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)):
@@ -685,7 +722,7 @@ def main(argv=None) -> int:
         if args.action == "run":
             return run_repo(profile, packs, out, args.repo)
         if args.action == "check":
-            return check_repo(profile, packs, out, args.repo)
+            return check_repo(profile, packs, out, args.repo, args.added)
         if args.action == "notice":
             print(json.dumps(notice(profile, packs, out), ensure_ascii=False, indent=2))
             return 0

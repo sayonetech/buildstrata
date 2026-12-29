@@ -10,6 +10,7 @@ generate.py writes two files into each repo from one list, so the two checks can
 from __future__ import annotations
 
 import json
+import re
 import shlex
 from pathlib import Path
 
@@ -24,6 +25,19 @@ INSTALL_DIRS = [".local/bin", ".cargo/bin", ".local/share/mise/shims", ".local/s
 OSES = ("macos", "linux")  # `make setup` runs in a POSIX shell; Windows uses programs.py through the install skill
 
 
+def version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in re.findall(r"\d+", version))
+
+
+def pin_for(pin: str, floor: list[str]) -> str:
+    """`pin`, or the floor entry to install instead when `pin` is below what the floor allows: a pack made for one
+    project can need a newer version than the tested packs share (#119)."""
+    same = [f for f in floor if version_key(f)[:1] == version_key(pin)[:1]]
+    if same:
+        return max(pin, same[0], key=version_key)
+    return floor[0] if floor and version_key(pin) < max(map(version_key, floor)) else pin
+
+
 def setup_command(tool_id: str, floor: list[str], os_name: str, mise: bool, data: dict | None = None):
     """(command, person step) for installing `tool_id` on `os_name`, from data/repo-tools.yaml's `setup`: the mise
     form when the repo uses mise, else the OS form, else the step only the person can do. A command is a plain
@@ -32,6 +46,8 @@ def setup_command(tool_id: str, floor: list[str], os_name: str, mise: bool, data
     setup = spec.get("setup") or {}
     newest = (floor or [""])[-1]  # the newest floor: pnpm's is its exact version
     pin = str(setup.get("pin") or newest)
+    if setup.get("pin") and not spec.get("floor_is"):  # a floor that is another program's says nothing about this one
+        pin = pin_for(pin, [str(f) for f in floor or []])
 
     def fill(value):
         if isinstance(value, dict):
