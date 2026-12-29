@@ -250,13 +250,16 @@ def notice_text(items: list[dict]) -> str:
 
 def write_notice(repo_dir: Path, items: list[dict]) -> bool:
     """Bring the README's notice up to date. False when it could not be written: the person edited the README and it
-    has no notice to replace. The manifest keeps saying who owns the file."""
+    has no notice to replace, or the README or the manifest cannot be read. The manifest keeps saying who owns the file."""
     readme, manifest_path = repo_dir / "README.md", repo_dir / MANIFEST
     if readme.is_symlink() or manifest_path.is_symlink() or not readme.is_file() or not manifest_path.is_file():
         return not items
-    text = readme.read_bytes().decode("utf-8")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    ours = manifest["files"].get("README.md") == digest(text)
+    try:
+        text = readme.read_bytes().decode("utf-8")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        ours = manifest["files"].get("README.md") == digest(text)
+    except (ValueError, KeyError, TypeError, AttributeError):  # not UTF-8, not JSON, or not our manifest
+        return False
     bare, block = NOTICE.sub("", text), notice_text(items)
     if block and not ours and bare == text:
         return False

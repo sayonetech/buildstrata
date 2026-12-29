@@ -77,7 +77,7 @@ python3 -I <this skill's folder>/scripts/stackpack.py run --profile project-prof
 python3 -I <this skill's folder>/scripts/stackpack.py notice --profile project-profile.yaml --out .
 ```
 
-It runs no generator. In each repo with an app that is not created yet, it writes "Not finished yet" at the top of the README: the app, what this machine is missing, and how to finish it. It takes that out once the app is there. For each path in `not_written` (a README the person edited), say the same in the finish message instead. In an `apps` repo the unfinished app's `make` targets, tasks and CI steps are skipped with that message, so the other apps' checks pass (#122); nothing has to be generated again once the app exists. On a re-run `generate.py` renders that README without the notice first, so the preview lists it under changed; that is expected.
+It runs no generator. In each repo with an app that is not created yet, it writes "Not finished yet" at the top of the README: the app, what this machine is missing, and how to finish it. It takes that out once the app is there. For each path in `not_written` (a README the person edited), say the same in the finish message instead. In an `apps` repo the unfinished app's `make` targets, tasks and CI steps are skipped with that message, so the other apps' checks pass (#122). One limit: a Shopify app has no dev container, so `docker compose` builds its Dockerfile, and `make up` fails until that app exists; nothing has to be generated again once the app exists. On a re-run `generate.py` renders that README without the notice first, so the preview lists it under changed; that is expected.
 
 No repair by hand: do not run the generator yourself or write its files. The failed app is left for the person.
 

@@ -158,7 +158,9 @@ def mise_toml(
             if absent := run_local.unfinished(next(p for p, pr in served if pr.rstrip("/") == folder), folder):
                 # one app not created yet must not fail the others' task (#122)
                 lines += [f"run = {_toml(f'if [ -f {absent[0]} ]; then {shlex.join(argv)}; else echo {shlex.quote(absent[1])}; fi')}"]
-                lines += [f"run_windows = {_toml(f'if exist {absent[0]} ({windows_form(argv)}) else (echo {absent[1]})')}"]
+                there = absent[0].replace("/", "\\")  # cmd.exe reads / as the start of a switch
+                windows_run = f'if exist "{there}" ({windows_form(argv)}) else (echo {absent[1]})'
+                lines += [f"run_windows = {_toml(windows_run)}"]
                 continue
             lines += [f"run = {_toml(shlex.join(argv))}"]
             if windows_form(argv) != shlex.join(argv):

@@ -336,6 +336,8 @@ def _app_service(
             volumes.append(vol)
             out.append(f"      - {vol}:{path}")
     else:
+        # Compose cannot test for a file before it builds, so an unfinished app here stops `make up` (#122). Only
+        # shopify-app has no `compose.image` (UnfinishedAppTest checks that); generation.md says so.
         out.append(f"    build: {folder}")
     out += _app_env_lines(folder, env)
     if env.get("API_PROXY_TARGET", "").startswith("http://host.docker.internal:"):

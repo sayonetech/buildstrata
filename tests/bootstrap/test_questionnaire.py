@@ -343,6 +343,14 @@ class Issue121Test(unittest.TestCase):
                 self.assertEqual([q["id"] for q in first], ["B2"])
                 self.assertEqual((first[0]["current"], first[0]["asked_with"][qid]), (SINGLE, new))
 
+    def test_an_answered_b2_also_waits_while_an_app_question_is_open(self):
+        p = before_b2()
+        p["answers"]["B2"] = {"value": SINGLE, "source": "user", "asked_with": {"C1": "Yes", "E1": "No"}}
+        e1 = p["answers"].pop("E1")
+        self.assertNotIn("B2", self.due(p))
+        p["answers"]["E1"] = {**e1, "value": "Yes"}
+        self.assertIn("B2", self.due(p))
+
     def test_without_a_proposal_b2_waits_for_the_apps(self):
         p = ans("B7", "No, ask me the questions")
         self.assertNotIn("B2", self.due(p))
