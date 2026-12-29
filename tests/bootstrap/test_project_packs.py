@@ -400,13 +400,15 @@ class CheckScopeTest(unittest.TestCase):
         (self.repo / stackpack.MARKER).write_text("{}")
         self.assertTrue(stackpack.created(self.repo, "", pack))
 
-    def test_the_commands_are_shown_until_they_passed(self):
+    def test_the_commands_are_always_shown(self):
         self.assertEqual(stackpack.check_commands(self.pack()), [["touch", "formatted"], ["true"]])
         repo = {"name": "r", "path": ".", "kind": "backend"}
         self.assertEqual(stackpack.entry(repo, self.repo, "", self.pack())["checks"], ["touch formatted", "true"])
         self.assertNotIn("checks", stackpack.entry(repo, self.repo, "", self.pack(project=False)))
+        # a record in a workspace from someone else must not hide what `check` would run
         self.record(passed=["test"], failed=None)
-        self.assertNotIn("checks", stackpack.entry(repo, self.repo, "", self.pack()))
+        found = stackpack.entry(repo, self.repo, "", self.pack())
+        self.assertEqual((found["checks"], found["checked"]), (["touch formatted", "true"], True))
 
 
 class HostilePackTest(unittest.TestCase):
@@ -484,6 +486,47 @@ class HealthTest(unittest.TestCase):
             for text in ('{"added": 5}', '{"added": [["x"]]}', "[]", "{"):
                 path.write_text(text)
                 self.assertEqual(stackpack.last_check(Path(tmp), "").get("added", []), [], text)
+
+
+class PlatformTest(unittest.TestCase):
+    """Platform apps (A12) with no starter are named, never left out silently (#119)."""
+
+    def asked(self, value, other=None, **more):
+        p = profile()
+        p["answers"]["A12"] = answer(value, other)
+        p["answers"] |= more
+        return p
+
+    def test_only_platforms_without_a_starter_are_named(self):
+        own = "Standalone (our own web / mobile app)"
+        self.assertEqual(generate.platform_apps(profile()), [])
+        self.assertEqual(generate.platform_apps(self.asked([own])), [])
+        self.assertEqual(
+            generate.platform_apps(self.asked([own, "Slack app", "Other"], "Figma\n# plugin")), ["Slack app", "Figma # plugin"]
+        )
+        served = answer("Shopify CLI template only")
+        self.assertEqual(generate.platform_apps(self.asked(["Shopify app"], P10=served)), [])
+        own_stack = answer("The project's own stack + App Bridge + Polaris")
+        self.assertEqual(generate.platform_apps(self.asked(["Shopify app"], P10=own_stack)), ["Shopify app"])
+
+    def test_one_repo_names_them(self):
+        p = self.asked(["Slack app"])
+        p["repos"] = [{"name": n, "path": n, "kind": n, "stack": "x"} for n in ("infra", "web", "backend")]
+        self.assertEqual(generate.platform_host(p), "backend")
+        p["repos"].pop()
+        self.assertEqual(generate.platform_host(p), "web")
+
+    def test_the_preview_says_what_happens(self):
+        lines = preview.missing_text({"platforms": ["Slack app"]})
+        self.assertEqual(lines[0], "Parts with no tested starter")
+        self.assertIn("Platform: Slack app. Not generated", lines[1])
+
+
+class ToolVersionsTest(unittest.TestCase):
+    def test_a_mise_pack_lists_its_tools(self):
+        tools = {"erlang": "28.1", "node": "24.9.0"}
+        pack = {"id": "x", "toolchain": {"name": "mise", "floor": ["2026.12"], "tools": tools}, "commands": {}}
+        self.assertEqual(packs.pack_values(pack)["pack.tool_versions"], "erlang 28.1\nnodejs 24.9.0")
 
 
 class PinTest(unittest.TestCase):

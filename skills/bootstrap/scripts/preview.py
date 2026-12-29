@@ -37,7 +37,7 @@ sys.path.insert(0, str(HERE))
 
 import infra  # noqa: E402
 import yaml  # noqa: E402
-from generate import ADDITIONS, DEFAULT_ROOT, MANIFEST, STACK_QUESTION, GenerateError, additions_of, generate  # noqa: E402
+from generate import ADDITIONS, DEFAULT_ROOT, MANIFEST, STACK_QUESTION, GenerateError, additions_of, generate, platform_apps  # noqa: E402
 from packs import fixed_choices  # noqa: E402
 from render import RenderError  # noqa: E402
 from stackpack import _see_installed_programs  # noqa: E402
@@ -122,11 +122,21 @@ def commands_part(profile_path: Path, root: Path, out: Path) -> dict:
         for repo in profile.get("repos") or []
         for name, prefix in additions_of(repo, profile)
     ]
-    return {"offered": offered, "not_offered": other, "missing": missing, "added": added, "checks": [e for e in entries if e.get("checks")]}
+    platforms = platform_apps(profile)
+    return {
+        "offered": offered,
+        "not_offered": other,
+        "missing": missing,
+        "added": added,
+        "platforms": platforms,
+        "checks": [e for e in entries if e.get("checks")],
+    }
 
 
 NO_STARTER = "No tested starter, so nothing is created for it unless you choose how."
 BY_HAND = "No tested starter. You chose to create it by hand; the README says so."
+
+NO_PLATFORM = "Not generated: you create it with the platform's own tool. The README says so."
 
 
 def missing_text(c: dict) -> list[str]:
@@ -134,9 +144,10 @@ def missing_text(c: dict) -> list[str]:
     where = lambda e: e["name"] + (f"/{e['prefix'].rstrip('/')}" if e["prefix"] else "")  # noqa: E731
     lines = ["Added to another app, with no repo or folder of its own"] if c.get("added") else []
     lines += [f"  {where(e)}: {e['adds']}. Claude adds it once that app is created." for e in c.get("added") or []]
-    lines += ["Parts with no tested starter"] if c.get("missing") else []
+    lines += ["Parts with no tested starter"] if c.get("missing") or c.get("platforms") else []
     for e in c.get("missing") or []:
         lines.append(f"  {where(e)}: {e['stack']}. " + (BY_HAND if e.get("by_hand") else NO_STARTER))
+    lines += [f"  Platform: {name}. {NO_PLATFORM}" for name in c.get("platforms") or []]
     return lines
 
 
@@ -278,7 +289,10 @@ def commands_text(c: dict) -> list[str]:
         lines.append("Checks of the apps made for this project, run after they are created, with the same yes")
     for e in c.get("checks") or []:
         where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e.get("prefix") else "")
-        lines.append(f"  {where} ({e['pack']}, not a tested starter): " + " && ".join(e["checks"]))
+        lines.append(
+            f"  {where} ({e['pack']}, not a tested starter{', recorded as passed' if e.get('checked') else ''}): "
+            + " && ".join(e["checks"])
+        )
     return lines
 
 

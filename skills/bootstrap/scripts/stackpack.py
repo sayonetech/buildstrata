@@ -202,8 +202,9 @@ def entry(repo: dict, out: Path, prefix: str, pack: dict | None, answers: dict |
     if pack is None:
         return item
     item["pack"] = pack["id"]
-    if pack.project and not passed_before(out / repo["path"], prefix):  # what `check` will run, to show before the yes
-        item.update(project=True, checks=[shlex.join(argv) for argv in check_commands(pack)])
+    if pack.project:  # what `check` runs, to show before the yes: always, as check.json may come from someone else
+        checks = [shlex.join(argv) for argv in check_commands(pack)]
+        item.update(project=True, checks=checks, checked=passed_before(out / repo["path"], prefix))
     kind = pack["create"]["kind"]
     if (out / repo["path"] / prefix / MARKER).is_file():
         item["status"] = "done"

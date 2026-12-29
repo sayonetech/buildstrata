@@ -357,6 +357,7 @@ def check_templates(templates: Path | None = None, packs_root: Path | None = Non
     known |= {
         "pack.run_steps",
         "pack.missing_parts",
+        "pack.platform_apps",
         "pack.docker_doc",
         "pack.apps_phony",
         "pack.apps_setup",

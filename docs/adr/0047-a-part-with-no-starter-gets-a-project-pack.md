@@ -21,7 +21,8 @@ This replaces that line of ADR 0009. The rest of ADR 0009 stands.
 5. **The part is checked after it is created**: install, format, build, test, lint and type check, then start and health (`stackpack.py check`). A mobile app has no health check. Infrastructure (in its own repo, or `apps/infra/` of a single repo) is validated, never applied. After at most three fix attempts the code is kept, and the README and the finish message name the command that still fails and its error.
 6. **The README says the part was made for this project** and is not a tested starter.
 7. **Two options add to an app instead of making one.** "Server-rendered by the backend" adds pages and a test to the backend. "PWA only" makes the web app installable. Neither creates a repo or folder. Claude writes the addition after the app exists, `stackpack.py check --added` checks the app again and records it, and until then the README says it is not there yet.
-8. **By hand** is recorded in the profile, and the README of every layout names the missing part with the typed text.
+8. **Platform apps** (A12) other than Shopify are named in the preview and the README, and are not generated. They have no stack question of their own, and each platform has its own project type, sign-in and store rules, so they need their own decision.
+9. **By hand** is recorded in the profile, and the README of every layout names the missing part with the typed text.
 
 ## Options considered
 

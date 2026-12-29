@@ -62,6 +62,7 @@ VALUE_NAMES = (
     "php_version",
     "dotnet_version",
     "mise_version",
+    "tool_versions",  # a mise pack's lines for .tool-versions
     "health_path",
     "health_port",
     "image",  # "yes" when the app is a server that gets a Docker image, else "no" (mobile, infrastructure)
@@ -615,6 +616,9 @@ def pack_values(pack: dict) -> dict[str, str]:
         from setup_files import MISE_VERSION  # here, not at the top: setup_files imports this module
 
         values["pack.mise_version"] = MISE_VERSION
+        asdf = {"node": "nodejs", "go": "golang"}  # asdf's name where it differs; mise reads both
+        tools = pack["toolchain"]["tools"].items()
+        values["pack.tool_versions"] = "\n".join(f"{asdf.get(name, name)} {version}" for name, version in tools)
     if toolchain == "flutter":
         values["pack.flutter_commit"] = pack["toolchain"]["commit"]
     if "bundle" in pack:

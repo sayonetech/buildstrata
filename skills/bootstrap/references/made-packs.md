@@ -21,6 +21,8 @@ One screen for each part, with this question and these options. Replace `<part>`
 | By hand | Add the part to the profile's top-level `by_hand` list, as `backend`, `web`, `mobile` or `infra` (`by_hand: [web]`). The README names it. Do not ask again while it is there |
 | No answer | Nothing is generated for it. Pause as `asking.md` (No answer on a screen) says |
 
+A line that starts with `Platform:` (A12: Slack, a browser extension...) gets no question and no pack: tell the person that it is not generated, and list it under **Left by hand** in Step 11.
+
 On a re-run of an approved profile leave out the Switch option: changing an answer needs `status: draft` first.
 
 Then run the preview again. A part that has a pack in the workspace's `stack-packs/` is no longer listed, so a later run does not ask or generate again.
@@ -57,7 +59,7 @@ create:
 
 ## 3. Check it (Step 9, after the generators)
 
-For each repo with a pack made here, once its generator ran (or its template was written). `plan` lists the commands under `checks` for each part still to check: show them with the generator commands in Step 9, so one yes covers both. When nothing is `ready` (a `template` pack, or a later run), show the `checks` and ask `Run these generators now?` for them alone. No yes: check nothing, and say so under **Left by hand**. Run it in the background: it installs packages.
+For each repo with a pack made here, once its generator ran (or its template was written). `plan` lists the commands under `checks` for each such part; one with `checked: true` passed in an earlier run and is not checked again. Show them with the generator commands in Step 9, so one yes covers both. When nothing is `ready` (a `template` pack, or a later run), show the `checks` and ask `Run these generators now?` for them alone. No yes: check nothing, and say so under **Left by hand**. Run it in the background: it installs packages.
 
 ```bash
 python3 -I <this skill's folder>/scripts/stackpack.py check --profile project-profile.yaml --out . --repo <name> --yes

@@ -355,6 +355,23 @@ def additions(profile: dict) -> dict[str, str]:
     return found
 
 
+def platform_apps(profile: dict) -> list[str]:
+    """The platforms the product runs on (A12) that no starter serves, as the person named them (#119)."""
+    answers = confirmed_answers(profile)
+    chosen = answers.get("A12") or {}
+    value = chosen.get("value") or []
+    names = [chosen.get("other") or v if v == "Other" else v for v in (value if isinstance(value, list) else [value])]
+    served = evaluate(SHOPIFY_APP, answers)
+    names = [" ".join(str(n).split()) for n in names if not (served and n == "Shopify app")]
+    return [n for n in names if not n.startswith("Standalone")]
+
+
+def platform_host(profile: dict) -> str | None:
+    """The name of the one repo whose README names those platforms: the apps repo, else the backend's, else the web's."""
+    kinds = {r["kind"]: r["name"] for r in reversed(profile["repos"])}
+    return next((kinds[k] for k in ("apps", "backend", "web") if k in kinds), None)
+
+
 def parts_of(repo: dict, profile: dict) -> list[tuple[str, str]]:
     """(kind, destination prefix) for each part this repo holds."""
     if repo["kind"] != "apps":
@@ -565,6 +582,8 @@ def plan_repo(
         repo_values = {**(repo_values or {}), **{k: v for k, v in local.items() if v}}
     if absent := missing_parts(repo, profile, parts, served):
         repo_values = {**(repo_values or {}), "pack.missing_parts": absent}
+    if (platforms := platform_apps(profile)) and platform_host(profile) == repo["name"]:
+        repo_values = {**(repo_values or {}), "pack.platform_apps": ", ".join(platforms)}
     if deploy := deploy_values(repo, served, answers_):  # ADR 0026: deploy, rollback and release workflows
         repo_values = {**(repo_values or {}), **deploy}
     infra_files, infra_values, infra_tools = infra_starter(repo, profile, templates, packs or {})
