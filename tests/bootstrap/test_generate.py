@@ -365,6 +365,45 @@ class GenerateTest(unittest.TestCase):
         self.assertEqual(self.readme().read_text(), mine)
         self.assertEqual(again["repos"][0]["kept"], ["README.md"])
 
+    def test_a_repo_with_nothing_in_docker_gets_no_compose_file(self):
+        """#145: the web repo got `services:` with nothing under it, which Docker refuses."""
+        services_only = "docker-compose for services only (DB, cache), apps run natively"
+        self.edit(lambda d: d["answers"]["F11"].update(value=services_only))
+        self.run_gen(templates=ROOT / "templates")
+        web, api = self.repo("slotwise-web"), self.repo("slotwise-api")
+        self.assertFalse((web / "docker-compose.yml").exists())
+        self.assertFalse((web / "docs" / "docker.md").exists())
+        self.assertNotIn("docker compose", (web / "Makefile").read_text())
+        self.assertTrue((api / "docker-compose.yml").is_file())
+        self.assertIn("DB_PORT", (api / "docs" / "docker.md").read_text())  # #147
+
+    def test_no_buildstrata_new_beside_a_file_that_is_the_same(self):
+        """#165: a file we did not write (a generator's), with the bytes we would write, got a copy of itself."""
+        self.run_gen()
+        readme, new = self.readme(), self.readme().with_name("README.md.buildstrata-new")
+        manifest = self.repo() / ".buildstrata" / "manifest.json"
+        data = json.loads(manifest.read_text())
+        del data["files"]["README.md"]  # as if the generator had written it
+        manifest.write_text(json.dumps(data))
+        new.write_text(readme.read_text())  # and an earlier run had left a copy, made the same by a formatter
+        report = self.run_gen()["repos"][0]
+        self.assertFalse(new.exists())
+        self.assertNotIn("README.md.buildstrata-new", report["new"])
+        self.assertNotIn("README.md", report["kept"])
+
+    def test_a_copy_made_the_same_later_is_removed(self):
+        """#165: `check` formats the app after generate.py wrote the copy; the first commit must not get it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "src" / "a.css").write_text("x\n")
+            (root / "src" / "a.css.buildstrata-new").write_text("x\n")
+            (root / "b.kt").write_text("mine\n")
+            (root / "b.kt.buildstrata-new").write_text("ours\n")
+            (root / "gone.buildstrata-new").write_text("x\n")
+            self.assertEqual(generate.drop_same_copies(root), ["src/a.css.buildstrata-new"])
+            self.assertEqual(sorted(p.name for p in root.rglob("*.buildstrata-new")), ["b.kt.buildstrata-new", "gone.buildstrata-new"])
+
     def test_stale_buildstrata_new_is_removed_once_file_is_unchanged(self):
         self.run_gen()
         orig = self.readme().read_text()
@@ -2778,10 +2817,11 @@ class ShippedPacksTest(unittest.TestCase):
 
     def test_every_pack_ships_a_gitignore_that_ignores_secrets(self):
         extra = {
-            "fastapi": {".venv/", "__pycache__/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/"},
+            # #148: Celery's beat writes its schedule into the app's folder
+            "fastapi": {".venv/", "__pycache__/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/", "celerybeat-schedule*"},
             "nestjs": {"node_modules/", "dist/", "coverage/"},
             "nextjs": {"node_modules/", ".next/", "out/", "next-env.d.ts"},
-            "django": {".venv/", "__pycache__/", ".mypy_cache/", "db.sqlite3"},
+            "django": {".venv/", "__pycache__/", ".mypy_cache/", "db.sqlite3", "celerybeat-schedule*"},
             "rails": {"/.bundle", "/log/*", "/tmp/*", "/config/*.key"},
             "spring-boot": {"target/", "HELP.md"},
             "spring-boot-kotlin": {"target/", "HELP.md"},

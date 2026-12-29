@@ -287,6 +287,60 @@ class Check(unittest.TestCase):
         self.assertEqual(argv, ["mise", "exec", "erlang@28.1", "elixir@1.19.0-otp-28", "--", "mix", "test"])
 
 
+class MiseInstallTest(unittest.TestCase):
+    """#164: `mise exec erlang@x elixir@y -- mix` cannot install Elixir, whose install runs `erl`. One `mise install`
+    of all the tools, before anything else, installs them in order (Erlang first)."""
+
+    GENERATOR = MISE_PACK | {
+        "create": {"kind": "generator", "run": [["mise", "exec", "erlang@28.1", "elixir@1.19.0-otp-28", "--", "mix", "phx.new", "{name}"]]}
+    }
+    INSTALL = ["mise", "install", "erlang@28.1", "elixir@1.19.0-otp-28"]
+
+    def pack(self, root):
+        pack = packs.Pack(self.GENERATOR, root)
+        pack.project = True
+        return pack
+
+    def test_the_install_comes_first_at_the_versions_the_repo_pins(self):
+        self.assertEqual(stackpack.install_tools(MISE_PACK), self.INSTALL)
+        self.assertEqual(stackpack.install_tools(MISE_PACK, {"erlang": "29.2"})[2], "erlang@29.2")
+        self.assertIsNone(stackpack.install_tools({"toolchain": {"name": "go"}}))
+        self.assertEqual(stackpack.check_commands(MISE_PACK)[0], self.INSTALL)
+
+    def test_the_preview_shows_it_before_the_generator(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shown = stackpack.entry({"name": "r", "path": ".", "kind": "backend"}, Path(tmp), "", self.pack(Path(tmp)))
+        self.assertEqual(shown["commands"][0], " ".join(self.INSTALL))
+        self.assertIn("-- mix phx.new", shown["commands"][1])
+
+    def test_the_generator_runs_once_the_tools_are_installed(self):
+        ran = []
+
+        def execute(argv, cwd):
+            ran.append(argv)
+            if "phx.new" in argv:
+                (cwd / "r").mkdir()
+                (cwd / "r" / "mix.exs").write_text("")
+
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(stackpack, "execute", execute):
+            dest = Path(tmp) / "r"
+            dest.mkdir()
+            stackpack.run_part({"name": "r", "path": "r"}, dest, "", self.pack(Path(tmp)))
+            self.assertTrue((dest / "mix.exs").is_file())
+        self.assertEqual(ran[0], self.INSTALL)
+        self.assertIn("phx.new", ran[1])
+
+    def test_a_failed_install_is_named_by_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            pack = self.pack(repo)
+            with unittest.mock.patch.object(stackpack, "install_tools", lambda *_: [sys.executable, "-c", "raise SystemExit('no erl')"]):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    found = stackpack.check_part(pack, repo, "", [])
+        self.assertEqual((found["passed"], found["error"]), ([], "no erl"))
+        self.assertIn("-c", found["failed"])
+
+
 class Readme(unittest.TestCase):
     def test_every_layout_names_the_missing_part_as_typed(self):
         named = "the backend app (Hono on Bun)."
@@ -419,6 +473,14 @@ class CheckScopeTest(unittest.TestCase):
             made.unlink()
             stackpack.check_part(self.pack(), self.repo, "", [])
         self.assertFalse(made.exists())
+
+    def test_a_copy_that_format_made_the_same_is_removed(self):
+        """#165: the copy generate.py wrote beside a generator's file, once `format` made the two the same."""
+        (self.repo / "formatted").write_text("")
+        (self.repo / "formatted.buildstrata-new").write_text("")
+        with contextlib.redirect_stderr(io.StringIO()):
+            stackpack.check_part(self.pack(), self.repo, "", [])
+        self.assertFalse((self.repo / "formatted.buildstrata-new").exists())
 
     def test_an_app_whose_generator_did_not_run_is_not_ours(self):
         pack = self.pack(kind="generator")

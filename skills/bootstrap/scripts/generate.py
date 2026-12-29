@@ -584,12 +584,16 @@ def plan_repo(
     # a web or mobile repo of a multi-repo project uses the API, not the database, mail or S3 (#102)
     services = [] if repo["kind"] in ("web", "mobile") else run_local.services_for(answers_, run_local.load_services())
     # a mobile app (a pack without `health`) is not a server: a repo of only mobile apps gets no Compose file
-    compose = any("health" in p for p, _ in served) and run_local.wants_compose(answers_)
+    # nor does a repo whose apps run on this machine and that has no service of its own (#145)
+    compose = run_local.compose_wanted(served, answers_, services)
+    slug = str((profile.get("project") or {}).get("slug") or "app")
+    others = [r for r in profile.get("repos", []) if r.get("name") != repo.get("name")]
+    compose_text = run_local.compose_file(repo, served, answers_, slug, services, others) if compose else ""
     if served:
-        others = [r for r in profile.get("repos", []) if r.get("name") != repo.get("name")]
+        ports = run_local.host_ports(compose_text)
         local = {
             "pack.run_steps": run_local.run_steps(repo, parts, served, answers_, services, bool(compose), others),
-            "pack.docker_doc": run_local.docker_doc(answers_, services, served, bool(compose)),  # #99
+            "pack.docker_doc": run_local.docker_doc(answers_, services, served, bool(compose), ports),  # #99, #147
         }
         if repo["kind"] == "apps":
             local["pack.apps_phony"], local["pack.apps_setup"], local["pack.apps_make"] = run_local.apps_make(served, answers_)
@@ -661,9 +665,7 @@ def plan_repo(
     if compose:
         if COMPOSE_FILE in files:
             raise GenerateError(f"{repo['name']}: a template and the Compose generator both produce {COMPOSE_FILE}")
-        slug = str((profile.get("project") or {}).get("slug") or "app")
-        others = [r for r in profile.get("repos", []) if r.get("name") != repo.get("name")]
-        files[COMPOSE_FILE] = (run_local.compose_file(repo, served, answers_, slug, services, others), 0o644)
+        files[COMPOSE_FILE] = (compose_text, 0o644)
     agent_files, agent_skipped, kinds = agents
     # a multi-repo project: the web repo gets no db-reviewer, the API repo no frontend-builder (#102)
     agent_files = {rel: v for rel, v in agent_files.items() if repo["kind"] in kinds.get(rel, (repo["kind"],))}
@@ -1065,6 +1067,14 @@ def write_repo(
         stale = dest.with_name(dest.name + ".buildstrata-new")
         if dest.exists():
             current = _read(dest)
+            same = (content.encode("utf-8") if isinstance(content, str) else content) == dest.read_bytes()
+            if same and (rel not in old or digest(current) != old[rel]):
+                # #165: the file already holds what we would write: no copy to compare, and none to commit
+                if stale.exists() and not dry_run:
+                    stale.unlink()
+                if rel in old:
+                    manifest[rel] = old[rel]
+                continue
             if rel not in old or digest(current) != old[rel]:
                 # a person owns this file now: leave it, offer the new version beside it
                 write(stale, content, mode)
@@ -1100,6 +1110,28 @@ def write_repo(
     data = {"files": manifest, "repo": {"kind": repo["kind"], "path": repo["path"]}} | ({"starters": records} if records else {})
     write(manifest_path, json.dumps(data, indent=2, sort_keys=True) + "\n", 0o644)
     return report, prose
+
+
+# where `drop_same_copies` never looks: dependencies and build output, which hold no copy of ours
+NOT_OURS = {".git", "node_modules", ".venv", "venv", "deps", "_build", "target", "build", "dist", ".gradle", "Pods", ".dart_tool"}
+
+
+def drop_same_copies(folder: Path) -> list[str]:
+    """Delete each `<file>.buildstrata-new` that is byte for byte the same as `<file>` beside it, as a formatter or an
+    app's own generator can make it (#165); return their paths relative to `folder`. A copy that differs is the
+    person's to merge and is never touched."""
+    gone = []
+    for top, dirs, names in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if d not in NOT_OURS)
+        for name in sorted(n for n in names if n.endswith(".buildstrata-new")):
+            copy = Path(top) / name
+            original = copy.with_name(name[: -len(".buildstrata-new")])
+            if copy.is_symlink() or original.is_symlink() or not original.is_file():
+                continue
+            if copy.read_bytes() == original.read_bytes():
+                copy.unlink()
+                gone.append(copy.relative_to(folder).as_posix())
+    return gone
 
 
 def update_gitignore(out: Path, repos: list[dict], dry_run: bool = False) -> list[str]:

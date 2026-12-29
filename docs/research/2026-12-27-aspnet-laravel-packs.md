@@ -33,7 +33,7 @@ Security choices: DATABASE_URL's `sslmode`/`sslrootcert` map to the driver's TLS
 | Sentry | sentry/sentry-laravel 4.32.0, only with SENTRY_DSN | | Packagist |
 | Lint, types | laravel/pint 1.33.0, larastan/larastan 3.16.0 (level 8) | | Packagist |
 | Tests | PHPUnit 12.5.51 with pcov 1.0.12 | Pest 5 needs PHP 8.4, above the floor | Packagist; PECL |
-| Cache (D5) | predis/predis 3.8.2 (3.9.0 from 2026-12-28: Packagist advisory PKSA-b9nx-czcm-7mvn covers <=3.8.2) | phpredis needs an extension build | Packagist |
+| Cache (D5) | predis/predis 3.9.0 (3.8.2 until 2026-12-28; refused by composer: advisory PKSA-b9nx-czcm-7mvn covers <=3.8.2) | phpredis needs an extension build | Packagist |
 | Jobs (D8 = Laravel queues) | compose `worker` (`queue:work --tries=3`) and `scheduler` (`schedule:work`) | | docs |
 | Dev image | `webdevops/php:8.5-alpine@sha256:50cc20b96814e9db654f408145112c8525fe759c39672df14ecffe993dcdaec2` (Composer 2.11.4, pgsql, mysql, redis) | serversideup/php runs as www-data, which cannot write the bind mount's vendor cache | imagetools |
 | Production image | `dunglas/frankenphp:1-php8.5@sha256:844173728f930a0d5ce86a2b75255b32966b57842f2a302c63fa2c13db687ffb`, `composer:2.11.4@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e`, uid 10001 | one process (no nginx + fpm pair); no Sail | imagetools |

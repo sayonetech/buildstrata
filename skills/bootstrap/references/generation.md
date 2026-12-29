@@ -66,7 +66,7 @@ python3 -I <this skill's folder>/scripts/stackpack.py run --profile project-prof
 | Exit | Means | Do |
 |---|---|---|
 | 0 | It prints `{"repo", "parts": [...]}`; each part lists the files `copied`. Empty `parts`: nothing to do | Go on |
-| 1 | A generator failed. `run` stops at the first failed part: that part copied nothing, parts before it stay copied (their files are in the printed `parts`), parts after it are not tried | Show the error, list the failed and untried parts in the finish message, then go on with the next repo |
+| 1 | A generator failed. `run` stops at the first failed part: that part copied nothing, parts before it stay copied (their files are in the printed `parts`), parts after it are not tried | Show the error, list the failed and untried parts in the finish message, then go on with the next repo. A pack made for this project: correct it and run again first (`made-packs.md`, section 3) |
 | 2 | Refused; nothing ran | Show what it printed, then go on with the next repo |
 | 3 | Already started, or the app's files are already there | Say so |
 | None: killed or timed out | The repo may hold part of a copy | Show `git -C <path> status`, repair nothing, leave that repo uncommitted, and name it under "Left by hand" |
@@ -98,9 +98,11 @@ A slot is `<!-- buildstrata:prose <slot>: <brief> -->`, then the body, then `<!-
 For each repo in `repos[]` that has no commit yet (`git -C <path> rev-parse --verify HEAD` fails), except one whose `run` was killed or timed out:
 
 ```bash
-git -C <path> add -A
+git -C <path> add -A -- . ':(exclude,glob)**/*.buildstrata-new'
 git -C <path> commit -m "chore: bootstrap from buildstrata"
 ```
+
+A `<file>.buildstrata-new` is never committed (#165). `generate.py` and `check` delete one that is the same as its file; one that is still there differs from it: name it under **Left by hand** with what to do (Re-runs, below).
 
 A repo with `existed: true` and no commits (an empty repo the person made) gets this first commit too, but files already in it are theirs: stage only the generated files: those in its `written` list and `.buildstrata/manifest.json` (paths from the repo root), for each part that `run` printed, its `copied` files and `.buildstrata/stack.json`, and what `made-packs.md` added (`.buildstrata/check.json`, the lockfile, the files of an addition) (paths under that part's `prefix`; in a resumed session take `copied` from `<prefix>.buildstrata/stack.json`). Leave the rest unstaged, and name them in the finish message.
 
@@ -131,7 +133,7 @@ Invoke `buildstrata:install` from the workspace. When Step 9 ran its programs st
 Show one message, in this order:
 
 1. **Repos**: each repo's name, absolute path, kind and stack, and whether its first commit was made.
-2. **Made for this project**: each app from a pack in the workspace's `stack-packs/`, what `check` passed, and that it is not a tested starter. Then **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install and "then run `/buildstrata:bootstrap` again here", not tried after a failure, or no generator), except a `template` part (its starter was written, or its app was already there), plus the points step 2 lists for a held-back starter; the `TODO` lines under "Not generated yet" in each README; install's ☐ steps (loading the plugins first) and 🟡 Optional ones; the programs step's ☐ lines, what is still missing or was skipped, and "Open a new terminal" after an install; any repo left uncommitted; on a re-run, the `stale` and `.buildstrata-new` files with what to do (above); any `TODO:` written into a prose slot.
+2. **Made for this project**: each app from a pack in the workspace's `stack-packs/`, what `check` passed, and that it is not a tested starter. Then **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install and "then run `/buildstrata:bootstrap` again here", not tried after a failure, or no generator), except a `template` part (its starter was written, or its app was already there), plus the points step 2 lists for a held-back starter; the `TODO` lines under "Not generated yet" in each README; install's ☐ steps (loading the plugins first) and 🟡 Optional ones; the programs step's ☐ lines, what is still missing or was skipped, and "Open a new terminal" after an install; any repo left uncommitted; the `.buildstrata-new` files left out of the first commit, and on a re-run the `stale` and `.buildstrata-new` files, with what to do (above); any `TODO:` written into a prose slot.
 3. **Keep the workspace**: keep this folder (or make it a private repo of its own). Re-runs and updates start from its `project-profile.yaml`; the copy in each repo is only a copy. To change an answer: set `status: draft` in the workspace profile, run `/buildstrata:bootstrap` again, approve, and the re-run updates the repos while keeping human edits.
 4. **Set up each repo** (ADR 0027), as below, once per repo with its path:
 

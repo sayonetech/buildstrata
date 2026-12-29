@@ -868,5 +868,50 @@ class ApiProxyTargetTest(unittest.TestCase):
                     self.assertEqual(self.run_check(pack, value) == 0, ok)
 
 
+class NativeApiUrlTest(unittest.TestCase):
+    """#157: `make dev` gave API_URL from .env to the Android build only; Run in Xcode used localhost."""
+
+    STUBS = {
+        "xcodebuild": "#!/bin/sh\nexit 0\n",
+        "xcodegen": '#!/bin/sh\nprintf %s "${API_URL-unset}" > ../seen\n',  # runs in ios/
+        "open": "#!/bin/sh\nexit 0\n",
+    }
+
+    def dev(self, settings: str | None) -> str:
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            (root / "scripts").mkdir()
+            (root / "ios").mkdir()
+            (root / "scripts" / "native.sh").write_bytes((PACKS / "native-mobile/files/scripts/native.sh").read_bytes())
+            if settings is not None:
+                (root / ".env").write_text(settings)
+            stubs = root / "stubs"
+            stubs.mkdir()
+            for name, text in self.STUBS.items():
+                (stubs / name).write_text(text)
+                (stubs / name).chmod(0o755)
+            done = subprocess.run(
+                ["sh", "scripts/native.sh", "dev"],
+                cwd=root,
+                env={"PATH": f"{stubs}:/usr/bin:/bin", "HOME": t},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return (root / "seen").read_text()
+
+    def test_xcode_gets_the_address_from_the_settings(self):
+        self.assertEqual(self.dev("API_URL=http://192.168.1.5:8000\n"), "http://192.168.1.5:8000")
+
+    def test_without_one_the_simulator_reaches_this_computer(self):
+        self.assertEqual(self.dev("API_URL=\n"), "http://localhost:8000")
+        self.assertEqual(self.dev(None), "http://localhost:8000")
+
+    def test_the_project_takes_it_from_xcodegen(self):
+        spec = yaml.safe_load((PACKS / "native-mobile/files/ios/project.yml").read_text())
+        self.assertEqual(spec["settings"]["base"]["API_URL"], "${API_URL}")
+
+
 if __name__ == "__main__":
     unittest.main()

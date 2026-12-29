@@ -91,14 +91,16 @@ swift_test_flags() {
     esac
 }
 
+# XcodeGen puts API_URL (from .env, else the simulator's address of this computer) into the project's build
+# setting, so Run in Xcode uses it too (#157). Run it through this script: project.yml reads it as ${API_URL}.
 xcodegen_project() {
     command -v xcodegen >/dev/null 2>&1 || fail "xcodegen is not installed (make setup lists it)"
-    (cd ios && xcodegen generate --quiet)
+    load_api_url
+    (cd ios && API_URL="${API_URL:-http://localhost:8000}" xcodegen generate --quiet)
 }
 
 xcode_build() {
     xcodegen_project
-    load_api_url
     (cd ios && xcodebuild -project App.xcodeproj -scheme App -configuration "$1" \
         -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO \
         ${API_URL:+"API_URL=$API_URL"} -quiet build)
@@ -143,7 +145,7 @@ ios() {
         dev)
             has_xcode || fail "the iOS app runs from Xcode on macOS: install Xcode"
             xcodegen_project
-            say "opening the project in Xcode: pick a simulator and press Run (API_URL is in project.yml and .env)"
+            say "opening the project in Xcode: pick a simulator or your iPhone and press Run; it uses API_URL=${API_URL:-http://localhost:8000} (.env; run make dev again after changing it)"
             open ios/App.xcodeproj
             ;;
     esac
