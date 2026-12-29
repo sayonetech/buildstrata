@@ -1797,6 +1797,29 @@ ANSWER_JOBS = {"licences": "G6", "bundle-size": "H10"}  # ci.yml jobs that an an
 
 
 @unittest.skipUnless(HAVE_GIT, "git is not installed")
+class UnfinishedAppCiTest(unittest.TestCase):
+    """#122: in CI an app that is not created yet is skipped with a warning, and the other apps are checked."""
+
+    def test_each_step_of_a_generators_app_waits_for_the_app(self):
+        packs = generate.load_stack_packs(ROOT)
+        served = [(packs["django"], "apps/backend/"), (packs["nextjs"], "apps/web/"), (packs["go"], "apps/mobile/")]
+        answers = {"F11": {"value": "Dockerfile per app"}}
+        values = generate.apps_ci_values(served, {"answers": answers}, ROOT / "templates", answers)
+        steps = yaml.safe_load(values["pack.apps_ci_setup"])
+        for prefix, manifest in (("apps/backend", "pyproject.toml"), ("apps/web", "package.json")):
+            found = f"hashFiles('{prefix}/{manifest}')"
+            self.assertTrue([s for s in steps if s.get("if") == f"${{{{ {found} != '' }}}}"], prefix)
+            warns = [s for s in steps if s.get("if") == f"${{{{ {found} == '' }}}}"]
+            self.assertEqual(len(warns), 1)
+            self.assertIn("::warning", warns[0]["run"])
+            self.assertIn("/buildstrata:bootstrap", warns[0]["run"])
+        self.assertTrue(all("if" not in s for s in steps if "setup-go" in str(s)))  # generate.py writes the Go starter
+        self.assertIn("if [ -f apps/web/package.json ]; then docker build apps/web; else echo", values["pack.apps_docker"])
+        self.assertIn("\n          docker build apps/mobile", values["pack.apps_docker"])
+        browser = next(s for s in yaml.safe_load(values["pack.apps_e2e_setup"]) if s.get("name") == "Install the browser")
+        self.assertIn("apps/web/package.json", browser["if"])
+
+
 class ShippedPacksTest(unittest.TestCase):
     """The shipped templates and stack-packs/, one backend or web repo per pack."""
 
@@ -2982,7 +3005,7 @@ class ShippedPacksTest(unittest.TestCase):
             "go": ("go.mod", "go get"),
             "rust-cargo": ("Cargo.toml", "cargo add"),
             "flutter": ("pubspec.yaml", "flutter pub add"),
-            "dotnet": ("Api.slnx", "dotnet add package"),
+            "dotnet": ("src/Api/Api.csproj", "dotnet add package"),
             "php-composer": ("composer.json", "composer require"),
             "native-mobile": (None, None),
         }

@@ -11,13 +11,13 @@ min_version = "2026.12.19"
 [tasks.setup]
 description = "Install the dependencies, create .env, install the git hooks, then check the programs"
 run = [
-  "if [ -f pubspec.yaml ]; then (flutter pub get); else echo 'No pubspec.yaml yet, so no dependencies to install: README.md, Run it locally'; fi",
+  "if [ -f pubspec.yaml ]; then (flutter pub get); else echo 'The app is not created yet, so it is skipped. Creating it needs Flutter 3.50.4: install what is missing, then run /buildstrata:bootstrap again in the workspace folder. README.md says more.'; fi",
   "[ -f .env ] || [ ! -f .env.example ] || { cp .env.example .env && echo 'Created .env from .env.example'; }",
   "lefthook install",
   "sh scripts/check-tools.sh",
 ]
 run_windows = [
-  "if exist \"pubspec.yaml\" (flutter pub get)",
+  "if exist \"pubspec.yaml\" (flutter pub get) else (echo The app is not created yet, so it is skipped. Creating it needs Flutter 3.50.4: install what is missing, then run /buildstrata:bootstrap again in the workspace folder. README.md says more.)",
   "if not exist \".env\" if exist \".env.example\" copy \".env.example\" \".env\"",
   "lefthook install",
   "echo Set up. Docker, Xcode, the Android SDK licences and sign-ins are yours to do: see README.md, Run it locally.",

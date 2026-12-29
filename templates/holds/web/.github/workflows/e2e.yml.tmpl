@@ -25,10 +25,6 @@ jobs:
           persist-credentials: false
 {{#if pack.apps_e2e_setup set}}
 {{pack.apps_e2e_setup}}
-      - name: Install the browser
-        working-directory: {{pack.apps_e2e_dir}}
-        run: |
-          pnpm exec playwright install --with-deps --only-shell chromium
       - name: E2E smoke
         run: |
           make e2e

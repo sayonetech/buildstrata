@@ -71,6 +71,14 @@ python3 -I <this skill's folder>/scripts/stackpack.py run --profile project-prof
 | 3 | Already started, or the app's files are already there | Say so |
 | None: killed or timed out | The repo may hold part of a copy | Show `git -C <path> status`, repair nothing, leave that repo uncommitted, and name it under "Left by hand" |
 
+**After the last repo, whatever the answer was** (also when nothing was offered, `plan` exited 2 or the person said no; not in a demo), bring each README up to date:
+
+```bash
+python3 -I <this skill's folder>/scripts/stackpack.py notice --profile project-profile.yaml --out .
+```
+
+It runs no generator. In each repo with an app that is not created yet, it writes "Not finished yet" at the top of the README: the app, what this machine is missing, and how to finish it. It takes that out once the app is there. For each path in `not_written` (a README the person edited), say the same in the finish message instead. In an `apps` repo the unfinished app's `make` targets, tasks and CI steps are skipped with that message, so the other apps' checks pass (#122); nothing has to be generated again once the app exists. On a re-run `generate.py` renders that README without the notice first, so the preview lists it under changed; that is expected.
+
 No repair by hand: do not run the generator yourself or write its files. The failed app is left for the person.
 
 ### 3. Fill the prose slots
@@ -121,7 +129,7 @@ Invoke `buildstrata:install` from the workspace. When Step 9 ran its programs st
 Show one message, in this order:
 
 1. **Repos**: each repo's name, absolute path, kind and stack, and whether its first commit was made.
-2. **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install, not tried after a failure, or no generator), except a `template` part (its starter was written, or its app was already there), plus the points step 2 lists for a held-back starter; the `TODO` lines under "Not generated yet" in each README; install's ☐ steps (loading the plugins first) and 🟡 Optional ones; the programs step's ☐ lines, what is still missing or was skipped, and "Open a new terminal" after an install; any repo left uncommitted; on a re-run, the `stale` and `.buildstrata-new` files with what to do (above); any `TODO:` written into a prose slot.
+2. **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install and "then run `/buildstrata:bootstrap` again here", not tried after a failure, or no generator), except a `template` part (its starter was written, or its app was already there), plus the points step 2 lists for a held-back starter; the `TODO` lines under "Not generated yet" in each README; install's ☐ steps (loading the plugins first) and 🟡 Optional ones; the programs step's ☐ lines, what is still missing or was skipped, and "Open a new terminal" after an install; any repo left uncommitted; on a re-run, the `stale` and `.buildstrata-new` files with what to do (above); any `TODO:` written into a prose slot.
 3. **Keep the workspace**: keep this folder (or make it a private repo of its own). Re-runs and updates start from its `project-profile.yaml`; the copy in each repo is only a copy. To change an answer: set `status: draft` in the workspace profile, run `/buildstrata:bootstrap` again, approve, and the re-run updates the repos while keeping human edits.
 4. **Set up each repo** (ADR 0027), as below, once per repo with its path:
 

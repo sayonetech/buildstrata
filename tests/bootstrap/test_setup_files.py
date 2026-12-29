@@ -113,7 +113,9 @@ class AppsRepoTest(unittest.TestCase):
         doc, _ = toml(self.SERVED)
         tasks = doc["tasks"]
         self.assertEqual(tasks["backend:test"]["dir"], "apps/backend")
-        self.assertEqual(tasks["backend:test"]["run"], command(PACKS["django"], "test"))
+        self.assertIn(
+            f"then {command(PACKS['django'], 'test')}; else echo", tasks["backend:test"]["run"]
+        )  # skipped until the app exists (#122)
         self.assertEqual(tasks["web:test"]["dir"], "apps/web")
         self.assertEqual(sorted(tasks["test"]["depends"]), ["backend:test", "web:test"])
         self.assertEqual(sorted(tasks["dev"]["depends"]), ["backend:dev", "web:dev"])  # mise runs them at once

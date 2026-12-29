@@ -197,6 +197,8 @@ class NextStepTest(unittest.TestCase):
                     self.assertIsNone(q["recommended"], q["id"])
                 value = q["options"][0] if q["options"] else "text"
                 profile["answers"][q["id"]] = {"value": [value] if q["multi"] else value, "source": "user"}
+                if q["asked_with"]:
+                    profile["answers"][q["id"]]["asked_with"] = q["asked_with"]
         else:
             self.fail("walk did not finish")
         self.assertTrue(banned & seen)
@@ -269,6 +271,107 @@ class NextStepTest(unittest.TestCase):
             }
         )
         self.assertEqual(qn.next_step(MINI, p, {}), {"done": True})
+
+
+def before_b2(**answers):
+    """Every question up to B11 answered, an accepted proposal, and the apps: what is due next is B2 or section F."""
+    p = {"answers": {}, "extra_questions": [{"question": "q", "answer": "a", "prd_ref": "1"}]}
+    for q in REAL:
+        if q["section"] in ("R", "A") or q["id"] in ("B8", "B9", "B12"):
+            value = (q.get("options") or ["x"])[0]
+            p["answers"][q["id"]] = {"value": [value] if q["type"] == "multi" else value, "source": "user"}
+    picks = {"B7": "Yes, propose it", "B10": "Accept", "B11": "Yes, use the defaults", "C1": "Yes", "E1": "No"} | answers
+    p["answers"].update({qid: {"value": v, "source": "user"} for qid, v in picks.items()})
+    return p
+
+
+MULTI, SINGLE = "Multi-repo (FE, BE, mobile, infra)", "Single repo (monorepo)"
+
+
+class Issue121Test(unittest.TestCase):
+    """#121, ADR 0046: an accepted architecture never settles the repo layout or the hosting on its own."""
+
+    def due(self, p):
+        return [q["id"] for q in qn.due_questions(REAL, p, REAL_DEFAULTS)]
+
+    def screen(self, p):
+        return qn.next_step(REAL, p, REAL_DEFAULTS)["screen"]["questions"]
+
+    def test_an_accepted_proposal_still_asks_b2_and_the_hosting(self):
+        p = before_b2()
+        for qid, v in (("B2", SINGLE), ("F1", "OpenTofu"), ("F2", "GCP"), ("F3", "Serverless functions")):
+            p["answers"][qid] = {"value": v, "source": "architect"}
+        first = self.screen(p)
+        self.assertEqual([q["id"] for q in first], ["B2"])  # on its own, right after Accept
+        self.assertEqual((first[0]["proposed"], first[0]["recommended"]), (SINGLE, MULTI))
+        self.assertEqual(first[0]["asked_with"], {"C1": "Yes", "E1": "No"})
+        self.assertIn("B2: still to ask", qn.check_profile(REAL, p, REAL_DEFAULTS, ready=True))
+        p["answers"]["B2"].update(confirmed=True, asked_with=first[0]["asked_with"])
+        second = self.screen(p)
+        self.assertEqual([(q["id"], q["proposed"], q["recommended"]) for q in second], [("F2", "GCP", "AWS")])
+        p["answers"]["F2"]["confirmed"] = True
+        third = self.screen(p)
+        self.assertEqual([(q["id"], q["proposed"]) for q in third], [("F1", "OpenTofu"), ("F3", "Serverless functions")])
+        p["answers"]["F1"] = {"value": "Terraform", "source": "user"}
+        p["answers"]["F3"]["confirmed"] = True
+        self.assertFalse({"B2", "F1", "F2", "F3"} & set(self.due(p)))
+
+    def test_they_are_asked_even_when_the_architect_wrote_no_value(self):
+        due = self.due(before_b2())
+        self.assertIn("B2", due)
+        self.assertIn("F2", due)
+
+    def test_the_quote_behind_a_proposed_value_comes_with_it(self):
+        p = before_b2()
+        p["answers"]["F2"] = {"value": "Azure", "source": "architect", "quote": "We host on Azure."}
+        q = qn.build_question(REAL_BY_ID["F2"], p, REAL_DEFAULTS, REAL_BY_ID)
+        self.assertEqual((q["proposed"], q["quote"], q["recommended"]), ("Azure", "We host on Azure.", "AWS"))
+
+    def test_an_unconfirmed_proposal_drives_no_condition(self):
+        p = before_b2()
+        p["answers"]["F2"] = {"value": "Not yet (local only)", "source": "architect"}
+        self.assertNotIn("F2", qn.confirmed_answers(p))
+
+    def test_changing_an_app_asks_b2_again_with_the_current_answer(self):
+        for qid, new in (("E1", "Yes"), ("C1", "No")):
+            with self.subTest(qid):
+                p = before_b2()
+                p["answers"]["B2"] = {"value": SINGLE, "source": "user", "asked_with": {"C1": "Yes", "E1": "No"}}
+                self.assertNotIn("B2", self.due(p))
+                p["answers"][qid]["value"] = new
+                first = self.screen(p)
+                self.assertEqual([q["id"] for q in first], ["B2"])
+                self.assertEqual((first[0]["current"], first[0]["asked_with"][qid]), (SINGLE, new))
+
+    def test_without_a_proposal_b2_waits_for_the_apps(self):
+        p = ans("B7", "No, ask me the questions")
+        self.assertNotIn("B2", self.due(p))
+        p["answers"]["C1"] = {"value": "Yes", "source": "user"}
+        self.assertNotIn("B2", self.due(p))
+        p["answers"]["E1"] = {"value": "No", "source": "user"}
+        self.assertIn("B2", self.due(p))
+
+    def test_a_draft_that_does_not_say_which_apps_b2_was_chosen_for_asks_it_again(self):
+        p = complete_profile()
+        self.assertEqual(p["answers"]["B2"]["asked_with"], {"C1": "Yes", "E1": "Yes"})
+        del p["answers"]["B2"]["asked_with"]
+        self.assertEqual(qn.check_profile(REAL, p, REAL_DEFAULTS, ready=True), ["B2: still to ask"])
+        self.assertEqual([(q["id"], q["current"]) for q in self.screen(p)], [("B2", p["answers"]["B2"]["value"])])
+
+    def test_a_profile_approved_before_keeps_the_architects_answers(self):
+        p = before_b2()
+        p["answers"]["F2"] = {"value": "AWS", "source": "architect"}
+        self.assertNotIn("F2", qn.confirmed_answers(p))
+        self.assertIn("F2", self.due(p))
+        p["status"] = "approved"
+        self.assertIn("F2", qn.confirmed_answers(p))
+        self.assertNotIn("F2", self.due(p))
+
+    def test_an_app_added_after_accept_gets_its_stack_question(self):
+        p = before_b2(E1="Yes")
+        self.assertIn("E2", self.due(p))
+        p["answers"]["E2"] = {"value": "Flutter", "source": "architect"}
+        self.assertNotIn("E2", self.due(p))
 
 
 class CliTest(unittest.TestCase):
@@ -423,6 +526,8 @@ def complete_profile():
         for q in step.get("screen", {}).get("questions", []):
             value = picks.get(q["id"]) or (q["options"][0] if q["options"] else "text")
             profile["answers"][q["id"]] = {"value": [value] if q["multi"] else value, "source": "user"}
+            if q["asked_with"]:
+                profile["answers"][q["id"]]["asked_with"] = q["asked_with"]
     raise AssertionError("walk did not finish")
 
 

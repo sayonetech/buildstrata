@@ -3,6 +3,7 @@
 
     stackpack.py plan --profile project-profile.yaml --out DIR
     stackpack.py run  --profile project-profile.yaml --out DIR --repo NAME --yes
+    stackpack.py notice --profile project-profile.yaml --out DIR
 
 `plan` changes nothing; with `--draft` it also accepts a draft profile that passes the ready check (the preview
 bootstrap shows before approval). It prints `{"repos": [...]}` with one entry per part of each generated repo: `name`, `path`,
@@ -25,6 +26,11 @@ and, whatever the pack says, `.claude/`, `.github/`, `.buildstrata/`, `.husky/`,
 `{"repo": NAME, "parts": [{"prefix": ..., <the marker>}], "skipped": [{"prefix", "pack", "missing"}]}`: a part whose
 toolchain is missing is skipped (and named on stderr) while the others run; only when no pending part can run is
 the repo refused (exit 2).
+
+`notice` runs nothing. It writes, at the top of each repo's README, which apps are not created yet, what this machine
+is missing for each and the command that finishes it, and takes that out once they are there (#122). A `run`
+that did not fail does the same for its repo. A README a person edited gets the new text only inside the notice's own markers. It prints
+`{"unfinished": [{"repo", "prefix", "pack", "missing"}], "not_written": [README paths]}`.
 
 Exit codes: 0 done; 1 a generator failed (that part copies nothing); 2 refused before running anything (no `--yes`,
 every pending part's toolchain missing, profile or repo not usable); 3 already done, or the app is already there.
@@ -58,6 +64,7 @@ from generate import (  # noqa: E402
     GenerateError,
     _write,
     app_file,
+    digest,
     holds_back,
     load_stack_packs,
     packs_of,
@@ -212,6 +219,71 @@ def plan(profile: dict, packs: dict, out: Path) -> list[dict]:
         answers = confirmed_answers(profile)
         entries += [entry(repo, out, prefix, served.get(prefix), answers) for _, prefix in parts_of(repo, profile)]
     return entries
+
+
+# ---- notice -----------------------------------------------------------------------------------------------
+
+NOTICE_START, NOTICE_END = "<!-- buildstrata:unfinished -->", "<!-- /buildstrata:unfinished -->"
+NOTICE = re.compile(re.escape(NOTICE_START) + r".*?" + re.escape(NOTICE_END) + r"\n\n?", re.DOTALL)
+
+
+def notice_text(items: list[dict]) -> str:
+    """The README block naming the apps not created yet, or "" when there are none."""
+    if not items:
+        return ""
+    lines = [NOTICE_START, "## Not finished yet", ""]
+    for item in items:
+        where = f"`{item['prefix'].rstrip('/')}`" if item["prefix"] else "The app in this repo"
+        why = "; ".join(item["missing"]) if item["missing"] else "its project generator has not run, or it failed"
+        lines.append(f"- {where} ({item['pack']}) is not created yet: {why}.")
+    lines += [
+        "",
+        "To finish: install what is missing, then run `/buildstrata:bootstrap` again in the workspace folder (the one with the"
+        " original `project-profile.yaml`). It creates only what is missing and removes this notice. Until then the commands and CI"
+        " steps of an app listed here are skipped with a message, or fail when it is the only app in the repo.",
+        NOTICE_END,
+        "",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def write_notice(repo_dir: Path, items: list[dict]) -> bool:
+    """Bring the README's notice up to date. False when it could not be written: the person edited the README and it
+    has no notice to replace. The manifest keeps saying who owns the file."""
+    readme, manifest_path = repo_dir / "README.md", repo_dir / MANIFEST
+    if readme.is_symlink() or manifest_path.is_symlink() or not readme.is_file() or not manifest_path.is_file():
+        return not items
+    text = readme.read_bytes().decode("utf-8")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    ours = manifest["files"].get("README.md") == digest(text)
+    bare, block = NOTICE.sub("", text), notice_text(items)
+    if block and not ours and bare == text:
+        return False
+    at = bare.find("\n## ") + 1 or len(bare)
+    new = bare[:at] + block + bare[at:]
+    if new == text:
+        return True
+    _write(readme, new, 0o644)
+    if ours:
+        manifest["files"]["README.md"] = digest(new)
+        _write(manifest_path, json.dumps(manifest, indent=2, sort_keys=True) + "\n", 0o644)
+    return True
+
+
+def notice(profile: dict, packs: dict, out: Path, only: str | None = None) -> dict:
+    """Write each generated repo's notice from what `plan` says now."""
+    found, not_written = [], []
+    entries = plan(profile, packs, out)
+    for repo in profile["repos"]:
+        repo_dir = out / repo["path"]
+        if (only and repo["name"] != only) or not (repo_dir / MANIFEST).is_file():
+            continue
+        items = [e for e in entries if e["name"] == repo["name"] and e["status"] in ("ready", "toolchain-missing")]
+        found += [{"repo": repo["name"], **{k: e[k] for k in ("prefix", "pack", "missing")}} for e in items]
+        if not write_notice(repo_dir, items):
+            not_written.append(f"{repo['path']}/README.md")
+    return {"unfinished": found, "not_written": not_written}
 
 
 # ---- run --------------------------------------------------------------------------------------------------
@@ -441,6 +513,8 @@ def run_repo(profile: dict, packs: dict, out: Path, name: str) -> int:
             print(f"{name}: {pack['id']}: {e}", file=sys.stderr)
             status = 1
             break
+    if status == 0:  # a failed run leaves the repo as it was; `notice`, run after the last repo, names that app
+        notice(profile, packs, out, only=name)
     print(json.dumps({"repo": name, "parts": parts, "skipped": skipped}, indent=2))  # ASCII: no locale can fail it
     return status
 
@@ -449,7 +523,7 @@ def main(argv=None) -> int:
     _see_installed_programs()
     ap = argparse.ArgumentParser(description="Run a stack pack's project generator, after consent")
     sub = ap.add_subparsers(dest="action", required=True)
-    for action in ("plan", "run"):
+    for action in ("plan", "run", "notice"):
         cmd = sub.add_parser(action)
         cmd.add_argument("--profile", required=True, help="the workspace's project-profile.yaml")
         cmd.add_argument("--out", required=True, help="the folder generate.py wrote the repos into")
@@ -472,6 +546,9 @@ def main(argv=None) -> int:
         out = Path(args.out)
         if args.action == "run":
             return run_repo(profile, packs, out, args.repo)
+        if args.action == "notice":
+            print(json.dumps(notice(profile, packs, out), ensure_ascii=False, indent=2))
+            return 0
         print(json.dumps({"repos": plan(profile, packs, out)}, ensure_ascii=False, indent=2))
         return 0
     except GenerateError as e:

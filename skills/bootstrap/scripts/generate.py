@@ -592,6 +592,20 @@ def tool_answers(repo: dict, profile: dict, root: Path, packs: dict) -> dict:
 CI_APP_SETUP = "partials/ci-app-setup.yml.tmpl"  # one app's toolchain and install steps in CI, for an apps repo
 
 
+def only_when_created(steps: str, pack: dict, prefix: str) -> str:
+    """An app's CI steps, run only once its generator has created the app: until then one step warns and says what to
+    do, and the other apps' checks still run (#122)."""
+    absent = run_local.unfinished(pack, prefix)
+    if not absent or not steps:
+        return steps
+    found = f"hashFiles('{prefix}{absent[0]}')"
+    steps = re.sub(r"(?m)^(      - .*)$", lambda m: f"{m.group(1)}\n        if: ${{{{ {found} != '' }}}}", steps)
+    return (
+        f"{steps}\n      - name: {prefix.rstrip('/')} is not created yet\n        if: ${{{{ {found} == '' }}}}\n        run: |\n"
+        f'          echo "::warning title={prefix.rstrip("/")} is not created yet::{absent[1]}"'
+    )
+
+
 def apps_ci_values(served: list[tuple[dict, str]], profile: dict, templates: Path, answers: dict) -> dict[str, str]:
     """An apps repo's CI: the setup steps of every app (one toolchain each), and which repo-wide make targets exist,
     so ci.yml and e2e.yml run the same `make` targets as a developer."""
@@ -599,7 +613,9 @@ def apps_ci_values(served: list[tuple[dict, str]], profile: dict, templates: Pat
         return {}
     text = (templates / CI_APP_SETUP).read_text(encoding="utf-8")
     steps = [
-        render(text, profile, name=CI_APP_SETUP, pack_values={**pack_values(p), "pack.dir": prefix.rstrip("/")}).rstrip("\n")
+        only_when_created(
+            render(text, profile, name=CI_APP_SETUP, pack_values={**pack_values(p), "pack.dir": prefix.rstrip("/")}).rstrip("\n"), p, prefix
+        )
         for p, prefix in served
     ]
     out = {"pack.apps_ci_setup": "\n".join(s for s in steps if s)}
@@ -608,12 +624,21 @@ def apps_ci_values(served: list[tuple[dict, str]], profile: dict, templates: Pat
     web = [(p, prefix) for p, prefix in served if prefix == "apps/web/"]
     if web and web[0][0]["commands"].get("e2e"):
         p, prefix = web[0]
-        out["pack.apps_e2e_setup"] = render(
-            text, profile, name=CI_APP_SETUP, pack_values={**pack_values(p), "pack.dir": prefix.rstrip("/")}
-        ).rstrip("\n")
-        out["pack.apps_e2e_dir"] = prefix.rstrip("/")
+        browser = (
+            "\n      - name: Install the browser\n"
+            f"        working-directory: {prefix.rstrip('/')}\n"
+            "        run: |\n          pnpm exec playwright install --with-deps --only-shell chromium"
+        )
+        setup = render(text, profile, name=CI_APP_SETUP, pack_values={**pack_values(p), "pack.dir": prefix.rstrip("/")}).rstrip("\n")
+        out["pack.apps_e2e_setup"] = only_when_created(setup + browser, p, prefix)
     if str((answers.get("F11") or {}).get("value") or "").startswith("Dockerfile per app"):
-        out["pack.apps_docker"] = "\n".join(f"          docker build {prefix.rstrip('/')}" for _, prefix in served)
+        lines = []
+        for p, prefix in served:
+            build = f"docker build {prefix.rstrip('/')}"
+            if absent := run_local.unfinished(p, prefix):
+                build = f'if [ -f {prefix}{absent[0]} ]; then {build}; else echo "{absent[1]}"; fi'
+            lines.append("          " + build)
+        out["pack.apps_docker"] = "\n".join(lines)
     return out
 
 

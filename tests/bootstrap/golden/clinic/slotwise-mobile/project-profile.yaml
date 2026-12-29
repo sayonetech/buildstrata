@@ -180,6 +180,9 @@ answers:
   B2:
     value: Multi-repo (FE, BE, mobile, infra)
     source: user
+    asked_with:
+      C1: 'Yes'
+      E1: 'Yes'
   B5:
     value: AWS SQS/SNS
     source: user

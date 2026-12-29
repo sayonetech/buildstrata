@@ -7,7 +7,7 @@ Source `architect` is allowed **only** for these ids. Option text: `data/questio
 | id | Question | Starting point |
 |---|---|---|
 | B1 | Architecture style | by 5a (B1 rules in stack-pool.md) |
-| B2 | Repo strategy | by 5a |
+| B2 | Repo strategy (asked after Accept, Step 7) | by 5a |
 | B4 | API style | starting point, when something calls the API |
 | B5 | Async messaging / events | starting point |
 | C2 | FE framework | by 5a |
@@ -24,9 +24,9 @@ Source `architect` is allowed **only** for these ids. Option text: `data/questio
 | D8 | Background jobs / scheduling | by D2 |
 | D10 | File storage | starting point |
 | D13 | Static and generated files | starting point |
-| F1 | How is infra managed? | starting point |
-| F2 | Cloud | starting point |
-| F3 | Compute | starting point |
+| F1 | How is infra managed? (asked after Accept) | starting point |
+| F2 | Cloud (asked after Accept) | starting point |
+| F3 | Compute (asked after Accept) | starting point |
 | F7 | Secrets | starting point |
 | H7 | Performance / load testing | starting point |
 
@@ -51,6 +51,7 @@ Leave out ids whose condition does not apply (no C ids without a web frontend; n
 |---|---|
 | B1 | B2, B3, B4, B5, B6, C2, C6, F3 |
 | B2 | B3 |
+| C1 or E1 (an app added or removed) | B2: revise the proposed value; it is asked on its own after Accept (Step 7) |
 | C2 | C3, C4, C5, C6, and B1 when moving to or from server-rendered |
 | D1 or D2 | D1, D2, D4, D5 (some job runners need Redis), D7, D8, AI3, B3, I4, I9, E11, and C2 when the backend renders pages |
 | D3 | D4, D6, D8, AI5, N6 |

@@ -294,7 +294,7 @@ sections:
         options: ["Accept", "Edit a part", "Show another option", "Discard"]
         ask_when: "B7 = Yes"
         ask_if: "B7 = Yes"
-        drives: "Accept fills in the answers and skips those questions, and writes docs/architecture.md and the first ADRs. Edit changes that part and what depends on it. Another option keeps the edits made so far. Discard saves nothing and asks the normal questions"
+        drives: "Accept fills in the answers and skips those questions, except the repo layout and hosting (B2, F1, F2, F3), and writes docs/architecture.md and the first ADRs. Edit changes that part and what depends on it. Another option keeps the edits made so far. Discard saves nothing and asks the normal questions"
         prefill: "No (always ask)"
       - id: "B11"
         question: "Use house defaults for CI/CD, testing, conventions and Claude setup?"
@@ -320,9 +320,8 @@ sections:
         type: "single"
         options: ["Single repo (monorepo)", "Multi-repo (FE, BE, mobile, infra)", "Hybrid (apps monorepo + separate infra)"]
         default: "Multi-repo (FE, BE, mobile, infra)"
-        ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_when: "Always; after C1 and E1, and again when one of them changes; asked even if the architecture is accepted, its value first (ADR 0046)"
         ask_if: "always"
-        skip_if_architecture: true
         drives: "Which repos get created, where CLAUDE.md files go"
         prefill: "No (always ask)"
       - id: "B3"
@@ -1136,9 +1135,8 @@ sections:
         type: "single"
         options: ["Manual (console)", "Terraform", "OpenTofu", "Pulumi", "AWS CDK", "Bicep"]
         default: "Terraform"
-        ask_when: "Unless F2 = Not yet (local only); skipped if the architecture is accepted (B10)"
+        ask_when: "Unless F2 = Not yet (local only); asked even if the architecture is accepted, its value first (ADR 0046)"
         ask_if: "F2 != Not yet"
-        skip_if_architecture: true
         drives: "Infra repo, terraform skills, infra agent"
         prefill: "No (always ask)"
       - id: "F2"
@@ -1146,9 +1144,8 @@ sections:
         type: "single"
         options: ["AWS", "GCP", "Azure", "Vercel / Netlify + managed DB", "DigitalOcean", "On-prem", "Not yet (local only)"]
         default: "AWS"
-        ask_when: "Always; skipped if the architecture is accepted (B10)"
+        ask_when: "Always; asked even if the architecture is accepted, its value first (ADR 0046)"
         ask_if: "always"
-        skip_if_architecture: true
         drives: "Provider modules, cloud MCP/skills"
         prefill: "No (always ask)"
       - id: "F3"
@@ -1156,9 +1153,8 @@ sections:
         type: "single"
         options: ["Containers (ECS Fargate / Cloud Run / ACA)", "VMs with Docker (EC2 + Caddy)", "Kubernetes (EKS / GKE / AKS)", "Serverless functions", "PaaS (App Runner / App Service)"]
         default: "VMs with Docker (EC2 + Caddy)"
-        ask_when: "Unless F2 = Not yet (local only); skipped if the architecture is accepted (B10)"
+        ask_when: "Unless F2 = Not yet (local only); asked even if the architecture is accepted, its value first (ADR 0046)"
         ask_if: "F2 != Not yet"
-        skip_if_architecture: true
         drives: "Dockerfiles, deploy pipeline"
         prefill: "No (always ask)"
       - id: "F4"

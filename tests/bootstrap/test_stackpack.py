@@ -372,6 +372,54 @@ class StackPackTest(unittest.TestCase):
         (self.ws / "slotwise/apps/web/package.json").unlink()
         return self.ws / "slotwise", web
 
+    def readme(self, repo):
+        """(the README, whether the manifest still says it is ours)"""
+        text = (repo / "README.md").read_text()
+        files = json.loads((repo / generate.MANIFEST).read_text())["files"]
+        return text, files["README.md"] == generate.digest(text)
+
+    def test_the_readme_names_an_unfinished_app_until_it_is_there(self):
+        """#122: one ready app, one whose toolchain is missing; then the tool is installed and bootstrap runs again."""
+        repo, web = self.two_parts()
+        before, _ = self.readme(repo)
+        pack = web / "pack.yaml"
+        good = pack.read_text()
+        data = yaml.safe_load(good)
+        data["toolchain"]["check"] = ["no-such-tool-xyz", "--version"]
+        pack.write_text(yaml.safe_dump(data, sort_keys=False))
+        done = self.run_repo("slotwise")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        text, ours = self.readme(repo)
+        self.assertTrue(ours)
+        self.assertIn("## Not finished yet", text)
+        self.assertIn("- `apps/web` (fake2) is not created yet: no-such-tool-xyz is not installed", text)
+        self.assertIn("/buildstrata:bootstrap", text)
+        self.assertNotIn("`apps/backend` (fake)", text)
+        # generating again renders the README afresh, and the notice comes back while the app is missing
+        generate.generate(self.profile, self.ws, self.root, FIXTURES / "templates-mini")
+        (repo / "apps/web/package.json").unlink(missing_ok=True)
+        done = self.cli("notice")
+        self.assertEqual([u["prefix"] for u in json.loads(done.stdout)["unfinished"]], ["apps/web/"], done.stderr)
+        self.assertEqual(self.readme(repo), (text, True))
+        pack.write_text(good)  # the tool is installed
+        done = self.run_repo("slotwise")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.readme(repo), (before, True))
+
+    def test_the_notice_leaves_an_edited_readme_to_the_person(self):
+        repo = self.generate()
+        readme = repo / "README.md"
+        readme.write_text(readme.read_text() + "\nOur own words.\n")
+        edited = readme.read_text()
+        out = json.loads(self.cli("notice").stdout)
+        self.assertEqual(out["not_written"], ["slotwise-api/README.md"])
+        self.assertEqual(readme.read_text(), edited)
+        # a notice that is already there is still taken out, and their words stay
+        readme.write_text(edited + "\n" + stackpack.notice_text([{"prefix": "", "pack": "fake", "missing": []}]))
+        self.assertEqual(self.run_repo().returncode, 0)
+        self.assertNotIn("Not finished yet", readme.read_text())
+        self.assertIn("Our own words.", readme.read_text())
+
     def test_a_failing_second_part_keeps_the_first_then_only_it_is_pending(self):
         repo, web = self.two_parts()
         web_before = entries(repo / "apps/web")

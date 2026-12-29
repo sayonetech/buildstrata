@@ -54,6 +54,8 @@ def good_profile(kind: str) -> dict:
     prof["A3"] = {"value": "SaaS web app", "source": "prd", "confirmed": True, "quote": "A chain of 12 small family clinics"}
     if kind == "arch":
         prof.update({q: {"value": v, "source": "architect"} for q, v in ARCH.items()})
+        for q in set(qn.OWN_QUESTION) & set(ARCH):  # kept by the person on their own screens (ADR 0046)
+            prof[q]["confirmed"] = True
         for q, v in (("A19", "50-500"), ("A20", "Daily peaks"), ("A21", "Mixed"), ("A22", "Under 1 hour a month")):
             prof[q] = {"value": v, "source": "prd", "confirmed": True, "quote": '"Around 400 people use the system at the busiest hour"'}
     for _ in range(3):  # a default can make another question due (H3 -> H4)
