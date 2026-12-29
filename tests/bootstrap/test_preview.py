@@ -114,6 +114,18 @@ class DryRunTest(unittest.TestCase):
         self.assertEqual(len(report["repos"]), 4)
         self.assertNotIn("approved_at", self.profile.read_text())
 
+    def test_a_draft_with_null_approval_fields_can_be_previewed(self):
+        """#131: profile.md shows a draft with `approved_at: null`, which must preview like one without the key."""
+        self.make_real_draft()
+        without = generate.generate(self.profile, self.ws, ROOT, dry_run=True)
+        shown = (ROOT / "skills/bootstrap/references/profile.md").read_text().split("```yaml\n", 1)[1].split("answers:", 1)[0]
+        fields = {k: v for k, v in yaml.safe_load(shown).items() if k != "project"}
+        self.assertEqual(fields, {"status": "draft", "approved_by": None, "approved_at": None})
+        data = yaml.safe_load(self.profile.read_text())
+        self.profile.write_text(yaml.safe_dump({**data, **fields}, sort_keys=False))
+        report = generate.generate(self.profile, self.ws, ROOT, dry_run=True)
+        self.assertEqual(self.files(report), self.files(without))
+
     def test_a_project_name_with_no_latin_letters_can_be_previewed(self):
         self.make_real_draft()
         data = yaml.safe_load(self.profile.read_text())

@@ -2,6 +2,8 @@
 # Git hooks, run by Lefthook (https://lefthook.dev). `make setup` runs `lefthook install`.
 # The secret scan is the same script CI and Claude Code run: .claude/hooks/block-secrets.py.
 min_version: 1.10.0
+# Read before each hook: finds lefthook and the pinned tools without any change to your shell.
+rc: ./scripts/tools-path.sh
 
 pre-commit:
   jobs:

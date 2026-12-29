@@ -293,7 +293,8 @@ def draft_project(profile: dict) -> None:
     elif not isinstance(profile.get("project"), dict):
         profile["project"] = {"name": name, "slug": "project"}
     # templates print the approval day ({{approved.date}}); a draft has none yet, so the preview shows today's
-    profile.setdefault("approved_at", datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    if not profile.get("approved_at"):  # absent, or null as references/profile.md shows a draft (#131)
+        profile["approved_at"] = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def validate(profile, root: Path, draft_ok: bool = False) -> list[str]:

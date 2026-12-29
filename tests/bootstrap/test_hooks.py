@@ -230,6 +230,70 @@ class HooksTest(unittest.TestCase):
                 p = subprocess.run([sys.executable, "-I", str(script), str(msg)], capture_output=True, text=True)
                 self.assertEqual(p.returncode == 0, ok, p.stderr)
 
+    def tool_home(self, name):
+        """A home folder where mise's shims hold the pinned `fmt1`, and a folder with an older one (#130)."""
+        base = Path(self._tmp.name) / name
+        shims, old = base / "home/.local/share/mise/shims", base / "old"
+        for folder, text in ((shims, "echo pinned"), (old, "echo older; exit 1")):
+            folder.mkdir(parents=True)
+            (folder / "fmt1").write_text(f"#!/bin/sh\n{text}\n")
+            (folder / "fmt1").chmod(0o755)
+        return base, shims, {"HOME": str(base / "home")}
+
+    def test_tools_path_puts_the_pinned_tools_first(self):
+        """#130: with a clean PATH and with an older tool first on it."""
+        base, shims, home = self.tool_home("tools-path")
+        moved = {"HOME": str(base)}  # no shims there: mise's own settings say where they are, as bin/mise reads them
+        for env, path in (
+            (home, "/usr/bin:/bin"),
+            (home, f"{base / 'old'}:/usr/bin:/bin"),
+            ({**moved, "XDG_DATA_HOME": str(shims.parents[1])}, "/usr/bin:/bin"),
+            ({**moved, "MISE_DATA_DIR": str(shims.parent)}, "/usr/bin:/bin"),
+        ):
+            with self.subTest(path=path, env=sorted(env)):
+                p = subprocess.run(
+                    ["sh", "-c", ". ./scripts/tools-path.sh && fmt1"],
+                    cwd=self.repo,
+                    env={**env, "PATH": path},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual((p.returncode, p.stdout), (0, "pinned\n"), p.stderr)
+
+    @unittest.skipUnless(HAVE_BASH, "bash is not installed")
+    def test_claude_hooks_use_the_pinned_tools(self):
+        """#130: the format hook runs the version the repo pins, whatever is first on the PATH."""
+        base, _, env = self.tool_home("claude-path")
+        tmp = base / "repo"
+        shutil.copytree(self.repo / ".claude", tmp / ".claude")
+        shutil.copytree(self.repo / "scripts", tmp / "scripts")
+        commands = tmp / ".claude/hooks/commands.sh"
+        commands.write_text(commands.read_text() + 'FORMAT_CMD="fmt1"\nFORMAT_APPS=""\n')
+        env = {**env, "PATH": f"{base / 'old'}:/usr/bin:/bin", "CLAUDE_PROJECT_DIR": str(tmp)}
+        p = subprocess.run(["bash", str(tmp / ".claude/hooks/format.sh")], input="{}", cwd=tmp, env=env, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+
+    @unittest.skipUnless(shutil.which("lefthook") and shutil.which("git"), "lefthook or git is not installed")
+    def test_a_commit_runs_the_hooks_with_the_pinned_tools(self):
+        """#130: lefthook itself comes from mise too. When git cannot find it, it skips every hook and still commits."""
+        base, shims, env = self.tool_home("commit")
+        (shims / "lefthook").symlink_to(Path(shutil.which("lefthook")).resolve())
+        tmp = base / "repo"
+        shutil.copytree(self.repo / "scripts", tmp / "scripts")
+        rc = next(line for line in (self.repo / "lefthook.yml").read_text().splitlines() if line.startswith("rc:"))
+        (tmp / "lefthook.yml").write_text(f"{rc}\npre-commit:\n  jobs:\n    - name: format\n      run: fmt1\n")
+        git = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t"]
+        subprocess.run([*git, "init", "-q"], cwd=tmp, check=True, capture_output=True)
+        subprocess.run([str(shims / "lefthook"), "install"], cwd=tmp, check=True, capture_output=True)
+        gitdir = str(Path(shutil.which("git")).parent)
+        for n, path in enumerate((f"{gitdir}:/usr/bin:/bin", f"{base / 'old'}:{gitdir}:/usr/bin:/bin")):
+            with self.subTest(path=path):
+                (tmp / f"{n}.txt").write_text("x\n")  # lefthook skips its jobs when nothing is staged
+                subprocess.run([*git, "add", "-A"], cwd=tmp, check=True, capture_output=True)
+                p = subprocess.run([*git, "commit", "-m", "x"], cwd=tmp, env={**env, "PATH": path}, capture_output=True, text=True)
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertIn("pinned", p.stdout + p.stderr)
+
     @unittest.skipUnless(HAVE_BASH and shutil.which("make"), "bash or make is not installed")
     def test_apps_repo_hooks_check_only_the_apps_a_change_touches(self):
         tmp, run, ran = self.apps_repo("apps")
