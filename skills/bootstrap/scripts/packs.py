@@ -77,9 +77,16 @@ VALUE_NAMES = (
     "coverage_todo",  # an answer asks for a coverage target this repo has no gate for
 ) + COMMANDS
 # What neither a generator nor a project's own pack may put in a repo, at any depth, compared in lower case: git's own
-# folder (hooks run on commit), and files that Claude Code, GitHub, Husky or pnpm run or obey without being asked.
+# folder (hooks run on commit), and files (nested ones too) that Claude Code, GitHub, Husky or pnpm run or obey without being asked.
 UNSAFE_PARTS = {".git", "git~1"}  # `git~1` is the NTFS short name of `.git`
-NAME_DROP = ("agents.md", "claude.md", ".mcp.json", ".pnpmfile.cjs", ".pnpmfile.mjs")  # Claude Code loads nested ones too
+NAME_DROP = (
+    "agents.md",
+    "claude.md",
+    "claude.local.md",
+    ".mcp.json",
+    ".pnpmfile.cjs",
+    ".pnpmfile.mjs",
+)
 PROTECTED_FOLDERS = (".github", ".claude", ".buildstrata", ".husky")
 # The version check of each toolchain. It runs for the preview, before any yes, so a project's pack cannot choose it.
 VERSION_CHECKS = {
@@ -545,7 +552,9 @@ def _compose(value, where: str, out: list[str]) -> None:
 CLOUD_TOOLS = set("pulumi cdk aws-cdk cdktf terraform tofu terragrunt sst sam serverless sls azd az gcloud aws kubectl helm".split())
 APPLIES = set("apply up update deploy destroy bootstrap import refresh watch create delete install -auto-approve --auto-approve".split())
 
+API_CHANGES = ("create-", "update-", "delete-", "put-")  # `aws cloudformation create-stack`
 SCRIPTS = {"apply", "up", "deploy", "destroy", "bootstrap"}
+RUNNERS = {"run", "run-script", "npm", "pnpm", "yarn", "bun"}  # `pnpm up` only updates packages
 
 
 def _applies(value) -> list[str]:
@@ -561,8 +570,10 @@ def _applies(value) -> list[str]:
     tools = [re.split(r"@|==", w.rsplit("/", 1)[-1])[0] for w in words]
     first = next((i for i, w in enumerate(tools) if w in CLOUD_TOOLS), len(words))
     # `pnpm add aws-cdk@2` installs the tool: only what follows the tool's name is its verb
-    found = APPLIES & set(words[first + 1 :]) or {w for i, w in enumerate(words) if i and words[i - 1] == "run" and w in SCRIPTS}
-    return [" ".join(value)] if found else []
+    applies = any(w in APPLIES or w.startswith(API_CHANGES) for w in words[first + 1 :])
+    names = [w for w in words if not w.startswith("-")]  # `npm run -s deploy` and `yarn deploy` run a script too
+    script = any(a in RUNNERS and b in SCRIPTS and (a, b) != ("pnpm", "up") for a, b in zip(names, names[1:], strict=False))
+    return [" ".join(value)] if applies or script else []
 
 
 def project_pack_problems(pack: dict, folder: Path) -> list[str]:
@@ -575,8 +586,8 @@ def project_pack_problems(pack: dict, folder: Path) -> list[str]:
         out.append("toolchain.name: not one a project's pack can use")
     elif toolchain.get("check") != want:
         out.append(f"toolchain.check: must be [{', '.join(want)}]")
-    for name in ("create", "commands", "compose"):
-        out += [f"{name}: `{c}` would change a cloud account; a person does that" for c in _applies(pack.get(name))]
+    for name, value in pack.items():  # every field: coverage, secrets and others hold commands too
+        out += [f"{name}: `{c}` would change a cloud account; a person does that" for c in _applies(value)]
     files = folder / "files"
     for f in sorted(files.rglob("*")):
         rel = f.relative_to(files)

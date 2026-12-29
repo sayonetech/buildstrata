@@ -473,7 +473,7 @@ class HostilePackTest(unittest.TestCase):
 
     def test_files_that_run_or_instruct_by_themselves_are_refused(self):
         refused = [".git/hooks/pre-commit", "a/.GIT/config", "git~1/x", ".claude/settings.json", "sub/CLAUDE.md.tmpl"]
-        for rel in [*refused, ".husky/x", ".mcp.json"]:
+        for rel in [*refused, ".husky/x", ".mcp.json", "CLAUDE.local.md"]:
 
             def add(root, folder, rel=rel):
                 (folder / "files" / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -487,9 +487,10 @@ class HostilePackTest(unittest.TestCase):
         def problems(argv):
             return packs._applies({"test": argv})
 
-        for line in ("pulumi up --yes", "npx aws-cdk@2.1 deploy", "pnpm run deploy", "bin/terraform apply"):
+        more = ("npm run-script -s deploy", "yarn deploy", "aws cloudformation create-stack")
+        for line in ("pulumi up --yes", "npx aws-cdk@2.1 deploy", "pnpm run deploy", "bin/terraform apply", *more):
             self.assertTrue(problems(line.split()), line)
-        for line in ("pnpm exec cdk synth", "pnpm add aws-cdk@2.1", "prettier --write deploy", "az bicep build"):
+        for line in ("pnpm exec cdk synth", "pnpm add aws-cdk@2.1", "prettier --write deploy", "az bicep build", "pnpm up"):
             self.assertFalse(problems(line.split()), line)
 
         def change(root, folder):
@@ -498,6 +499,10 @@ class HostilePackTest(unittest.TestCase):
 
         with self.assertRaisesRegex(packs.PackError, "would change a cloud account"):
             self.load(change)
+        pack = {"coverage": {"run": ["pulumi", "up"]}, "secrets": [{"command": ["cdk", "deploy"]}]}
+        found = " ".join(packs.project_pack_problems(pack, Path("no-such-folder")))
+        self.assertIn("coverage: `pulumi up`", found)
+        self.assertIn("secrets: `cdk deploy`", found)
 
     def test_the_version_check_is_never_the_packs_choice(self):
         def change(root, folder):
