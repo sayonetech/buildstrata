@@ -836,11 +836,12 @@ class RealTemplatesTest(unittest.TestCase):
                     self.assertIn(f"`{skill}`", guide, skill)
                 self.assertIn("`db-migration`", guide, "D3 is set in the fixture")
 
-    def test_standard_allowlist_readme_line_says_it_is_empty_until_a_stack_pack(self):
+    def test_standard_allowlist_readme_line_names_the_infra_targets(self):
         self.run_gen()  # the fixture's J1 is the Standard allowlist
         lines = [line for line in (self.ws / "slotwise-infra" / "README.md").read_text().splitlines() if "allowlist" in line]
         self.assertEqual(len(lines), 1, lines)
-        for word in ("empty", "`make test`", "`make lint`", "stack pack"):
+        # an infra repo has no stack pack: its line names its own Makefile targets (#132)
+        for word in ("empty", "`make lint`", "`make check`"):
             self.assertIn(word, lines[0])
         self.assertNotIn("allowlist", (self.ws / "slotwise-api" / "README.md").read_text(), "the pack fills it")
         shutil.rmtree(self.ws / "slotwise-infra")
@@ -1525,19 +1526,14 @@ class CiTemplatesTest(unittest.TestCase):
                             self.assertRegex(u, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
                 self.assertEqual(yaml.safe_load(f.read_text())["permissions"], {"contents": "read"})
 
-    def test_jobs_that_need_a_stack_fail_with_the_stack_from_the_profile(self):
+    def test_infra_ci_has_no_stack_placeholder_and_packs_fill_the_jobs(self):
         self.run_gen()
-        for repo, stack in (("slotwise-infra", "Terraform"),):
-            ci = self.wf("ci.yml", repo)
-            for job, body in ci["jobs"].items():
-                placeholders = [s for s in body["steps"] if s.get("env", {}).get("MESSAGE") == stack_message(stack)]
-                with self.subTest(repo=repo, job=job):
-                    # the security job's scanners need no stack (ADR 0010)
-                    self.assertEqual(len(placeholders), 0 if job == "security" else 1)
-                    if job == "security":
-                        continue
-                    self.assertIn("exit 1", placeholders[0]["run"])
-                    self.assertIn(stack_message(stack), (self.ws / repo / WORKFLOWS / "ci.yml").read_text())
+        # an infra repo has its own checks (infra.yml), so its CI has no placeholder that fails (#132)
+        ci = self.wf("ci.yml", "slotwise-infra")
+        for job, body in ci["jobs"].items():
+            with self.subTest(repo="slotwise-infra", job=job):
+                self.assertFalse([s for s in body["steps"] if "MESSAGE" in s.get("env", {})])
+        self.assertNotIn(stack_message("Terraform"), (self.ws / "slotwise-infra" / WORKFLOWS / "ci.yml").read_text())
         # the Flutter pack serves the mobile repo: its jobs install the pinned SDK and run its commands
         runs = {job: [s.get("run", "") for s in body["steps"]] for job, body in self.wf("ci.yml", "slotwise-mobile")["jobs"].items()}
         for job in ("lint", "typecheck", "unit-tests"):

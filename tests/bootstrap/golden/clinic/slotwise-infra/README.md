@@ -54,16 +54,18 @@ What it creates in ap-south-1 (F9 India):
 - F3 Containers (ECS Fargate / Cloud Run / ACA): a load balancer and one ECS Fargate service (`compute-ecs-fargate.tf`);
 - D3 PostgreSQL: one RDS instance reachable only from the app; RDS keeps the password in Secrets Manager (`database.tf`);
 - K4: 7 days of backups with point-in-time restore. `docs/runbooks/restore.md` has the restore steps;
-- F7 AWS Secrets Manager: one empty secret per name in `app_secret_names`; a person sets each value, so none is in git or in the state (`secrets.tf`);
+- F7 AWS Secrets Manager: one empty secret per app and name in `app_secret_names`; a person sets each value, so none is in git or in the state (`secrets.tf`). Each app reads only its own;
 - F14: logs kept 30 days (`logging.tf`);
 - F15: a monthly budget with alerts at 80% and 100% (`budget.tf`);
 - `bootstrap/`: the state bucket and the identities GitHub Actions signs in with (OIDC, no stored keys).
 
 ### First day
 
-1. Install Terraform 1.17.3 and TFLint 0.66.0 (`make setup` checks them); with mise, `mise install` reads `.tool-versions`.
-2. Once per account, an admin runs the bootstrap: `./bootstrap/README.md`.
-3. `make plan ENV=dev`, read the plan, then `make apply ENV=dev`. The app's container answers /healthz on port 8000.
+1. Install Terraform 1.17.3 and TFLint 0.66.0 (`make setup` checks them); `mise install` reads the repo's `mise.toml`.
+2. `make lock`, then commit `.terraform.lock.hcl` and `bootstrap/.terraform.lock.hcl`: CI and every machine then use the same provider builds. They are not generated, because a lock file records the checksums of the provider downloads (`make check` writes them too, as new files, until they are committed).
+3. Once per account, an admin runs the bootstrap: `./bootstrap/README.md`.
+4. `make plan ENV=dev`, read the plan, then `make apply ENV=dev`. The app's container answers /healthz on port 8000.
+5. Once per account, in the Billing console, activate `Environment` as a cost allocation tag (Cost allocation tags, user-defined). Until then the budget in `budget.tf` matches no cost and never alerts; AWS lists a tag there only after a resource carries it, up to a day after the first apply.
 
 ### Commands
 
@@ -83,8 +85,15 @@ Terraform is under the Business Source License 1.1: building and running your ow
 
 ### Not generated yet
 
+- TODO: not created here: the message broker or queue (B5 AWS SQS/SNS). Add it by hand, or record in an ADR why it is not needed.
+- TODO: not created here: the cache (a managed Redis or Valkey) (D5 Redis / Valkey). Add it by hand, or record in an ADR why it is not needed.
+- TODO: not created here: the sign-in service (the Cognito user pool, or a server for Keycloak) (D7 AWS Cognito). Add it by hand, or record in an ADR why it is not needed.
+- TODO: not created here: the background workers and the scheduler (the server runs only the apps' web processes) (D8 Celery + Beat). Add it by hand, or record in an ADR why it is not needed.
+- TODO: not created here: the bucket for uploads (D10 S3). Add it by hand, or record in an ADR why it is not needed.
+- TODO: not created here: the email sending identity (domain, DKIM) and its sending rights (D12 AWS SES). Add it by hand, or record in an ADR why it is not needed.
+- TODO: not created here: the bucket and the CDN for static and generated files (D13 S3 + CloudFront CDN). Add it by hand, or record in an ADR why it is not needed.
 - TODO: the app reads `DATABASE_URL`; build it from the database settings the compute file passes, or read those directly.
-- TODO: list the app's secrets in `app_secret_names` (one per secret in the app's `.env.example`), then set each value by hand.
+- TODO: list each app's secrets under its name in `app_secret_names` (one per secret in that app's `.env.example`), then set each value by hand.
 - TODO: DNS and the certificate (A16, `dns.tf`): set `domain_name` once the domain is owned, and uncomment the resources.
 - TODO: uptime checks and alerts on /healthz (K3): the monitoring ADR (F8) picks the tool.
 - TODO: the budget amount in each `env/<env>.tfvars` (from the estimate) and the alert emails; no budget exists while `budget_alert_emails` is empty.
@@ -100,4 +109,4 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 
 ## Not generated yet
 
-- The Standard allowlist in `.claude/settings.json` is empty for now: a stack pack adds `make test` and `make lint` targets and allows them; until then Claude asks before it runs the tests or the linter, as with Conservative.
+- The Standard allowlist in `.claude/settings.json` is empty: this repo has `make lint` and `make check` (the Terraform checks, above), and Claude asks before it runs them. Add `"Bash(make lint)"` there to let it lint without asking; `make check` also formats files.

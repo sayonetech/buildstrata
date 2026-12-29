@@ -2,7 +2,7 @@
 
 | Runbook info | |
 |---|---|
-| Purpose and outcome | A release reaches an environment, migrated, and answers its smoke check; or it is stopped before users see a fault |
+| Purpose and outcome | A release reaches an environment and answers its smoke check; or it is stopped before users see a fault |
 | Tools | GitHub Actions (`deploy.yml`, `rollback.yml`), the `gh` CLI, the AWS console, Sentry |
 | Permissions | Write access to this repo to start a deploy; the `production` environment's reviewers or rules where the plan allows them (`docs/deploy.md`); no cloud keys: the workflow signs in with OIDC |
 | Owner | The person who decides releases, and a backup: write their names here |
@@ -32,7 +32,7 @@
 
 ## If it fails
 
-- **Build or migration failed**: nothing was deployed. Fix forward with a new commit.
+- **Build failed**: nothing was deployed. Fix forward with a new commit.
 - **Deploy or smoke check failed, or errors rose after it**: roll back now (`rollback.md`), then find the cause.
 - **Data is wrong**: this is an incident (`incident.md`). Restoring a backup is the last resort, in `rollback.md`.
 

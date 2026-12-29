@@ -1,6 +1,7 @@
 # F15: a monthly cost budget for this environment, with alerts at 80% and 100% of var.monthly_budget_usd.
-# Costs are matched by the `environment` tag that every resource gets (providers.tf).
-# TODO: activate `environment` as a cost allocation tag in the Billing console once, or the filter matches nothing.
+# Costs are matched by the `Environment` tag that every resource gets (default_tags in providers.tf).
+# TODO: activate `Environment` as a cost allocation tag in the Billing console once (the README's first steps), or
+# the filter matches nothing and the budget never alerts.
 resource "aws_budgets_budget" "monthly" {
   count = length(var.budget_alert_emails) > 0 ? 1 : 0
 

@@ -396,6 +396,10 @@ def check_templates(templates: Path | None = None, packs_root: Path | None = Non
             "migrate_json",
             "migrate_todo",
             "backup",
+            "no_migrate",
+            "apps",
+            "platform",
+            "runner",
         )
     }
     found = [(templates, p) for p in templates.rglob("*")]

@@ -18,6 +18,11 @@ prefix of another, since `=` compares as "starts with".
     pack.deploy_migrate_json       the same as a JSON array (an ECS command override)
     pack.deploy_migrate_todo       "yes" when a migration is needed but not generated for this pack or cloud
     pack.deploy_backup             "rds" when the migration job snapshots RDS first (F2 AWS, D3 in data/deploy.yaml)
+    pack.deploy_no_migrate         the backend pack's id when there is a database but the pack names no migration
+                                   command: no migration step is generated, and the docs say so (#155)
+    pack.deploy_apps               the apps this repo releases, space-separated (an EC2 deploy restarts only these)
+    pack.deploy_platform           the image platform the servers run (linux/arm64 on AWS's Graviton starter)
+    pack.deploy_runner             the GitHub-hosted runner the build job uses: one of that processor type
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ import json
 import shlex
 from pathlib import Path
 
+import infra
 import yaml
 
 DATA = Path(__file__).resolve().parents[3] / "data" / "deploy.yaml"
@@ -104,6 +110,11 @@ def deploy_values(repo: dict, served: list[tuple[dict, str]], answers: dict, dat
     out["pack.deploy_target"] = target
     out["pack.deploy_cloud"] = cloud
     out["pack.deploy_matrix"] = json.dumps([{k: v for k, v in a.items() if k != "pack"} for a in apps])
+    out["pack.deploy_apps"] = " ".join(a["app"] for a in apps)  # the apps this repo releases, and only those (#136)
+    # the servers' processor type (data/infra.yaml `architecture`, #135): the images are built for it, on a runner of it
+    arch = infra.load()["architecture"][cloud]
+    out["pack.deploy_platform"] = f"linux/{arch}"
+    out["pack.deploy_runner"] = "ubuntu-24.04-arm" if arch == "arm64" else "ubuntu-latest"
     out["pack.deploy_main_app"] = main["app"]
     out["pack.deploy_smoke_path"] = main["smoke_path"]
     # N6: the backend's migration, run once in its new image before any app moves (D3 set: there is a database)
@@ -118,4 +129,9 @@ def deploy_values(repo: dict, served: list[tuple[dict, str]], answers: dict, dat
                 out["pack.deploy_backup"] = "rds"
         else:
             out["pack.deploy_migrate_todo"] = "yes"
+    elif _value(answers, "D3") and not _value(answers, "D3").startswith("None"):
+        # a backend whose pack names no migration command (#155): no migration step, and the docs say so
+        backend = next((a for a in apps if a["app"] == "backend"), None)
+        if backend:
+            out["pack.deploy_no_migrate"] = str(backend["pack"].get("id") or backend["pack"].get("name") or "backend")
     return out

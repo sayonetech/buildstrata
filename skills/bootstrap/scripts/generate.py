@@ -706,13 +706,16 @@ def infra_starter(repo: dict, profile: dict, templates: Path, packs: dict) -> tu
     project's repos, with its pack's port and health path."""
     if not (templates / "infra").is_dir():
         return {}, {}, {}
-    apps = {}
+    apps, app_packs = {}, {}
     for other in profile.get("repos") or []:
         for pack, prefix in packs_of(other, profile, packs) if isinstance(other, dict) else []:
             kind = prefix.split("/")[1] if prefix else other.get("kind")
-            if kind in ("backend", "web"):
+            if kind in ("backend", "web") and kind not in apps:
                 health = pack.get("health") or {}
-                apps.setdefault(kind, {"port": int(health.get("port") or 8000), "health_path": health.get("path") or "/"})
+                apps[kind] = {"port": int(health.get("port") or 8000), "health_path": health.get("path") or "/"}
+                app_packs[kind] = pack.get("id")
+    for kind, env in infra.server_env(apps, app_packs, confirmed_answers(profile)).items():
+        apps[kind]["env"] = env
     try:
         return infra.plan(repo, profile, templates, apps=apps)
     except (OSError, KeyError) as e:

@@ -59,10 +59,13 @@ modules:
   apigateway_v2: 6.1.1
   s3_bucket: 5.18.0
 
-# Database engine versions, from the RDS module's own examples at 7.2.2 (complete-postgres, complete-mysql).
+# Database engine versions. The major version is the one local development and CI run (data/compose-services.yaml,
+# the CI's Postgres service): tests/bootstrap/test_trial_deploy.py keeps them equal (#142). PostgreSQL 18 is on RDS
+# (18.1 onwards, 2025-11), Cloud SQL (GA 2025-12-16) and Azure flexible server (GA 2025-11), seen 2026-12-29
+# (docs/research/2026-12-27-infra-starter.md, addendum). MySQL is still 8.0 here and 8.4 locally: a maintainer's call.
 # Cloud SQL and Azure take the same major version.
 databases:
-  PostgreSQL: {engine: postgres, version: "17", family: postgres17, port: 5432, gcp: POSTGRES_17, azure: "17"}
+  PostgreSQL: {engine: postgres, version: "18", family: postgres18, port: 5432, gcp: POSTGRES_18, azure: "18"}
   MySQL: {engine: mysql, version: "8.0", family: mysql8.0, port: 3306, gcp: MYSQL_8_0}
 
 actions:
@@ -98,6 +101,42 @@ compute:
   "Kubernetes (EKS / GKE / AKS)": eks
   "Serverless functions": lambda
   "PaaS (App Runner / App Service)": ecs-fargate
+
+# The CPU architecture of the servers each cloud's starter runs the images on. The deploy workflows build for it
+# (deploy.py reads this): every AWS compute here is Graviton (EC2 t4g, Fargate ARM64, EKS ARM node group, Lambda
+# arm64); Cloud Run and Container Apps run linux/amd64 images. A test compares it with the compute files (#135).
+architecture: {aws: arm64, gcp: amd64, azure: amd64}
+
+# Chosen services the starter does not create (#139): question -> what it needs, and the answers that need nothing
+# (`none`) or the only answers that need something here (`only`). Each one the answers pick is a TODO under "Not
+# generated yet" in the README, so the bootstrap's finish message names it too.
+not_created:
+  B5: {what: "the message broker or queue", none: ["None"]}
+  D5: {what: "the cache (a managed Redis or Valkey)", none: ["None"]}
+  D7: {what: "the sign-in service (the Cognito user pool, or a server for Keycloak)", only: ["AWS Cognito", "Keycloak"]}
+  D8: {what: "the background workers and the scheduler (the server runs only the apps' web processes)", none: ["None"]}
+  D10: {what: "the bucket for uploads", none: ["None"]}
+  D12: {what: "the email sending identity (domain, DKIM) and its sending rights", only: ["AWS SES"]}
+  D13: {what: "the bucket and the CDN for static and generated files", none: ["Local disk (dev only)"]}
+
+# Settings (never secrets) each app gets on the EC2 server, in its Compose service's `environment` (#138). The apps
+# read them from their environment (each pack's docs/stack-conventions.md); without them a web image stops at start
+# (API_PROXY_TARGET) and a backend behind Caddy counts every visitor as one client. `kind` is the app, `packs` (when
+# given) its stack pack ids, `when` (when given) a conditions.py expression over the answers. `{backend_port}` is the
+# backend's port; a setting that needs a backend the project lacks is left out.
+server_env:
+  - kind: web
+    packs: [react-vite, vue-vite, angular, sveltekit, nuxt, nextjs]
+    vars: {API_PROXY_TARGET: "http://backend:{backend_port}"}
+  - kind: backend
+    when: F13 = Structured JSON logs
+    vars: {LOG_FORMAT: json}
+  - kind: backend
+    packs: [go, rust, fastify]
+    vars: {TRUST_PROXY: "true"}
+  - kind: backend
+    packs: [spring-boot, spring-boot-kotlin]
+    vars: {FORWARD_HEADERS_STRATEGY: native}
 
 # Decided project-wide: every stack pack answers its health check here.
 app:

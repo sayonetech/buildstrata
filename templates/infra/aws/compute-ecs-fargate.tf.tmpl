@@ -130,7 +130,7 @@ module "service" {
       # TODO: the app reads DATABASE_URL; build it from DB_* at start, or change the app to read these.
 {{/if}}
       secrets = concat(
-        {{#if pack.tf_secrets set}}[for name, secret in aws_secretsmanager_secret.app : { name = name, valueFrom = secret.arn }]{{else}}[]{{/if}},
+        {{#if pack.tf_secrets set}}[for key, secret in aws_secretsmanager_secret.app : { name = local.app_secret_list[key].name, valueFrom = secret.arn } if local.app_secret_list[key].app == each.key]{{else}}[]{{/if}},
         {{#if pack.tf_db set}}[{ name = "DB_PASSWORD", valueFrom = "${module.db.db_instance_master_user_secret_arn}:password::" }]{{else}}[]{{/if}}
       )
 {{#if pack.tf_logs set}}

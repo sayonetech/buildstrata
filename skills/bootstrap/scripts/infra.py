@@ -20,6 +20,7 @@ import re
 from pathlib import Path
 
 import yaml
+from conditions import evaluate
 from questionnaire import confirmed_answers
 from render import render
 
@@ -83,8 +84,11 @@ TARGETS = (
     ),
     (
         "lock",
-        "Lock the providers for Linux CI and both kinds of Mac",
-        ("$(TF) -chdir=$(TF_DIR) providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=darwin_amd64",),
+        "Lock the providers (both roots) for Linux CI and both kinds of Mac; commit the two lock files",
+        (
+            "$(TF) -chdir=$(TF_DIR) providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=darwin_amd64",
+            "$(TF) -chdir=$(TF_DIR)/bootstrap providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=darwin_amd64",
+        ),
     ),
     ("check", "Format, validate, lint and scan, as CI does", ()),
     (
@@ -110,6 +114,38 @@ NEEDS_ENV = {"init", "plan", "apply", "destroy"}
 def load(path: Path = DATA) -> dict:
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
+
+
+def server_env(apps: dict, app_packs: dict, answers: dict, data: dict | None = None) -> dict[str, dict[str, str]]:
+    """The settings each app gets on the EC2 server (data/infra.yaml `server_env`, #138): app -> {NAME: value}.
+    `apps` are the apps the deploy workflows deploy (name -> port, health_path), `app_packs` their stack pack ids."""
+    data = data or load()
+    fields = {"backend_port": str(apps["backend"]["port"])} if "backend" in apps else {}
+    out: dict[str, dict[str, str]] = {}
+    for rule in data["server_env"]:
+        kind = rule["kind"]
+        if kind not in apps or ("packs" in rule and app_packs.get(kind) not in rule["packs"]):
+            continue
+        if "when" in rule and not evaluate(rule["when"], answers):
+            continue
+        for name, value in rule["vars"].items():
+            needs = re.findall(r"\{([a-z_]+)\}", str(value))
+            if all(f in fields for f in needs):
+                out.setdefault(kind, {})[name] = re.sub(r"\{([a-z_]+)\}", lambda m: fields[m.group(1)], str(value))
+    return out
+
+
+def not_created(answers: dict, data: dict | None = None) -> list[str]:
+    """The README's TODO lines for each chosen service the starter does not create (data/infra.yaml, #139)."""
+    data = data or load()
+    lines = []
+    for qid, rule in data["not_created"].items():
+        value = _value(answers, qid)
+        if not value or value in rule.get("none", []) or ("only" in rule and value not in rule["only"]):
+            continue
+        named = f"{rule['what']} ({qid} {_typed(answers, qid)})"
+        lines.append(f"- TODO: not created here: {named}. Add it by hand, or record in an ADR why it is not needed.")
+    return lines
 
 
 def target(repo: dict, profile: dict) -> str | None:
@@ -203,6 +239,8 @@ def value_names(data: dict | None = None) -> set[str]:
         "apps",
         "app_list",
         "apps_hcl",
+        "secret_names_hcl",
+        "services_todo",
     }
     names |= {f"p_{k}" for k in data["providers"]} | {f"m_{k}" for k in data["modules"]}
     names |= {f"r_{k}" for k in data["tflint"]["rulesets"]} | {f"a_{k}" for k in data["actions"]} | {f"t_{k}" for k in data["actions"]}
@@ -260,9 +298,20 @@ def values(repo: dict, profile: dict, data: dict, prefix: str, apps: dict | None
     v["apps"] = " ".join(apps)
     v["app_list"] = ", ".join(f'"{a}"' for a in apps)
     width = max(len(a) for a in apps)
+
+    def env_hcl(c: dict) -> str:
+        # the server's settings for the app (EC2 only: the Compose file reads them; #138)
+        env = (c.get("env") or {}) if compute == "ec2-caddy" else {}
+        return (", env = { " + ", ".join(f'{k} = "{x}"' for k, x in env.items()) + " }") if env else ""
+
     v["apps_hcl"] = "\n".join(
-        f'    {a:<{width}} = {{ port = {int(c["port"])}, health_path = "{c["health_path"]}" }}' for a, c in apps.items()
+        f'    {a:<{width}} = {{ port = {int(c["port"])}, health_path = "{c["health_path"]}"{env_hcl(c)} }}' for a, c in apps.items()
     )
+    # each app's own secrets (#138): a backend starts with one, a web app with none
+    first = {a: '"APP_SECRET_KEY"' if a == "backend" else "" for a in apps}
+    v["secret_names_hcl"] = "\n".join(f"    {a:<{width}} = [{names}]" for a, names in first.items())
+    if todo := not_created(answers, data):
+        v["services_todo"] = "\n".join(todo)
     v |= {f"p_{k}": str(x) for k, x in data["providers"].items()}
     v |= {f"m_{k}": str(x) for k, x in data["modules"].items()}
     v |= {f"r_{k}": str(x) for k, x in data["tflint"]["rulesets"].items()}

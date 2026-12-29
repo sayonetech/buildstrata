@@ -36,10 +36,13 @@ variable "backup_region" {
 {{/if}}
 {{#if pack.tf_compute != eks}}
 variable "apps" {
-  description = "The apps the deploy workflows deploy (deploy.yml in the app repos), by name: the port each listens on and its health check."
+  description = "The apps the deploy workflows deploy (deploy.yml in the app repos), by name: the port each listens on{{#if pack.tf_compute = ec2-caddy}}, its health check and the settings (not secrets) it needs on the server{{else}} and its health check{{/if}}."
   type = map(object({
     port        = number
     health_path = string
+{{#if pack.tf_compute = ec2-caddy}}
+    env         = optional(map(string), {})
+{{/if}}
   }))
   default = {
 {{pack.tf_apps_hcl}}
@@ -108,10 +111,12 @@ variable "budget_alert_emails" {
 {{#if pack.tf_secrets set}}
 
 variable "app_secret_names" {
-  description = "One secret per name, created empty; a person sets each value (never in git or state)."
-  type        = list(string)
-  # TODO: one entry per secret in the app's .env.example (API keys, signing keys).
-  default = ["APP_SECRET_KEY"]
+  description = "Each app's secrets, by app: one secret per name, created empty; a person sets each value (never in git or state). An app gets only its own."
+  type        = map(list(string))
+  # TODO: one entry per secret in each app's .env.example (API keys, signing keys).
+  default = {
+{{pack.tf_secret_names_hcl}}
+  }
 }
 {{/if}}
 

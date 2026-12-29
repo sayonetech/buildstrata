@@ -41,7 +41,7 @@ What it creates in {{pack.tf_region}} (F9 {{F9}}):
 - K4: {{pack.tf_backup_days}} days of backups with point-in-time restore{{#if pack.tf_dr set}}, and a copy of the backups in {{pack.tf_backup_region}}, in the same country{{/if}}. `docs/runbooks/restore.md` has the restore steps;
 {{/if}}
 {{#if pack.tf_secrets set}}
-- F7 {{F7}}: one empty secret per name in `app_secret_names`; a person sets each value, so none is in git or in the state (`secrets.tf`);
+- F7 {{F7}}: one empty secret per {{#if pack.tf_cloud = aws}}app and {{/if}}name in `app_secret_names`; a person sets each value, so none is in git or in the state (`secrets.tf`){{#if pack.tf_cloud = aws}}. Each app reads only its own{{/if}};
 {{/if}}
 {{#if pack.tf_logs set}}
 - F14: logs kept 30 days (`logging.tf`);
@@ -53,10 +53,13 @@ What it creates in {{pack.tf_region}} (F9 {{F9}}):
 
 ### First day
 
-1. Install {{#if pack.tf_engine = opentofu}}OpenTofu {{pack.tf_version}}{{else}}Terraform {{pack.tf_version}}{{/if}} and TFLint {{pack.tf_tflint}} (`make setup` checks them){{#if I11 = mise}}; with mise, `mise install` reads `{{#if pack.tf_monorepo set}}infra/{{/if}}.tool-versions`{{/if}}.
-2. Once per account, an admin runs the bootstrap: `{{pack.tf_dir}}/bootstrap/README.md`.
-3. `make {{#if pack.tf_monorepo set}}tf-{{/if}}plan ENV=dev`, read the plan, then `make {{#if pack.tf_monorepo set}}tf-{{/if}}apply ENV=dev`. The app's container answers {{pack.tf_health_path}} on port {{pack.tf_port}}.
-
+1. Install {{#if pack.tf_engine = opentofu}}OpenTofu {{pack.tf_version}}{{else}}Terraform {{pack.tf_version}}{{/if}} and TFLint {{pack.tf_tflint}} (`make setup` checks them){{#if I11 = mise}}; `mise install` reads the repo's `mise.toml`{{/if}}.
+2. `make {{#if pack.tf_monorepo set}}tf-{{/if}}lock`, then commit `{{#if pack.tf_monorepo set}}infra/{{/if}}.terraform.lock.hcl` and `{{#if pack.tf_monorepo set}}infra/{{/if}}bootstrap/.terraform.lock.hcl`: CI and every machine then use the same provider builds. They are not generated, because a lock file records the checksums of the provider downloads (`make {{#if pack.tf_monorepo set}}tf-{{/if}}check` writes them too, as new files, until they are committed).
+3. Once per account, an admin runs the bootstrap: `{{pack.tf_dir}}/bootstrap/README.md`.
+4. `make {{#if pack.tf_monorepo set}}tf-{{/if}}plan ENV=dev`, read the plan, then `make {{#if pack.tf_monorepo set}}tf-{{/if}}apply ENV=dev`. The app's container answers {{pack.tf_health_path}} on port {{pack.tf_port}}.
+{{#if pack.tf_secrets set}}{{#if pack.tf_compute = ec2-caddy}}5. Set each secret's value (`secrets.tf` says how). The server starts without them: a secret with no value yet is left out of its app's settings, with a warning in the boot log. Each deploy reads the secrets again (`refresh-secrets.sh` on the server), so deploy after setting them.
+{{/if}}{{/if}}{{#if pack.tf_budget set}}{{#if pack.tf_cloud = aws}}{{#if pack.tf_secrets set}}{{#if pack.tf_compute = ec2-caddy}}6{{else}}5{{/if}}{{else}}5{{/if}}. Once per account, in the Billing console, activate `Environment` as a cost allocation tag (Cost allocation tags, user-defined). Until then the budget in `budget.tf` matches no cost and never alerts; AWS lists a tag there only after a resource carries it, up to a day after the first apply.
+{{/if}}{{/if}}
 ### Commands
 
 `ENV` picks the environment (dev by default); `TF={{#if pack.tf_engine = opentofu}}terraform{{else}}tofu{{/if}}` runs the other engine. `make help` lists them all.
@@ -88,11 +91,14 @@ OpenTofu is MPL-2.0. The code is plain HCL that Terraform also runs (`TF=terrafo
 {{#if pack.tf_db_todo set}}
 - TODO: the database (D3 {{D3}}) is not generated for {{F2}}. Add it by hand, with backups that match K4.
 {{/if}}
+{{#if pack.tf_services_todo set}}
+{{pack.tf_services_todo}}
+{{/if}}
 {{#if pack.tf_db set}}
 - TODO: the app reads `DATABASE_URL`; build it from the database settings the compute file passes, or read those directly.
 {{/if}}
 {{#if pack.tf_secrets set}}
-- TODO: list the app's secrets in `app_secret_names` (one per secret in the app's `.env.example`), then set each value by hand.
+- TODO: list {{#if pack.tf_cloud = aws}}each app's secrets under its name in `app_secret_names` (one per secret in that app's `.env.example`){{else}}the app's secrets in `app_secret_names` (one per secret in the app's `.env.example`){{/if}}, then set each value by hand.
 {{/if}}
 {{#if pack.tf_secrets_todo set}}
 - TODO: secrets (F7 {{F7}}) are not generated; this starter writes {{#if pack.tf_cloud = aws}}AWS Secrets Manager{{/if}}{{#if pack.tf_cloud = gcp}}GCP Secret Manager{{/if}}{{#if pack.tf_cloud = azure}}Azure Key Vault{{/if}} secrets only. Wire {{F7}} into the app by hand.

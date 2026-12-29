@@ -27,7 +27,7 @@ module "db" {
   identifier           = local.name
   engine               = "postgres"
   engine_version       = var.db_engine_version
-  family               = "postgres17"
+  family               = "postgres18"
   major_engine_version = var.db_engine_version
   instance_class       = var.db_instance_class
 
