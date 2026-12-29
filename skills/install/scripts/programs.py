@@ -140,7 +140,7 @@ def wanted_from_profile(profile_path: Path) -> tuple[list[dict], dict]:
     from questionnaire import confirmed_answers
 
     profile = yaml.safe_load(profile_path.read_text(encoding="utf-8")) or {}
-    packs = generate.load_stack_packs(PLUGIN)
+    packs = generate.load_stack_packs(PLUGIN, profile_path.resolve().parent)  # with the packs made for this project
     answers = confirmed_answers(profile)
     found: dict[tuple, dict] = {}
     for repo in profile.get("repos") or []:

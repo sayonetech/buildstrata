@@ -561,6 +561,7 @@ class RealPacksTest(unittest.TestCase):
             "pack.pnpm_version": "12.30.1",
             "pack.health_path": "/healthz",
             "pack.health_port": "3000",
+            "pack.image": "yes",
             "pack.bundle_dir": ".next/static",
         }
         self.assertEqual({k: values.get(k) for k in want}, want)

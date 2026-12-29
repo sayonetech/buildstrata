@@ -153,9 +153,10 @@ def install_hint(tool: str) -> str:
 
 
 class Doctor:
-    def __init__(self, plan: dict, include: set[int], answers: dict, check_mcp: bool, targets=None, profile=None):
+    def __init__(self, plan: dict, include: set[int], answers: dict, check_mcp: bool, targets=None, profile=None, workspace=None):
         self.plan, self.check_mcp = plan, check_mcp
         self.profile = profile  # the parsed project-profile.yaml, when one was read: the programs its repos will need
+        self.workspace = workspace  # the profile's folder: stack-packs/ in it holds the packs made for this project
         self.targets = targets or []  # (repo folder, parts it holds, label): the generated repos the profile reaches
         self.lines: list[dict] = []
         self.too_old: set[str] = set()
@@ -457,7 +458,7 @@ class Doctor:
             import generate  # noqa: E402  (needs PyYAML, like the profile itself)
             import repo_tools  # noqa: E402
 
-            packs = generate.load_stack_packs(PLUGIN)
+            packs = generate.load_stack_packs(PLUGIN, self.workspace)
             wanted: dict[tuple, tuple[dict, list[str]]] = {}
             for repo in self.profile.get("repos") or []:
                 if not isinstance(repo, dict) or not repo.get("kind"):
@@ -1118,7 +1119,9 @@ def main(argv=None) -> int:
         except (OSError, ValueError, AttributeError) as e:
             extra.append({"check": "repos", "status": UNKNOWN, "detail": f"could not read the repos from {a.profile}: {e}"})
     try:
-        lines = Doctor(plan, include, answers, check_mcp=not a.no_mcp, targets=targets, profile=profile or None).run() + extra
+        workspace = a.profile.resolve().parent if a.profile else None
+        doctor = Doctor(plan, include, answers, check_mcp=not a.no_mcp, targets=targets, profile=profile or None, workspace=workspace)
+        lines = doctor.run() + extra
     except (subprocess.SubprocessError, OSError, KeyError, TypeError, AttributeError, ValueError) as e:
         print(f"doctor could not finish: {type(e).__name__}: {e}", file=sys.stderr)
         return 2

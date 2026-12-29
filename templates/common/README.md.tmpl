@@ -21,10 +21,22 @@ Every command in this README also runs without make: `bin/mise run test` (Window
 
 Before the first pull request, put the real owner in `CODEOWNERS` (it names a placeholder): Buildstrata does not know your GitHub users or teams.
 
+{{#if pack.missing_parts set}}
+## Not here yet
+
+{{pack.missing_parts}}
+
+{{/if}}
+{{#if pack.platform_apps set}}
+## Platform app not made yet
+
+This product also runs on: {{pack.platform_apps}}. Buildstrata has no starter for that and generated nothing for it: no app manifest, no install or sign-in flow, no store listing. Create it with the platform's own tool, from its current official docs.
+
+{{/if}}
 {{#if pack.id set}}
 ## Start the app
 
-`./setup` installs the dependencies. `make dev` then {{#if pack.health_port set}}runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}{{else}}{{#if pack.id = expo}}starts the Expo dev server (open it in Expo Go, an iOS simulator or an Android emulator){{else}}runs the app{{#if pack.id = flutter}} with hot reload on an emulator, simulator or device (copy `.env.example` to `.env` first){{/if}}{{/if}}. On the Android emulator the backend on this computer is http://10.0.2.2:8000, not localhost (`.env.example`){{/if}}. `make test` runs the first test.{{#if F16 = Seed command and pack.seed set}} `make seed` loads the seed data.{{/if}}
+`./setup` installs the dependencies.{{#if pack.dev set}} `make dev` then {{#if pack.health_port set}}runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}{{else}}{{#if pack.id = expo}}starts the Expo dev server (open it in Expo Go, an iOS simulator or an Android emulator){{else}}runs the app{{#if pack.id = flutter}} with hot reload on an emulator, simulator or device (copy `.env.example` to `.env` first){{/if}}{{/if}}. On the Android emulator the backend on this computer is http://10.0.2.2:8000, not localhost (`.env.example`){{/if}}.{{/if}} `make test` runs the first test.{{#if F16 = Seed command and pack.seed set}} `make seed` loads the seed data.{{/if}}
 {{#if pack.toolchain = go}}
 
 `make lint` also needs golangci-lint: `./setup` installs it (`mise.toml` pins it).
@@ -210,9 +222,6 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 {{/if}}
 {{#if F12 includes LocalStack or F12 includes Stripe CLI or F12 includes Firebase emulators}}
 - TODO: of the local stand-ins (F12), Mailpit and SeaweedFS are in `docker-compose.yml`; add the others ({{F12}}) by hand.
-{{/if}}
-{{#if pack.parts set and E1 = Yes and E2 != Flutter and E2 != React Native (Expo)}}
-- TODO: the mobile app ({{E2}}) is not generated: Buildstrata has no stack pack for it yet. Create it in `apps/mobile/` (Run it locally, step 2).
 {{/if}}
 {{#if D17 = Typed config}}
 {{#if pack.config_check set}}- TODO: a CI check that `.env.example` lists every variable the code reads (D17) is not generated. `{{pack.config_check}}` checks the values at startup; keep `.env.example` in step with it by hand until then.{{else}}- TODO: the config module that checks the variables in `.env.example` at startup, and a CI check that `.env.example` lists every variable the code reads (D17), are not generated. Keep `.env.example` current by hand until then.{{/if}}

@@ -69,7 +69,7 @@ Up to 10 questions Claude writes from the PRD (SKILL.md, Step 4). Ask them in th
 
 ## The skill's own screens
 
-Eight questions are the skill's, not the questionnaire's: seven here, and the GitHub question in `generation.md`. Ask them with exactly this text and these options; they are design-neutral, so mark no option, never "(Recommended)". Each is a screen of its own.
+Nine questions are the skill's, not the questionnaire's: seven here, the GitHub question in `generation.md`, and the question for a part with no tested starter in `made-packs.md`, the only one that marks an option "(Recommended)". Ask them with exactly this text and these options; the seven are design-neutral, so mark no option, never "(Recommended)". Each is a screen of its own.
 
 | When | Question (exact) | Options (exact) |
 |---|---|---|
@@ -83,7 +83,7 @@ Eight questions are the skill's, not the questionnaire's: seven here, and the Gi
 
 "Change an answer": ask which answer in plain text, then show that question's own screen. For an `implied` answer, show its one-option screen again and say which earlier answer leaves it that option; to get other options, the person changes that answer. A typed value is `value: "Other"` with `other`, `source: user`.
 
-The eighth, after generation in Step 11, follows the same rules: the GitHub question in `generation.md` (Then offer GitHub).
+The one after generation in Step 11 follows the same rules: the GitHub question in `generation.md` (Then offer GitHub).
 
 In a transcript they have no id: the question line is the exact text (it ends in `?`), the options are indented below it, and nothing else on that screen ends in `?`:
 

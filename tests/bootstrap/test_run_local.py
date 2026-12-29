@@ -458,7 +458,6 @@ class RunStepsTest(unittest.TestCase):
         order = ["**Clone the repo.**", "**Install the tools", "**Settings.**", "**Start everything.**", "**Open it.**", "**Check.**"]
         positions = [text.index(o) for o in order]
         self.assertEqual(positions, sorted(positions))
-        self.assertIn("`apps/mobile` (React Native (Expo)) is not generated: Buildstrata has no stack pack for it yet", text)
         self.assertIn("cp apps/backend/.env.example apps/backend/.env", text)
         self.assertIn("`copy apps\\backend\\.env.example apps\\backend\\.env`", text)
         self.assertIn("Mailpit, the mail the apps send: http://localhost:8025", text)

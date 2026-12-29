@@ -35,8 +35,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import infra  # noqa: E402
 import yaml  # noqa: E402
-from generate import DEFAULT_ROOT, MANIFEST, GenerateError, generate  # noqa: E402
+from generate import ADDITIONS, DEFAULT_ROOT, MANIFEST, STACK_QUESTION, GenerateError, additions_of, generate, platform_apps  # noqa: E402
 from packs import fixed_choices  # noqa: E402
 from render import RenderError  # noqa: E402
 from stackpack import _see_installed_programs  # noqa: E402
@@ -106,14 +107,48 @@ def commands_part(profile_path: Path, root: Path, out: Path) -> dict:
     by_repo: dict[str, list[dict]] = {}
     for e in entries:
         by_repo.setdefault(e["name"], []).append(e)
-    offered, other = [], []
+    offered, other, missing = [], [], []
     for parts in by_repo.values():
         for e in parts:
             if e["status"] == "ready":  # a part whose toolchain is missing is skipped by `run`, not a reason to wait
                 offered.append(e)
-            elif e["status"] not in ("no-pack", "none", "template"):
+            elif e["status"] == "no-pack":
+                if e["kind"] in STACK_QUESTION and (e["kind"] != "infra" or infra.unserved(profile)):
+                    missing.append(e | {"by_hand": e["kind"] in (profile.get("by_hand") or [])})
+            elif e["status"] not in ("none", "template"):
                 other.append(e)
-    return {"offered": offered, "not_offered": other}
+    added = [
+        {"name": repo["name"], "prefix": prefix, "adds": ADDITIONS[name]}
+        for repo in profile.get("repos") or []
+        for name, prefix in additions_of(repo, profile)
+    ]
+    platforms = platform_apps(profile)
+    return {
+        "offered": offered,
+        "not_offered": other,
+        "missing": missing,
+        "added": added,
+        "platforms": platforms,
+        "checks": [e for e in entries if e.get("checks")],
+    }
+
+
+NO_STARTER = "No tested starter, so nothing is created for it unless you choose how."
+BY_HAND = "No tested starter. You chose to create it by hand; the README says so."
+
+NO_PLATFORM = "Not generated: you create it with the platform's own tool. The README says so."
+
+
+def missing_text(c: dict) -> list[str]:
+    """The parts no tested starter serves, with the text the person typed (#119)."""
+    where = lambda e: e["name"] + (f"/{e['prefix'].rstrip('/')}" if e["prefix"] else "")  # noqa: E731
+    lines = ["Added to another app, with no repo or folder of its own"] if c.get("added") else []
+    lines += [f"  {where(e)}: {e['adds']}. Claude adds it once that app is created." for e in c.get("added") or []]
+    lines += ["Parts with no tested starter"] if c.get("missing") or c.get("platforms") else []
+    for e in c.get("missing") or []:
+        lines.append(f"  {where(e)}: {e['stack']}. " + (BY_HAND if e.get("by_hand") else NO_STARTER))
+    lines += [f"  Platform: {name}. {NO_PLATFORM}" for name in c.get("platforms") or []]
+    return lines
 
 
 def machine_part(profile_path: Path) -> dict:
@@ -241,7 +276,8 @@ def commands_text(c: dict) -> list[str]:
         lines.append("  None")
     for e in c["offered"]:
         where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e.get("prefix") else "")
-        lines.append(f"  {where} ({e.get('pack')}): " + " && ".join(e["commands"]))
+        made = ", made for this project" if e.get("project") else ""
+        lines.append(f"  {where} ({e.get('pack')}{made}): " + " && ".join(e["commands"]))
     for e in c["not_offered"]:
         where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e.get("prefix") else "")
         if e["status"] == "toolchain-missing":
@@ -249,6 +285,14 @@ def commands_text(c: dict) -> list[str]:
         else:
             why = ""
         lines.append(f"  Not offered: {where} ({e.get('pack')}, {e['status']}){': ' + why if why else ''}")
+    if c.get("checks"):
+        lines.append("Checks of the apps made for this project, run after they are created, with the same yes")
+    for e in c.get("checks") or []:
+        where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e.get("prefix") else "")
+        lines.append(
+            f"  {where} ({e['pack']}, not a tested starter{', recorded as passed' if e.get('checked') else ''}): "
+            + " && ".join(e["checks"])
+        )
     return lines
 
 
@@ -297,7 +341,8 @@ def main(argv=None) -> int:
     repos = repos_part(profile, out, root)
     print("\n".join(repos_text(repos, args.full)), flush=True)
     print("\n".join(fixed_text(fixed_part(profile, root, out))), flush=True)
-    print("\n".join(commands_text(commands_part(profile, root, out))), flush=True)
+    commands = commands_part(profile, root, out)
+    print("\n".join(missing_text(commands) + commands_text(commands)), flush=True)
     print("\n".join(machine_text(machine_part(profile))), flush=True)
     print("\n".join(project_text(project_part(profile))), flush=True)
     return 1 if "error" in repos else 0

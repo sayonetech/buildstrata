@@ -53,13 +53,18 @@ TOOLCHAINS = {
 }
 
 
+def manifest_of(pack: dict) -> str | None:
+    """The file that shows the pack's app exists; a mise pack names its own."""
+    return pack["toolchain"].get("manifest") or MANIFESTS.get(pack["toolchain"]["name"])
+
+
 def unfinished(pack: dict, prefix: str) -> tuple[str, str] | None:
     """(the manifest that shows the app exists, what to say while it does not) for a pack whose generator creates the
     app, so may not have run (#122); None for a pack whose starter generate.py writes. The check is made when a
     command runs, so nothing has to be generated again once the app is there. The text goes through sh, cmd, make
     and YAML: no quotes, brackets or `$` in it."""
     toolchain = pack["toolchain"]["name"]
-    manifest = MANIFESTS.get(toolchain)
+    manifest = manifest_of(pack)
     if pack.get("create", {}).get("kind") != "generator" or not manifest:
         return None
     needs = TOOLCHAINS.get(toolchain, toolchain) + " " + " or ".join(pack["toolchain"]["floor"])
@@ -147,7 +152,7 @@ def apps_make(served: list[tuple[dict, str]], answers: dict) -> tuple[str, str, 
     setup, blocks, alone = [], [], []
     for pack, prefix in served:
         kind, folder = _name(prefix.split("/")[1]), prefix.rstrip("/")
-        manifest = MANIFESTS.get(pack["toolchain"]["name"])
+        manifest = manifest_of(pack)
         absent = unfinished(pack, prefix)
         if pack["commands"].get("install") and manifest:
             install = _make(command(pack, "install"))
@@ -461,6 +466,8 @@ def compose_file(
     for pack, prefix in served:
         kind = prefix.split("/")[1] if prefix else repo["kind"]
         folder = prefix.rstrip("/") or "."
+        if kind == "infra":
+            continue
         if "health" not in pack:  # a mobile app is not a server: it runs on a device or an emulator
             out.append(f"  # {_name(kind)}: a mobile app, run on a device or an emulator with its dev command")
             continue
@@ -521,7 +528,6 @@ def run_steps(
     from setup_files import windows_form  # setup_files imports this module
 
     value = lambda qid: (answers.get(qid) or {}).get("value")  # noqa: E731
-    stack_q = {"backend": "D2", "web": "C2", "mobile": "E2"}
     kinds = {prefix: kind for kind, prefix in parts}
     if repo["kind"] != "apps":
         kinds = {prefix: repo["kind"] for _, prefix in served}
@@ -675,6 +681,9 @@ def run_steps(
         folder = folder_of(prefix) or "the app"
         kind = kinds.get(prefix, repo["kind"])
         health = pack.get("health")
+        if kind == "infra":
+            links.append(f"   - `{folder}`: infrastructure code, nothing to open (its `docs/stack-conventions.md`).")
+            continue
         if not health:
             links.append(f"   - `{folder}`: runs on a device or simulator, not in a browser (its `docs/stack-conventions.md`).")
             continue
@@ -704,13 +713,11 @@ def run_steps(
         notes.append("Each repo-wide target also has a per-app form, such as `make backend-test`.")
     if compose:
         notes.append("Logs, stopping, a clean restart and running the apps outside Docker: [docs/docker.md](docs/docker.md).")
-    for kind, prefix in parts:
-        if prefix not in {p for _, p in served}:
-            folder = folder_of(prefix) or "this folder"
-            stack = value(stack_q.get(kind, "")) or kind
+    for pack, prefix in served:
+        if getattr(pack, "project", False):
             notes.append(
-                f"`{folder}` ({stack}) is not generated: Buildstrata has no stack pack for it yet. Create it with the"
-                " framework's own tool, then add its commands to the Makefile."
+                f"{f'`{folder_of(prefix)}`' if prefix else 'This app'} ({pack['matches'][0]}) was made by Claude for this project."
+                " It is not one of Buildstrata's tested starters: review it as you would any new code."
             )
     if others:  # #102: neither README said there was another repo, or which to start first
         others_ = ", ".join(f"`{o['name']}` ({o['kind']})" for o in others)

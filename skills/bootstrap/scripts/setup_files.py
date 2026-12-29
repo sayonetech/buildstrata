@@ -63,7 +63,10 @@ def tool_pins(tools: list[dict], data: dict | None = None) -> dict[str, str]:
         cmd, _ = repo_tools.setup_command(t["id"], t.get("floor") or [], "linux", True, data)
         if isinstance(cmd, str) and cmd.startswith("mise use -g "):
             name, _, version = cmd[len("mise use -g ") :].partition("@")
-            out.setdefault(name, version or "latest")
+            version = version or "latest"
+            # two apps can need different versions of one tool: the repo gets the highest
+            if name not in out or repo_tools.version_key(version) > repo_tools.version_key(out[name]):
+                out[name] = version
     return out
 
 
@@ -100,6 +103,9 @@ def mise_toml(
         "[tools]",
     ]
     pins = tool_pins(tools, data)
+    for pack, _ in served:  # a pack made for this project lists its own tools (ADR 0047)
+        for name, version in (pack["toolchain"].get("tools") or {}).items():
+            pins[name] = max(pins.get(name, version), version, key=repo_tools.version_key)  # as tool_pins does
     lines += [f"{_toml(name)} = {_toml(version)}" for name, version in pins.items()] or [
         "# none: this repo's programs are not installed through mise"
     ]
@@ -110,7 +116,7 @@ def mise_toml(
         where_win = f'cd /d "{folder}" && ' if folder else ""
         if argvs.get("install"):
             pack = next(p for p, pr in served if pr.rstrip("/") == folder)
-            manifest, absent = run_local.MANIFESTS.get(pack["toolchain"]["name"]), run_local.unfinished(pack, folder)
+            manifest, absent = run_local.manifest_of(pack), run_local.unfinished(pack, folder)
             if manifest:
                 at = f"{folder}/{manifest}" if folder else manifest
                 missing = f"echo '{absent[1] if absent else f'No {at}, so no dependencies to install'}'"

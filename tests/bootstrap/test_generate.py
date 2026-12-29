@@ -2604,7 +2604,7 @@ class ShippedPacksTest(unittest.TestCase):
         self.assertIn("backend-test:\n\tcd apps/backend && uv run pytest\n", makefile)
         self.assertIn("\t$(MAKE) -j2 --no-print-directory backend-dev web-dev\n", makefile)  # mobile-dev needs a device: alone
         self.assertIn("mobile-dev:\n\tcd apps/mobile && flutter run --dart-define-from-file=.env\n", makefile)
-        self.assertNotIn("Buildstrata has no stack pack for it yet", (repo / "README.md").read_text())
+        self.assertNotIn("## Not here yet", (repo / "README.md").read_text())
         self.assertIn(
             "if [ -f apps/backend/pyproject.toml ]; then", (repo / "mise.toml").read_text()
         )  # ./setup skips an app not created yet
@@ -2623,7 +2623,7 @@ class ShippedPacksTest(unittest.TestCase):
             doc = (repo / "apps" / app / "docs/stack-conventions.md").read_text()
             self.assertIn(f"`{command}`", doc)
 
-    def test_apps_repo_with_unpacked_parts_says_what_to_create(self):
+    def test_apps_repo_gets_no_folder_for_server_rendered_pages_or_a_pwa(self):
         # Every backend option has a pack now, so an apps repo always has one; its other parts may have none.
         repo = self.apps_repo(
             D2="Express / Fastify",
@@ -2633,8 +2633,8 @@ class ShippedPacksTest(unittest.TestCase):
             E11="None (store releases only)",
         )
         readme = (repo / "README.md").read_text()
-        self.assertIn("the mobile app (PWA only) is not generated", readme)
-        self.assertIn("`apps/mobile` (PWA only) is not generated: Buildstrata has no stack pack for it yet", readme)
+        self.assertNotIn("## Not here yet", readme)  # `stackpack.py notice` says what the backend still lacks (#119)
+        self.assertEqual([p.name for p in (repo / "apps").iterdir()], ["backend"])
         self.assertIn(
             "repo-level commands are not set for a repo with several apps (apps/backend (Express / Fastify))",
             (repo / ".github/workflows/ci.yml").read_text(),
@@ -2645,7 +2645,10 @@ class ShippedPacksTest(unittest.TestCase):
             with self.subTest(pack=name):
                 ci = yaml.safe_load(self.plan(pack)[".github/workflows/ci.yml"])
                 self.assertEqual(ci["permissions"], {"contents": "read"})
-                self.assertEqual(set(ci["jobs"]) - set(ANSWER_JOBS), set(N2_JOBS.values()))
+                server = "health" in pack  # a mobile app has no Dockerfile, so no image to build
+                self.assertEqual(server, any((pack.folder / "files").glob("Dockerfile*")))
+                want = set(N2_JOBS.values()) - (set() if server else {"docker-build"})
+                self.assertEqual(set(ci["jobs"]) - set(ANSWER_JOBS), want)
                 runs = {job: [s.get("run", "").strip() for s in body["steps"]] for job, body in ci["jobs"].items()}
                 locked = " --locked" if pack["toolchain"]["name"] == "python-uv" else ""
                 for job in ("lint", "unit-tests"):
@@ -2657,7 +2660,8 @@ class ShippedPacksTest(unittest.TestCase):
                 self.assertEqual(ci["jobs"]["unit-tests"]["name"], "Unit tests and coverage gate")
                 # no type check command means the build checks the types (Next.js)
                 self.assertIn(packs.command(pack, "typecheck") or packs.command(pack, "build"), runs["typecheck"])
-                self.assertIn("docker build .", runs["docker-build"])
+                if server:
+                    self.assertIn("docker build .", runs["docker-build"])
                 format_runs = [r for r in runs["lint"] if "git diff --exit-code" in r]
                 self.assertEqual(bool(format_runs), bool(packs.command(pack, "format")))
                 for job, body in ci["jobs"].items():

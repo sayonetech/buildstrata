@@ -122,6 +122,24 @@ def target(repo: dict, profile: dict) -> str | None:
     return None
 
 
+def unserved(profile: dict) -> str | None:
+    """Why the Terraform starter does not serve this project's infrastructure ("F1 = Pulumi"), or None: it does, or
+    there is no infrastructure code to write (nothing answered, or "Manual (console)")."""
+    answers = confirmed_answers(profile)
+    f1, f2 = _value(answers, "F1"), _value(answers, "F2")
+    if not f1 or f1.startswith("Manual"):
+        return None
+    if f1 not in load()["engines"]:
+        return f"F1 = {_typed(answers, 'F1')}"
+    return None if f2 in CLOUDS else f"F2 = {_typed(answers, 'F2')}"
+
+
+def _typed(answers: dict, qid: str) -> str:
+    """The answer as the person gave it: what they typed for "Other"."""
+    value = _value(answers, qid)
+    return str(answers[qid].get("other") or value) if value == "Other" else value
+
+
 def _value(answers: dict, qid: str) -> str:
     v = (answers.get(qid) or {}).get("value")
     return str(v[0] if isinstance(v, list) and v else v or "")
@@ -322,13 +340,12 @@ def plan(repo: dict, profile: dict, templates: Path, data: dict | None = None, a
     v = values(repo, profile, data, prefix, apps)
     answers = confirmed_answers(profile)
     if v is None:
-        f1, f2 = _value(answers, "F1"), _value(answers, "F2")
-        if not f1 or f1.startswith("Manual"):
+        why = unserved(profile)
+        if why is None:
             return {}, {}, {}
-        why = f"F1 = {f1}" if f1 not in data["engines"] else f"F2 = {f2}"
         todo = (
             f"the infrastructure code is not generated: Buildstrata has a Terraform / OpenTofu starter for AWS, GCP and "
-            f"Azure only, and this project has {why}. Write it by hand{' in `infra/`' if prefix else ''}, or record the choice in an ADR first."  # noqa: E501  (one recipe or sentence line)
+            f"Azure only, and this project has {why}. Write it by hand{' in `apps/infra/`' if prefix else ''}, or record the choice in an ADR first."  # noqa: E501  (one recipe or sentence line)
         )
         return {}, {"pack.infra_todo": todo}, {}
     base = templates / "infra"

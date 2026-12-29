@@ -103,6 +103,12 @@ jobs:
         run: |
           rustup toolchain install
 {{/if}}
+{{#if pack.toolchain = mise}}
+      # Installs mise and the tools pinned in mise.toml.
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        with:
+          version: "{{pack.mise_version}}"
+{{/if}}
 {{#if pack.install set}}
       - name: Install
         run: |
@@ -226,6 +232,12 @@ jobs:
         run: |
           rustup toolchain install
 {{/if}}
+{{#if pack.toolchain = mise}}
+      # Installs mise and the tools pinned in mise.toml.
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        with:
+          version: "{{pack.mise_version}}"
+{{/if}}
 {{#if pack.install set}}
       - name: Install
         run: |
@@ -268,6 +280,12 @@ jobs:
           php-version: "{{pack.php_version}}"
           coverage: pcov
           tools: composer:2.11.4
+{{/if}}
+{{#if pack.toolchain = mise}}
+      # Installs mise and the tools pinned in mise.toml.
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        with:
+          version: "{{pack.mise_version}}"
 {{/if}}
 {{#if pack.install set}}
       - name: Install
@@ -390,6 +408,12 @@ jobs:
         with:
           tool: cargo-llvm-cov@0.9.4
 {{/if}}
+{{/if}}
+{{#if pack.toolchain = mise}}
+      # Installs mise and the tools pinned in mise.toml.
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        with:
+          version: "{{pack.mise_version}}"
 {{/if}}
 {{#if pack.install set}}
       - name: Install
@@ -606,6 +630,8 @@ jobs:
           fi
 {{/if}}
 {{#if N2 includes Docker image}}
+{{#if pack.image = no}}
+{{else}}
   docker-build:
     name: Docker image build
     runs-on: ubuntu-latest
@@ -638,6 +664,7 @@ jobs:
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
+{{/if}}
 {{/if}}
 {{/if}}
 {{/if}}

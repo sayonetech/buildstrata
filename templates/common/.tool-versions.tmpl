@@ -13,6 +13,9 @@ rust {{pack.rust_version}}
 {{#if pack.toolchain = flutter}}
 flutter {{pack.flutter_version}}-stable
 {{/if}}
+{{#if pack.tool_versions set}}
+{{pack.tool_versions}}
+{{/if}}
 {{#if I11 = mise}}
 {{#if pack.toolchain = python-uv}}
 python {{pack.python_version}}

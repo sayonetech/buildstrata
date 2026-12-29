@@ -80,6 +80,7 @@ import yaml  # noqa: E402
 from conditions import evaluate  # noqa: E402
 from deploy import deploy_values  # noqa: E402
 from packs import (  # noqa: E402
+    UNSAFE_PARTS,
     PackError,
     coverage_plan,
     coverage_values,
@@ -94,7 +95,12 @@ from render import RenderError, render  # noqa: E402
 
 DEFAULT_ROOT = HERE.parents[2]
 KINDS = ("backend", "web", "mobile", "infra")
-STACK_QUESTION = {"backend": "D2", "web": "C2", "mobile": "E2"}  # the parts a stack pack can serve, and who names an apps repo's stack
+STACK_QUESTION = {
+    "backend": "D2",
+    "web": "C2",
+    "mobile": "E2",
+    "infra": "F1",
+}  # the parts a stack pack can serve, and who names an apps repo's stack
 PROFILE_HEADER = "# Generated from the workspace copy. Change that one and re-run bootstrap.\n"
 MANIFEST = ".buildstrata/manifest.json"
 REQUIREMENTS_DEST = "docs/requirements/"
@@ -149,7 +155,6 @@ PROSE = re.compile(
 OPEN = re.compile(r"<!-- buildstrata:prose (?P<slot>[^\s:]+): [^\n]*? -->")
 CLOSE = "<!-- /buildstrata:prose -->"
 EMPTY_BODY = "\n"  # an emptied slot is `<opener>\n<closer>`
-UNSAFE_PARTS = {".git", "git~1"}  # `git~1` is the NTFS short name of `.git`
 
 
 class GenerateError(ValueError):
@@ -310,7 +315,10 @@ def validate(profile, root: Path, draft_ok: bool = False) -> list[str]:
     )
     if problems:
         return problems
-    return project_problems(profile.get("project")) + repo_path_problems(profile.get("repos"))
+    by_hand = profile.get("by_hand") or []
+    if not isinstance(by_hand, list) or any(k not in STACK_QUESTION for k in by_hand):
+        problems = [f"by_hand: must be a list of {', '.join(STACK_QUESTION)}"]
+    return problems + project_problems(profile.get("project")) + repo_path_problems(profile.get("repos"))
 
 
 # ---- templates --------------------------------------------------------------------------------------------
@@ -327,14 +335,105 @@ def _tree(base: Path, prefix: str):
         yield prefix + rel, f
 
 
+SHOPIFY_APP = "A12 = Shopify app and P10 = Shopify CLI"  # stack-packs/shopify-app's `when`; a test compares them
+# Answers that add to another part instead of making an app of their own (#119): what is added, in words
+ADDITIONS = {
+    "pages": "the web pages, served by the backend (server-rendered)",
+    "pwa": "what makes the web app installable (PWA)",
+}
+
+
+def additions(profile: dict) -> dict[str, str]:
+    """{addition: the kind of part that gets it}, from C2 = "Server-rendered by the backend" and E2 = "PWA only".
+    A PWA needs a web app: without one (C1 = No) it is a part of its own, with no tested starter."""
+    answers = confirmed_answers(profile)
+    if not evaluate("C1 = Yes", answers):
+        return {}
+    found = {}
+    # a Shopify app is its own web app, whatever C2 says (stack-packs/shopify-app, `when`)
+    if evaluate("C2 = Server-rendered by the backend", answers) and not evaluate(SHOPIFY_APP, answers):
+        found["pages"] = "backend"
+    if evaluate("E1 = Yes and E2 = PWA only", answers):
+        found["pwa"] = "backend" if "pages" in found else "web"
+    return found
+
+
+def platform_apps(profile: dict) -> list[str]:
+    """The platforms the product runs on (A12) that no starter serves, as the person named them (#119)."""
+    answers = confirmed_answers(profile)
+    chosen = answers.get("A12") or {}
+    value = chosen.get("value") or []
+    names = [chosen.get("other") or v if v == "Other" else v for v in (value if isinstance(value, list) else [value])]
+    served = evaluate(SHOPIFY_APP, answers)
+    names = [" ".join(str(n).split()) for n in names if not (served and n == "Shopify app")]
+    return [n for n in names if not n.startswith("Standalone")]
+
+
+def platform_host(profile: dict) -> str | None:
+    """The name of the one repo whose README names those platforms: the apps repo, else the backend's, and so on."""
+    kinds = {r["kind"]: r["name"] for r in reversed(profile["repos"])}
+    return next((kinds[k] for k in ("apps", "backend", "web", "mobile", "infra") if k in kinds), None)
+
+
 def parts_of(repo: dict, profile: dict) -> list[tuple[str, str]]:
-    """(kind, destination prefix) for each set of kind templates this repo takes."""
+    """(kind, destination prefix) for each part this repo holds."""
     if repo["kind"] != "apps":
         return [(repo["kind"], "")]
     answers = confirmed_answers(profile)
     gate = lambda qid: (answers.get(qid) or {}).get("value") == "Yes"  # noqa: E731
-    kinds = ["backend"] + (["web"] if gate("C1") else []) + (["mobile"] if gate("E1") else [])
+    added = additions(profile)
+    kinds = ["backend"] + (["web"] if gate("C1") and "pages" not in added else [])
+    kinds += ["mobile"] if gate("E1") and "pwa" not in added else []
+    kinds += ["infra"] if infra.target(repo, profile) and infra.unserved(profile) else []
     return [(k, f"apps/{k}/") for k in kinds]
+
+
+def additions_of(repo: dict, profile: dict) -> list[tuple[str, str]]:
+    """(addition, prefix of the app that gets it) for each addition to an app of this repo."""
+    prefixes = dict(parts_of(repo, profile))
+    return [(name, prefixes[kind]) for name, kind in additions(profile).items() if kind in prefixes]
+
+
+def part_stack(repo: dict, profile: dict, kind: str) -> str | None:
+    """The stack of a part as the person named it: the option text, or what they typed for "Other" (#119)."""
+    chosen = confirmed_answers(profile).get(STACK_QUESTION.get(kind, "")) or {}
+    # an apps repo's `stack` is one line for all parts, so each part's stack is the answer that chose it
+    stack = chosen.get("value") if repo["kind"] == "apps" else repo.get("stack")
+    # typed text goes into README lines and is compared with a pack's `matches`: always one line
+    return " ".join(str(chosen.get("other") or stack).split()) if stack == "Other" else stack
+
+
+def named_repo(repo: dict, profile: dict) -> dict:
+    """The repo with "Other" in its `stack` replaced by what the person typed, for the text its files show (#119)."""
+    if "Other" not in str(repo.get("stack") or "").split(" + "):
+        return repo
+    stacks = [part_stack(repo, profile, kind) for kind, _ in parts_of(repo, profile) if kind in STACK_QUESTION]
+    return {**repo, "stack": " + ".join(s for s in stacks if s) or repo["stack"]}
+
+
+NO_STARTER_HELP = (
+    "Buildstrata has no tested starter for this, and none was made for this project. To have Claude generate it, run "
+    "`/buildstrata:bootstrap` again in the workspace folder (the one with the original `project-profile.yaml`). Or create it "
+    "with the framework's own tool, then add its commands to the Makefile and to CI."
+)
+BY_HAND_HELP = (
+    "You chose to create it by hand: use the framework's own tool, then add its commands to the Makefile and to CI. To have "
+    "Claude generate it instead, take it out of `by_hand` in the original `project-profile.yaml`, then run "
+    "`/buildstrata:bootstrap` again in that folder."
+)
+
+
+def missing_parts(repo: dict, profile: dict, parts: list[tuple[str, str]], served: list[tuple[dict, str]]) -> str:
+    """README lines naming each app this repo should hold and has no starter for, as the person named it (#119)."""
+    there = {prefix for _, prefix in served}
+    chosen = profile.get("by_hand") or []
+    lines: dict[str, list[str]] = {}
+    for kind, prefix in parts:
+        if kind in STACK_QUESTION and kind != "infra" and prefix not in there:  # infra.py names the infrastructure
+            where = f"`{prefix}`" if prefix else "This repo"
+            line = f"- {where}: the {kind} app ({part_stack(repo, profile, kind) or 'no stack chosen'})."
+            lines.setdefault(BY_HAND_HELP if kind in chosen else NO_STARTER_HELP, []).append(line)
+    return "\n\n".join("\n".join(found) + "\n\n" + text for text, found in lines.items())
 
 
 def packs_of(repo: dict, profile: dict, packs: dict) -> list[tuple[dict, str]]:
@@ -342,29 +441,60 @@ def packs_of(repo: dict, profile: dict, packs: dict) -> list[tuple[dict, str]]:
     answers = confirmed_answers(profile)
     found = []
     for kind, prefix in parts_of(repo, profile):
-        if kind not in STACK_QUESTION:
+        if kind not in STACK_QUESTION or (kind == "infra" and not infra.unserved(profile)):
             continue
-        # an apps repo's `stack` is one line for all parts, so each part's stack is the answer that chose it
-        stack = (answers.get(STACK_QUESTION[kind]) or {}).get("value") if repo["kind"] == "apps" else repo.get("stack")
+        stack = part_stack(repo, profile, kind)
         # the answers also pick between packs of one stack (a pack's `when`, such as D1 = Kotlin)
         if pack := pack_for(stack, packs, answers):
             found.append((pack, prefix))
     return found
 
 
-def load_stack_packs(root: Path) -> dict:
-    """The plugin's stack packs, with `matches` checked against the D2 and C2 options."""
+def load_stack_packs(root: Path, workspace: Path | None = None) -> dict:
+    """The plugin's stack packs, with `matches` checked against the D2 and C2 options, plus the packs made for this
+    project in the workspace's own stack-packs/ (ADR 0047). Those serve only what no tested starter serves."""
     questions = load_questions(root / "data" / "questionnaire.yaml")
     options = {o for q in questions if q["id"] in STACK_QUESTION.values() for o in q["options"]}
     try:
-        return load_packs(root / "stack-packs", options)
+        ours = load_packs(root / "stack-packs", options)
+        folder = workspace / "stack-packs" if workspace else None
+        if folder is None or not folder.is_dir() or folder.resolve() == (root / "stack-packs").resolve():
+            return ours
+        if folder.is_symlink():
+            raise GenerateError([f"{folder}: is a symlink; the project's packs must be a real folder"])
+        made = load_packs(folder, project=True)
     except PackError as e:
         raise GenerateError(e.problems) from e
+    served = {m: pid for pid, pack in ours.items() for m in pack["matches"]}
+    problems = [f"{folder / pid}: {pid} is a tested starter; give the project's pack another id" for pid in made if pid in ours]
+    for pid, pack in made.items():
+        problems += [f"{folder / pid}: matches {m!r} is already served by {served[m]}" for m in pack["matches"] if m in served]
+    if problems:
+        raise GenerateError(problems)
+    return ours | made
 
 
-def app_file(folder: Path, ours: set[str] = frozenset()) -> str | None:
-    """The file in `folder` that says an app is already there, if any; the names in `ours` do not say that."""
-    return next((name for name in APP_FILES if name not in ours and os.path.lexists(folder / name)), None)
+def container_problems(profile: dict, packs: dict) -> list[str]:
+    """What the project's own packs lack to run in Docker when F11 asks for it: without a Dockerfile `make up` and the
+    CI image build fail, and without a health check the apps that wait for this one never start."""
+    if not run_local.full_stack(confirmed_answers(profile)):
+        return []
+    used = {p["id"]: p for repo in profile["repos"] for p, _ in packs_of(repo, profile, packs) if p.project and p.get("health")}
+    out = []
+    for pid, pack in used.items():
+        if not any((pack.folder / "files" / name).is_file() for name in ("Dockerfile", "Dockerfile.tmpl")):
+            out.append(f"stack-packs/{pid}/files/Dockerfile: missing; F11 runs the apps in Docker")
+        spec = pack.get("compose") or {}
+        if not (spec.get("healthcheck") or run_local.default_healthcheck(spec.get("image") or "", pack["health"])):
+            out.append(f"stack-packs/{pid}/pack.yaml: compose.healthcheck: missing; F11 runs the apps in Docker")
+    return out
+
+
+def app_file(folder: Path, ours: set[str] = frozenset(), pack: dict | None = None) -> str | None:
+    """The file in `folder` that says an app is already there, if any; the names in `ours` do not say that. A mise
+    pack names its own such file (`toolchain.manifest`)."""
+    own = (pack or {}).get("toolchain", {}).get("manifest")
+    return next((name for name in (*APP_FILES, *([own] if own else [])) if name not in ours and os.path.lexists(folder / name)), None)
 
 
 def written(repo_dir: Path, prefix: str) -> set[str]:
@@ -404,7 +534,7 @@ def holds_back(repo_dir: Path, prefix: str, pack: dict) -> bool:
     files = pack.folder / "files"
     if files.is_dir() and any(rel in ours and is_starter(pack, rel) for rel, _ in _tree(files, "")):
         return False
-    return app_file(repo_dir / prefix, ours) is not None
+    return app_file(repo_dir / prefix, ours, pack) is not None
 
 
 def plan_repo(
@@ -425,6 +555,7 @@ def plan_repo(
     `repo_dir` is where the repo will be written. A template pack's part that `holds_back` names gets none of the
     pack's starter, except files the manifest shows we already wrote. `starters`, when given, is filled with
     {prefix: {pack id: WRITTEN or HELD}} for the template packs, for the manifest."""
+    repo = named_repo(repo, profile)
     sources: dict[str, tuple] = {}  # relpath -> (template file, its name in errors, the pack values it sees)
     parts = parts_of(repo, profile)
     folders = [(templates / "common", "")] + [(templates / "kind" / k, prefix) for k, prefix in parts]
@@ -444,7 +575,7 @@ def plan_repo(
             repo_values["pack.coverage_todo"] = "yes"
     elif served:
         answers = confirmed_answers(profile)
-        parts_text = (f"{p.rstrip('/')} ({answers[STACK_QUESTION[p.split('/')[1]]]['value']})" for _, p in served)
+        parts_text = (f"{p.rstrip('/')} ({part_stack(repo, profile, p.split('/')[1])})" for _, p in served)
         repo_values = {"pack.parts": ", ".join(parts_text)}
         if any(coverage_wanted(p.split("/")[1], answers, targets) for _, p in served):
             repo_values["pack.coverage_todo"] = "yes"
@@ -466,9 +597,15 @@ def plan_repo(
             local.update(run_local.apps_hooks(served))
         local["pack.compose_phony"], local["pack.compose_make"] = run_local.compose_make(answers_, services, served, bool(compose))
         repo_values = {**(repo_values or {}), **{k: v for k, v in local.items() if v}}
+    if absent := missing_parts(repo, profile, parts, served):
+        repo_values = {**(repo_values or {}), "pack.missing_parts": absent}
+    if (platforms := platform_apps(profile)) and platform_host(profile) == repo["name"]:
+        repo_values = {**(repo_values or {}), "pack.platform_apps": ", ".join(platforms)}
     if deploy := deploy_values(repo, served, answers_):  # ADR 0026: deploy, rollback and release workflows
         repo_values = {**(repo_values or {}), **deploy}
     infra_files, infra_values, infra_tools = infra_starter(repo, profile, templates, packs or {})
+    if any(kind == "infra" and prefix in {p for _, p in served} for kind, prefix in parts):
+        infra_values.pop("pack.infra_todo", None)  # a pack made for this project serves it
     if infra_values:
         repo_values = {**(repo_values or {}), **infra_values}
     folders = [(base, prefix, templates, "", repo_values) for base, prefix in folders]
@@ -633,7 +770,7 @@ def apps_ci_values(served: list[tuple[dict, str]], profile: dict, templates: Pat
         out["pack.apps_e2e_setup"] = only_when_created(setup + browser, p, prefix)
     if str((answers.get("F11") or {}).get("value") or "").startswith("Dockerfile per app"):
         lines = []
-        for p, prefix in served:
+        for p, prefix in ((p, prefix) for p, prefix in served if p.get("health")):  # only servers get an image
             build = f"docker build {prefix.rstrip('/')}"
             if absent := run_local.unfinished(p, prefix):
                 build = f'if [ -f {prefix}{absent[0]} ]; then {build}; else echo "{absent[1]}"; fi'
@@ -822,6 +959,9 @@ def preflight(out: Path, repo_dir: Path, rels: list[str]) -> list[str]:
     if repo_dir.exists() and not repo_dir.is_dir():
         return [f"{repo_dir}: is a file where the repo's folder is needed; move it, then re-run"]
     for rel in [*rels, MANIFEST]:
+        if any(p.rstrip(" .").casefold() in UNSAFE_PARTS for p in rel.split("/")):
+            problems.append(f"{repo_dir / rel}: is inside git's own folder; refusing to write there")
+            continue
         for suffix in ("", ".buildstrata-new"):
             cur = repo_dir
             parts = (rel + suffix).split("/")
@@ -1006,7 +1146,9 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None, dry_run: bool
     adrs = adrs + arch
     # Render everything first, so a bad template stops the run before any repo is touched.
     agents = plan_agents(profile, templates.parent / "agents" / "catalog.yaml")
-    packs = load_stack_packs(root)
+    packs = load_stack_packs(root, workspace)
+    if problems := container_problems(profile, packs):
+        raise GenerateError(problems)
     plans = []
     for repo in profile["repos"]:
         starters = {}

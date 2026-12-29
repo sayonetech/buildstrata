@@ -30,6 +30,7 @@ TOOLCHAINS = (
     "php-composer",
     "dotnet",
     "native-mobile",
+    "mise",  # any tools mise can install, listed in `tools`: only in a project's own pack (ADR 0047)
 )
 # toolchains whose first floor entry templates may read, and the value name it gets
 FLOOR_VALUES = {
@@ -60,8 +61,11 @@ VALUE_NAMES = (
     "flutter_commit",
     "php_version",
     "dotnet_version",
+    "mise_version",
+    "tool_versions",  # a mise pack's lines for .tool-versions
     "health_path",
     "health_port",
+    "image",  # "yes" when the app is a server that gets a Docker image, else "no" (mobile, infrastructure)
     "bundle_dir",  # a web pack's client build folder (H10, ADR 0030)
     "config_check",  # the file that checks the settings at startup (D17, #106)
     # set only when the repo has a coverage gate (coverage_values)
@@ -72,6 +76,32 @@ VALUE_NAMES = (
     "coverage_logic",  # the gate measures the logic scope
     "coverage_todo",  # an answer asks for a coverage target this repo has no gate for
 ) + COMMANDS
+# What neither a generator nor a project's own pack may put in a repo, at any depth, compared in lower case: git's own
+# folder (hooks run on commit), and files (nested ones too) that Claude Code, GitHub, Husky or pnpm run or obey without being asked.
+UNSAFE_PARTS = {".git", "git~1"}  # `git~1` is the NTFS short name of `.git`
+NAME_DROP = (
+    "agents.md",
+    "claude.md",
+    "claude.local.md",
+    ".mcp.json",
+    ".pnpmfile.cjs",
+    ".pnpmfile.mjs",
+)
+PROTECTED_FOLDERS = (".github", ".claude", ".buildstrata", ".husky")
+# The version check of each toolchain. It runs for the preview, before any yes, so a project's pack cannot choose it.
+VERSION_CHECKS = {
+    "python-uv": ["uv", "python", "list"],
+    "node-pnpm": ["node", "--version"],
+    "ruby-bundler": ["ruby", "--version"],
+    "java-maven": ["java", "-version"],
+    "go": ["go", "version"],
+    "rust-cargo": ["cargo", "--version"],
+    "flutter": ["flutter", "--version"],
+    "php-composer": ["php", "--version"],
+    "dotnet": ["dotnet", "--version"],
+    "native-mobile": ["java", "-version"],
+    "mise": ["mise", "--version"],
+}
 DROP_ALWAYS = ("AGENTS.md", ".github/**", ".claude/**", "node_modules/**", ".venv/**")
 NAME = "{name}"  # the project name; only as a whole element of create.run
 PORT = "{port}"  # the port number; only in health.port_arg, as a whole element or part of one
@@ -84,6 +114,8 @@ SAFE_GLOB = re.compile(r"[A-Za-z0-9_./:=@+,%*{}-]+")
 GLOB = re.compile(r"[A-Za-z0-9_./*{},@+-]+")
 PINNED = re.compile(r"==|@\d|_\d|^(--version|bootVersion)=\d")
 VERSION = re.compile(r"\d+(\.\d+)*")
+MISE_TOOL = re.compile(r"[a-z0-9][a-z0-9._-]*")  # a name in mise's registry; never a backend (npm:x) or an option
+MISE_PIN = re.compile(r"\d[A-Za-z0-9.+_-]*")  # an exact version, such as 1.19.0-otp-28; never `latest`
 
 
 class PackError(Exception):
@@ -101,6 +133,7 @@ class Pack(dict):
     def __init__(self, data: dict, folder: Path):
         super().__init__(data)
         self.folder = folder
+        self.project = False  # True for a pack made for one project, not a tested starter (ADR 0047)
 
 
 def _keys(value, where: str, required: tuple, optional: tuple, out: list[str]) -> bool:
@@ -148,8 +181,21 @@ def _coverage(value, where: str, out: list[str]) -> None:
 
 
 def _toolchain(value, where: str, out: list[str]) -> None:
-    if not _keys(value, where, ("name", "floor", "check"), ("pnpm", "commit"), out):
+    if not _keys(value, where, ("name", "floor", "check"), ("pnpm", "commit", "tools", "manifest"), out):
         return
+    if value.get("name") == "mise":
+        tools, manifest = value.get("tools"), value.get("manifest")
+        if not (
+            isinstance(tools, dict)
+            and tools
+            and all(isinstance(t, str) and MISE_TOOL.fullmatch(t) for t in tools)
+            and all(isinstance(v, str) and MISE_PIN.fullmatch(v) for v in tools.values())
+        ):
+            out.append(f"{where}.tools: a mise pack needs {{tool: 'exact version'}}, with names from mise's registry")
+        if not (isinstance(manifest, str) and SAFE.fullmatch(manifest) and manifest[0] != "/" and ".." not in manifest.split("/")):
+            out.append(f"{where}.manifest: a mise pack names the file that shows the app exists, such as mix.exs")
+    else:
+        out += [f"{where}.{key}: only a mise pack has it" for key in ("tools", "manifest") if key in value]
     if value.get("name") == "flutter":
         if not (isinstance(value.get("commit"), str) and re.fullmatch(r"[0-9a-f]{40}", value["commit"])):
             out.append(f"{where}.commit: a flutter pack needs the full commit SHA of its floor tag, so CI checks the clone")
@@ -344,6 +390,9 @@ def _package_manager(pack: dict, who: str, out: list[str]) -> None:
         out.append(f"{who}: create.after: must run `{shlex.join(argv)}` (the version in toolchain.pnpm)")
 
 
+PACK_ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+
+
 def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
     """Every reason `pack` is invalid; [] when it is fine.
 
@@ -356,12 +405,16 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
     _keys(pack, who, TOP_KEYS, OPTIONAL_TOP_KEYS, out)
     if "id" in pack and not (isinstance(pack["id"], str) and pack["id"]):
         out.append(f"{who}: id must be a non-empty string")
+    elif "id" in pack and not PACK_ID.fullmatch(pack["id"]):  # it goes into Makefile and CI text
+        out.append("id must be lower-case letters, digits and single dashes")
     if "matches" in pack:
         matches = pack["matches"]
         if not (isinstance(matches, list) and matches and all(isinstance(m, str) for m in matches)):
             out.append(f"{who}: matches must be a non-empty list of option texts")
+        elif any(not m.isprintable() for m in matches):
+            out.append(f"{who}: matches must be one line of text each")
         elif options is not None:
-            out += [f"{who}: matches {m!r} is not a D2, C2 or E2 option" for m in matches if m not in options]
+            out += [f"{who}: matches {m!r} is not an option of D2, C2, E2 or F1" for m in matches if m not in options]
     if "when" in pack:
         _when(pack["when"], f"{who}: when", out)
     if "toolchain" in pack:
@@ -495,11 +548,62 @@ def _compose(value, where: str, out: list[str]) -> None:
         _argv(value["migrate"], f"{where}.migrate", out)
 
 
-def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:
+# Infrastructure is validated, never applied (ADR 0047): what a project's pack may not do with these tools
+CLOUD_TOOLS = set("pulumi cdk aws-cdk cdktf terraform tofu terragrunt sst sam serverless sls azd az gcloud aws kubectl helm".split())
+APPLIES = set("apply up update deploy destroy bootstrap import refresh watch create delete install -auto-approve --auto-approve".split())
+
+API_CHANGES = ("create-", "update-", "delete-", "put-")  # `aws cloudformation create-stack`
+SCRIPTS = {"apply", "up", "deploy", "destroy", "bootstrap"}
+RUNNERS = {"run", "run-script", "npm", "pnpm", "yarn", "bun"}  # `pnpm up` only updates packages
+
+
+def _applies(value) -> list[str]:
+    """The commands anywhere in `value` that would change a cloud account: a cloud tool with an applying verb, or a
+    package script named after one. A script that hides it behind another name cannot be seen here."""
+    if isinstance(value, dict):
+        return [c for v in value.values() for c in _applies(v)]
+    if not isinstance(value, list):
+        return []
+    if not all(isinstance(e, str) for e in value):
+        return [c for v in value for c in _applies(v)]
+    words = [w for e in value for w in e.split()]
+    tools = [re.split(r"@|==", w.rsplit("/", 1)[-1])[0] for w in words]
+    first = next((i for i, w in enumerate(tools) if w in CLOUD_TOOLS), len(words))
+    # `pnpm add aws-cdk@2` installs the tool: only what follows the tool's name is its verb
+    applies = any(w in APPLIES or w.startswith(API_CHANGES) for w in words[first + 1 :])
+    names = [w for w in words if not w.startswith("-")]  # `npm run -s deploy` and `yarn deploy` run a script too
+    script = any(a in RUNNERS and b in SCRIPTS and (a, b) != ("pnpm", "up") for a, b in zip(names, names[1:], strict=False))
+    return [" ".join(value)] if applies or script else []
+
+
+def project_pack_problems(pack: dict, folder: Path) -> list[str]:
+    """What a pack made for one project may not hold. Its workspace can come from someone else, and the preview reads it
+    before the person agrees to anything."""
+    out = []
+    toolchain = pack.get("toolchain") if isinstance(pack.get("toolchain"), dict) else {}
+    want = VERSION_CHECKS.get(str(toolchain.get("name")))
+    if want is None:
+        out.append("toolchain.name: not one a project's pack can use")
+    elif toolchain.get("check") != want:
+        out.append(f"toolchain.check: must be [{', '.join(want)}]")
+    for name, value in pack.items():  # every field: coverage, secrets and others hold commands too
+        out += [f"{name}: `{c}` would change a cloud account; a person does that" for c in _applies(value)]
+    files = folder / "files"
+    for f in sorted(files.rglob("*")):
+        rel = f.relative_to(files)
+        parts = [p.rstrip(" .").casefold() for p in rel.parts]
+        name = parts[-1].removesuffix(".tmpl")
+        if UNSAFE_PARTS & {*parts, name} or name in NAME_DROP or set(PROTECTED_FOLDERS) & set(parts):
+            out.append(f"files/{rel.as_posix()}: a project's pack may not write this")
+    return out
+
+
+def load_packs(root: Path, options: set[str] | None = None, project: bool = False) -> dict[str, dict]:
     """Every pack under `root`, the folder that holds the pack folders (the repo's `stack-packs/`).
 
     Returns id to Pack.
-    Pass `options` (D2 and C2 option texts) to check `matches` against them.
+    Pass `options` (D2 and C2 option texts) to check `matches` against them. `project`: these are packs made for one
+    project (ADR 0047), which may use the generic mise toolchain.
     Raises PackError listing every problem in every pack.
     """
     root = Path(root)
@@ -510,6 +614,10 @@ def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:
     problems: list[str] = []
     for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))):
         where = f"{folder.name}/pack.yaml"
+        # A workspace can come from someone else: a link could copy a private file of this machine into the repo.
+        if project and (links := [p for p in (folder, *folder.rglob("*")) if p.is_symlink()]):
+            problems += [f"{p.relative_to(root)}: is a symlink; a project's pack must hold real files" for p in links]
+            continue
         try:
             pack = yaml.safe_load((folder / "pack.yaml").read_text())
         except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
@@ -519,6 +627,10 @@ def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:
             problems.append(f"{where}: must be a mapping")
             continue
         own = pack_problems(pack, options)
+        if not project and isinstance(pack.get("toolchain"), dict) and pack["toolchain"].get("name") == "mise":
+            own.append("toolchain.name: mise is only for a pack made for one project")
+        if project:
+            own += project_pack_problems(pack, folder)
         if pack.get("id") != folder.name:
             own.append(f"id {pack.get('id')!r} must equal the folder name")
         problems += [f"{where}: {p}" for p in own]
@@ -530,6 +642,7 @@ def load_packs(root: Path, options: set[str] | None = None) -> dict[str, dict]:
                 problems.append(f"{where}: {match!r} is already served by {served[match]}")
             served[match] = folder.name
         found[folder.name] = Pack(pack, folder)
+        found[folder.name].project = project
     for name, pack in found.items():
         if "when" in pack and not any(m in served for m in pack["matches"]):
             problems.append(f"{name}/pack.yaml: when: no pack without `when` serves {', '.join(map(repr, pack['matches']))}")
@@ -567,6 +680,7 @@ def pack_values(pack: dict) -> dict[str, str]:
     values = {
         "pack.id": pack["id"],
         "pack.toolchain": pack["toolchain"]["name"],
+        "pack.image": "yes" if "health" in pack else "no",
     }
     if "health" in pack:
         values["pack.health_path"] = pack["health"]["path"]
@@ -576,6 +690,13 @@ def pack_values(pack: dict) -> dict[str, str]:
         values[f"pack.{FLOOR_VALUES[toolchain]}"] = pack["toolchain"]["floor"][0]
     if toolchain == "node-pnpm":
         values["pack.pnpm_version"] = pack["toolchain"]["pnpm"]
+    if toolchain == "mise":
+        from setup_files import MISE_VERSION  # here, not at the top: setup_files imports this module
+
+        values["pack.mise_version"] = MISE_VERSION
+        asdf = {"node": "nodejs", "go": "golang"}  # asdf's name where it differs; mise reads both
+        tools = pack["toolchain"]["tools"].items()
+        values["pack.tool_versions"] = "\n".join(f"{asdf.get(name, name)} {version}" for name, version in tools)
     if toolchain == "flutter":
         values["pack.flutter_commit"] = pack["toolchain"]["commit"]
     if "bundle" in pack:
