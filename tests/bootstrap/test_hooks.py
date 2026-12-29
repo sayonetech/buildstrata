@@ -273,9 +273,12 @@ class HooksTest(unittest.TestCase):
         p = subprocess.run(["bash", str(tmp / ".claude/hooks/format.sh")], input="{}", cwd=tmp, env=env, capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
 
-    @unittest.skipUnless(shutil.which("lefthook") and shutil.which("git"), "lefthook or git is not installed")
     def test_a_commit_runs_the_hooks_with_the_pinned_tools(self):
         """#130: lefthook itself comes from mise too. When git cannot find it, it skips every hook and still commits."""
+        if not shutil.which("lefthook"):
+            if os.environ.get("CI"):  # the only test of the fix: never skipped where nobody would see it
+                self.fail("CI must install lefthook (.github/workflows/ci.yml)")
+            self.skipTest("lefthook is not installed")
         base, shims, env = self.tool_home("commit")
         (shims / "lefthook").symlink_to(Path(shutil.which("lefthook")).resolve())
         tmp = base / "repo"

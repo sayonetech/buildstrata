@@ -105,7 +105,7 @@
     "scripts/check-coverage.py": "e229b79d9950a1589db0a672d79586f34a6059aaeda1981b1b930bd4315c2218",
     "scripts/check-tools.sh": "dff6ccb68e26280754ecb9bbd16dbc0e182714e8b94a6f48a7550653ff227ee2",
     "scripts/deploy/smoke.sh": "24baddd7e591e5ab05f23bc23b0d938faf08fbbffbf4e7adc62365efc4f948a6",
-    "scripts/tools-path.sh": "203828a8c35e998c798d55466503ffd4c18754e13b7c6300c9d9a43a92fb0d5a",
+    "scripts/tools-path.sh": "b0ef7488b5ecaac88e49ffed0af6da4e8c2e4ab478e49db905d6e79f3b30f8d7",
     "setup": "0500e7c13b965a0f303885b13c9305ce0d7fc2813e9d92364ba2fdf52923a034",
     "setup.cmd": "5f685e82e69cd95e0bd018880b17c33a777e5ce8e4d89a3ed6a90cba1dcfd46a",
     "tests/api-proxy.test.ts": "61b32bdae2ddbd049049cc2a995cfd54fcacc25dd0aeffc8c172dd519e961e30",

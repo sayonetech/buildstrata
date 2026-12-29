@@ -118,7 +118,7 @@
     "scripts/openapi.py": "ce2bbc34a80ffcd37c4ac38a79dd244c52ae96ee9dca582400aedc352e440832",
     "scripts/seed.py": "521b5522467279fbc7c68ca9cf806c9e6acb28888139eaabb6d278bc0d2291b9",
     "scripts/shell.py": "0a16fa0a5bd8527373bf5b1309c2056215eb9e284f45158a8401149aa3e07762",
-    "scripts/tools-path.sh": "203828a8c35e998c798d55466503ffd4c18754e13b7c6300c9d9a43a92fb0d5a",
+    "scripts/tools-path.sh": "b0ef7488b5ecaac88e49ffed0af6da4e8c2e4ab478e49db905d6e79f3b30f8d7",
     "setup": "0500e7c13b965a0f303885b13c9305ce0d7fc2813e9d92364ba2fdf52923a034",
     "setup.cmd": "5f685e82e69cd95e0bd018880b17c33a777e5ce8e4d89a3ed6a90cba1dcfd46a",
     "tests/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",

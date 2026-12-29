@@ -26,6 +26,12 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Manifests, skills, links, question ids, defaults, privacy
         run: scripts/check.sh
+      # The commit test needs the real Lefthook (#130). Version and hashes: .github/ci-tools/package-lock.json. Its own
+      # program, not npm's wrapper, which needs node on the PATH.
+      - name: Install Lefthook
+        run: |
+          npm ci --prefix .github/ci-tools --no-audit --no-fund --ignore-scripts
+          echo "$PWD/.github/ci-tools/node_modules/lefthook-linux-x64/bin" >> "$GITHUB_PATH"
       - name: Fast tests (no model calls)
         run: tests/run.sh
       - name: Shell scripts

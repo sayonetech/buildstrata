@@ -90,7 +90,7 @@
     "scripts/check-commit-msg.py": "c34afa95ef05d5d21e2176dba9680b1da00490656e90e4077d7e261a69dbb604",
     "scripts/check-coverage.py": "e229b79d9950a1589db0a672d79586f34a6059aaeda1981b1b930bd4315c2218",
     "scripts/check-tools.sh": "93da78e103447c8bb49c878778ae974f996a91c3ccbfb37f41e1c513316ea656",
-    "scripts/tools-path.sh": "203828a8c35e998c798d55466503ffd4c18754e13b7c6300c9d9a43a92fb0d5a",
+    "scripts/tools-path.sh": "b0ef7488b5ecaac88e49ffed0af6da4e8c2e4ab478e49db905d6e79f3b30f8d7",
     "setup": "0500e7c13b965a0f303885b13c9305ce0d7fc2813e9d92364ba2fdf52923a034",
     "setup.cmd": "5f685e82e69cd95e0bd018880b17c33a777e5ce8e4d89a3ed6a90cba1dcfd46a",
     "test/api_client_test.dart": "4571c988fb134c2b6046897b6cdd9e09493a2de08a647e58a07d47db1df1f290",

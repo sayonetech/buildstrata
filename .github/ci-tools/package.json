@@ -3,6 +3,7 @@
   "private": true,
   "description": "Tools CI installs with npm ci. Dependabot bumps them (.github/dependabot.yml).",
   "devDependencies": {
-    "@anthropic-ai/claude-code": "2.1.358"
+    "@anthropic-ai/claude-code": "2.1.358",
+    "lefthook": "2.3.3"
   }
 }
