@@ -3,7 +3,11 @@ README's run steps (#80, ADR 0023)."""
 
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -17,6 +21,7 @@ sys.path.insert(0, str(ROOT / "skills" / "bootstrap" / "scripts"))
 
 import env_example  # noqa: E402
 import run_local  # noqa: E402
+import setup_files  # noqa: E402
 from packs import extra_commands, load_packs, pack_problems  # noqa: E402
 
 PACKS = load_packs(ROOT / "stack-packs")
@@ -119,8 +124,9 @@ class ComposeTest(unittest.TestCase):
         """#96: `up --wait` must wait for the app to answer, not just for its container to start."""
         doc = self.compose()
         web = doc["services"]["web"]["healthcheck"]["test"]  # react-vite: a Node image, no check of its own
-        self.assertEqual(web[:3], ["CMD", "node", "-e"])
-        self.assertIn("http://127.0.0.1:5173/healthz", web[3])
+        self.assertEqual(web[0], "CMD-SHELL")  # an apps repo: healthy while the app is not created yet (#122)
+        self.assertIn("|| node -e ", web[1])
+        self.assertIn("http://127.0.0.1:5173/healthz", web[1])
         self.assertIn("healthcheck", doc["services"]["backend"])  # django names its own
         health = {"path": "/healthz", "port": 8000}
         self.assertEqual(run_local.default_healthcheck("golang:1@sha256:x", health)[0], "curl")
@@ -354,6 +360,92 @@ class MakefileTest(unittest.TestCase):
         phony, make = run_local.compose_make(a, [], SERVED, False)
         self.assertEqual(phony, "up")
         self.assertIn("\t$(MAKE) --no-print-directory dev", make)
+
+
+class UnfinishedAppTest(unittest.TestCase):
+    """#122: an app whose generator could not run must not fail the other apps' commands."""
+
+    SAYS = "apps/web is not created yet, so it is skipped. Creating it needs pnpm and Node.js"
+
+    def test_only_a_generators_app_can_be_unfinished(self):
+        for pack in PACKS.values():
+            found = run_local.unfinished(pack, "apps/x/")
+            self.assertEqual(bool(found), pack["create"]["kind"] == "generator", pack["id"])
+            if found:
+                self.assertIn(pack["toolchain"]["name"], run_local.TOOLCHAINS)
+                self.assertFalse(set("'\"()$`&|<>%") & set(found[1]), found[1])  # it goes through sh, cmd, make and YAML
+
+    def test_no_pack_ships_the_file_that_shows_its_generator_ran(self):
+        for pack in PACKS.values():
+            if found := run_local.unfinished(pack, "apps/x/"):
+                files = pack.folder / "files"
+                self.assertFalse((files / found[0]).exists() or (files / f"{found[0]}.tmpl").exists(), pack["id"])
+
+    def test_only_the_shopify_app_is_built_by_compose_while_unfinished(self):
+        """Compose cannot skip a `build:` service, so a pack without a dev container stops `make up` (generation.md)."""
+        servers = {i: p for i, p in PACKS.items() if "health" in p and run_local.unfinished(p, "apps/x/")}
+        self.assertEqual([i for i, p in servers.items() if not p.get("compose", {}).get("image")], ["shopify-app"])
+
+    def test_an_unfinished_backend_does_not_stop_the_web_app_in_compose(self):
+        served = [(PACKS["django"], "apps/backend/"), (PACKS["react-vite"], "apps/web/")]
+        a = answers(D8="Celery (Python)")
+        doc = yaml.safe_load(run_local.compose_file({**REPO}, served, a, "slotwise", []))
+        backend, web = doc["services"]["backend"], doc["services"]["web"]
+        self.assertEqual(web["depends_on"]["backend"]["condition"], "service_healthy")
+        kind, check = backend["healthcheck"]["test"]
+        self.assertEqual(kind, "CMD-SHELL")
+        with tempfile.TemporaryDirectory() as t:  # no app yet: healthy, and the container says why and waits
+            self.assertEqual(subprocess.run(["sh", "-c", check], cwd=t, check=False).returncode, 0)
+            waits = backend["command"][2].split(" && ")[0]
+            (Path(t) / "pyproject.toml").write_text("")
+            self.assertEqual(subprocess.run(["sh", "-c", waits], cwd=t, check=False, timeout=20).returncode, 0)
+        self.assertIn("apps/backend is not created yet", waits)
+        for name, service in doc["services"].items():
+            if name.startswith("backend-"):  # the workers wait as well
+                self.assertIn("until test -f pyproject.toml", service["command"][2], name)
+        # a repo of one app has no other app to protect: its commands stay plain
+        alone = yaml.safe_load(run_local.compose_file({"name": "api", "kind": "backend"}, [(PACKS["django"], "")], a, "slotwise", []))
+        self.assertNotIn("until test", str(alone))
+
+    @unittest.skipUnless(shutil.which("make"), "make is not installed")
+    def test_make_runs_the_ready_app_and_names_the_unfinished_one(self):
+        served = [(PACKS["django"], "apps/backend/"), (PACKS["nextjs"], "apps/web/")]
+        _, setup, targets = run_local.apps_make(served, answers())
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            for folder in ("apps/backend", "apps/web"):
+                (root / folder).mkdir(parents=True)
+            (root / "apps/backend/pyproject.toml").write_text("")
+            (root / "Makefile").write_text(f"setup:\n{setup}\n\n{targets}\n")
+
+            def make(*args):
+                done = subprocess.run(["make", *args], cwd=root, capture_output=True, text=True, check=False)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                return done.stdout
+
+            for target in ("lint", "typecheck", "test"):
+                out = make("-n", target)
+                self.assertIn("cd apps/backend && ", out)
+                self.assertNotIn("cd apps/web && ", out)
+                self.assertIn(self.SAYS, out)
+            self.assertIn(self.SAYS, make("web-lint"))  # really run: it says why, and does not fail
+            self.assertIn("/buildstrata:bootstrap", make("web-lint"))
+            (root / "apps/web/package.json").write_text("{}")  # the app is there: nothing to generate again
+            out = make("-n", "lint")
+            self.assertIn("cd apps/web && ", out)
+            self.assertNotIn("not created yet", out)
+
+    def test_mise_tasks_and_setup_say_the_same(self):
+        served = [(PACKS["django"], "apps/backend/"), (PACKS["nextjs"], "apps/web/")]
+        data = tomllib.loads(setup_files.mise_toml("shop", served, answers(), []))
+        web = data["tasks"]["web:lint"]
+        with tempfile.TemporaryDirectory() as t:
+            done = subprocess.run(["sh", "-c", web["run"]], cwd=t, capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(self.SAYS, done.stdout)
+        self.assertIn('if exist "package.json" (', web["run_windows"])
+        self.assertTrue(any(self.SAYS in line for line in data["tasks"]["setup"]["run"]))
+        self.assertTrue(any(self.SAYS in line for line in data["tasks"]["setup"]["run_windows"]))
 
 
 class RunStepsTest(unittest.TestCase):

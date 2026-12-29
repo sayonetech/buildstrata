@@ -27,6 +27,7 @@ Turn requirements and expected load into **one** proposed architecture. The pers
 - Design choices: recommended option first, marked "(Recommended)". Facts and load: never recommend. A `no_default` id (`../../defaults/house-defaults.yaml`) is never marked "(Recommended)" on a question; it is chosen only by the 5a comparison, shown with its scores.
 - More than 4 options: show the likeliest for this project and say the rest are under "Other". For languages and frameworks, show the top of the 5a comparison, not the best known.
 - Skip any question already answered in the profile, the PRD or the conversation.
+- No answer on a screen (declined, closed): never go on to the next one. Say what is saved, which questions are open, and how to return, with the message in `../bootstrap/references/asking.md` (No answer on a screen); before Step 7 the proposal is only in this conversation, so say that instead of "Nothing is lost". On "continue", "declined by mistake" or the like, show the same screen again.
 - No AskUserQuestion: print the screen as a numbered list with lettered options and "or type your own", then stop and wait.
 - Never answer for the person. Never install anything. If an optional skill named here is missing, use the stated fallback and continue.
 
@@ -118,7 +119,11 @@ Ask B10 with exactly its four options.
 
 ## Step 7: Record (after Accept only)
 
-Write the outputs exactly as `references/output.md` describes them: `project-profile.yaml` (merge; never overwrite `user` or `prd` answers), `docs/architecture.md`, and the ADRs with their `docs/adr/README.md` index. Everything stays `draft` / `Proposed` until the tech lead approves the profile. Then run `python3 -I ../bootstrap/scripts/questionnaire.py check --profile project-profile.yaml` (the path is from this skill's folder) and fix every line it prints, such as an option that does not fit the earlier answers, before saying the proposal is recorded.
+**First save what was accepted**: `B10` and the proposal's answers go into `project-profile.yaml` as `references/output.md` says, with B2, F1, F2 and F3 as `source: architect` without `confirmed`. A run stopped after this never proposes again.
+
+**Then ask the repo layout and the hosting.** Accept covers the design, not B2, F1, F2 and F3 (ADR 0046). Each is asked on a screen that holds nothing else: B2; then F2; then F1 and F3 (F2 = "Not yet (local only)": ask neither, and delete the proposal's values for them). Skip one the person already answered (`source: user`, or `prd` with `confirmed: true`). The proposal's value comes first, marked "(From the architecture)", then the house default (`starting_points`; for B2 its `default` in `data/questionnaire.yaml`) marked "(House default)" when it differs. When the value comes from the requirements and differs from the house default, say so in the question and quote the line. Never bundle these with other assumptions into one yes or no question. Kept: `source: architect, confirmed: true`. Changed: `source: user`, and apply the dependency table in `references/answers.md` and the 5c checks it touches, showing the changed rows. Save each screen's answers at once. Every saved B2 carries `asked_with: {C1: "<C1>", E1: "<E1>"}`, one the person chose in a Step 6 edit too: without it the engine asks B2 again.
+
+Then write the outputs exactly as `references/output.md` describes them: `project-profile.yaml` (merge; never overwrite `user` or `prd` answers), `docs/architecture.md`, and the ADRs with their `docs/adr/README.md` index. Everything stays `draft` / `Proposed` until the tech lead approves the profile. Then run `python3 -I ../bootstrap/scripts/questionnaire.py check --profile project-profile.yaml` (the path is from this skill's folder) and fix every line it prints, such as an option that does not fit the earlier answers, before saying the proposal is recorded.
 
 ## Step 8: Offer house defaults (B11)
 
@@ -128,13 +133,14 @@ Write the outputs exactly as `references/output.md` describes them: `project-pro
 | Bootstrap run, after Accept | Ask B11 with "Yes, use the defaults" first, marked (Recommended). Save the answer in `answers` with `source: user`. Do not write the `b11` block: bootstrap writes it when its questionnaire is done |
 | Standalone | Ask B11 with "Yes, use the defaults" first, marked (Recommended). On Yes, write each key of the `b11` block of `house-defaults.yaml` into `answers` as `{value: ..., source: default}`, fitted by its `b11_fitting` rules; never a top-level `b11:` key, which nothing reads. Never write I5 or H8 |
 
-Finish with: files written; how many questions the architecture and the house defaults (not in a bootstrap run) answered; what is still assumed; that the tech lead approves the profile. In a bootstrap run, hand back to the questionnaire, which skips every id now in `answers`.
+Finish with: files written; how many questions the architecture and the house defaults (not in a bootstrap run) answered; what is still assumed; that the tech lead approves the profile. In a bootstrap run, hand back to the questionnaire, which skips every id now answered.
 
 ## Common mistakes
 
 | Mistake | Instead |
 |---|---|
 | Filling ids the person never saw (payments, logging, compliance) | Only ids in `references/answers.md`; the rest are suggestions or still asked |
+| "OK to assume one repo, AWS and Terraform?" | B2, F2, and F1 with F3, each on its own screen after Accept (Step 7) |
 | Free-text values ("Django 5.1") | Exact option text, or `Other` with `other` (`references/output.md`) |
 | Reasons that fit any stack ("mature", "large ecosystem") | A fact about this stack that answers a quoted need |
 | Showing three designs at once | One proposal; the comparison and runner-up column show alternatives |

@@ -50,6 +50,7 @@ answers:
   A19: {value: "50-500", source: default, assumed: true}
   A5:  {value: "Multi-tenant (shared DB, tenant id)", source: user}
   B1:  {value: "<option>", source: architect}
+  B2:  {value: "<option>", source: architect, confirmed: true, asked_with: {C1: "Yes", E1: "No"}}   # kept on its own screen (Step 7)
   C5:  {value: "Other", other: "Pinia", source: architect}
   G1:  {value: ["GDPR", "SOC 2"], source: prd}     # multi-select answers are lists
   B10: {value: "Accept", source: user}
@@ -66,6 +67,7 @@ scaffold:                # information only, never a reason for a choice
 - Save facts, load answers and limits too (A18-A22, B7-B10, B12; B11 once answered).
 - `value` is option text copied exactly from `data/questionnaire.yaml`. Bracketed names are examples: "VMs with Docker (EC2 + Caddy)" is also the value for a VM on another cloud. Anything else: `value: "Other"` with `other`. `other` may also add detail to a normal value.
 - `source`: `user`, `prd`, `architect`, `default` or `implied` (written by bootstrap only). A choice the person made in an edit or through B8 is `user`; what changed because of it is `architect`.
+- B2, F1, F2 and F3 whose value comes from the requirements also carry `quote`, the requirement's own sentence: their screen shows it (Step 7).
 - For questions the design affects but that are not in `answers.md`, write a `suggestions` entry (see `house-defaults.yaml`).
 
 ## Diagrams

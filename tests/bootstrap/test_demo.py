@@ -130,6 +130,8 @@ class DemoTest(unittest.TestCase):
                     value = picks.get(q["id"], q["options"][0])  # C4-C6 follow C2: take the first fitting option
                     self.assertIn(value, q["options"])
                     data["answers"][q["id"]] = {"value": value, "source": "user"}
+                    if q["asked_with"]:  # which apps the repo layout was chosen for (ADR 0046)
+                        data["answers"][q["id"]]["asked_with"] = q["asked_with"]
             save(profile, data)
             self.assertTrue(profile.read_text().startswith("# Buildstrata demo"))  # still a demo when resumed
         self.assertEqual(sorted(asked), sorted(made["asks"]))  # a resume asks only what is still open

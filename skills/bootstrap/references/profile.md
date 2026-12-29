@@ -14,6 +14,7 @@ answers:
   C1: {value: "Yes", source: user}                     # always quote values: YAML reads a bare Yes/No as true/false
   A9: {value: ["India", "EU"], source: user}           # multi-select answers are lists
   D7: {value: "Other", other: "<what the person typed>", source: user}
+  B2: {value: "Single repo (monorepo)", source: architect, confirmed: true, asked_with: {C1: "Yes", E1: "No"}}   # asked_with: copied from the engine
   <id>: {value: "<the b11 value for this id>", source: default}
 extra_questions:                 # R5: the follow-ups asked, at most 10
   - {question: "...", answer: "...", prd_ref: "4.2 Offline billing"}
@@ -34,7 +35,7 @@ repos:                           # derived before the summary (Approval, below),
 |---|---|
 | `user` | The person chose or typed it, including changing a pre-fill or a default |
 | `prd` | A PRD pre-fill: always with `quote` (the sentence used) and `confirmed` |
-| `architect` | Written by `buildstrata:architect`, or by bootstrap for a pre-fill an accepted proposal settled (it keeps its `quote`); bootstrap leaves these alone unless the person changes them |
+| `architect` | For B2, F1, F2 and F3 only a proposal until the person picks it on its own screen: then `confirmed: true` is added (ADR 0046). Otherwise: written by `buildstrata:architect`, or by bootstrap for a pre-fill an accepted proposal settled (it keeps its `quote`); bootstrap leaves these alone unless the person changes them |
 | `default` | Written from the `b11` block because B11 = "Yes, use the defaults" |
 | `implied` | The one option the earlier answers leave, confirmed by the person on its one-option screen (`only_option`, ADR 0014) |
 
@@ -42,7 +43,7 @@ repos:                           # derived before the summary (Approval, below),
 
 1. Claude reads the PRD and, for each question the PRD settles, writes `{value, source: prd, quote, confirmed: false}`. The quote is the PRD's own sentence, copied. For R7 and R8 the quote is the estimate's own line, followed by its file and section, for example `"Phase 1: booking, 320 h" (docs/estimation/estimate.md, Phases)`. A `prd` answer is unconfirmed until it holds `confirmed: true`; `confirmed: false` and no `confirmed` key are the same. Unconfirmed pre-fills do not drive any `ask_if`, so they cannot open or close sections by themselves.
 2. The engine returns each unconfirmed pre-fill with `prefill` and `quote` on its question's normal screen; show the pre-fill first, marked "(From the PRD)" with the quote, never "(Recommended)". Confirmed: set `confirmed: true`. Another option chosen: write it as `source: user` and drop `quote` and `confirmed`.
-3. When `buildstrata:architect` runs in a bootstrap run, its Step 1 rule for `confirmed: false` answers applies. After B10 = "Accept", bootstrap rewrites each unconfirmed pre-fill whose id the proposal covers as `{value: <the proposal's value>, source: architect, quote: <kept>}`. Pre-fills the proposal does not cover wait for step 4.
+3. When `buildstrata:architect` runs in a bootstrap run, its Step 1 rule for `confirmed: false` answers applies. After B10 = "Accept", bootstrap rewrites each unconfirmed pre-fill whose id the proposal covers as `{value: <the proposal's value>, source: architect, quote: <kept>}`. Not B2, F1, F2 or F3: leave their pre-fill as it is. Each is shown on its own screen, the PRD value marked "(From the PRD)" with its quote; when the person keeps it, it stays `source: prd` with `confirmed: true` (ADR 0046). Pre-fills the proposal does not cover wait for step 4.
 4. After the loop and before the summary (SKILL.md Step 7.1), for each pre-fill still unconfirmed:
    - its `ask_if` is false on the confirmed answers: delete it. It can never be asked; this is the only deletion case. A question whose `ask_if` is `never` is not deleted: it takes the next bullet.
    - its `ask_if` is true, or `never` (D16, G7 and the like: the requirements beat its house default, ADR 0040), but the question is not due (skipped by an accepted architecture, or covered by B11): ask the question itself, at most 4 per screen, with the questionnaire's options that fit the earlier answers (`option_if`), exactly as written there, the PRD value first, marked "(From the PRD)" with its quote, only if it fits the earlier answers. A PRD value that does not fit is not offered: show the question without it and add a follow-up (R5) quoting the PRD line, so the conflict is settled with the person. Whatever the person picks is the answer: the PRD value keeps `source: prd` with `confirmed: true`; anything else, Other included, is written with `source: user`, dropping `quote` and `confirmed`. Every id is treated the same way.

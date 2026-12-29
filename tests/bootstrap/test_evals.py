@@ -19,7 +19,17 @@ BY_NAME = {e["name"]: e for e in EVALS["evals"]}
 QS = qn.load_questions(ROOT / "data" / "questionnaire.yaml")
 BY_ID = {q["id"]: q for q in QS}
 # Answers the architecture writes when the developer accepts it; later conditions (D15, F15) read them.
-ARCHITECT_FACTS = {"B1": "Modular monolith (API) + separate SPA", "B4": "REST (OpenAPI)", "F2": "AWS", "D3": "PostgreSQL"}
+ARCHITECT_FACTS = {
+    "B1": "Modular monolith (API) + separate SPA",
+    "B4": "REST (OpenAPI)",
+    "D3": "PostgreSQL",
+    "C2": "Next.js (React)",
+    "C3": "TypeScript",
+    "C5": "TanStack Query + Zustand",
+    "C6": "Hybrid",
+    "E2": "Flutter",
+    "E7": "Riverpod",
+}
 
 
 def profile_of(answers: dict, architect: bool = False) -> dict:
@@ -27,6 +37,8 @@ def profile_of(answers: dict, architect: bool = False) -> dict:
     out = {qid: {"value": vals if BY_ID[qid]["type"] == "multi" else vals[0], "source": "user"} for qid, vals in answers.items()}
     if architect:
         out.update({qid: {"value": v, "source": "architect"} for qid, v in ARCHITECT_FACTS.items()})
+    if "B2" in out:  # saved as the engine gives it (ADR 0046)
+        out["B2"]["asked_with"] = qn.apps_now("B2", out)
     return {"answers": out}
 
 

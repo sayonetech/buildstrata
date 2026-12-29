@@ -38,6 +38,13 @@ EXTRA_QUESTIONS_ID = "R5"
 # Facts and limits are asked, never recommended.
 NEVER_RECOMMENDED = {"A18", "A19", "A20", "A21", "A22", "B8", "B9", "B12"}
 ARCHITECT_IDS = {"A18", "A19", "A20", "A21", "A22"}
+# ADR 0046: accepting the architecture never settles these. The architect's value is a proposal, shown first on the
+# question's own screen, until the person picks it (`confirmed: true`) or another (`source: user`).
+OWN_QUESTION = ("B2", "F1", "F2", "F3")
+# The repo layout depends on which apps there are: asked once these are answered, and again when one changes.
+ASKED_WITH = {"B2": ("C1", "E1")}
+# An app added after the proposal was accepted has no stack from it: these sections are asked when unanswered.
+APP_SECTIONS = ("C", "E")
 # Questions removed from data/questionnaire.yaml. Older profiles may still hold them: they are ignored,
 # never an error, and never reach generation. M2, M3: the report runs on demand only (ADR 0008).
 RETIRED_IDS = frozenset({"M2", "M3"})
@@ -81,14 +88,44 @@ def is_prefill(answer) -> bool:
     return isinstance(answer, dict) and answer.get("source") == "prd" and answer.get("confirmed") is not True
 
 
+def is_approved(profile: dict) -> bool:
+    return (profile or {}).get("status") == "approved"
+
+
+def is_proposal(profile: dict, qid: str, answer) -> bool:
+    """The architect's value for a question that keeps its own screen, not picked by the person yet (ADR 0046).
+    A profile approved before that rule keeps its answers: the tech lead approved them."""
+    return (
+        qid in OWN_QUESTION
+        and not is_approved(profile)
+        and isinstance(answer, dict)
+        and answer.get("source") == "architect"
+        and answer.get("confirmed") is not True
+    )
+
+
+def apps_now(qid: str, answers: dict) -> dict:
+    """The answers `qid` depends on (`ASKED_WITH`), as its `asked_with` records them."""
+    found = {ref: answers.get(ref) for ref in ASKED_WITH.get(qid, ())}
+    return {ref: a.get("value") if isinstance(a, dict) else None for ref, a in found.items()}
+
+
+def apps_changed(qid: str, answer: dict, answers: dict) -> bool:
+    """Whether an app was added or removed since `qid` was answered. An answer that does not say for which apps it was
+    given (an older draft) counts as changed: it is asked once more, with its value first."""
+    return qid in ASKED_WITH and answer.get("asked_with") != apps_now(qid, answers)
+
+
 def is_answered(answers: dict, qid: str) -> bool:
     return qid in answers and not is_prefill(answers[qid])
 
 
 def confirmed_answers(profile: dict) -> dict:
-    """Answers that may drive conditions: unconfirmed PRD pre-fills are left out, and so are the architect's
-    answers once B7 is "No" (changed at the summary: those questions are asked again)."""
-    answers = {qid: a for qid, a in _answers(profile).items() if qid not in RETIRED_IDS and not is_prefill(a)}
+    """Answers that may drive conditions: unconfirmed PRD pre-fills and proposals (ADR 0046) are left out, and so are
+    the architect's answers once B7 is "No" (changed at the summary: those questions are asked again)."""
+    answers = {
+        qid: a for qid, a in _answers(profile).items() if qid not in RETIRED_IDS and not is_prefill(a) and not is_proposal(profile, qid, a)
+    }
     if evaluate("B7 = No", answers):
         answers = {qid: a for qid, a in answers.items() if not (isinstance(a, dict) and a.get("source") == "architect")}
     return answers
@@ -164,13 +201,19 @@ def due_questions(qs: list[dict], profile: dict, defaults: dict) -> list[dict]:
             continue
         if is_answered(answers, q["id"]):
             others = {k: v for k, v in answers.items() if k != q["id"]}
+            if not is_approved(profile) and apps_changed(q["id"], answers[q["id"]], answers):
+                if not any(pending(ref, answers, by_id) for ref in ASKED_WITH[q["id"]]):  # else once those are answered
+                    due.append(q)
+                continue
             if answer_fits(q, answers[q["id"]], others, by_id) or not evaluate(q.get("ask_if", "always"), others):
                 continue
             due.append(q)  # asked again: changed earlier answers rule it out
             continue
         if not evaluate(q.get("ask_if", "always"), answers):
             continue
-        if q.get("skip_if_architecture") and architecture_accepted:
+        if any(pending(ref, answers, by_id) for ref in ASKED_WITH.get(q["id"], ())):
+            continue
+        if q.get("skip_if_architecture") and architecture_accepted and (is_approved(profile) or q["section"] not in APP_SECTIONS):
             continue
         if q.get("b11_default") and house_defaults and q["id"] not in no_default:
             continue
@@ -223,6 +266,12 @@ def build_question(q: dict, profile: dict, defaults: dict, by_id: dict | None = 
     offered = offered_options(q, answers, by_id or {q["id"]: q})
     recommended = recommended_for(q, defaults, offered, answers)
     fits = q["type"] == "text" or all(v == "Other" or v in offered for v in (prefill if isinstance(prefill, list) else [prefill]))
+    proposed = answer.get("value") if is_proposal(profile, q["id"], answer) and answer.get("value") in [*offered, "Other"] else None
+    if proposed is not None:
+        quote = answer.get("quote")
+    current = None  # answered before, for other apps: shown first when it is asked again
+    if isinstance(answer, dict) and prefill is None and proposed is None and apps_changed(q["id"], answer, answers):
+        current = answer.get("value")
     if prefill is not None and not fits:
         prefill, quote = None, None  # a pre-fill that does not fit the earlier answers is not offered
     return {
@@ -233,7 +282,10 @@ def build_question(q: dict, profile: dict, defaults: dict, by_id: dict | None = 
         "multi": q["type"] == "multi",
         "recommended": recommended,
         "prefill": prefill,
+        "proposed": proposed,  # the accepted architecture's value; `recommended` (the house default) goes beside it
+        "current": current,
         "quote": quote,
+        "asked_with": apps_now(q["id"], answers) or None,  # saved with the answer, so a later change asks it again
         "note": q.get("note"),  # shown with the question (#113)
     }
 
@@ -246,8 +298,10 @@ def next_step(qs: list[dict], profile: dict, defaults: dict) -> dict:
     due = due_questions(qs, profile, defaults)
     if not due:
         return {"done": True}
-    first = due[0]
     answers = confirmed_answers(profile)
+    if evaluate("B10 = Accept", answers):
+        due = [q for q in due if q["id"] in OWN_QUESTION] or due  # right after Accept, never mixed with other questions
+    first = due[0]
     by_id = {q["id"]: q for q in qs}
     if evaluate("B7 = Yes", answers) and not is_answered(answers, "B10") and (first["section"] == "B" or first["id"] in ARCHITECT_IDS):
         return {"action": "architect"}

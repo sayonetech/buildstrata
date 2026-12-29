@@ -25,7 +25,8 @@ from conditions import evaluate
 from packs import command
 
 SERVICES = Path(__file__).resolve().parents[3] / "data" / "compose-services.yaml"
-# what a part's dependency manifest is called, by toolchain: no manifest means the app was not created yet
+# what a part's dependency manifest is called, by toolchain: no manifest means the app was not created yet. Never a
+# file a generator pack ships in its files/: generate.py writes that one before the generator has run.
 MANIFESTS = {
     "python-uv": "pyproject.toml",
     "node-pnpm": "package.json",
@@ -35,9 +36,39 @@ MANIFESTS = {
     "rust-cargo": "Cargo.toml",
     "flutter": "pubspec.yaml",
     "php-composer": "composer.json",
-    "dotnet": "Api.slnx",
+    "dotnet": "src/Api/Api.csproj",  # the pack writes Api.slnx
     "native-mobile": "scripts/native.sh",  # template pack: android/ or ios/ may be deleted (E3), this one stays
 }
+# what a person installs to have each toolchain, in words; the pack's floor is the version of the last one named
+TOOLCHAINS = {
+    "python-uv": "uv and Python",
+    "node-pnpm": "pnpm and Node.js",
+    "ruby-bundler": "Ruby",
+    "java-maven": "a JDK",
+    "go": "Go",
+    "rust-cargo": "Rust",
+    "flutter": "Flutter",
+    "php-composer": "Composer and PHP",
+    "dotnet": "the .NET SDK",
+}
+
+
+def unfinished(pack: dict, prefix: str) -> tuple[str, str] | None:
+    """(the manifest that shows the app exists, what to say while it does not) for a pack whose generator creates the
+    app, so may not have run (#122); None for a pack whose starter generate.py writes. The check is made when a
+    command runs, so nothing has to be generated again once the app is there. The text goes through sh, cmd, make
+    and YAML: no quotes, brackets or `$` in it."""
+    toolchain = pack["toolchain"]["name"]
+    manifest = MANIFESTS.get(toolchain)
+    if pack.get("create", {}).get("kind") != "generator" or not manifest:
+        return None
+    needs = TOOLCHAINS.get(toolchain, toolchain) + " " + " or ".join(pack["toolchain"]["floor"])
+    return manifest, (
+        f"{prefix.rstrip('/') or 'The app'} is not created yet, so it is skipped. Creating it needs {needs}: install what is missing,"
+        " then run /buildstrata:bootstrap again in the workspace folder. README.md says more."
+    )
+
+
 # repo-wide targets, in the order the Makefile lists them; dev runs every app at once
 TARGETS = ("install", "dev", "test", "lint", "format", "typecheck", "build", "e2e", "migrate", "migration", "seed", "shell")
 # what `make help` says for each repo-wide target
@@ -117,11 +148,12 @@ def apps_make(served: list[tuple[dict, str]], answers: dict) -> tuple[str, str, 
     for pack, prefix in served:
         kind, folder = _name(prefix.split("/")[1]), prefix.rstrip("/")
         manifest = MANIFESTS.get(pack["toolchain"]["name"])
+        absent = unfinished(pack, prefix)
         if pack["commands"].get("install") and manifest:
             install = _make(command(pack, "install"))
             setup.append(
                 f'\t@if [ -f {folder}/{manifest} ]; then echo "{folder}: {install}"; (cd {folder} && {install}); '
-                f'else echo "{folder}: not created yet (no {manifest}): README.md, Run it locally, step 2"; fi'
+                f'else echo "{absent[1] if absent else f"{folder}: no {manifest}, so nothing to install"}"; fi'
             )
         lines = []
         for target, cmd in app_commands(pack, answers).items():
@@ -130,7 +162,11 @@ def apps_make(served: list[tuple[dict, str]], answers: dict) -> tuple[str, str, 
             else:
                 by_target.setdefault(target, []).append(f"{kind}-{target}")
             lines.append(f"{kind}-{target}:\n\tcd {folder} && {_make(cmd)}")
-        blocks.append(f"# {folder} ({pack['id']})\n" + "\n\n".join(lines))
+        targets = "\n\n".join(lines)
+        if absent and lines:  # one app not created yet must not fail the others' `make test` (#122)
+            names = " ".join(line.split(":", 1)[0] for line in lines)
+            targets = f'ifneq ($(wildcard {folder}/{absent[0]}),)\n{targets}\nelse\n{names}:\n\t@echo "{absent[1]}"\nendif'
+        blocks.append(f"# {folder} ({pack['id']})\n{targets}")
     wide = []
     for target in TARGETS:
         names = by_target.get(target)
@@ -256,6 +292,12 @@ def api_proxy(repo: dict, served: list[tuple[dict, str]], others: list[dict] = (
 BACKEND_NETWORK = "backend-repo"
 
 
+def wait_for_app(absent: tuple[str, str]) -> str:
+    """The first step of an app's container in a repo of several apps: say why it is not running and wait, so the other
+    apps still start (#122). It goes on by itself once the app is created."""
+    return f"{{ test -f {absent[0]} || echo '{absent[1]}'; until test -f {absent[0]}; do sleep 5; done; }}"
+
+
 def _app_service(
     name: str,
     folder: str,
@@ -271,6 +313,7 @@ def _app_service(
     source: install, migrate, then the dev server with live reload. Otherwise the app's Dockerfile is built (F11)."""
     spec = pack.get("compose") or {}
     port = pack["health"]["port"]
+    absent = unfinished(pack, folder) if folder != "." else None
     out = [f"  {name}:"]
     if spec.get("image"):
         steps = [" ".join(argv) for argv in spec.get("prepare", [])]
@@ -278,6 +321,8 @@ def _app_service(
         if spec.get("migrate"):
             steps.append(" ".join(spec["migrate"]))
         steps.append(" ".join(spec["dev"]))
+        if absent:
+            steps.insert(0, wait_for_app(absent))
         # init: a tiny init runs as PID 1 and passes `docker compose down`'s SIGTERM on, so the app stops at once
         out += [
             f"    image: {spec['image']}",
@@ -291,6 +336,8 @@ def _app_service(
             volumes.append(vol)
             out.append(f"      - {vol}:{path}")
     else:
+        # Compose cannot test for a file before it builds, so an unfinished app here stops `make up` (#122). Only
+        # shopify-app has no `compose.image` (UnfinishedAppTest checks that); generation.md says so.
         out.append(f"    build: {folder}")
     out += _app_env_lines(folder, env)
     if env.get("API_PROXY_TARGET", "").startswith("http://host.docker.internal:"):
@@ -301,8 +348,10 @@ def _app_service(
         out += ["    networks:", "      - default", f"      - {BACKEND_NETWORK}"]
     out += ["    ports:", f"      - {_quote(f'127.0.0.1:{port}:{port}')}"]  # this machine only
     if check := spec.get("healthcheck") or default_healthcheck(spec.get("image") or "", pack["health"]):
-        test = ", ".join(_quote(a) for a in check)
-        out += ["    healthcheck:", f"      test: [CMD, {test}]", "      interval: 5s", "      timeout: 5s", "      retries: 60"]
+        test = "CMD, " + ", ".join(_quote(a) for a in check)
+        if absent and spec.get("image"):  # healthy while it waits, so an app that depends on it still starts
+            test = f"CMD-SHELL, {_quote(f'test ! -f {absent[0]} || {shlex.join(check)}')}"
+        out += ["    healthcheck:", f"      test: [{test}]", "      interval: 5s", "      timeout: 5s", "      retries: 60"]
     out += _depends(services, after)
     return out
 
@@ -355,7 +404,10 @@ def _worker_services(name: str, folder: str, pack: dict, answers: dict, env: dic
         if not evaluate(w["when"], values):
             continue
         out += [f"  {name}-{w['name']}:", f"    image: {spec['image']}", "    init: true", "    working_dir: /app"]
-        out.append(f"    command: [{', '.join(_quote(a) for a in w['command'])}]")
+        argv = w["command"]
+        if folder != "." and (absent := unfinished(pack, folder)):
+            argv = ["sh", "-c", f"{wait_for_app(absent)} && exec {shlex.join(argv)}"]
+        out.append(f"    command: [{', '.join(_quote(a) for a in argv)}]")
         out += ["    volumes:", f"      - ./{folder}:/app" if folder != "." else "      - .:/app"]
         out += [f"      - {name}-cache-{i}:{path}" for i, path in enumerate(spec.get("cache", []))]
         out += _app_env_lines(folder, env)

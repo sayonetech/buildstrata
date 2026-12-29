@@ -95,6 +95,7 @@ class QuestionnaireAskIfTest(unittest.TestCase):
             when = q.get("ask_when", "")
             with self.subTest(qid):
                 self.assertEqual(bool(q.get("skip_if_architecture")), "skipped if the architecture is accepted" in when)
+                self.assertEqual(qid in qn.OWN_QUESTION, "asked even if the architecture is accepted" in when)
                 self.assertEqual(bool(q.get("b11_default")), "house default if B11 = Yes" in when)
 
     def test_ask_if_matches_the_gate_in_ask_when(self):

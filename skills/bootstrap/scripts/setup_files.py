@@ -109,12 +109,16 @@ def mise_toml(
         where = f"cd {shlex.quote(folder)} && " if folder else ""
         where_win = f'cd /d "{folder}" && ' if folder else ""
         if argvs.get("install"):
-            manifest = run_local.MANIFESTS.get(next(p for p, pr in served if pr.rstrip("/") == folder)["toolchain"]["name"])
+            pack = next(p for p, pr in served if pr.rstrip("/") == folder)
+            manifest, absent = run_local.MANIFESTS.get(pack["toolchain"]["name"]), run_local.unfinished(pack, folder)
             if manifest:
                 at = f"{folder}/{manifest}" if folder else manifest
-                missing = f"echo 'No {at} yet, so no dependencies to install: README.md, Run it locally'"
+                missing = f"echo '{absent[1] if absent else f'No {at}, so no dependencies to install'}'"
                 posix.append(f"if [ -f {at} ]; then ({where}{shlex.join(argvs['install'])}); else {missing}; fi")
-                windows.append(f'if exist "{at.replace("/", chr(92))}" ({where_win}{windows_form(argvs["install"])})')
+                windows.append(
+                    f'if exist "{at.replace("/", chr(92))}" ({where_win}{windows_form(argvs["install"])})'
+                    + (f" else (echo {absent[1]})" if absent else "")
+                )
             else:
                 posix.append(shlex.join(argvs["install"]))
                 windows.append(windows_form(argvs["install"]))
@@ -151,6 +155,13 @@ def mise_toml(
             continue
         for kind, folder, argv in having:
             lines += ["", f'[tasks."{kind}:{name}"]', f"description = {_toml(f'{folder}: ' + ABOUT_ONE[name])}", f'dir = "{folder}"']
+            if absent := run_local.unfinished(next(p for p, pr in served if pr.rstrip("/") == folder), folder):
+                # one app not created yet must not fail the others' task (#122)
+                lines += [f"run = {_toml(f'if [ -f {absent[0]} ]; then {shlex.join(argv)}; else echo {shlex.quote(absent[1])}; fi')}"]
+                there = absent[0].replace("/", "\\")  # cmd.exe reads / as the start of a switch
+                windows_run = f'if exist "{there}" ({windows_form(argv)}) else (echo {absent[1]})'
+                lines += [f"run_windows = {_toml(windows_run)}"]
+                continue
             lines += [f"run = {_toml(shlex.join(argv))}"]
             if windows_form(argv) != shlex.join(argv):
                 lines += [f"run_windows = {_toml(windows_form(argv))}"]

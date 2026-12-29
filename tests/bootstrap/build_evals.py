@@ -175,6 +175,11 @@ CLINIC_ARCH = {
     "B12": ["Python", "TypeScript"],
     "B10": "Accept",
     "B11": "Yes, use the defaults",
+    # asked after Accept, the proposal's value first (ADR 0046)
+    "B2": "Multi-repo",
+    "F1": "Terraform",
+    "F2": "AWS",
+    "F3": "Containers",
 }
 
 FORMAT_RULE = (
