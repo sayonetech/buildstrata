@@ -16,9 +16,10 @@ Run the technical questionnaire for a new project, get the profile approved, the
 | `scripts/questionnaire.py` | The engine: `next`, `check` (`--ready` adds the approval rules), `summary`. Decides what is due; never writes the profile |
 | `references/asking.md` | How to show a screen: marks, more than 4 options, text questions, follow-ups, the skill's own screens, the transcript form |
 | `references/profile.md` | The profile format: sources, the pre-fill lifecycle, follow-ups, the B11 block and J3, approval fields, set-aside proposal files |
-| `scripts/demo.py`, `../../examples/clinic/` | The demo: the invented sample project and the command that copies it into a new folder |
+| `scripts/demo.py`, `../../examples/clinic/` | The demo: a sample project and the command that copies it |
 | `scripts/preview.py` | Step 7.4 and re-runs: what approval would create, install and change. Writes no file, installs nothing |
-| `scripts/generate.py`, `scripts/stackpack.py`, `references/generation.md` | Steps 9-11: generating the repos, starting the apps, prose slots, the first commit, re-runs, install, the finish message |
+| `scripts/generate.py`, `scripts/stackpack.py`, `references/generation.md` | Steps 9-11 |
+| `references/made-packs.md` | Parts with no tested starter: the question, the pack, its checks, additions |
 
 Run the engine by its full path from the workspace (the folder bootstrap started in):
 
@@ -55,7 +56,7 @@ A workspace whose `project-profile.yaml` starts with `# Buildstrata demo` is a d
 1. **PyYAML.** Run `next`. If it exits 2 saying PyYAML is needed, show its install line and stop.
 2. **Unquoted values.** If `next` exits 1, its error output names each answer that is not text (an unquoted `Yes` or `No` reads as true/false, in a list too). Quote each one in the profile, for example `value: "Yes"`, and run `next` again.
 3. **Approved already.** If the profile has `status: approved`, run `check`. If it prints problems, show them and stop. For an answer that no longer fits: the tech lead sets `status: draft`, runs bootstrap again, the engine asks it, then approves. If it prints nothing and no repo in `repos` holds `.buildstrata/manifest.json`, go to Step 9 (a first run, or one that stopped part-way). If one does, this is a re-run: show the preview (Step 7.4). If the preview exits 1, show its problems and stop: the profile is approved, so do not change answers to get past them, and do not move or delete a file it names; the person fixes them. If every repo says "nothing would change" (a repo with no manifest never says it, so a mix of repos with and without one is asked), go to Step 9 without asking: it still offers pending generators and makes a missing first commit. Otherwise ask the re-run question in `references/asking.md` (The skill's own screens), saying that "Update the repos as shown" also offers the generators not run yet and makes a missing first commit. "Update the repos as shown": go to Step 9. "Not now": stop; nothing is written, and Steps 10 and 11 do not run. To change an answer, the tech lead sets `status: draft` and runs bootstrap again.
-4. **Empty folder.** The folder may hold only `project-profile.yaml`, `docs/requirements/`, `docs/estimation/`, `docs/architecture*.md`, `docs/adr/`, dotfiles, and the repo folders named in the profile's `repos`. Anything else: stop and say bootstrap needs an empty project folder. Do not move or delete anything.
+4. **Empty folder.** The folder may hold only `project-profile.yaml`, `docs/requirements/`, `docs/estimation/`, `docs/architecture*.md`, `docs/adr/`, `stack-packs/`, dotfiles, and the repo folders named in the profile's `repos`. Anything else: stop and say bootstrap needs an empty project folder. Do not move or delete anything.
 5. **Draft.** If the profile exists, run `summary`, say in two lines how far it got, and continue the loop.
 
 ## Step 2: Requirements (section R)
@@ -111,7 +112,7 @@ Ask the approval question with the exact text and options `references/asking.md`
 
 ## Step 9: Generate
 
-Follow `references/generation.md` (Step 9): run `generate.py`, fill only the prose slots it reports, offer to install the missing programs before the generators (only after a yes to `Install the missing programs now?`), start the apps from their stack packs (its "Start the apps": show the commands and ask before running any), make the first commit `chore: bootstrap from buildstrata` where there is none, and on a re-run say what to do with kept, new and stale files.
+Follow `references/generation.md` (Step 9): run `generate.py`, fill only the prose slots it reports, offer to install the missing programs before the generators (only after a yes to `Install the missing programs now?`), start the apps from their stack packs (its "Start the apps": show the commands and ask before running any), check the apps made for this project, make the first commit `chore: bootstrap from buildstrata` where there is none, and on a re-run say what to do with kept, new and stale files.
 
 ## Step 10: Install
 
@@ -134,7 +135,7 @@ One message: the repos, what was left by hand, keep the workspace, the first fea
 - **At most 4 questions per screen**.
 - **Write the profile after every screen**, so a stopped run resumes where it was.
 - **Questions only in the main conversation**; without buttons, follow the fallback in `references/asking.md`.
-- **Nothing before approval**: no repo, no install. After it, nothing remote without the person's yes, no generator without a yes to `Run these generators now?`, asked after the commands are shown, and no program installed without a yes to `Install the missing programs now?`. The preview is not the yes for anything: Step 9 shows the generator commands again, with the environment-variable warning, and asks.
-- **Generated text**: edit only the prose slots generate.py reports, never invent a slot; write `TODO:` where the sources say nothing.
+- **Nothing before approval**: no repo, no install. After it, nothing remote without the person's yes, no generator without a yes to `Run these generators now?`, asked after the commands are shown (`stackpack.py check` needs the same yes), and no program installed without a yes to `Install the missing programs now?`. The preview is not the yes for anything.
+- **Generated text**: edit only the prose slots generate.py reports (and app files as `made-packs.md` says), never invent a slot; write `TODO:` where the sources say nothing.
 - **On a re-run**: never delete a stale or `.buildstrata-new` file, and never commit in a repo that already has commits, even when asked during the run; report them with what to do and give the commands, and the person commits.
 - **GitHub repos**: created only after "Yes, create private repos and push", never because the person said "set it all up".

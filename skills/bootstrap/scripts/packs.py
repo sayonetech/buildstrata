@@ -64,6 +64,7 @@ VALUE_NAMES = (
     "mise_version",
     "health_path",
     "health_port",
+    "image",  # "yes" when the app is a server that gets a Docker image, else "no" (mobile, infrastructure)
     "bundle_dir",  # a web pack's client build folder (H10, ADR 0030)
     "config_check",  # the file that checks the settings at startup (D17, #106)
     # set only when the repo has a coverage gate (coverage_values)
@@ -362,6 +363,9 @@ def _package_manager(pack: dict, who: str, out: list[str]) -> None:
         out.append(f"{who}: create.after: must run `{shlex.join(argv)}` (the version in toolchain.pnpm)")
 
 
+PACK_ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+
+
 def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
     """Every reason `pack` is invalid; [] when it is fine.
 
@@ -374,10 +378,14 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
     _keys(pack, who, TOP_KEYS, OPTIONAL_TOP_KEYS, out)
     if "id" in pack and not (isinstance(pack["id"], str) and pack["id"]):
         out.append(f"{who}: id must be a non-empty string")
+    elif "id" in pack and not PACK_ID.fullmatch(pack["id"]):  # it goes into Makefile and CI text
+        out.append("id must be lower-case letters, digits and single dashes")
     if "matches" in pack:
         matches = pack["matches"]
         if not (isinstance(matches, list) and matches and all(isinstance(m, str) for m in matches)):
             out.append(f"{who}: matches must be a non-empty list of option texts")
+        elif any(not m.isprintable() for m in matches):
+            out.append(f"{who}: matches must be one line of text each")
         elif options is not None:
             out += [f"{who}: matches {m!r} is not a D2, C2 or E2 option" for m in matches if m not in options]
     if "when" in pack:
@@ -529,6 +537,10 @@ def load_packs(root: Path, options: set[str] | None = None, project: bool = Fals
     problems: list[str] = []
     for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))):
         where = f"{folder.name}/pack.yaml"
+        # A workspace can come from someone else: a link could copy a private file of this machine into the repo.
+        if project and (links := [p for p in (folder, *folder.rglob("*")) if p.is_symlink()]):
+            problems += [f"{p.relative_to(root)}: is a symlink; a project's pack must hold real files" for p in links]
+            continue
         try:
             pack = yaml.safe_load((folder / "pack.yaml").read_text())
         except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
@@ -589,6 +601,7 @@ def pack_values(pack: dict) -> dict[str, str]:
     values = {
         "pack.id": pack["id"],
         "pack.toolchain": pack["toolchain"]["name"],
+        "pack.image": "yes" if "health" in pack else "no",
     }
     if "health" in pack:
         values["pack.health_path"] = pack["health"]["path"]

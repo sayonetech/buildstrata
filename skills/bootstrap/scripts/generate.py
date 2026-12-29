@@ -379,7 +379,8 @@ def part_stack(repo: dict, profile: dict, kind: str) -> str | None:
     chosen = confirmed_answers(profile).get(STACK_QUESTION.get(kind, "")) or {}
     # an apps repo's `stack` is one line for all parts, so each part's stack is the answer that chose it
     stack = chosen.get("value") if repo["kind"] == "apps" else repo.get("stack")
-    return chosen.get("other") or stack if stack == "Other" else stack
+    # typed text goes into README lines and is compared with a pack's `matches`: always one line
+    return " ".join(str(chosen.get("other") or stack).split()) if stack == "Other" else stack
 
 
 def named_repo(repo: dict, profile: dict) -> dict:
@@ -437,6 +438,22 @@ def load_stack_packs(root: Path, workspace: Path | None = None) -> dict:
     if problems:
         raise GenerateError(problems)
     return ours | made
+
+
+def container_problems(profile: dict, packs: dict) -> list[str]:
+    """What the project's own packs lack to run in Docker when F11 asks for it: without a Dockerfile `make up` and the
+    CI image build fail, and without a health check the apps that wait for this one never start."""
+    if not run_local.full_stack(confirmed_answers(profile)):
+        return []
+    used = {p["id"]: p for repo in profile["repos"] for p, _ in packs_of(repo, profile, packs) if p.project and p.get("health")}
+    out = []
+    for pid, pack in used.items():
+        if not any((pack.folder / "files" / name).is_file() for name in ("Dockerfile", "Dockerfile.tmpl")):
+            out.append(f"stack-packs/{pid}/files/Dockerfile: missing; F11 runs the apps in Docker")
+        spec = pack.get("compose") or {}
+        if not (spec.get("healthcheck") or run_local.default_healthcheck(spec.get("image") or "", pack["health"])):
+            out.append(f"stack-packs/{pid}/pack.yaml: compose.healthcheck: missing; F11 runs the apps in Docker")
+    return out
 
 
 def app_file(folder: Path, ours: set[str] = frozenset(), pack: dict | None = None) -> str | None:
@@ -717,7 +734,7 @@ def apps_ci_values(served: list[tuple[dict, str]], profile: dict, templates: Pat
         out["pack.apps_e2e_setup"] = only_when_created(setup + browser, p, prefix)
     if str((answers.get("F11") or {}).get("value") or "").startswith("Dockerfile per app"):
         lines = []
-        for p, prefix in served:
+        for p, prefix in ((p, prefix) for p, prefix in served if p.get("health")):  # only servers get an image
             build = f"docker build {prefix.rstrip('/')}"
             if absent := run_local.unfinished(p, prefix):
                 build = f'if [ -f {prefix}{absent[0]} ]; then {build}; else echo "{absent[1]}"; fi'
@@ -1091,6 +1108,8 @@ def generate(profile_path, out, root=DEFAULT_ROOT, templates=None, dry_run: bool
     # Render everything first, so a bad template stops the run before any repo is touched.
     agents = plan_agents(profile, templates.parent / "agents" / "catalog.yaml")
     packs = load_stack_packs(root, workspace)
+    if problems := container_problems(profile, packs):
+        raise GenerateError(problems)
     plans = []
     for repo in profile["repos"]:
         starters = {}

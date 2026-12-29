@@ -630,6 +630,8 @@ jobs:
           fi
 {{/if}}
 {{#if N2 includes Docker image}}
+{{#if pack.image = no}}
+{{else}}
   docker-build:
     name: Docker image build
     runs-on: ubuntu-latest
@@ -662,6 +664,7 @@ jobs:
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
+{{/if}}
 {{/if}}
 {{/if}}
 {{/if}}

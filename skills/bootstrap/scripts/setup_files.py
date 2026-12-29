@@ -105,7 +105,7 @@ def mise_toml(
     pins = tool_pins(tools, data)
     for pack, _ in served:  # a pack made for this project lists its own tools (ADR 0047)
         for name, version in (pack["toolchain"].get("tools") or {}).items():
-            pins.setdefault(name, version)
+            pins[name] = max(pins.get(name, version), version, key=repo_tools.version_key)  # as tool_pins does
     lines += [f"{_toml(name)} = {_toml(version)}" for name, version in pins.items()] or [
         "# none: this repo's programs are not installed through mise"
     ]

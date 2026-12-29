@@ -362,6 +362,130 @@ class InfraPackTest(unittest.TestCase):
         self.assertEqual(generate.parts_of(one, self.infra("Terraform") | {"repos": [one]}), [("backend", "apps/backend/")])
 
 
+class CheckScopeTest(unittest.TestCase):
+    """What `check` may touch: only apps Buildstrata made, and `format` only while they are being made."""
+
+    def setUp(self):
+        self.repo = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.repo, ignore_errors=True)
+
+    def record(self, **found):
+        path = self.repo / stackpack.CHECKED
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(found))
+
+    def pack(self, project=True, kind="none"):
+        commands = {"format": ["touch", "formatted"], "test": ["true"]}
+        pack = {"id": "x", "create": {"kind": kind}, "toolchain": {}, "commands": commands}
+        found = packs.Pack(pack, self.repo)
+        found.project = project
+        return found
+
+    def test_format_runs_until_the_first_pass_and_never_on_a_tested_starter(self):
+        made = self.repo / "formatted"
+        with contextlib.redirect_stderr(io.StringIO()):
+            stackpack.check_part(self.pack(project=False), self.repo, "", [])
+            self.assertFalse(made.exists())
+            self.record(passed=["install"], failed="test")
+            stackpack.check_part(self.pack(), self.repo, "", [])
+            self.assertTrue(made.exists())
+            made.unlink()
+            stackpack.check_part(self.pack(), self.repo, "", [])
+        self.assertFalse(made.exists())
+
+    def test_an_app_whose_generator_did_not_run_is_not_ours(self):
+        pack = self.pack(kind="generator")
+        self.assertFalse(stackpack.created(self.repo, "", pack))
+        (self.repo / stackpack.MARKER).parent.mkdir()
+        (self.repo / stackpack.MARKER).write_text("{}")
+        self.assertTrue(stackpack.created(self.repo, "", pack))
+
+    def test_the_commands_are_shown_until_they_passed(self):
+        self.assertEqual(stackpack.check_commands(self.pack()), [["touch", "formatted"], ["true"]])
+        repo = {"name": "r", "path": ".", "kind": "backend"}
+        self.assertEqual(stackpack.entry(repo, self.repo, "", self.pack())["checks"], ["touch formatted", "true"])
+        self.assertNotIn("checks", stackpack.entry(repo, self.repo, "", self.pack(project=False)))
+        self.record(passed=["test"], failed=None)
+        self.assertNotIn("checks", stackpack.entry(repo, self.repo, "", self.pack()))
+
+
+class HostilePackTest(unittest.TestCase):
+    """A workspace can come from someone else, so its packs are checked before anything uses them."""
+
+    def load(self, change=None, pid="hono"):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "secret").write_text("private")
+            folder = root / "stack-packs" / pid
+            (folder / "files").mkdir(parents=True)
+            (folder / "pack.yaml").write_text(PACK.format(id=json.dumps(pid), match="Hono on Bun"))
+            if change:
+                change(root, folder)
+            return packs.load_packs(root / "stack-packs", project=True)
+
+    def test_a_link_inside_a_pack_is_refused(self):
+        self.load()
+        with self.assertRaisesRegex(packs.PackError, "files/leak.txt: is a symlink"):
+            self.load(lambda root, folder: (folder / "files/leak.txt").symlink_to(root / "secret"))
+        with self.assertRaisesRegex(packs.PackError, "other: is a symlink"):
+            self.load(lambda root, folder: (folder.parent / "other").symlink_to(folder))
+
+    def test_an_id_that_could_add_makefile_lines_is_refused(self):
+        for pid in ("x\npwned:", "a b", "A", "x-", "$(id)"):
+            with self.subTest(pid=pid), self.assertRaisesRegex(packs.PackError, "lower-case letters"):
+                self.load(pid=pid)
+
+
+class ContainerTest(unittest.TestCase):
+    def test_docker_answers_need_a_dockerfile_and_a_health_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "hono"
+            (folder / "files").mkdir(parents=True)
+            (folder / "pack.yaml").write_text(PACK.format(id="hono", match="Hono on Bun"))
+            made = packs.load_packs(Path(tmp), project=True)
+            asked = profile()
+            asked["answers"]["F11"] = {"value": "docker-compose for services only (DB, cache), apps run natively", "source": "answered"}
+            self.assertEqual(generate.container_problems(asked, made), [])
+            asked["answers"]["F11"]["value"] = "Dockerfile per app + docker-compose for the full stack"
+            found = " ".join(generate.container_problems(asked, made))
+            self.assertIn("files/Dockerfile: missing", found)
+            self.assertIn("compose.healthcheck: missing", found)
+            (folder / "files/Dockerfile").write_text("FROM scratch\n")
+            made["hono"]["compose"] = {"healthcheck": ["true"]}
+            self.assertEqual(generate.container_problems(asked, made), [])
+
+
+class HealthTest(unittest.TestCase):
+    def test_a_server_on_either_loopback_address_takes_the_port(self):
+        for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+            with self.subTest(host=host), socket.socket(family) as s:
+                try:
+                    s.bind((host, 0))
+                except OSError:
+                    self.skipTest(f"no {host} on this machine")
+                port = s.getsockname()[1]
+                self.assertFalse(stackpack._port_in_use(port))
+                s.listen()
+                self.assertTrue(stackpack._port_in_use(port))
+
+    def test_check_uses_the_versions_the_repo_pins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "mise.toml").write_text('[tools]\nnode = "24.9.0"\n')
+            pins = stackpack._repo_pins(Path(tmp))
+            pack = {"toolchain": {"tools": {"node": "22.0.0", "erlang": "28.1"}}}
+            self.assertEqual(stackpack._in_tools(pack, ["x"], pins), ["mise", "exec", "node@24.9.0", "erlang@28.1", "--", "x"])
+            (Path(tmp) / "mise.toml").write_text("not toml")
+            self.assertEqual(stackpack._repo_pins(Path(tmp)), {})
+
+    def test_a_damaged_record_counts_as_nothing_added(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / stackpack.CHECKED
+            path.parent.mkdir(parents=True)
+            for text in ('{"added": 5}', '{"added": [["x"]]}', "[]", "{"):
+                path.write_text(text)
+                self.assertEqual(stackpack.last_check(Path(tmp), "").get("added", []), [], text)
+
+
 class PinTest(unittest.TestCase):
     def test_a_pin_is_raised_to_the_packs_floor_only_when_it_is_below(self):
         for pin, floor, want in (

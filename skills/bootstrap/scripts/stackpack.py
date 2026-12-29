@@ -59,6 +59,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import urllib.request
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -201,6 +202,8 @@ def entry(repo: dict, out: Path, prefix: str, pack: dict | None, answers: dict |
     if pack is None:
         return item
     item["pack"] = pack["id"]
+    if pack.project and not passed_before(out / repo["path"], prefix):  # what `check` will run, to show before the yes
+        item.update(project=True, checks=[shlex.join(argv) for argv in check_commands(pack)])
     kind = pack["create"]["kind"]
     if (out / repo["path"] / prefix / MARKER).is_file():
         item["status"] = "done"
@@ -331,7 +334,10 @@ def last_check(repo_dir: Path, prefix: str) -> dict:
         found = json.loads(path.read_text(encoding="utf-8"))
     except ValueError:
         return {}
-    return found if isinstance(found, dict) else {}
+    if not isinstance(found, dict):
+        return {}
+    added = found.get("added")
+    return found | {"added": [a for a in added if isinstance(a, str)] if isinstance(added, list) else []}
 
 
 def failed_checks(repo: dict, repo_dir: Path, profile: dict, packs: dict) -> list[dict]:
@@ -350,7 +356,7 @@ def not_added(repo: dict, repo_dir: Path, profile: dict) -> list[dict]:
     return [
         {"prefix": prefix, "pack": None, "missing": [], "adds": name}
         for name, prefix in additions_of(repo, profile)
-        if name not in (last_check(repo_dir, prefix).get("added") or [])
+        if name not in last_check(repo_dir, prefix).get("added", [])
     ]
 
 
@@ -361,33 +367,50 @@ def _last_line(text: str) -> str:
     return re.sub(r"[`<>\x00-\x1f]", "", line)[:200]
 
 
-def _in_tools(pack: dict, argv: list[str]) -> list[str]:
-    """The command with the pack's own tools on PATH: a mise pack's come from `mise exec`, at the pack's versions."""
-    tools = pack["toolchain"].get("tools") or {}
+def _repo_pins(repo_dir: Path) -> dict[str, str]:
+    """The [tools] of the repo's mise.toml: what `make` and CI use. {} when it has none that can be read."""
+    try:
+        tools = tomllib.loads((repo_dir / "mise.toml").read_text(encoding="utf-8")).get("tools")
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in tools.items() if isinstance(v, str)} if isinstance(tools, dict) else {}
+
+
+def _in_tools(pack: dict, argv: list[str], pins: dict | None = None) -> list[str]:
+    """The command with the pack's own tools on PATH: a mise pack's come from `mise exec`, at the versions the repo
+    pins (another app can raise one), else the pack's."""
+    tools = {t: (pins or {}).get(t, v) for t, v in (pack["toolchain"].get("tools") or {}).items()}
     return ["mise", "exec", *(f"{t}@{v}" for t, v in tools.items()), "--", *argv] if tools else argv
 
 
-def _launch(pack: dict, argv: list[str], folder: Path, env: dict, log) -> subprocess.Popen:
+def _launch(argv: list[str], folder: Path, env: dict, log) -> subprocess.Popen:
     """Start one of the part's commands in its folder, in its own process group, with all it prints going to `log`."""
-    return subprocess.Popen(
-        _in_tools(pack, argv), cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True
-    )
+    return subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
 
 
-def _starts(pack: dict, folder: Path, env: dict) -> str | None:
+def _port_in_use(port: int) -> bool:
+    """Something answers on the port, on either loopback address: a dev server may listen on only one of them."""
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        with contextlib.suppress(OSError), socket.socket(family) as s:
+            if s.connect_ex((host, port)) == 0:
+                return True
+    return False
+
+
+def _starts(pack: dict, folder: Path, env: dict, pins: dict) -> str | None:
     """Start the app and wait for its health check; what went wrong, or None. Always stops what it started."""
     health = pack["health"]
     url = f"http://localhost:{health['port']}{health['path']}"
-    with socket.socket() as s:
-        if s.connect_ex(("127.0.0.1", health["port"])) == 0:
-            return f"port {health['port']} is already in use, so the app was not started"
+    if _port_in_use(health["port"]):
+        return f"port {health['port']} is already in use, so the app was not started"
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # a proxy cannot reach this machine's app
     with tempfile.TemporaryFile() as log:
-        proc = _launch(pack, pack["commands"]["dev"], folder, env, log)
+        proc = _launch(_in_tools(pack, pack["commands"]["dev"], pins), folder, env, log)
         try:
             end = time.monotonic() + START_TIMEOUT
             while time.monotonic() < end and proc.poll() is None:
                 with contextlib.suppress(OSError, http.client.HTTPException):  # an HTTP error status is an OSError too
-                    with urllib.request.urlopen(url, timeout=5) as answer:  # noqa: S310 (localhost, from the pack)
+                    with direct.open(url, timeout=5) as answer:
                         if answer.status == 200:
                             return None
                 time.sleep(1)
@@ -399,16 +422,38 @@ def _starts(pack: dict, folder: Path, env: dict) -> str | None:
         return f"it stopped: {said}" if ended is not None else f"{url} did not answer in {START_TIMEOUT} seconds: {said}"
 
 
+def passed_before(repo_dir: Path, prefix: str) -> bool:
+    last = last_check(repo_dir, prefix)
+    return bool(last.get("passed")) and not last.get("failed")
+
+
+def check_commands(pack: dict) -> list[list[str]]:
+    """Every command `check` runs for the part, in order; `dev` is stopped once the health check answers."""
+    names = [*CHECKS, *(["dev"] if pack.get("health") else [])]
+    return [_in_tools(pack, pack["commands"][n]) for n in names if pack["commands"].get(n)]
+
+
+def created(repo_dir: Path, prefix: str, pack: dict) -> bool:
+    """Whether Buildstrata made the app of this part: its generator ran, or its template was written. An app a person
+    made, and a part that was declined or failed, is never checked."""
+    kind = pack["create"]["kind"]
+    if kind == "generator":
+        return (repo_dir / prefix / MARKER).is_file()
+    return kind == "none" or not holds_back(repo_dir, prefix, pack)
+
+
 def check_part(pack: dict, repo_dir: Path, prefix: str, added: list[str]) -> dict:
     """Run the part's checks in order, up to the first that fails, and record the result."""
-    folder = repo_dir / prefix
+    folder, pins = repo_dir / prefix, _repo_pins(repo_dir)
     env = {**os.environ, "MISE_TRUSTED_CONFIG_PATHS": str(repo_dir.resolve()), "CI": "true"}
     result = {"prefix": prefix, "pack": pack["id"], "passed": [], "failed": None, "error": None}
-    for name in (n for n in CHECKS if pack["commands"].get(n)):
+    # `format` rewrites files: only while the app is being made, never on a tested starter or an app people work on
+    fresh = pack.project and not passed_before(repo_dir, prefix)
+    for name in (n for n in CHECKS if pack["commands"].get(n) and (n != "format" or fresh)):
         argv = pack["commands"][name]
         with tempfile.TemporaryFile() as log:
             try:
-                proc = _launch(pack, argv, folder, env, log)
+                proc = _launch(_in_tools(pack, argv, pins), folder, env, log)
             except OSError as e:
                 result.update(failed=shlex.join(argv), error=_last_line(str(e)))
                 break
@@ -428,11 +473,11 @@ def check_part(pack: dict, repo_dir: Path, prefix: str, added: list[str]) -> dic
         result["passed"].append(name)
     else:
         if pack.get("health") and pack["commands"].get("dev"):
-            if why := _starts(pack, folder, env):
+            if why := _starts(pack, folder, env, pins):
                 result.update(failed=shlex.join(pack["commands"]["dev"]), error=why)
             else:
                 result["passed"].append("start")
-    added = sorted({*(last_check(repo_dir, prefix).get("added") or []), *added})
+    added = sorted({*last_check(repo_dir, prefix).get("added", []), *added})
     kept = {"added": added} if added else {}
     kept |= {"date": datetime.date.today().isoformat(), **{k: result[k] for k in ("passed", "failed", "error")}}
     _write(folder / CHECKED, json.dumps(kept, indent=2) + "\n", 0o644)
@@ -448,14 +493,16 @@ def check_repo(profile: dict, packs: dict, out: Path, name: str, added: list[str
     if wrong := [a for a in added if a not in hosts]:
         raise GenerateError(f"--added {', '.join(wrong)}: the answers add nothing like that to {name}")
     into = {hosts[a] for a in added}
-    made = [(pack, prefix) for pack, prefix in packs_of(repo, profile, packs) if pack.project or prefix in into]
+    wanted = [(pack, prefix) for pack, prefix in packs_of(repo, profile, packs) if pack.project or prefix in into]
+    made = [(pack, prefix) for pack, prefix in wanted if created(repo_dir, prefix, pack)]
     if gone := into - {prefix for _, prefix in made}:
-        raise GenerateError(f"--added: {name}/{min(gone)} has no app to add to")
+        raise GenerateError(f"--added: {name}/{min(gone)} has no app that Buildstrata created to add to")
     if problems := preflight(out, repo_dir, [prefix + CHECKED for _, prefix in made]):
         raise GenerateError(problems)
     parts = [check_part(pack, repo_dir, prefix, [a for a in added if hosts[a] == prefix]) for pack, prefix in made]
     notice(profile, packs, out, only=name)
-    print(json.dumps({"repo": name, "parts": parts}, indent=2))
+    skipped = [prefix for pack, prefix in wanted if (pack, prefix) not in made]  # not created by us: nothing ran there
+    print(json.dumps({"repo": name, "parts": parts, "skipped": skipped}, indent=2))
     return 1 if any(p["failed"] for p in parts) else 0
 
 

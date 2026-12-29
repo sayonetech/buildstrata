@@ -2645,7 +2645,10 @@ class ShippedPacksTest(unittest.TestCase):
             with self.subTest(pack=name):
                 ci = yaml.safe_load(self.plan(pack)[".github/workflows/ci.yml"])
                 self.assertEqual(ci["permissions"], {"contents": "read"})
-                self.assertEqual(set(ci["jobs"]) - set(ANSWER_JOBS), set(N2_JOBS.values()))
+                server = "health" in pack  # a mobile app has no Dockerfile, so no image to build
+                self.assertEqual(server, any((pack.folder / "files").glob("Dockerfile*")))
+                want = set(N2_JOBS.values()) - (set() if server else {"docker-build"})
+                self.assertEqual(set(ci["jobs"]) - set(ANSWER_JOBS), want)
                 runs = {job: [s.get("run", "").strip() for s in body["steps"]] for job, body in ci["jobs"].items()}
                 locked = " --locked" if pack["toolchain"]["name"] == "python-uv" else ""
                 for job in ("lint", "unit-tests"):
@@ -2657,7 +2660,8 @@ class ShippedPacksTest(unittest.TestCase):
                 self.assertEqual(ci["jobs"]["unit-tests"]["name"], "Unit tests and coverage gate")
                 # no type check command means the build checks the types (Next.js)
                 self.assertIn(packs.command(pack, "typecheck") or packs.command(pack, "build"), runs["typecheck"])
-                self.assertIn("docker build .", runs["docker-build"])
+                if server:
+                    self.assertIn("docker build .", runs["docker-build"])
                 format_runs = [r for r in runs["lint"] if "git diff --exit-code" in r]
                 self.assertEqual(bool(format_runs), bool(packs.command(pack, "format")))
                 for job, body in ci["jobs"].items():

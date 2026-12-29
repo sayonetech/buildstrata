@@ -122,7 +122,7 @@ def commands_part(profile_path: Path, root: Path, out: Path) -> dict:
         for repo in profile.get("repos") or []
         for name, prefix in additions_of(repo, profile)
     ]
-    return {"offered": offered, "not_offered": other, "missing": missing, "added": added}
+    return {"offered": offered, "not_offered": other, "missing": missing, "added": added, "checks": [e for e in entries if e.get("checks")]}
 
 
 NO_STARTER = "No tested starter, so nothing is created for it unless you choose how."
@@ -265,7 +265,8 @@ def commands_text(c: dict) -> list[str]:
         lines.append("  None")
     for e in c["offered"]:
         where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e.get("prefix") else "")
-        lines.append(f"  {where} ({e.get('pack')}): " + " && ".join(e["commands"]))
+        made = ", made for this project" if e.get("project") else ""
+        lines.append(f"  {where} ({e.get('pack')}{made}): " + " && ".join(e["commands"]))
     for e in c["not_offered"]:
         where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e.get("prefix") else "")
         if e["status"] == "toolchain-missing":
@@ -273,6 +274,11 @@ def commands_text(c: dict) -> list[str]:
         else:
             why = ""
         lines.append(f"  Not offered: {where} ({e.get('pack')}, {e['status']}){': ' + why if why else ''}")
+    if c.get("checks"):
+        lines.append("Checks of the apps made for this project, run after they are created, with the same yes")
+    for e in c.get("checks") or []:
+        where = e["name"] + (f"/{e['prefix'].rstrip('/')}" if e.get("prefix") else "")
+        lines.append(f"  {where} ({e['pack']}, not a tested starter): " + " && ".join(e["checks"]))
     return lines
 
 

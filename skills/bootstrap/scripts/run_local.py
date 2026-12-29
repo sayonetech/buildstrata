@@ -466,6 +466,8 @@ def compose_file(
     for pack, prefix in served:
         kind = prefix.split("/")[1] if prefix else repo["kind"]
         folder = prefix.rstrip("/") or "."
+        if kind == "infra":
+            continue
         if "health" not in pack:  # a mobile app is not a server: it runs on a device or an emulator
             out.append(f"  # {_name(kind)}: a mobile app, run on a device or an emulator with its dev command")
             continue
@@ -679,6 +681,9 @@ def run_steps(
         folder = folder_of(prefix) or "the app"
         kind = kinds.get(prefix, repo["kind"])
         health = pack.get("health")
+        if kind == "infra":
+            links.append(f"   - `{folder}`: infrastructure code, nothing to open (its `docs/stack-conventions.md`).")
+            continue
         if not health:
             links.append(f"   - `{folder}`: runs on a device or simulator, not in a browser (its `docs/stack-conventions.md`).")
             continue

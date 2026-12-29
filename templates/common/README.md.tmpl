@@ -32,7 +32,7 @@ Buildstrata has no tested starter for this, and none was made for this project. 
 {{#if pack.id set}}
 ## Start the app
 
-`./setup` installs the dependencies. `make dev` then {{#if pack.health_port set}}runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}{{else}}{{#if pack.id = expo}}starts the Expo dev server (open it in Expo Go, an iOS simulator or an Android emulator){{else}}runs the app{{#if pack.id = flutter}} with hot reload on an emulator, simulator or device (copy `.env.example` to `.env` first){{/if}}{{/if}}. On the Android emulator the backend on this computer is http://10.0.2.2:8000, not localhost (`.env.example`){{/if}}. `make test` runs the first test.{{#if F16 = Seed command and pack.seed set}} `make seed` loads the seed data.{{/if}}
+`./setup` installs the dependencies.{{#if pack.dev set}} `make dev` then {{#if pack.health_port set}}runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}{{else}}{{#if pack.id = expo}}starts the Expo dev server (open it in Expo Go, an iOS simulator or an Android emulator){{else}}runs the app{{#if pack.id = flutter}} with hot reload on an emulator, simulator or device (copy `.env.example` to `.env` first){{/if}}{{/if}}. On the Android emulator the backend on this computer is http://10.0.2.2:8000, not localhost (`.env.example`){{/if}}.{{/if}} `make test` runs the first test.{{#if F16 = Seed command and pack.seed set}} `make seed` loads the seed data.{{/if}}
 {{#if pack.toolchain = go}}
 
 `make lint` also needs golangci-lint: `./setup` installs it (`mise.toml` pins it).
