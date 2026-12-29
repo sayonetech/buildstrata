@@ -367,7 +367,6 @@ def check_templates(templates: Path | None = None, packs_root: Path | None = Non
         "pack.dir",
         "pack.apps_ci_setup",
         "pack.apps_e2e_setup",
-        "pack.apps_e2e_dir",
         "pack.apps_docker",
         "pack.apps_format_dirs",  # run_local.apps_hooks: the hooks check only the apps a change touches (#96)
         "pack.apps_lint_dirs",

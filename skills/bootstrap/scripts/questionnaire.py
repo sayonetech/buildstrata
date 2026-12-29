@@ -202,7 +202,8 @@ def due_questions(qs: list[dict], profile: dict, defaults: dict) -> list[dict]:
         if is_answered(answers, q["id"]):
             others = {k: v for k, v in answers.items() if k != q["id"]}
             if not is_approved(profile) and apps_changed(q["id"], answers[q["id"]], answers):
-                due.append(q)
+                if not any(pending(ref, answers, by_id) for ref in ASKED_WITH[q["id"]]):  # else once those are answered
+                    due.append(q)
                 continue
             if answer_fits(q, answers[q["id"]], others, by_id) or not evaluate(q.get("ask_if", "always"), others):
                 continue

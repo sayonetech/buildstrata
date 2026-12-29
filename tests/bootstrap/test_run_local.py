@@ -381,6 +381,11 @@ class UnfinishedAppTest(unittest.TestCase):
                 files = pack.folder / "files"
                 self.assertFalse((files / found[0]).exists() or (files / f"{found[0]}.tmpl").exists(), pack["id"])
 
+    def test_only_the_shopify_app_is_built_by_compose_while_unfinished(self):
+        """Compose cannot skip a `build:` service, so a pack without a dev container stops `make up` (generation.md)."""
+        servers = {i: p for i, p in PACKS.items() if "health" in p and run_local.unfinished(p, "apps/x/")}
+        self.assertEqual([i for i, p in servers.items() if not p.get("compose", {}).get("image")], ["shopify-app"])
+
     def test_an_unfinished_backend_does_not_stop_the_web_app_in_compose(self):
         served = [(PACKS["django"], "apps/backend/"), (PACKS["react-vite"], "apps/web/")]
         a = answers(D8="Celery (Python)")
@@ -438,7 +443,7 @@ class UnfinishedAppTest(unittest.TestCase):
             done = subprocess.run(["sh", "-c", web["run"]], cwd=t, capture_output=True, text=True, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn(self.SAYS, done.stdout)
-        self.assertIn("if exist package.json (", web["run_windows"])
+        self.assertIn('if exist "package.json" (', web["run_windows"])
         self.assertTrue(any(self.SAYS in line for line in data["tasks"]["setup"]["run"]))
         self.assertTrue(any(self.SAYS in line for line in data["tasks"]["setup"]["run_windows"]))
 

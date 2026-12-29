@@ -406,6 +406,23 @@ class StackPackTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.readme(repo), (before, True))
 
+    def test_a_readme_that_is_not_utf8_is_reported_not_a_crash(self):
+        readme = self.generate() / "README.md"
+        readme.write_bytes(b"caf\xe9\n")
+        done = self.cli("notice")
+        self.assertEqual((done.returncode, json.loads(done.stdout)["not_written"]), (0, ["slotwise-api/README.md"]), done.stderr)
+        self.assertEqual(readme.read_bytes(), b"caf\xe9\n")
+
+    def test_a_damaged_manifest_is_refused_with_what_to_do(self):
+        manifest = self.generate() / ".buildstrata/manifest.json"
+        for bad in (b"{", b"[]"):
+            with self.subTest(bad):
+                manifest.write_bytes(bad)
+                done = self.cli("notice")
+                self.assertEqual(done.returncode, 2, done.stderr)
+                self.assertIn("is not a valid manifest", done.stderr)
+                self.assertNotIn("Traceback", done.stderr)
+
     def test_the_notice_leaves_an_edited_readme_to_the_person(self):
         repo = self.generate()
         readme = repo / "README.md"
