@@ -44,7 +44,7 @@ Plain `http://` is allowed only where it is needed: Android debug builds (`app/s
 {{#if E3 != iOS + Android}}
 - TODO: both apps were created; this project wants {{E3}}, so delete the other platform's folder (`scripts/native.sh` skips a missing one).
 {{/if}}
-- TODO: CI runs on Linux, so it builds and tests `ios/AppCore` but not the SwiftUI app. Add a macOS job with `xcodegen generate` and `xcodebuild test` when the app target has code worth testing there.
+- TODO: CI runs on Linux, so it builds and tests `ios/AppCore` but not the SwiftUI app. Add a macOS job with `API_URL=<backend URL> xcodegen generate` (without it the app gets the literal `${API_URL}`) and `xcodebuild test` when the app target has code worth testing there.
 - TODO: release builds are unsigned. Set the Android upload key (`android/key.properties`, never committed) and iOS signing (a team in `project.yml`, or Fastlane `match`).
 {{#if E12 set}}
 - TODO: build and release automation ({{E12}}) is not generated.

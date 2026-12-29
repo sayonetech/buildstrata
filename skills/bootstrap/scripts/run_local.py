@@ -117,6 +117,7 @@ def host_port(service: str, port: int | str, several: bool = False) -> str:
     return f"127.0.0.1:${{{variable}:-{port}}}:{port}"
 
 
+# Reads back what host_port writes: change the two together, or docs/docker.md loses its port table
 HOST_PORT = re.compile(r"\$\{([A-Z][A-Z0-9_]*):-(\d+)\}:\d+")
 
 
@@ -767,7 +768,11 @@ def run_steps(
 
 
 def docker_doc(
-    answers: dict, services: list[dict], served: list[tuple[dict, str]], compose: bool, ports: list[tuple[str, str]] = ()
+    answers: dict,
+    services: list[dict],
+    served: list[tuple[dict, str]],
+    compose: bool,
+    ports: tuple[tuple[str, str], ...] | list[tuple[str, str]] = (),
 ) -> str:
     """docs/docker.md (#99): each Compose make target, what it does and the command it runs, from the same targets
     the Makefile gets, so the two never drift. Empty without Compose."""

@@ -1072,8 +1072,9 @@ def write_repo(
                 # #165: the file already holds what we would write: no copy to compare, and none to commit
                 if stale.exists() and not dry_run:
                     stale.unlink()
-                if rel in old:
-                    manifest[rel] = old[rel]
+                # it holds our bytes, so record them as ours: an old or missing digest would make the next
+                # template change look like a person's edit and leave a copy instead of an update
+                manifest[rel] = digest(current)
                 continue
             if rel not in old or digest(current) != old[rel]:
                 # a person owns this file now: leave it, offer the new version beside it

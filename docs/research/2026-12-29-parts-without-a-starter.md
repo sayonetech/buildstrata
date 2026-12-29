@@ -33,3 +33,7 @@ Issue: [#119](https://github.com/sayonetech/buildstrata/issues/119)
 **Option A.** It meets the "one code path" need: the person sees the exact commands before saying yes, the same validation refuses unsafe or unpinned ones, and a re-run finds the same markers. A generic `mise` toolchain, allowed only in a project's own pack, covers languages our list does not.
 
 Runner-up: B, which is less work now. It lost because its commands cannot be shown before approval, and because every reader of a pack would need a second path.
+
+## Trial: a mise pack from an empty mise data folder (#164)
+
+Run on 2026-12-29, macOS arm64, mise 2026.12.19, with an empty mise data folder. `mise exec` alone failed with `exec: erl: not found`, because Elixir needs Erlang installed first. One `mise install erlang@<x> elixir@<y>` before the generator, at the repo's pinned versions, then created a Phoenix 1.8.19 app (`mix.exs`, 44 files). The pack example in `skills/bootstrap/references/made-packs.md` is the form that was run.

@@ -391,6 +391,22 @@ class GenerateTest(unittest.TestCase):
         self.assertNotIn("README.md.buildstrata-new", report["new"])
         self.assertNotIn("README.md", report["kept"])
 
+    def test_a_file_that_is_the_same_gets_a_current_digest(self):
+        """Review of #170: with an old or missing digest, a later template change would look like a person's edit."""
+        for case in ("missing", "old"):
+            with self.subTest(case=case):
+                self.run_gen()
+                manifest = self.repo() / ".buildstrata" / "manifest.json"
+                data = json.loads(manifest.read_text())
+                if case == "missing":
+                    del data["files"]["README.md"]
+                else:
+                    data["files"]["README.md"] = "0" * 64
+                manifest.write_text(json.dumps(data))
+                self.run_gen()
+                recorded = json.loads(manifest.read_text())["files"].get("README.md")
+                self.assertEqual(recorded, generate.digest(self.readme().read_text()))
+
     def test_a_copy_made_the_same_later_is_removed(self):
         """#165: `check` formats the app after generate.py wrote the copy; the first commit must not get it."""
         with tempfile.TemporaryDirectory() as tmp:

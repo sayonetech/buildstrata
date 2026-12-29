@@ -474,10 +474,14 @@ def check_part(pack: dict, repo_dir: Path, prefix: str, added: list[str]) -> dic
     # `format` rewrites files: only while the app is being made, never on a tested starter or an app people work on
     fresh = pack.project and not passed_before(repo_dir, prefix)
     install = install_tools(pack, pins)
-    steps = [("tools", install)] if install else []
-    steps += [(n, _in_tools(pack, pack["commands"][n], pins)) for n in CHECKS if pack["commands"].get(n) and (n != "format" or fresh)]
-    for name, command in steps:
-        argv = install if name == "tools" else pack["commands"][name]
+    # (name, the command as reported, the command as run): the install step is reported as itself
+    steps = [("tools", install, install)] if install else []
+    steps += [
+        (n, pack["commands"][n], _in_tools(pack, pack["commands"][n], pins))
+        for n in CHECKS
+        if pack["commands"].get(n) and (n != "format" or fresh)
+    ]
+    for name, argv, command in steps:
         with tempfile.TemporaryFile() as log:
             try:
                 proc = _launch(command, folder, env, log)

@@ -13,6 +13,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     # Where the backend is: Info.plist's API_URL. XcodeGen fills it from the environment: `sh scripts/native.sh`
     # sets API_URL from .env, else http://localhost:8000, where the simulator reaches the backend on this computer.
+    # Run XcodeGen through native.sh, or set API_URL first: a bare `xcodegen generate` leaves the literal ${API_URL}.
     API_URL: "${API_URL}"
 packages:
   AppCore:

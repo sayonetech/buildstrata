@@ -40,7 +40,7 @@ Work in the workspace, never in the plugin's folder. The format is the plugin's 
 3. **`stack-packs/<id>/files/`.** Only what the generator does not give: `.gitignore`, `.env.example`, a health route that answers 200 at `health.path`, one test of it, the linter's and formatter's config, the production `Dockerfile` (it listens on `health.port`, not as root), and `docs/stack-conventions.md` (the folders, the commands, how to add a feature). A backend serves its API under `/api/v1` with docs at `/api/v1/docs`. No sign-in, no example feature, no secrets. No `.git`, `.github`, `.claude`, `.husky`, `CLAUDE.md`, `AGENTS.md` or `.mcp.json`: Buildstrata writes those.
 4. Run the preview again. It checks the pack: fix each problem it names. It now shows the pack's exact commands, those that create the app and those that check it. The person sees both again in Step 9 before the yes.
 
-**mise**, for a language with no toolchain of its own (Elixir, Kotlin, Gleam). `tools` are names from `mise registry` with exact versions, and `manifest` is the file that shows the app exists. Its `create` commands run the tools through mise. This one created a Phoenix app on a computer with only mise (mise 2026.12.19, 2026-12-29):
+**mise**, for a language with no toolchain of its own (Elixir, Kotlin, Gleam). `tools` are names from `mise registry` with exact versions, and `manifest` is the file that shows the app exists. Its `create` commands run the tools through mise. This one creates a Phoenix app on a computer with only mise (the trial run is in `docs/research/2026-12-29-parts-without-a-starter.md`):
 
 ```yaml
 toolchain:
