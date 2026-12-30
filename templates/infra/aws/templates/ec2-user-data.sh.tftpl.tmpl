@@ -2,8 +2,9 @@
 #!/bin/bash
 # First boot of the {{project.slug}} server (cloud-init), rendered by compute-ec2-caddy.tf: Docker with Compose, and
 # /opt/${project} the way the deploy workflow expects it (scripts/deploy/ec2.sh in the app repos):
-#   docker-compose.yml  one service per app, named after it, image $${REGISTRY}/${project}-<app>:$${<APP>_TAG}, and Caddy
-#   release.env         REGISTRY and one <APP>_TAG per app; each app repo's deploy sets only its own apps' tags
+#   docker-compose.yml  one service per app, named after it, image $${<APP>_IMAGE}, and Caddy
+#   release.env         one <APP>_IMAGE per app (<registry>/${project}-<app>@sha256:... once deployed: ADR 0048 of Buildstrata);
+#                       each app repo's deploy sets only its own apps' lines
 #   <app>.env           that app's secrets only, from Secrets Manager (refresh-secrets.sh, at boot and each deploy)
 #   Caddyfile           HTTPS for the domain, or plain HTTP on :80 until there is one
 # A change to this file replaces the server (user_data_replace_on_change); the data lives in the database.
@@ -32,7 +33,7 @@ cat > docker-compose.yml <<'COMPOSE'
 services:
 %{ for app, cfg in apps ~}
   ${app}:
-    image: $${REGISTRY}/${project}-${app}:$${${upper(app)}_TAG:-not-deployed-yet}
+    image: $${${upper(app)}_IMAGE:-${project}-${app}:not-deployed-yet}
     env_file: ${app}.env
 %{ if length(cfg.env) > 0 ~}
     environment:
@@ -114,16 +115,15 @@ fi
 
 %{ if image_tag != "" ~}
 {
-  printf 'REGISTRY=%s\n' '${registry}'
 %{ for app, cfg in apps ~}
-  printf '%s_TAG=%s\n' '${upper(app)}' '${image_tag}'
+  printf '%s_IMAGE=%s\n' '${upper(app)}' '${registry}/${project}-${app}:${image_tag}'
 %{ endfor ~}
 } > release.env
 aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}
 if [ "$apps_ready" = yes ]; then docker compose --env-file release.env up -d; else docker compose --env-file release.env up -d caddy; fi
 %{ else ~}
-# No release yet: Caddy only. Each app repo's first deploy sets its tag in release.env and starts its apps.
-printf 'REGISTRY=%s\n' '${registry}' > release.env
+# No release yet: Caddy only. Each app repo's first deploy sets its images in release.env and starts its apps.
+: > release.env
 docker compose --env-file release.env up -d caddy
 %{ endif ~}
 {{/if}}

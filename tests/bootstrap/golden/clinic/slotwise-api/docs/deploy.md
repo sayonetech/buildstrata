@@ -12,9 +12,21 @@ Deploy flow (N4): Merge to main deploys staging; release tag deploys prod.
   (`.github/workflows/release.yml`). A tag made by release-please cannot start a workflow of its own, so the deploy is a
   job of the release workflow.
 - Any environment, by hand: `gh workflow run deploy.yml -f environment=<environment> -f ref=<commit, branch or tag>`.
+  Production starts only from the default branch's workflow (`--ref main`, the default): a rollback
+  trusts only what such a run recorded.
 - Rollback: `gh workflow run rollback.yml -f environment=<environment> -f image_tag=<commit SHA>`, never a down-migration.
+- Production runs an image by its digest (`<image>@sha256:...`), never by a tag: each production deploy builds the
+  images itself, from a commit on the default branch, deploys the digests that build pushed, and records them as the
+  run's artifacts `image-production-<commit SHA>-<app>`. A production rollback puts back the digests recorded for the
+  commit it is given, and refuses a commit with no record (artifacts are kept 90 days, or less if the repository's
+  artifact retention setting is lower). A record counts only if the run that made it ran the default branch's own
+  code. So an image pushed to the shared registry under a tag, by another environment's role, never reaches
+  production. Production builds use no build cache, as any run can write the shared one. A rollback reaches back as
+  far as the shorter of the artifact retention and the registry's last `image_count` images per app on AWS and GCP (30
+  by default, in the infra repo). After upgrading to deploy by digest, deploy production once: older releases have no record.
 
-Each deploy (`.github/workflows/deploy.yml`) builds every app's image once, tagged with the commit SHA
+Each deploy (`.github/workflows/deploy.yml`) builds every app's image once, tagged with the commit SHA (in production
+`<commit SHA>-production-<run>-<attempt>`, and deployed by its digest)
 (Amazon ECR), backs up the database and runs the migration in the new image (N6: Run automatically before deploy, after a backup),
 deploys it to ECS Fargate and waits until the service is stable,
 then calls `/readyz` on the environment's URL. A deploy that fails its smoke check stays red: roll back.

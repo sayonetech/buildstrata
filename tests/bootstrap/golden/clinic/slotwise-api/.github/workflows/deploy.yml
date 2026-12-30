@@ -59,6 +59,7 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          WORKFLOW_SHA: ${{ github.sha }}
           SETTING: ${{ vars.AWS_REGION }}
           SETTING_NAME: AWS_REGION
         run: |
@@ -67,6 +68,12 @@ jobs:
           # Production runs only what is on the default branch: a manual run cannot ship a branch nobody merged.
           if [ "$ENVIRONMENT" = production ] && ! git merge-base --is-ancestor "$sha" "refs/remotes/origin/${DEFAULT_BRANCH:-main}"; then
             echo "::error title=Not on ${DEFAULT_BRANCH:-main}::Production deploys only commits on ${DEFAULT_BRANCH:-main}; $sha is not. Merge it first."
+            exit 1
+          fi
+          # And it starts only from the default branch's own workflow: a rollback trusts only the records such a run
+          # made (scripts/deploy/images.sh), so a production deploy started from another branch could not be rolled back.
+          if [ "$ENVIRONMENT" = production ] && ! git merge-base --is-ancestor "$WORKFLOW_SHA" "refs/remotes/origin/${DEFAULT_BRANCH:-main}"; then
+            echo "::error title=Not started from ${DEFAULT_BRANCH:-main}::Start production deploys from ${DEFAULT_BRANCH:-main}: gh workflow run deploy.yml --ref ${DEFAULT_BRANCH:-main} -f environment=production -f ref=<commit>. A deploy run from another branch's workflow could not be rolled back."
             exit 1
           fi
           if [ -z "$SETTING" ]; then
@@ -88,6 +95,10 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      # Production pushes its own build under a tag of its own (tags never move): this job's run and attempt, so a
+      # re-run of a failed build pushes under a new tag. It deploys that build's digest, not the tag (ADR 0048).
+      IMAGE_TAG: ${{ inputs.environment == 'production' && format('{0}-production-{1}-{2}', needs.config.outputs.sha, github.run_id, github.run_attempt) || needs.config.outputs.sha }}
     strategy:
       matrix:
         include: [{"app": "backend", "context": ".", "port": 8000, "health_path": "/healthz", "smoke_path": "/readyz", "url_var": "APP_URL"}]
@@ -102,36 +113,59 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
         id: registry
-      # Tags are commit SHAs and never move (ECR tag immutability): a commit built once is deployed as built.
+      # Tags are commit SHAs and never move (ECR tag immutability): outside production a commit built once is deployed
+      # as built, by the digest its tag names. Production never takes an image it did not build (ADR 0048 of
+      # Buildstrata).
       - name: Is this commit built already?
         id: image
         env:
+          ENVIRONMENT: ${{ inputs.environment }}
           REPOSITORY: slotwise-${{ matrix.app }}
-          TAG: ${{ needs.config.outputs.sha }}
+          TAG: ${{ env.IMAGE_TAG }}
         run: |
-          if aws ecr describe-images --repository-name "$REPOSITORY" --image-ids imageTag="$TAG" > /dev/null 2>&1; then
-            echo "::notice::$REPOSITORY:$TAG is in the registry already; deploying it as built"
+          if [ "$ENVIRONMENT" != production ] && digest=$(aws ecr describe-images --repository-name "$REPOSITORY" --image-ids imageTag="$TAG" --query 'imageDetails[0].imageDigest' --output text 2> /dev/null); then
+            echo "::notice::$REPOSITORY:$TAG is in the registry already ($digest); deploying it as built"
             echo "built=true" >> "$GITHUB_OUTPUT"
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
           else
             echo "built=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.image.outputs.built != 'true'
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
         if: steps.image.outputs.built != 'true'
         with:
           context: ${{ matrix.context }}
           platforms: linux/arm64
           push: true
-          tags: ${{ steps.registry.outputs.registry }}/slotwise-${{ matrix.app }}:${{ needs.config.outputs.sha }}
-          cache-from: type=gha,scope=${{ matrix.app }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
-      - name: Image
+          tags: ${{ steps.registry.outputs.registry }}/slotwise-${{ matrix.app }}:${{ env.IMAGE_TAG }}
+          # Any run can write the GitHub Actions cache, a run of an unmerged ref included: production reads none of it.
+          no-cache: ${{ inputs.environment == 'production' }}
+          cache-from: ${{ inputs.environment != 'production' && format('type=gha,scope={0}', matrix.app) || '' }}
+          cache-to: ${{ inputs.environment != 'production' && format('type=gha,mode=max,scope={0}', matrix.app) || '' }}
+      # The record a deploy takes its image from, and a production rollback too: an artifact only a run of this repo
+      # can write, named after the environment, the commit and the app (ADR 0048 of Buildstrata).
+      - name: Record the digest
         env:
           APP: ${{ matrix.app }}
-          TAG: ${{ needs.config.outputs.sha }}
+          TAG: ${{ env.IMAGE_TAG }}
+          DIGEST: ${{ steps.build.outputs.digest || steps.image.outputs.digest }}
         run: |
-          echo "- $APP: \`$TAG\` (the tag rollback.yml takes to come back to this release)" >> "$GITHUB_STEP_SUMMARY"
+          if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The build of $APP gave no image digest ($DIGEST)."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/image"
+          printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/image/$APP"
+          echo "- $APP: \`$DIGEST\` (tag \`$TAG\`)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ inputs.environment }}-${{ needs.config.outputs.sha }}-${{ matrix.app }}
+          path: ${{ runner.temp }}/image/${{ matrix.app }}
+          if-no-files-found: error
+          overwrite: true # a re-run of this job records the image it built
+          retention-days: 90 # how far back a production rollback reaches (docs/runbooks/rollback.md)
 
   # N6: Run automatically before deploy, after a backup.
   # The migration runs once, in the new image, before any app moves. Migrations only add (expand); a later release
@@ -147,9 +181,11 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # The deploy scripts come from this workflow's own commit, not the requested one: a run from the default branch
+      # may deploy an unmerged ref, and no script of that ref runs here beside actions that hold the run's token.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.config.outputs.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -157,6 +193,18 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
         id: registry
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-${{ inputs.environment }}-${{ needs.config.outputs.sha }}-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - name: The images, by digest
+        env:
+          PREFIX: ${{ steps.registry.outputs.registry }}/slotwise
+          DIGESTS: ${{ runner.temp }}/digests
+          OUT: ${{ runner.temp }}/images
+        run: |
+          scripts/deploy/images.sh built
       # The waiter polls every 30 s for up to 30 minutes. Delete old pre-deploy-* snapshots now and then (runbook).
       - name: Back up the database (RDS snapshot)
         env:
@@ -176,9 +224,10 @@ jobs:
           REGISTRY: ${{ steps.registry.outputs.registry }}
           TAG: ${{ needs.config.outputs.sha }}
           ENVIRONMENT: ${{ inputs.environment }}
+          IMAGES: ${{ runner.temp }}/images
           CLUSTER: ${{ vars.ECS_CLUSTER }}
         run: |
-          scripts/deploy/ecs-migrate.sh
+          IMAGE="$(cat "$IMAGES/backend")" scripts/deploy/ecs-migrate.sh
 
   deploy:
     name: Deploy ${{ matrix.app }}
@@ -194,9 +243,11 @@ jobs:
       matrix:
         include: [{"app": "backend", "context": ".", "port": 8000, "health_path": "/healthz", "smoke_path": "/readyz", "url_var": "APP_URL"}]
     steps:
+      # The deploy scripts come from this workflow's own commit, not the requested one: a run from the default branch
+      # may deploy an unmerged ref, and no script of that ref runs here beside actions that hold the run's token.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.config.outputs.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -204,6 +255,23 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
         id: registry
+      # The image is the digest the build job recorded for this environment and commit, never a tag
+      # (ADR 0048 of Buildstrata).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-${{ inputs.environment }}-${{ needs.config.outputs.sha }}-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - name: The images, by digest
+        id: images
+        env:
+          PREFIX: ${{ steps.registry.outputs.registry }}/slotwise
+          DIGESTS: ${{ runner.temp }}/digests
+          OUT: ${{ runner.temp }}/images
+          APP: ${{ matrix.app }}
+        run: |
+          scripts/deploy/images.sh built
+          echo "ref=$(cat "$OUT/$APP")" >> "$GITHUB_OUTPUT"
       # The service's task definition with the new image; ECS replaces the tasks and waits until they are healthy.
       # Turn the deployment circuit breaker with rollback on in the infra code: a failed rollout then undoes itself.
       - name: Current task definition
@@ -218,7 +286,7 @@ jobs:
         with:
           task-definition: ${{ runner.temp }}/task-definition.json
           container-name: ${{ matrix.app }}
-          image: ${{ steps.registry.outputs.registry }}/slotwise-${{ matrix.app }}:${{ needs.config.outputs.sha }}
+          image: ${{ steps.images.outputs.ref }}
       - uses: aws-actions/amazon-ecs-deploy-task-definition@9063232df05ea8445e5f7a43715a5e9b8a5cfa9f # v2.6.5
         with:
           task-definition: ${{ steps.render.outputs.task-definition }}

@@ -54,7 +54,7 @@ What it creates in ap-south-1 (F9 India):
 - F3 Containers (ECS Fargate / Cloud Run / ACA): a load balancer and one ECS Fargate service (`compute-ecs-fargate.tf`);
 - D3 PostgreSQL: one RDS instance reachable only from the app; RDS keeps the password in Secrets Manager (`database.tf`);
 - K4: 7 days of backups with point-in-time restore. `docs/runbooks/restore.md` has the restore steps;
-- F7 AWS Secrets Manager: one empty secret per app and name in `app_secret_names`; a person sets each value, so none is in git or in the state (`secrets.tf`). Each app reads only its own;
+- F7 AWS Secrets Manager: one empty secret per app and name in `app_secret_names`; a person sets each value, so none is in git or in the state (`secrets.tf`). On ECS each task reads only its own app's secrets; on EC2 the server reads them all, so the apps there share one trust boundary, and their containers cannot use the server's role (hop limit 1): an app that calls AWS needs credentials of its own;
 - F14: logs kept 30 days (`logging.tf`);
 - F15: a monthly budget with alerts at 80% and 100% (`budget.tf`);
 - `bootstrap/`: the state bucket and the identities GitHub Actions signs in with (OIDC, no stored keys).
@@ -62,7 +62,7 @@ What it creates in ap-south-1 (F9 India):
 ### First day
 
 1. Install Terraform 1.17.3 and TFLint 0.66.0 (`make setup` checks them); `mise install` reads the repo's `mise.toml`.
-2. `make lock`, then commit `.terraform.lock.hcl` and `bootstrap/.terraform.lock.hcl`: CI and every machine then use the same provider builds. They are not generated, because a lock file records the checksums of the provider downloads (`make check` writes them too, as new files, until they are committed).
+2. Check that `.terraform.lock.hcl` and `bootstrap/.terraform.lock.hcl` are committed: CI and every machine then use the same provider builds. The bootstrap made them in the first commit when Terraform and the network were there; if they are missing, run `make lock` and commit both (a lock file records the checksums of the provider downloads, so it is made, not written; `make check` writes them too, as new files, until they are committed).
 3. Once per account, an admin runs the bootstrap: `./bootstrap/README.md`.
 4. `make plan ENV=dev`, read the plan, then `make apply ENV=dev`. The app's container answers /healthz on port 8000.
 5. Once per account, in the Billing console, activate `Environment` as a cost allocation tag (Cost allocation tags, user-defined). Until then the budget in `budget.tf` matches no cost and never alerts; AWS lists a tag there only after a resource carries it, up to a day after the first apply.

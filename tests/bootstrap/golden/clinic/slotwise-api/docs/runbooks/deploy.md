@@ -21,8 +21,8 @@
 
 1. Merge to `main`. When CI passes, **Deploy main** deploys to staging. Check the feature there.
 2. Merge the release PR release-please keeps open. **Release** makes the release and deploys it to production.
-3. Watch the run: `gh run watch`. The jobs are: build the images (tagged with the commit SHA), back up the database and migrate, deploy, smoke check. The run's summary lists the image tag and the RDS snapshot (`pre-deploy-<sha>-<run>`).
-4. Write the image tag of this release and of the one before into the release notes: the one before is the rollback.
+3. Watch the run: `gh run watch`. The jobs are: build the images (tagged with the commit SHA), back up the database and migrate, deploy, smoke check. The run's summary lists each image's digest and tag and the RDS snapshot (`pre-deploy-<sha>-<run>`).
+4. Write the commit SHA of this release and of the one before into the release notes: the one before is the rollback.
 
 ## Verify
 

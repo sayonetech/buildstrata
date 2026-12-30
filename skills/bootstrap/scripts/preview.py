@@ -39,6 +39,7 @@ import infra  # noqa: E402
 import yaml  # noqa: E402
 from generate import ADDITIONS, DEFAULT_ROOT, MANIFEST, STACK_QUESTION, GenerateError, additions_of, generate, platform_apps  # noqa: E402
 from packs import fixed_choices  # noqa: E402
+from questionnaire import approval_warnings, confirmed_answers  # noqa: E402
 from render import RenderError  # noqa: E402
 from stackpack import _see_installed_programs  # noqa: E402
 from stackpack import load as load_packs_for_plan  # noqa: E402
@@ -190,7 +191,7 @@ def project_part(profile_path: Path) -> dict:
 
 
 def project_text(m: dict) -> list[str]:
-    lines = ["Into the repos, after generation (`make setup` installs them, for that repo only)"]
+    lines = ["Into the repos, by the install step after generation (on another machine, `make setup` in that repo)"]
     if "error" in m:
         return lines + [f"  Could not preview it: {m['error']}"]
     if not m["repos"]:
@@ -296,11 +297,21 @@ def commands_text(c: dict) -> list[str]:
     return lines
 
 
+def install_total_text(machine: dict, project: dict) -> list[str]:
+    """One count of what the install step (Step 10) installs: this machine's items and each repo's project-only ones.
+    "Would install (0)" for the machine alone read as nothing, then the install step added four plugins (#152)."""
+    if "error" in machine or "error" in project:
+        return []
+    here = len(machine["would_install"])
+    repos = sum(len(names) for names in project.get("repos", {}).values())
+    return [f"The install step would install {here + repos}: {here} on this machine, {repos} into the repos"]
+
+
 def machine_text(m: dict) -> list[str]:
     lines = ["On this machine"]
     if "error" in m:
         return lines + [f"  Could not preview it: {m['error']}"]
-    lines.append(f"  Would install ({len(m['would_install'])}): {_names(m['would_install'], 8) or 'nothing'}")
+    lines.append(f"  Would install on this machine ({len(m['would_install'])}): {_names(m['would_install'], 8) or 'nothing'}")
     if m["skipped"]:
         lines.append(f"  Already there, checked for updates on a real run: {len(m['skipped'])}")
     if m.get("synced"):  # loads already, from the person's Claude account (ADR 0020)
@@ -340,11 +351,14 @@ def main(argv=None) -> int:
         return 1 if "error" in p["repos"] else 0
     repos = repos_part(profile, out, root)
     print("\n".join(repos_text(repos, args.full)), flush=True)
+    warnings = approval_warnings(confirmed_answers(yaml.safe_load(profile.read_text()) or {}))
+    if warnings:  # #152 point 4: the summary says it too
+        print("\n".join(["Before you approve:"] + [f"  {w}" for w in warnings]), flush=True)
     print("\n".join(fixed_text(fixed_part(profile, root, out))), flush=True)
     commands = commands_part(profile, root, out)
     print("\n".join(missing_text(commands) + commands_text(commands)), flush=True)
-    print("\n".join(machine_text(machine_part(profile))), flush=True)
-    print("\n".join(project_text(project_part(profile))), flush=True)
+    machine, project = machine_part(profile), project_part(profile)
+    print("\n".join(install_total_text(machine, project) + machine_text(machine) + project_text(project)), flush=True)
     return 1 if "error" in repos else 0
 
 

@@ -162,6 +162,7 @@ sections:
         ask_when: "Always"
         ask_if: "always"
         drives: "Gate for section P; platform template, OAuth install, platform billing, store review checklist, platform rules in CLAUDE.md"
+        note: "Shopify has a starter. For the other platforms, Buildstrata sets up the project, its docs and Claude tools, but does not build the app yet."
         prefill: "Yes"
       - id: "A13"
         question: "Who is this project for?"

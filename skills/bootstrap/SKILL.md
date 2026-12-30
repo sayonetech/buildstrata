@@ -17,8 +17,8 @@ Run the technical questionnaire for a new project, get the profile approved, the
 | `references/asking.md` | How to show a screen: marks, more than 4 options, text questions, follow-ups, the skill's own screens, the transcript form |
 | `references/profile.md` | The profile format: sources, the pre-fill lifecycle, follow-ups, the B11 block and J3, approval fields, set-aside proposal files |
 | `scripts/demo.py`, `../../examples/clinic/` | The demo: a sample project and the command that copies it |
-| `scripts/preview.py` | Step 7.4 and re-runs: what approval would create, install and change. Writes no file, installs nothing |
-| `scripts/generate.py`, `scripts/stackpack.py`, `references/generation.md` | Steps 9-11 |
+| `scripts/preview.py` | Step 7.4 and re-runs: what approval would create, install and change. Changes nothing |
+| `scripts/generate.py`, `stackpack.py`, `tf_lock.py`, `references/generation.md` | Steps 9-11 |
 | `references/made-packs.md` | Parts with no tested starter: the question, the pack, its checks, additions |
 
 Run the engine by its full path from the workspace (the folder bootstrap started in):
@@ -112,7 +112,7 @@ Ask the approval question with the exact text and options `references/asking.md`
 
 ## Step 9: Generate
 
-Follow `references/generation.md` (Step 9): run `generate.py`, fill only the prose slots it reports, offer to install the missing programs before the generators (only after a yes to `Install the missing programs now?`), start the apps from their stack packs (its "Start the apps": show the commands and ask before running any), check the apps made for this project, make the first commit `chore: bootstrap from buildstrata` where there is none, and on a re-run say what to do with kept, new and stale files.
+Follow `references/generation.md` (Step 9): run `generate.py`, fill only the prose slots it reports, offer to install the missing programs before the generators (after a yes to `Install the missing programs now?`), start the apps from their stack packs (its "Start the apps": show the commands, ask before running any), check the apps made for this project, make the Terraform lock files and the first commit `chore: bootstrap from buildstrata` where there is none, and on a re-run say what to do with kept, new and stale files.
 
 ## Step 10: Install
 

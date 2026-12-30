@@ -466,6 +466,23 @@ def check_profile(qs: list[dict], profile: dict, defaults: dict, ready: bool = F
     return problems
 
 
+# The clouds deploy.py generates a deploy workflow for (its CLOUDS; a test keeps the two equal)
+DEPLOY_CLOUDS = ("AWS", "GCP", "Azure")
+IMAGE_PER_APP = "Dockerfile per app + docker-compose for the full stack"
+
+
+def approval_warnings(confirmed: dict) -> list[str]:
+    """What the person should know before approving, that no question says (#152 point 4)."""
+    value = lambda qid: str((confirmed.get(qid) or {}).get("value") or "")  # noqa: E731
+    f2, f11 = value("F2"), value("F11")
+    if f11 and not f11.startswith("Dockerfile per app") and f2.startswith(DEPLOY_CLOUDS):
+        return [
+            f"No deploy workflow: F11 ({f11}) builds no image of the apps, so nothing deploys them to {f2}."
+            f' "{IMAGE_PER_APP}" gives one; change F11 to get it.'
+        ]
+    return []
+
+
 def summary(qs: list[dict], profile: dict, defaults: dict, workspace=None) -> dict:
     """The profile grouped by who answered, plus what is never asked, what is still due and the repos.
 
@@ -474,6 +491,7 @@ def summary(qs: list[dict], profile: dict, defaults: dict, workspace=None) -> di
     answers = _answers(profile)
     by_id = {q["id"]: q for q in qs}
     out = {"you": [], "prd": [], "architect": [], "default": [], "implied": [], "not_asked": [], "unanswered_due": [], "repos": []}
+    out["warnings"] = approval_warnings(confirmed_answers(profile))
     group = {"user": "you", "prd": "prd", "architect": "architect", "default": "default", "implied": "implied"}
 
     def entry(qid, value):
@@ -551,6 +569,8 @@ def format_summary(data: dict) -> str:
         lines.append("  (none yet)")
     if data["unanswered_due"]:
         lines.append("Still to ask: " + ", ".join(data["unanswered_due"]))
+    if data.get("warnings"):
+        lines += ["Before you approve:"] + [f"  {w}" for w in data["warnings"]]
     return "\n".join(lines)
 
 
