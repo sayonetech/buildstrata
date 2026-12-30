@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -15,8 +16,10 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "skills" / "bootstrap" / "scripts" / "tf_lock.py"
 
 
-def run(repo: Path, bin_dir: Path, path_extra: str = "") -> dict:
+def run(repo: Path, bin_dir: Path, path_extra: str = "", timeout: str | None = None) -> dict:
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin{path_extra}"}
+    if timeout:
+        env["BUILDSTRATA_TF_LOCK_TIMEOUT"] = timeout
     p = subprocess.run([sys.executable, "-I", str(SCRIPT), str(repo)], env=env, capture_output=True, text=True, timeout=60)
     assert p.returncode == 0, p.stderr
     return json.loads(p.stdout)
@@ -82,6 +85,25 @@ class TfLockTest(unittest.TestCase):
         out = run(repo, self.bin)
         self.assertIn("Failed to query available provider packages", out["left"])
         self.assertFalse((tf / ".terraform.lock.hcl").exists())
+
+    def test_a_timeout_stops_terraform_too(self):
+        # make's children (terraform) must not go on and write a lock file after the cleanup.
+        repo, tf = self.infra_repo()
+        tool(self.bin, "terraform", "exit 0\n")
+        tool(self.bin, "make", f"(sleep 2; touch {tf}/.terraform.lock.hcl) &\nsleep 30\n")
+        out = run(repo, self.bin, timeout="1")
+        self.assertIn("took longer than 1 s", out["left"])
+        time.sleep(3)
+        self.assertFalse((tf / ".terraform.lock.hcl").exists())
+
+    def test_a_demo_makes_no_lock_files(self):
+        # The demo's workspace profile starts with "# Buildstrata demo" (SKILL.md, Demo): it downloads nothing.
+        repo, tf = self.infra_repo()
+        (repo.parent / "project-profile.yaml").write_text("# Buildstrata demo\nproject: {}\n")
+        log = self.tmp / "make.log"
+        self.fake_make_that_locks(tf, log)
+        self.assertEqual(run(repo, self.bin), {})
+        self.assertFalse(log.exists())
 
     def test_the_reason_is_terraforms_error_line(self):
         repo, _ = self.infra_repo()

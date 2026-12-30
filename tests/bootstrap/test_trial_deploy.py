@@ -925,7 +925,7 @@ class ImagesScriptTest(unittest.TestCase):
             r, _ = self.run_images("tagged", Path(tmp), TAG="a b")
             self.assertNotEqual(r.returncode, 0)
 
-    def recorded(self, tmp: Path, artifacts: list, commit="c" * 40, compare="ahead", runs=None):
+    def recorded(self, tmp: Path, artifacts: list, commit="c" * 40, compare="ahead", runs=None, listing_fails=False):
         """Runs `recorded` with a fake gh serving `artifacts` and, for each id, a zip holding its digest."""
         import zipfile
 
@@ -945,7 +945,7 @@ class ImagesScriptTest(unittest.TestCase):
         extra = "".join(f'  *"compare/{sha}...main"*) echo {status} ;;\n' for sha, status in (runs or {}).items())
         gh = f"""[ "$1" = api ] || exit 2
 case "$*" in
-  *"actions/artifacts?name=image-production-{commit}-backend"*) cat {listing} ;;
+  *"actions/artifacts?name=image-production-{commit}-backend"*) {"exit 1" if listing_fails else f"cat {listing}"} ;;
   *"compare/{commit}...main"*) printf '%s\n' {compare} ;;
 {extra}{run_lines}  */zip*) for a in "$@"; do case "$a" in */zip) id="${{a%/zip}}"; id="${{id##*/}}" ;; esac; done; cat "{zips}/$id.zip" ;;
   *) echo "unexpected: $*" >&2; exit 2 ;;
@@ -1038,6 +1038,19 @@ esac
             with self.subTest(run=run), tempfile.TemporaryDirectory() as tmp:
                 r, out = self.recorded(Path(tmp), [self.artifact(14, good, run=run)])
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_recorded_says_when_it_cannot_read_the_records(self):
+        # A failed listing (an API error, no `actions: read`) is not "never reached production": it says so.
+        with tempfile.TemporaryDirectory() as tmp:
+            r, out = self.recorded(Path(tmp), [self.artifact(14, DIGEST)], listing_fails=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("Could not read", r.stdout)
+            self.assertNotIn("never reached production", r.stdout)
+            self.assertFalse((out / "backend").exists())
+
+    def test_recorded_reads_every_page(self):
+        text = render(BACKEND)["scripts/deploy/images.sh"]
+        self.assertIn("gh api --paginate", text)
 
     def test_recorded_refuses_without_a_record(self):
         with tempfile.TemporaryDirectory() as tmp:

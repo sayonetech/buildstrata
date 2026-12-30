@@ -97,7 +97,7 @@ A slot is `<!-- buildstrata:prose <slot>: <brief> -->`, then the body, then `<!-
 
 For each repo in `repos[]` that has no commit yet (`git -C <path> rev-parse --verify HEAD` fails), except one whose `run` was killed or timed out:
 
-1. Create its Terraform lock files (#134), so they are in the first commit. Not in a demo. It takes about ten minutes (provider downloads, well over 1.5 GB), longer than one tool call: say so, run it in the background, and wait for it to finish:
+1. Create its Terraform lock files (#134), so they are in the first commit. Not in a demo (the script prints `{}` there). It takes about ten minutes (provider downloads, well over 1.5 GB), longer than one tool call: say so, run it in the background, and wait for it to finish:
 
    ```bash
    python3 -I <this skill's folder>/scripts/tf_lock.py <path>

@@ -83,11 +83,16 @@ case "$action" in
       # Only a record made by a deploy run of the default branch's own code counts: the run's commit (its workflow and
       # scripts; deploy.yml runs no script of the ref it deploys) must be on the branch. Its head_branch is no proof:
       # a tag named after the branch has it too, and a release tag's run has the tag's name.
-      id=""
-      for candidate in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" |
-        jq -r '[.artifacts[]
+      # Every page (another branch's runs may make many artifacts of this name), read in full before any is trusted.
+      if ! listing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100") ||
+        ! candidates=$(printf '%s' "$listing" | jq -rs '[.[].artifacts[]
           | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)]
-          | sort_by(.created_at) | reverse | .[] | "\(.id):\(.workflow_run.id):\(.workflow_run.head_sha)"'); do
+          | sort_by(.created_at) | reverse | .[] | "\(.id):\(.workflow_run.id):\(.workflow_run.head_sha)"'); then
+        echo "::error title=Could not read the records::Could not read the artifacts named $name (the job needs actions: read). Nothing was rolled back; run it again."
+        exit 1
+      fi
+      id=""
+      for candidate in $candidates; do
         run=${candidate#*:}
         if deploy_run "${run%%:*}" && merged "${run#*:}"; then
           id=${candidate%%:*}

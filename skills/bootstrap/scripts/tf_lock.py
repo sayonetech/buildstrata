@@ -5,7 +5,7 @@
     python3 -I tf_lock.py <repo path>
 
 It prints one JSON line:
-    {}                     the repo holds no Terraform starter: nothing to do
+    {}                     the repo holds no Terraform starter, or this is the demo: nothing to do
     {"locked": [paths]}    both lock files are there (made now, or already), paths from the repo root
     {"left": "<why>"}      not made: the README's "First day" step 2 is still to do; say why in the finish message
 
@@ -17,14 +17,26 @@ network. A failed run leaves no half-written lock file behind. Standard library 
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
 
 LOCK = ".terraform.lock.hcl"
-TIMEOUT = 1500  # seconds: two roots, each init then a lock for three platforms, took 531 s on 2026-12-30
+# seconds: two roots, each init then a lock for three platforms, took 531 s on 2026-12-30 (the variable is for tests)
+TIMEOUT = int(os.environ.get("BUILDSTRATA_TF_LOCK_TIMEOUT", "1500"))
+DEMO = "# Buildstrata demo"  # the first line of the demo workspace's project-profile.yaml (SKILL.md, Demo)
+
+
+def demo(repo: Path) -> bool:
+    for d in (repo, repo.parent):
+        profile = d / "project-profile.yaml"
+        if profile.is_file() and profile.read_text(encoding="utf-8").startswith(DEMO):
+            return True
+    return False
 
 
 def reason(output: str) -> str:
@@ -51,7 +63,7 @@ def binary(repo: Path) -> str:
 
 def lock(repo: Path) -> dict:
     tf = terraform_dir(repo)
-    if tf is None:
+    if tf is None or demo(repo):
         return {}
     files = [tf / LOCK, tf / "bootstrap" / LOCK]
     rel = [f.relative_to(repo).as_posix() for f in files]
@@ -64,10 +76,25 @@ def lock(repo: Path) -> dict:
     target = "lock" if tf == repo else "tf-lock"
     before = {f for f in files if f.is_file()}
     try:
-        p = subprocess.run(["make", "-C", str(repo), target], capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
-        why = None if p.returncode == 0 else reason(p.stderr + "\n" + p.stdout) or f"`make {target}` failed"
-    except subprocess.TimeoutExpired:
-        why = f"`make {target}` took longer than {TIMEOUT} s (a slow or missing network?)"
+        # A session of its own, so a timeout stops make's children (terraform) too: none writes a lock file afterwards.
+        p = subprocess.Popen(
+            ["make", "-C", str(repo), target],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            stdin=subprocess.DEVNULL,
+            text=True,
+            start_new_session=True,
+        )
+        try:
+            out, err = p.communicate(timeout=TIMEOUT)
+            why = None if p.returncode == 0 else reason(err + "\n" + out) or f"`make {target}` failed"
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            p.communicate()
+            why = f"`make {target}` took longer than {TIMEOUT} s (a slow or missing network?)"
     except OSError as e:
         why = f"`make {target}` could not run: {e}"
     if why is None and not all(f.is_file() for f in files):
