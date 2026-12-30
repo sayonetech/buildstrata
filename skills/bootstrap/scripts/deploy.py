@@ -112,7 +112,9 @@ def deploy_values(repo: dict, served: list[tuple[dict, str]], answers: dict, dat
     out["pack.deploy_matrix"] = json.dumps([{k: v for k, v in a.items() if k != "pack"} for a in apps])
     out["pack.deploy_apps"] = " ".join(a["app"] for a in apps)  # the apps this repo releases, and only those (#136)
     # the servers' processor type (data/infra.yaml `architecture`, #135): the images are built for it, on a runner of it
-    arch = infra.load()["architecture"][cloud]
+    arch = infra.load()["architecture"].get(cloud)
+    if arch is None:
+        raise ValueError(f"data/infra.yaml `architecture` has no entry for {cloud}: add the processor type of its servers")
     out["pack.deploy_platform"] = f"linux/{arch}"
     out["pack.deploy_runner"] = "ubuntu-24.04-arm" if arch == "arm64" else "ubuntu-latest"
     out["pack.deploy_main_app"] = main["app"]

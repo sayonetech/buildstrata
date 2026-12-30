@@ -164,7 +164,7 @@ class ComposeTest(unittest.TestCase):
         self.assertEqual(web["environment"]["API_PROXY_TARGET"], "http://backend:8000")
         self.assertEqual(web["networks"], ["default", run_local.BACKEND_NETWORK])
         self.assertNotIn("extra_hosts", web)
-        self.assertEqual(web["ports"], ["127.0.0.1:${WEB_PORT:-5173}:5173"])  # still this machine only
+        self.assertEqual(web["ports"], ["127.0.0.1:${HOST_WEB_PORT:-5173}:5173"])  # still this machine only
         self.assertEqual(compose["networks"][run_local.BACKEND_NETWORK], {"name": "slotwise-api_default", "external": True})
         # the backend repo's own Compose: that project name, and a service called backend
         backend = yaml.safe_load(
@@ -276,7 +276,7 @@ class ComposeTest(unittest.TestCase):
         self.assertEqual(doc["backend-worker"]["command"], ["uv", "run", "celery", "worker"])
         self.assertEqual(doc["backend-worker"]["volumes"], ["./apps/backend:/app", "backend-cache-0:/app/.venv"])
         self.assertEqual(doc["backend-worker"]["depends_on"]["backend"], {"condition": "service_healthy"})
-        self.assertEqual(doc["backend-flower"]["ports"], ["127.0.0.1:${BACKEND_FLOWER_PORT:-5555}:5555"])
+        self.assertEqual(doc["backend-flower"]["ports"], ["127.0.0.1:${HOST_BACKEND_FLOWER_PORT:-5555}:5555"])
         self.assertNotIn("backend-jobs", doc)  # its answer was not given
         self.assertNotIn("backend-worker", self.compose(D8="None")["services"])
 
@@ -601,14 +601,14 @@ class TrialFirstRunTest(unittest.TestCase):
                     variable, default, inside = found.groups()
                     self.assertEqual(default, inside, port)  # the same port as before, unless the person sets it
                     self.assertEqual(seen.setdefault(variable, default), default, variable)  # one name, one port
-        self.assertEqual(seen["DB_PORT"], "5432")
+        self.assertEqual(seen["HOST_DB_PORT"], "5432")
         a = answers()
         services = run_local.services_for(a, run_local.load_services())
         ports = run_local.host_ports(run_local.compose_file(REPO, SERVED, a, "x", services))
-        self.assertEqual(ports[0], ("DB_PORT", "5432"))
+        self.assertEqual(ports[0], ("HOST_DB_PORT", "5432"))
         doc = run_local.docker_doc(a, services, SERVED, True, ports)
-        self.assertIn("`DB_PORT=5433`", doc)
-        self.assertIn("| `DB_PORT` | 5432 |", doc)
+        self.assertIn("`HOST_DB_PORT=5433`", doc)
+        self.assertIn("| `HOST_DB_PORT` | 5432 |", doc)
 
     @unittest.skipUnless(shutil.which("docker"), "docker is not installed")
     def test_docker_uses_the_port_a_person_sets(self):
@@ -617,7 +617,7 @@ class TrialFirstRunTest(unittest.TestCase):
         text = run_local.compose_file(REPO, SERVED, a, "x", services)
         with tempfile.TemporaryDirectory() as t:
             (Path(t) / "docker-compose.yml").write_text(text)
-            variables = dict(os.environ, DB_PORT="5433")
+            variables = dict(os.environ, HOST_DB_PORT="5433")
             done = subprocess.run(["docker", "compose", "config"], cwd=t, env=variables, capture_output=True, text=True, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('published: "5433"', done.stdout)

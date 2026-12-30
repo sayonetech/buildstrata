@@ -375,7 +375,7 @@ class GenerateTest(unittest.TestCase):
         self.assertFalse((web / "docs" / "docker.md").exists())
         self.assertNotIn("docker compose", (web / "Makefile").read_text())
         self.assertTrue((api / "docker-compose.yml").is_file())
-        self.assertIn("DB_PORT", (api / "docs" / "docker.md").read_text())  # #147
+        self.assertIn("HOST_DB_PORT", (api / "docs" / "docker.md").read_text())  # #147
 
     def test_no_buildstrata_new_beside_a_file_that_is_the_same(self):
         """#165: a file we did not write (a generator's), with the bytes we would write, got a copy of itself."""
@@ -2733,6 +2733,23 @@ class ShippedPacksTest(unittest.TestCase):
         self.assertIn("activateDependencyLocking()", files["android/build.gradle.kts"])
         self.assertIn("lock) gradle buildEnvironment :app:dependencies --write-locks", files["scripts/native.sh"])
         self.assertIn("sh scripts/native.sh lock", files["docs/stack-conventions.md"])
+
+    def test_native_android_lock_files_match_the_catalog(self):
+        """The lock files hold the catalog's exact versions. A generated project's own build keeps them in step:
+        Gradle's default lock mode fails any build whose libraries differ from the lock state, so it is never relaxed."""
+        import tomllib
+
+        files = self.plan(self.packs()["native-mobile"])
+        catalog = tomllib.loads(files["android/gradle/libs.versions.toml"])
+        lock = files["android/app/gradle.lockfile"]
+        for name, lib in catalog["libraries"].items():
+            if "version" in lib:
+                with self.subTest(library=name):
+                    self.assertIn(f"{lib['module']}:{catalog['versions'][lib['version']['ref']]}=", lock)
+        agp = catalog["versions"]["agp"]
+        self.assertIn(f"com.android.application:com.android.application.gradle.plugin:{agp}=", files["android/buildscript-gradle.lockfile"])
+        for rel in ("android/app/build.gradle.kts", "android/build.gradle.kts", "android/settings.gradle.kts"):
+            self.assertNotIn("LENIENT", files.get(rel, ""), rel)
 
     def test_nuxt_spa_follows_c6(self):
         """ADR 0041: C6 = SPA turns server rendering off; the Nitro server (API proxy, health route) stays."""

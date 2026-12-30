@@ -43,12 +43,13 @@ flock 9
 aws ecr get-login-password --region $region | docker login --username AWS --password-stdin $REGISTRY"
 case "$action" in
   release)
-    # release.env.previous keeps the release before, for a rollback by hand (docs/runbooks/rollback.md).
+    # release.history gets release.env as it was before each release, newest last, for a rollback by hand
+    # (docs/runbooks/rollback.md); a rollback is a release too, so it is recorded the same way.
     # refresh-secrets.sh (the infra repo's user data) reads each app's secrets again: a value set since takes effect.
     script="$header
 touch release.env
-cp release.env release.env.previous
-{ grep -v -x -E '$keep' release.env.previous || true; printf '%s\n' $lines; } > release.env.next
+{ printf '# before %s (%s)\n' \"$apps=$TAG\" \"\$(date -u +%Y-%m-%dT%H:%M:%SZ)\"; cat release.env; } >> release.history
+{ grep -v -x -E '$keep' release.env || true; printf '%s\n' $lines; } > release.env.next
 mv release.env.next release.env
 if [ -x ./refresh-secrets.sh ]; then ./refresh-secrets.sh; fi
 docker compose --env-file release.env pull $apps

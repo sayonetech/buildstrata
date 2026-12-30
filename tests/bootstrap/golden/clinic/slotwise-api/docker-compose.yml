@@ -10,7 +10,7 @@ services:
       POSTGRES_PASSWORD: "slotwise"
       POSTGRES_DB: "slotwise"
     ports:
-      - "127.0.0.1:${DB_PORT:-5432}:5432"
+      - "127.0.0.1:${HOST_DB_PORT:-5432}:5432"
     volumes:
       - db-data:/var/lib/postgresql
     healthcheck:
@@ -21,7 +21,7 @@ services:
   cache:
     image: valkey/valkey:9@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
     ports:
-      - "127.0.0.1:${CACHE_PORT:-6379}:6379"
+      - "127.0.0.1:${HOST_CACHE_PORT:-6379}:6379"
     volumes:
       - cache-data:/data
     healthcheck:
@@ -32,8 +32,8 @@ services:
   mailpit:
     image: axllent/mailpit:v1.35@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     ports:
-      - "127.0.0.1:${MAILPIT_PORT_1025:-1025}:1025"
-      - "127.0.0.1:${MAILPIT_PORT_8025:-8025}:8025"
+      - "127.0.0.1:${HOST_MAILPIT_PORT_1025:-1025}:1025"
+      - "127.0.0.1:${HOST_MAILPIT_PORT_8025:-8025}:8025"
     healthcheck:
       test: [CMD, "/mailpit", "readyz"]
       interval: 5s
@@ -57,7 +57,7 @@ services:
       SMTP_HOST: "mailpit"
       UV_LINK_MODE: "copy"
     ports:
-      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+      - "127.0.0.1:${HOST_BACKEND_PORT:-8000}:8000"
     healthcheck:
       test: [CMD, "/app/.venv/bin/python", "scripts/healthcheck.py"]
       interval: 5s
@@ -140,7 +140,7 @@ services:
       SMTP_HOST: "mailpit"
       UV_LINK_MODE: "copy"
     ports:
-      - "127.0.0.1:${BACKEND_FLOWER_PORT:-5555}:5555"
+      - "127.0.0.1:${HOST_BACKEND_FLOWER_PORT:-5555}:5555"
     depends_on:
       db:
         condition: service_healthy

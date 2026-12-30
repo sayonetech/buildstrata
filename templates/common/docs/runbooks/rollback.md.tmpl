@@ -37,8 +37,11 @@ lead decides; when in doubt, roll back first and find the cause after.
    migration: migrations only add (expand, then contract), so the release before works on today's schema.
 {{#if pack.deploy_target = ec2}}
 3. If GitHub Actions is down: on an instance (SSM Session Manager), `cd /opt/{{project.slug}}`, put back this repo's
-   apps' lines (`<APP>_TAG`) from `release.env.previous` into `release.env`, leaving the other apps' lines as they are,
-   and run `docker compose --env-file release.env up -d --no-deps {{pack.deploy_apps}}`.
+   apps' lines (`<APP>_TAG`) into `release.env` from the entry in `release.history` written just before the bad release
+   (each entry starts `# before <apps>=<tag> (<time>)`, newest last), leave the other apps' lines as they are, and run
+   `docker compose --env-file release.env up -d --no-deps {{pack.deploy_apps}}`. A release restarts only its own apps
+   and removes nothing: a service dropped from `docker-compose.yml` keeps running until
+   `docker compose --env-file release.env up -d --remove-orphans` is run by hand.
 {{/if}}
 {{#if pack.deploy_target = ecs}}
 3. If GitHub Actions is down: in the ECS console, update each service to the task definition revision before.

@@ -112,8 +112,9 @@ def compose_wanted(served: list[tuple[dict, str]], answers: dict, services: list
 
 def host_port(service: str, port: int | str, several: bool = False) -> str:
     """A `ports:` entry on this machine only, whose host side a person can change without editing the file (#147):
-    `127.0.0.1:${DB_PORT:-5432}:5432`. `several`: the service publishes more than one port, so the name says which."""
-    variable = re.sub(r"[^A-Z0-9]", "_", service.upper()) + "_PORT" + (f"_{port}" if several else "")
+    `127.0.0.1:${HOST_DB_PORT:-5432}:5432`. `several`: the service publishes more than one port, so the name says which.
+    HOST_ keeps it apart from the apps' own settings: Compose reads the repo's env file, where DB_PORT may be the app's."""
+    variable = "HOST_" + re.sub(r"[^A-Z0-9]", "_", service.upper()) + "_PORT" + (f"_{port}" if several else "")
     return f"127.0.0.1:${{{variable}:-{port}}}:{port}"
 
 

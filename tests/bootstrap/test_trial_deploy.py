@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import yaml
@@ -230,6 +231,16 @@ class ProcessorTypeTest(unittest.TestCase):
                     push = next(s for s in build["steps"] if "docker/build-push-action" in s.get("uses", ""))
                     self.assertEqual(push["with"]["platforms"], f"linux/{arch}")
 
+    def test_every_cloud_names_its_processor_type(self):
+        self.assertEqual(set(deploy.CLOUDS.values()), set(INFRA["architecture"]))
+
+    def test_a_cloud_with_no_processor_type_says_what_to_add(self):
+        data = {k: v for k, v in INFRA.items() if k != "architecture"} | {"architecture": {}}
+        answers = confirmed_answers(profile(F3=F3["ecs"]))
+        with unittest.mock.patch.object(infra, "load", return_value=data):
+            with self.assertRaisesRegex(ValueError, r"data/infra\.yaml `architecture` has no entry for aws"):
+                deploy.deploy_values(BACKEND, generate.packs_of(BACKEND, profile(F3=F3["ecs"]), PACKS), answers)
+
     def test_other_clouds_build_amd64(self):
         for cloud in ("GCP", "Azure"):
             with self.subTest(cloud=cloud):
@@ -290,7 +301,10 @@ esac
             self.run_release(WEB, "w1", server, log)
             release = dict(line.split("=", 1) for line in (server / "release.env").read_text().split())
             self.assertEqual(release, {"REGISTRY": "1.dkr.ecr.ap-south-1.amazonaws.com", "BACKEND_TAG": "b1", "WEB_TAG": "w1"})
-            self.assertIn("WEB_TAG=w0", (server / "release.env.previous").read_text())
+            history = (server / "release.history").read_text()
+            self.assertIn("# before backend=b1 (", history)
+            self.assertIn("WEB_TAG=w0", history.split("# before web=w1")[0])
+            self.assertIn("BACKEND_TAG=b1", history.split("# before web=w1")[1])
             calls = log.read_text().splitlines()
             self.assertEqual(sum(c.startswith("flock") for c in calls), 2)
             pulls = [c for c in calls if " pull " in c]
@@ -344,9 +358,75 @@ esac; done; exit 1
             r = subprocess.run(["bash", str(server / "refresh-secrets.sh")], env=env, capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("STRIPE_KEY of backend has no value yet", r.stderr)
-            self.assertEqual((server / "backend.env").read_text(), "APP_SECRET_KEY=s3cret\n")
+            self.assertEqual((server / "backend.env").read_text(), 'APP_SECRET_KEY="s3cret"\n')
             self.assertEqual((server / "web.env").read_text(), "")
             self.assertEqual(oct((server / "backend.env").stat().st_mode & 0o777), "0o600")
+
+    def run_refresh(self, aws: str, old: str | None = None):
+        refresh = heredoc(self.boot, "cat > refresh-secrets.sh <<'SECRETS'", "SECRETS")
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        env = fakes(Path(tmp) / "bin", aws=aws, sleep="exit 0")
+        server = Path(tmp) / "server"
+        server.mkdir()
+        if old is not None:
+            (server / "backend.env").write_text(old)
+        (server / "refresh-secrets.sh").write_text(refresh)
+        r = subprocess.run(["bash", str(server / "refresh-secrets.sh")], env=env, capture_output=True, text=True)
+        return r, server
+
+    def test_a_secret_that_cannot_be_read_keeps_the_old_file_and_fails(self):
+        r, server = self.run_refresh(
+            """for a in "$@"; do case "$a" in
+  *STRIPE_KEY*) echo "An error occurred (AccessDeniedException) when calling the GetSecretValue operation" >&2; exit 254 ;;
+  *APP_SECRET_KEY*) echo s3cret; exit 0 ;;
+esac; done; exit 1
+""",
+            old='APP_SECRET_KEY="old"\nSTRIPE_KEY="old"\n',
+        )
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("could not read the secret STRIPE_KEY of backend: An error occurred (AccessDeniedException)", r.stderr)
+        self.assertIn("kept the old backend.env", r.stderr)
+        self.assertEqual((server / "backend.env").read_text(), 'APP_SECRET_KEY="old"\nSTRIPE_KEY="old"\n')
+        self.assertEqual((server / "web.env").read_text(), "")
+        self.assertEqual(sorted(f.name for f in server.iterdir()), ["backend.env", "refresh-secrets.sh", "web.env"])
+
+    def test_a_failure_that_passes_on_a_retry_is_not_an_error(self):
+        r, server = self.run_refresh(
+            """count=$(cat "$0.n" 2> /dev/null || echo 0); echo $((count + 1)) > "$0.n"
+[ "$count" -lt 2 ] && { echo "ThrottlingException: Rate exceeded" >&2; exit 254; }
+echo v; exit 0
+"""
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((server / "backend.env").read_text(), 'APP_SECRET_KEY="v"\nSTRIPE_KEY="v"\n')
+
+    def test_secret_values_are_escaped_for_the_env_file(self):
+        r, server = self.run_refresh("""printf '%s\\n' 'a"b$c\\d' "e'f"; exit 0
+""")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        line = "a\\\"b\\$c\\\\d\\ne'f"
+        self.assertEqual((server / "backend.env").read_text().splitlines()[0], f'APP_SECRET_KEY="{line}"')
+
+    @unittest.skipUnless(shutil.which("docker"), "needs docker compose (config only, starts nothing)")
+    def test_compose_reads_the_escaped_values_back(self):
+        r, server = self.run_refresh("""printf '%s\\n' 'a"b$c\\d' "e'f"; exit 0
+""")
+        apps = {"backend": {"port": 8000, "health_path": "/healthz", "env": {"NOTE": 'say "hi" $HOME'}}}
+        compose = heredoc(boot_script(self.tftpl, apps, self.SECRETS), "cat > docker-compose.yml <<'COMPOSE'", "COMPOSE")
+        (server / "docker-compose.yml").write_text(compose)
+        out = subprocess.run(
+            ["docker", "compose", "-p", "envcheck", "--env-file", os.devnull, "config", "--format", "json"],
+            cwd=server,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "REGISTRY": "r"},
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        environment = json.loads(out.stdout)["services"]["backend"]["environment"]
+        unescape = lambda v: v.replace("$$", "$")  # noqa: E731  (config prints $ as $$)
+        self.assertEqual(unescape(environment["APP_SECRET_KEY"]), "a\"b$c\\d\ne'f")
+        self.assertEqual(unescape(environment["NOTE"]), 'say "hi" $HOME')
 
     def test_secrets_are_read_again_at_each_deploy(self):
         self.assertIn("./refresh-secrets.sh", self.boot)

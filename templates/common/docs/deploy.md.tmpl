@@ -63,6 +63,10 @@ and then stops at a "set this up" step: no deploy step is generated for {{#if F3
 then calls `{{pack.deploy_smoke_path}}` on the environment's URL. A deploy that fails its smoke check stays red: roll back.
 {{/if}}
 Two deploys to one environment never run at once.
+{{#if pack.deploy_runner = ubuntu-24.04-arm}}
+The images are built on GitHub's `ubuntu-24.04-arm` runner, for the ARM (Graviton) servers. In a private repository its
+minutes are billed against the plan's GitHub Actions minutes (GitHub's Actions pricing page has the rates).
+{{/if}}
 {{#if pack.deploy_no_migrate set}}
 
 - TODO: no backup and no migration step is generated: the {{pack.deploy_no_migrate}} pack names no migration command (N6). Before the first migration ships, add a migrate job to `.github/workflows/deploy.yml` (a backup, then the migration in the new image, before the deploy); until then a deploy runs the new code on the old tables.

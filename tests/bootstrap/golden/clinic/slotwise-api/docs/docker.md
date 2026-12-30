@@ -23,13 +23,13 @@ Each app's own settings come from its `.env`; in Docker, `docker-compose.yml` se
 
 ## A port that is already in use
 
-Each port on this machine has a setting. Set it in your shell or in a `.env` file beside `docker-compose.yml`, for example `DB_PORT=5433`, then start again. An app that runs on this machine and reaches that service at `localhost` needs the new port in its own `.env` too, and an address this page or the README gives changes with it.
+Each port on this machine has a setting. Set it in your shell or in a `.env` file beside `docker-compose.yml`, for example `HOST_DB_PORT=5433`, then start again. An app that runs on this machine and reaches that service at `localhost` needs the new port in its own `.env` too, and an address this page or the README gives changes with it.
 
 | Setting | Port |
 |---|---|
-| `DB_PORT` | 5432 |
-| `CACHE_PORT` | 6379 |
-| `MAILPIT_PORT_1025` | 1025 |
-| `MAILPIT_PORT_8025` | 8025 |
-| `BACKEND_PORT` | 8000 |
-| `BACKEND_FLOWER_PORT` | 5555 |
+| `HOST_DB_PORT` | 5432 |
+| `HOST_CACHE_PORT` | 6379 |
+| `HOST_MAILPIT_PORT_1025` | 1025 |
+| `HOST_MAILPIT_PORT_8025` | 8025 |
+| `HOST_BACKEND_PORT` | 8000 |
+| `HOST_BACKEND_FLOWER_PORT` | 5555 |

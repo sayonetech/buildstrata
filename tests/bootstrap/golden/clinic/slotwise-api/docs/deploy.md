@@ -19,6 +19,8 @@ Each deploy (`.github/workflows/deploy.yml`) builds every app's image once, tagg
 deploys it to ECS Fargate and waits until the service is stable,
 then calls `/readyz` on the environment's URL. A deploy that fails its smoke check stays red: roll back.
 Two deploys to one environment never run at once.
+The images are built on GitHub's `ubuntu-24.04-arm` runner, for the ARM (Graviton) servers. In a private repository its
+minutes are billed against the plan's GitHub Actions minutes (GitHub's Actions pricing page has the rates).
 
 ## Before the first deploy
 
