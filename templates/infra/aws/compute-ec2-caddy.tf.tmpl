@@ -2,8 +2,9 @@
 # certificate by itself once var.domain_name points at the server's address. No SSH and no key pair: open a shell
 # with AWS Systems Manager Session Manager (`aws ssm start-session --target <instance id>`).
 # The deploy workflow (deploy.yml in the app repos) finds the server by its tags App=<project> and
-# Environment=<env> (default_tags) and runs `docker compose` in /opt/<project> through SSM Run Command: it writes
-# release.env (REGISTRY, IMAGE_TAG) beside docker-compose.yml and restarts the stack. This file only sets that up.
+# Environment=<env> (default_tags) and runs `docker compose` in /opt/<project> through SSM Run Command: it sets its
+# own apps' tags in release.env (REGISTRY, <APP>_TAG), reads the secrets again and restarts only those apps. This file
+# only sets that up.
 locals {
   # the app Caddy serves without a domain, and on the bare domain when there is no web app
   main_app = contains(keys(var.apps), "backend") ? "backend" : keys(var.apps)[0]
@@ -12,8 +13,11 @@ locals {
     for app, cfg in var.apps : "${app == "web" || length(var.apps) == 1 ? var.domain_name : "${app == "backend" ? "api" : app}.${var.domain_name}"} {\n\treverse_proxy ${app}:${cfg.port}\n}\n"
   ])
 {{#if pack.tf_secrets set}}
-  # the secrets the server reads into the apps' environment at boot, by name
-  app_secrets = { for name, secret in aws_secretsmanager_secret.app : name => secret.arn }
+  # each app's secrets, by app and name: the server writes them into that app's <app>.env only, at boot and at
+  # each deploy (refresh-secrets.sh in the user data)
+  app_secrets = { for app in keys(var.apps) : app => {
+    for key, secret in aws_secretsmanager_secret.app : local.app_secret_list[key].name => secret.arn if local.app_secret_list[key].app == app
+  } }
 {{/if}}
   # the database and other services let this security group in
   app_security_group_ids = [module.server.security_group_id]
@@ -93,7 +97,7 @@ resource "aws_iam_role_policy" "server_secrets" {
     Statement = [{
       Effect   = "Allow"
       Action   = ["secretsmanager:GetSecretValue"]
-      Resource = concat(values(local.app_secrets){{#if pack.tf_db set}}, [module.db.db_instance_master_user_secret_arn]{{/if}})
+      Resource = concat([for secret in aws_secretsmanager_secret.app : secret.arn]{{#if pack.tf_db set}}, [module.db.db_instance_master_user_secret_arn]{{/if}})
     }]
   })
 }

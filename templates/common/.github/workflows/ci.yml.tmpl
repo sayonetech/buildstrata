@@ -124,6 +124,10 @@ jobs:
           git diff --exit-code
 {{/if}}
 {{else}}
+{{#if pack.tf_infra_repo set}}
+      # An infra repo (#132): its Terraform checks (format, validate, TFLint, Trivy) run in infra.yml, and the type
+      # check, tests, image build and migration check do not apply, so CI has no placeholder jobs for them.
+{{else}}
       - name: Format and lint
         env:
 {{#if pack.id set}}
@@ -141,6 +145,9 @@ jobs:
 {{/if}}
 {{/if}}
 {{/if}}
+{{/if}}
+{{#if N2 includes Type check and pack.tf_infra_repo set}}
+{{else}}
 {{#if N2 includes Type check}}
   typecheck:
 {{#if pack.typecheck set}}
@@ -314,6 +321,9 @@ jobs:
 {{/if}}
 {{/if}}
 {{/if}}
+{{/if}}
+{{#if N2 includes Unit tests and pack.tf_infra_repo set}}
+{{else}}
 {{#if N2 includes Unit tests}}
   unit-tests:
     name: Unit tests{{#if pack.coverage set}} and coverage gate{{/if}}
@@ -451,6 +461,9 @@ jobs:
 {{/if}}
 {{/if}}
 {{/if}}
+{{/if}}
+{{#if N2 includes Integration and pack.tf_infra_repo set}}
+{{else}}
 {{#if N2 includes Integration}}
   integration-tests:
     name: Integration tests
@@ -474,6 +487,7 @@ jobs:
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
+{{/if}}
 {{/if}}
 {{#if N2 includes Security scan}}
   security:
@@ -630,7 +644,7 @@ jobs:
           fi
 {{/if}}
 {{#if N2 includes Docker image}}
-{{#if pack.image = no}}
+{{#if pack.image = no or pack.tf_infra_repo set}}
 {{else}}
   docker-build:
     name: Docker image build
@@ -668,6 +682,8 @@ jobs:
 {{/if}}
 {{/if}}
 {{/if}}
+{{#if N2 includes Migration check and pack.tf_infra_repo set}}
+{{else}}
 {{#if N2 includes Migration check}}
   migration-check:
     name: Migration check
@@ -691,6 +707,7 @@ jobs:
         run: |
           printf '%s\n' "$MESSAGE" >&2
           exit 1
+{{/if}}
 {{/if}}
 {{/if}}
 {{/if}}

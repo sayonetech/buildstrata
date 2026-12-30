@@ -6,12 +6,14 @@ rc: ./scripts/tools-path.sh
 
 pre-commit:
   jobs:
-    # TODO: set the format and lint commands when the stack is chosen, e.g. `run: <formatter> {staged_files}` with a `glob`.
-    # Until then they print a note and let the commit through; CI fails on the same gap.
+    # The repo's own Terraform targets (#132): format the .tf files, then TFLint, on a commit that changes one.
     - name: format
-      run: 'echo "set this up: the format command for this repo is not set (lefthook.yml)"'
+      glob: "*.{tf,tfvars}"
+      run: make fmt
+      stage_fixed: true
     - name: lint
-      run: 'echo "set this up: the lint command for this repo is not set (lefthook.yml)"'
+      glob: "*.{tf,tfvars}"
+      run: make lint
     - name: secret-scan
       run: python3 -I .claude/hooks/block-secrets.py -- {staged_files}
 

@@ -131,6 +131,10 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 - TODO: {{pack.deploy_todo}}
 {{else}}
 `docs/deploy.md` says how a change reaches each environment and lists what to set up once before the first deploy; until then the deploy jobs are skipped.{{#if K6 set or K1 includes Runbooks}} Day to day: `docs/runbooks/deploy.md` and `docs/runbooks/rollback.md`.{{/if}}
+{{#if pack.deploy_no_migrate set}}
+
+- TODO: no backup and no migration step is generated: the {{pack.deploy_no_migrate}} pack names no migration command (N6). Before the first migration ships, add a migrate job to `.github/workflows/deploy.yml` (a backup, then the migration in the new image, before the deploy); until then a deploy runs the new code on the old tables.
+{{/if}}
 {{/if}}
 
 {{/if}}
@@ -250,7 +254,11 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 {{/if}}
 {{#if pack.id set or pack.parts set}}
 {{else}}
+{{#if J1 = Standard and pack.tf_infra_repo set}}
+- The Standard allowlist in `.claude/settings.json` is empty: this repo has `make lint` and `make check` (the Terraform checks, above), and Claude asks before it runs them. Add `"Bash(make lint)"` there to let it lint without asking; `make check` also formats files.
+{{else}}
 {{#if J1 = Standard}}
 - The Standard allowlist in `.claude/settings.json` is empty for now: a stack pack adds `make test` and `make lint` targets and allows them; until then Claude asks before it runs the tests or the linter, as with Conservative.
+{{/if}}
 {{/if}}
 {{/if}}

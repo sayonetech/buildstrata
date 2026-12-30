@@ -2,42 +2,65 @@
 #!/usr/bin/env bash
 # One deploy step on the {{project.slug}} instances of an environment, through SSM Run Command (deploy.yml, rollback.yml):
 #
-#   scripts/deploy/ec2.sh release    pull the images tagged $TAG and restart the stack (docker compose up -d)
+#   scripts/deploy/ec2.sh release    pull this repo's images ({{pack.deploy_apps}}) tagged $TAG and restart only those
 {{#if pack.deploy_migrate set}}
 #   scripts/deploy/ec2.sh migrate    run the migration in the $TAG image, before the release
 {{/if}}
 #
 # Needs REGISTRY (the ECR registry), TAG (an image tag: the commit SHA), ENVIRONMENT, and AWS credentials. The
 # instances carry the tags App={{project.slug}} and Environment=<environment>, run the SSM agent, pull from ECR with their
-# own role, and hold /opt/{{project.slug}}/docker-compose.yml, whose images read ${REGISTRY} and ${IMAGE_TAG} (docs/deploy.md).
+# own role, and hold /opt/{{project.slug}}/docker-compose.yml, whose images read ${REGISTRY} and one ${<APP>_TAG} per app
+# (docs/deploy.md). Each app repo sets only its own apps' tags in release.env, under the server's lock, so two repos
+# deploying at once never undo each other's release (#136).
 set -euo pipefail
 
+{{#if pack.deploy_migrate set}}
 action="${1:?usage: scripts/deploy/ec2.sh release|migrate}"
+{{else}}
+action="${1:?usage: scripts/deploy/ec2.sh release}"
+{{/if}}
 : "${REGISTRY:?}" "${TAG:?}" "${ENVIRONMENT:?}"
 case "$TAG" in "" | *[!A-Za-z0-9._-]*) echo "not an image tag: $TAG" >&2; exit 2 ;; esac
 case "$REGISTRY" in "" | *[!A-Za-z0-9.:/_-]*) echo "not a registry: $REGISTRY" >&2; exit 2 ;; esac
 region="${AWS_REGION:-${AWS_DEFAULT_REGION:?set AWS_REGION}}"
 dir=/opt/{{project.slug}}
+apps="{{pack.deploy_apps}}"
 
-# The script the instances run, as root, in $dir.
+# This repo's lines of release.env: REGISTRY and one <APP>_TAG for each of its apps; the other apps' lines stay.
+keep="REGISTRY=.*"
+lines="REGISTRY=$REGISTRY"
+for app in $apps; do
+  name="$(printf '%s' "$app" | tr '[:lower:]' '[:upper:]')_TAG"
+  keep="$keep|$name=.*"
+  lines="$lines $name=$TAG"
+done
+
+# The script the instances run, as root, in $dir. The lock is the server's: one release at a time, from any repo.
 header="set -eu
 cd $dir
+exec 9> .release.lock
+flock 9
 aws ecr get-login-password --region $region | docker login --username AWS --password-stdin $REGISTRY"
 case "$action" in
   release)
     # release.env.previous keeps the release before, for a rollback by hand (docs/runbooks/rollback.md).
+    # refresh-secrets.sh (the infra repo's user data) reads each app's secrets again: a value set since takes effect.
     script="$header
-if [ -f release.env ]; then cp release.env release.env.previous; fi
-printf 'REGISTRY=%s\nIMAGE_TAG=%s\n' '$REGISTRY' '$TAG' > release.env
-docker compose --env-file release.env pull
-docker compose --env-file release.env up -d --remove-orphans"
+touch release.env
+cp release.env release.env.previous
+{ grep -v -x -E '$keep' release.env.previous || true; printf '%s\n' $lines; } > release.env.next
+mv release.env.next release.env
+if [ -x ./refresh-secrets.sh ]; then ./refresh-secrets.sh; fi
+docker compose --env-file release.env pull $apps
+docker compose --env-file release.env up -d --no-deps $apps"
     ;;
 {{#if pack.deploy_migrate set}}
   migrate)
     script="$header
-printf 'REGISTRY=%s\nIMAGE_TAG=%s\n' '$REGISTRY' '$TAG' > release.next.env
-docker compose --env-file release.next.env pull {{pack.deploy_migrate_app}}
-docker compose --env-file release.next.env run --rm --no-deps {{pack.deploy_migrate_app}} {{pack.deploy_migrate}}"
+printf '%s\n' $lines > release.migrate.env
+if [ -x ./refresh-secrets.sh ]; then ./refresh-secrets.sh; fi
+docker compose --env-file release.migrate.env pull {{pack.deploy_migrate_app}}
+docker compose --env-file release.migrate.env run --rm --no-deps {{pack.deploy_migrate_app}} {{pack.deploy_migrate}}"
     ;;
 {{/if}}
   *)

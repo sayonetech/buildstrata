@@ -2,6 +2,9 @@
 {{#if pack.tf_compute = ec2-caddy}}
 # F14 = CloudWatch Logs ({{F14|esc}}): the server's log group, kept var.log_retention_days days.
 # TODO: send the containers' output here (Docker's awslogs driver in the user data).
+# CloudWatch Logs encrypts the group with its own key. A customer-managed KMS key adds a key policy and a monthly
+# cost per key: record the choice in an ADR to change it.
+# nosemgrep: terraform.aws.security.aws-cloudwatch-log-group-unencrypted.aws-cloudwatch-log-group-unencrypted
 resource "aws_cloudwatch_log_group" "app" {
   name              = "/${var.project}/${var.environment}/app"
   retention_in_days = var.log_retention_days
@@ -10,6 +13,9 @@ resource "aws_cloudwatch_log_group" "app" {
 {{#if pack.tf_compute = eks}}
 # F14 = CloudWatch Logs ({{F14|esc}}): the cluster's application log group, kept var.log_retention_days days.
 # TODO: ship the pods' logs here (Fluent Bit or the CloudWatch Observability add-on).
+# CloudWatch Logs encrypts the group with its own key. A customer-managed KMS key adds a key policy and a monthly
+# cost per key: record the choice in an ADR to change it.
+# nosemgrep: terraform.aws.security.aws-cloudwatch-log-group-unencrypted.aws-cloudwatch-log-group-unencrypted
 resource "aws_cloudwatch_log_group" "app" {
   name              = "/${var.project}/${var.environment}/app"
   retention_in_days = var.log_retention_days

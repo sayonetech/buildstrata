@@ -2,9 +2,9 @@
 #!/bin/bash
 # First boot of the {{project.slug}} server (cloud-init), rendered by compute-ec2-caddy.tf: Docker with Compose, and
 # /opt/${project} the way the deploy workflow expects it (scripts/deploy/ec2.sh in the app repos):
-#   docker-compose.yml  one service per app, named after it, image $${REGISTRY}/${project}-<app>:$${IMAGE_TAG}, and Caddy
-#   release.env         REGISTRY and IMAGE_TAG; each deploy rewrites it and runs `docker compose up -d`
-#   app.env             the apps' secrets, read from Secrets Manager here at boot
+#   docker-compose.yml  one service per app, named after it, image $${REGISTRY}/${project}-<app>:$${<APP>_TAG}, and Caddy
+#   release.env         REGISTRY and one <APP>_TAG per app; each app repo's deploy sets only its own apps' tags
+#   <app>.env           that app's secrets only, from Secrets Manager (refresh-secrets.sh, at boot and each deploy)
 #   Caddyfile           HTTPS for the domain, or plain HTTP on :80 until there is one
 # A change to this file replaces the server (user_data_replace_on_change); the data lives in the database.
 set -euo pipefail
@@ -32,8 +32,14 @@ cat > docker-compose.yml <<'COMPOSE'
 services:
 %{ for app, cfg in apps ~}
   ${app}:
-    image: $${REGISTRY}/${project}-${app}:$${IMAGE_TAG}
-    env_file: app.env
+    image: $${REGISTRY}/${project}-${app}:$${${upper(app)}_TAG:-not-deployed-yet}
+    env_file: ${app}.env
+%{ if length(cfg.env) > 0 ~}
+    environment:
+%{ for name, value in cfg.env ~}
+      ${name}: "${value}"
+%{ endfor ~}
+%{ endif ~}
     restart: unless-stopped
     expose: ["${cfg.port}"]
 %{ endfor ~}
@@ -48,20 +54,42 @@ volumes:
   caddy_data: {}
 COMPOSE
 
-install -m 600 /dev/null app.env
-%{ for name, arn in secrets ~}
-value=$(aws secretsmanager get-secret-value --region ${region} --secret-id '${arn}' --query SecretString --output text)
-printf '%s=%s\n' '${name}' "$value" >> app.env
+# Each app's secrets into its own <app>.env. A secret with no value yet (secrets.tf creates them empty) is left out
+# with a warning, so the boot goes on; set it, then deploy again: each deploy runs this script before the restart.
+cat > refresh-secrets.sh <<'SECRETS'
+#!/bin/bash
+set -uo pipefail
+cd "$(dirname "$0")"
+%{ for app, cfg in apps ~}
+tmp=$(mktemp ./.${app}.env.XXXXXX)
+%{ for name, arn in lookup(secrets, app, {}) ~}
+if value=$(aws secretsmanager get-secret-value --region ${region} --secret-id '${arn}' --query SecretString --output text 2> /dev/null); then
+  printf '%s=%s\n' '${name}' "$value" >> "$tmp"
+else
+  echo "warning: the secret ${name} of ${app} has no value yet; set it (the infra repo's README), then deploy again" >&2
+fi
 %{ endfor ~}
+chmod 600 "$tmp"
+mv "$tmp" ${app}.env
+%{ endfor ~}
+exit 0
+SECRETS
+chmod 700 refresh-secrets.sh
+./refresh-secrets.sh
 # TODO: the database settings the apps read (DATABASE_URL); the password is in the RDS-managed secret.
 
 %{ if image_tag != "" ~}
-printf 'REGISTRY=%s\nIMAGE_TAG=%s\n' '${registry}' '${image_tag}' > release.env
+{
+  printf 'REGISTRY=%s\n' '${registry}'
+%{ for app, cfg in apps ~}
+  printf '%s_TAG=%s\n' '${upper(app)}' '${image_tag}'
+%{ endfor ~}
+} > release.env
 aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}
 docker compose --env-file release.env up -d
 %{ else ~}
-# No release yet: Caddy only. The first deploy writes release.env and starts the apps.
-printf 'REGISTRY=%s\nIMAGE_TAG=%s\n' '${registry}' 'not-deployed-yet' > release.env
+# No release yet: Caddy only. Each app repo's first deploy sets its tag in release.env and starts its apps.
+printf 'REGISTRY=%s\n' '${registry}' > release.env
 docker compose --env-file release.env up -d caddy
 %{ endif ~}
 {{/if}}

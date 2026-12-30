@@ -396,6 +396,10 @@ def check_templates(templates: Path | None = None, packs_root: Path | None = Non
             "migrate_json",
             "migrate_todo",
             "backup",
+            "no_migrate",
+            "apps",
+            "platform",
+            "runner",
         )
     }
     known |= {"pack.api_contract", "pack.api_repo"}  # generate.api_contract: where the API contract is (#166)

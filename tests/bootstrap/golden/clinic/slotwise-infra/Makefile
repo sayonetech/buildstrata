@@ -82,8 +82,9 @@ lint: ## Lint with TFLint
 scan: ## Scan for misconfigurations with Trivy (HIGH and CRITICAL)
 	trivy config --severity HIGH,CRITICAL --exit-code 1 $(TF_DIR)
 
-lock: ## Lock the providers for Linux CI and both kinds of Mac
+lock: ## Lock the providers (both roots) for Linux CI and both kinds of Mac; commit the two lock files
 	$(TF) -chdir=$(TF_DIR) providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=darwin_amd64
+	$(TF) -chdir=$(TF_DIR)/bootstrap providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=darwin_amd64
 
 check: fmt validate lint scan ## Format, validate, lint and scan, as CI does
 
