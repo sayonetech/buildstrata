@@ -1,5 +1,7 @@
 """Deploy-to-AWS and security bugs found by the #123 trial (#132-#140, #142, #151, #155, #160).
 
+#160 (ADR 0048): production deploys and rolls back by the image digest its own build recorded, never by a tag.
+
 Each case renders the shipped templates for the fixture profile with some answers changed and checks the rendered
 files. Some run the rendered scripts with fake `aws`, `docker`, `flock` and `sleep` commands on PATH, so nothing reaches
 a cloud. With terraform on PATH, the server's boot script is rendered by Terraform's own `templatefile`. With
@@ -260,10 +262,15 @@ class ProcessorTypeTest(unittest.TestCase):
 class Ec2ReleaseTest(unittest.TestCase):
     """#136: each app repo sets and restarts only its own apps on the server, one release at a time."""
 
-    def run_release(self, repo, tag, server: Path, log: Path, action="release", ok=True, fail_pull=False):
+    def run_release(self, repo, tag, server: Path, log: Path, action="release", ok=True, fail_pull=False, refs=None):
         script = render(repo, **EC2)["scripts/deploy/ec2.sh"]
         with tempfile.TemporaryDirectory() as tmp:
             sent = Path(tmp) / "sent.json"
+            images = Path(tmp) / "images"
+            images.mkdir()
+            app = "backend" if repo is BACKEND else "web"
+            for name, ref in (refs or {app: f"1.dkr.ecr.ap-south-1.amazonaws.com/slotwise-{app}:{tag}"}).items():
+                (images / name).write_text(ref + "\n")
             env = fakes(
                 Path(tmp) / "bin",
                 aws=f"""case "$*" in
@@ -279,6 +286,7 @@ esac
                 env={
                     **env,
                     "REGISTRY": "1.dkr.ecr.ap-south-1.amazonaws.com",
+                    "IMAGES": str(images),
                     "TAG": tag,
                     "ENVIRONMENT": "staging",
                     "AWS_REGION": "ap-south-1",
@@ -287,6 +295,8 @@ esac
                 text=True,
                 timeout=60,
             )
+            if not ok and not sent.exists():
+                return r
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             remote = json.loads(sent.read_text())["commands"][0].replace("cd /opt/slotwise", f"cd {server}")
             server_env = fakes(
@@ -304,15 +314,19 @@ esac
         with tempfile.TemporaryDirectory() as tmp:
             server, log = Path(tmp) / "server", Path(tmp) / "docker.log"
             server.mkdir()
-            (server / "release.env").write_text("REGISTRY=old\nWEB_TAG=w0\n")
+            (server / "release.env").write_text("WEB_IMAGE=reg/slotwise-web:w0\n")
             self.run_release(BACKEND, "b1", server, log)
             self.run_release(WEB, "w1", server, log)
             release = dict(line.split("=", 1) for line in (server / "release.env").read_text().split())
-            self.assertEqual(release, {"REGISTRY": "1.dkr.ecr.ap-south-1.amazonaws.com", "BACKEND_TAG": "b1", "WEB_TAG": "w1"})
+            registry = "1.dkr.ecr.ap-south-1.amazonaws.com"
+            self.assertEqual(release, {"BACKEND_IMAGE": f"{registry}/slotwise-backend:b1", "WEB_IMAGE": f"{registry}/slotwise-web:w1"})
             before_b1 = next((server / "releases").glob("*-b1.env")).read_text()
             self.assertTrue(before_b1.startswith("# before backend=b1\n"), before_b1)
-            self.assertIn("WEB_TAG=w0", before_b1)
-            self.assertIn("BACKEND_TAG=b1", next((server / "releases").glob("*-w1.env")).read_text())
+            self.assertIn("WEB_IMAGE=reg/slotwise-web:w0", before_b1)
+            self.assertIn(
+                "BACKEND_IMAGE=1.dkr.ecr.ap-south-1.amazonaws.com/slotwise-backend:b1",
+                next((server / "releases").glob("*-w1.env")).read_text(),
+            )
             calls = log.read_text().splitlines()
             self.assertEqual(sum(c.startswith("flock") for c in calls), 2)
             pulls = [c for c in calls if " pull " in c]
@@ -336,11 +350,11 @@ esac
         with tempfile.TemporaryDirectory() as tmp:
             server, log = Path(tmp) / "server", Path(tmp) / "docker.log"
             server.mkdir()
-            (server / "release.env").write_text("REGISTRY=old\nBACKEND_TAG=b0\n")
+            (server / "release.env").write_text("BACKEND_IMAGE=reg/slotwise-backend:b0\n")
             (server / "refresh-secrets.sh").write_text("#!/bin/bash\necho 'error: could not read' >&2\nexit 1\n")
             (server / "refresh-secrets.sh").chmod(0o700)
             self.run_release(BACKEND, "b1", server, log, ok=False)
-            self.assertEqual((server / "release.env").read_text(), "REGISTRY=old\nBACKEND_TAG=b0\n")
+            self.assertEqual((server / "release.env").read_text(), "BACKEND_IMAGE=reg/slotwise-backend:b0\n")
             self.assertFalse((server / "releases").exists())
             self.assertFalse([c for c in log.read_text().splitlines() if " pull " in c or " up " in c])
 
@@ -348,14 +362,39 @@ esac
         with tempfile.TemporaryDirectory() as tmp:
             server, log = Path(tmp) / "server", Path(tmp) / "docker.log"
             server.mkdir()
-            (server / "release.env").write_text("REGISTRY=old\nBACKEND_TAG=b0\n")
+            (server / "release.env").write_text("BACKEND_IMAGE=reg/slotwise-backend:b0\n")
             self.run_release(BACKEND, "b1", server, log, ok=False, fail_pull=True)
-            self.assertEqual((server / "release.env").read_text(), "REGISTRY=old\nBACKEND_TAG=b0\n")
+            self.assertEqual((server / "release.env").read_text(), "BACKEND_IMAGE=reg/slotwise-backend:b0\n")
 
-    def test_server_compose_has_one_tag_per_app(self):
+    def test_a_release_by_digest_sets_the_digest(self):
+        digest = "sha256:" + "a" * 64
+        ref = f"1.dkr.ecr.ap-south-1.amazonaws.com/slotwise-backend@{digest}"
+        with tempfile.TemporaryDirectory() as tmp:
+            server, log = Path(tmp) / "server", Path(tmp) / "docker.log"
+            server.mkdir()
+            (server / "release.env").write_text("REGISTRY=old\nBACKEND_TAG=b0\nWEB_IMAGE=reg/slotwise-web:w0\n")
+            self.run_release(BACKEND, "c" * 40, server, log, refs={"backend": ref})
+            self.assertEqual((server / "release.env").read_text(), f"WEB_IMAGE=reg/slotwise-web:w0\nBACKEND_IMAGE={ref}\n")
+
+    def test_a_release_refuses_a_reference_that_is_not_an_image(self):
+        for ref in ("reg/slotwise-backend@sha256:short", "reg/slotwise-backend:b1;rm -rf /", "", "reg/other:b1"):
+            with self.subTest(ref=ref), tempfile.TemporaryDirectory() as tmp:
+                server, log = Path(tmp) / "server", Path(tmp) / "docker.log"
+                server.mkdir()
+                r = self.run_release(BACKEND, "b1", server, log, ok=False, refs={"backend": ref})
+                self.assertNotEqual(r.returncode, 0)
+
+    def test_a_release_needs_every_app_of_the_repo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server, log = Path(tmp) / "server", Path(tmp) / "docker.log"
+            server.mkdir()
+            r = self.run_release(BACKEND, "b1", server, log, ok=False, refs={"web": "reg/slotwise-web:w1"})
+            self.assertNotEqual(r.returncode, 0)
+
+    def test_server_compose_has_one_image_per_app(self):
         user_data = render(INFRA_REPO, **EC2)["templates/ec2-user-data.sh.tftpl"]
-        self.assertIn("$${${upper(app)}_TAG:-not-deployed-yet}", user_data)
-        self.assertNotIn("IMAGE_TAG", user_data)
+        self.assertIn("$${${upper(app)}_IMAGE:-", user_data)
+        self.assertNotIn("_TAG", user_data)
 
     def test_rollback_uses_the_release_step_and_names_its_apps(self):
         files = render(BACKEND, **EC2)
@@ -501,12 +540,12 @@ echo v; exit 0
         self.assertEqual(services["backend"]["environment"], {"LOG_FORMAT": "json"})
         self.assertEqual(services["backend"]["env_file"], "backend.env")
         self.assertEqual(services["web"]["env_file"], "web.env")
-        self.assertEqual(services["web"]["image"], "${REGISTRY}/slotwise-web:${WEB_TAG:-not-deployed-yet}")
+        self.assertEqual(services["web"]["image"], "${WEB_IMAGE:-slotwise-web:not-deployed-yet}")
 
     def test_first_boot_without_a_release_starts_caddy_only(self):
         self.assertIn("up -d caddy", self.boot)
         released = boot_script(self.tftpl, self.APPS, self.SECRETS, image_tag="abc")
-        self.assertIn("printf '%s_TAG=%s\\n' 'BACKEND' 'abc'", released)
+        self.assertIn("printf '%s_IMAGE=%s\\n' 'BACKEND' '123456789012.dkr.ecr.ap-south-1.amazonaws.com/slotwise-backend:abc'", released)
 
 
 class ServerSettingsTest(unittest.TestCase):
@@ -652,6 +691,211 @@ class RollbackTest(unittest.TestCase):
     def test_adr_says_whether_environments_share_a_registry(self):
         adr = (ROOT / "docs/adr/0026-deploy-and-review-workflows.md").read_text()
         self.assertRegex(adr, r"(?i)one registry for every environment[^\n]*Reason:")
+        self.assertIn("0048-production-deploys-by-digest.md", adr)
+        self.assertIn("Status: Accepted", (ROOT / "docs/adr/0048-production-deploys-by-digest.md").read_text())
+
+
+def steps_named(job: dict) -> dict:
+    return {s.get("name") or s.get("uses", "").split("@")[0]: s for s in job["steps"]}
+
+
+TARGETS = {
+    "ecs": {"F3": F3["ecs"]},
+    "ec2": EC2,
+    "express": {"F3": F3["paas"]},
+    "cloudrun": {"F2": "GCP"},
+    "aca": {"F2": "Azure"},
+}
+DIGEST = "sha256:" + "d" * 64
+
+
+class DigestDeployTest(unittest.TestCase):
+    """#160: production deploys the digest its own build produced and recorded, never a tag (ADR 0048)."""
+
+    def test_every_build_records_its_digest(self):
+        for target, answers in TARGETS.items():
+            with self.subTest(target=target):
+                wf = yaml.safe_load(render(BACKEND, **answers)[".github/workflows/deploy.yml"])
+                steps = steps_named(wf["jobs"]["build"])
+                build = steps["docker/build-push-action"]
+                self.assertEqual(build["id"], "build")
+                self.assertNotIn(":${{ needs.config.outputs.sha }}", build["with"]["tags"])
+                self.assertIn(":${{ needs.config.outputs.tag }}", build["with"]["tags"])
+                upload = steps["actions/upload-artifact"]
+                self.assertEqual(
+                    upload["with"]["name"], "image-${{ inputs.environment }}-${{ needs.config.outputs.sha }}-${{ matrix.app }}"
+                )
+                self.assertEqual(upload["with"]["if-no-files-found"], "error")
+                self.assertIn("steps.build.outputs.digest", json.dumps(steps["Record the digest"]))
+
+    def test_production_tags_its_own_build_and_never_reuses_one(self):
+        wf = yaml.safe_load(render(BACKEND)[".github/workflows/deploy.yml"])
+        run = steps_named(wf["jobs"]["config"])["Check the settings"]["run"]
+        for env, expect in (("staging", "c" * 40), ("production", "c" * 40 + "-production-77-2")):
+            with self.subTest(env=env), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "out"
+                bin_env = fakes(Path(tmp) / "bin", git=f'[ "$1" = rev-parse ] && echo {"c" * 40}\nexit 0\n')
+                r = subprocess.run(
+                    ["bash", "-c", run],
+                    env={
+                        **bin_env,
+                        "GITHUB_OUTPUT": str(out),
+                        "ENVIRONMENT": env,
+                        "SETTING": "x",
+                        "SETTING_NAME": "AWS_REGION",
+                        "GITHUB_RUN_ID": "77",
+                        "GITHUB_RUN_ATTEMPT": "2",
+                    },
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn(f"tag={expect}\n", out.read_text())
+        built = steps_named(wf["jobs"]["build"])["Is this commit built already?"]
+        self.assertIn("production", json.dumps(built))
+
+    def test_every_deploy_takes_the_image_by_digest(self):
+        for target, answers in TARGETS.items():
+            with self.subTest(target=target):
+                wf = yaml.safe_load(render(BACKEND, **answers)[".github/workflows/deploy.yml"])
+                deploy = json.dumps(wf["jobs"]["deploy"])
+                self.assertNotIn(":${{ needs.config.outputs.sha }}", deploy)
+                self.assertIn("actions/download-artifact@", deploy)
+                self.assertIn("scripts/deploy/images.sh built", deploy)
+                migrate = json.dumps(wf["jobs"].get("migrate", {}))
+                if "scripts/deploy/" in migrate:
+                    self.assertIn("scripts/deploy/images.sh built", migrate)
+
+    def test_actions_are_pinned(self):
+        text = render(BACKEND)[".github/workflows/deploy.yml"]
+        self.assertIn("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2", text)
+        self.assertIn("actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2", text)
+
+    def test_production_rollback_reads_the_recorded_digest(self):
+        for target, answers in TARGETS.items():
+            with self.subTest(target=target):
+                wf = yaml.safe_load(render(BACKEND, **answers)[".github/workflows/rollback.yml"])
+                job = wf["jobs"]["rollback"]
+                self.assertEqual(job["permissions"].get("actions"), "read")
+                text = json.dumps(job)
+                self.assertIn("scripts/deploy/images.sh recorded", text)
+                self.assertIn("scripts/deploy/images.sh tagged", text)
+                self.assertNotIn(":${{ inputs.image_tag }}", text)
+
+    def test_ecs_migration_runs_the_image_it_is_given(self):
+        script = render(BACKEND)["scripts/deploy/ecs-migrate.sh"]
+        self.assertIn('"${IMAGE:?}"', script)
+        self.assertNotIn("$REGISTRY/$service:$TAG", script)
+
+
+class ImagesScriptTest(unittest.TestCase):
+    """#160: scripts/deploy/images.sh names the image each app gets, by digest where it can."""
+
+    PREFIX = "1.dkr.ecr.ap-south-1.amazonaws.com/slotwise"
+
+    def run_images(self, action, tmp: Path, gh: str = "exit 1\n", **env):
+        script = tmp / "images.sh"
+        script.write_text(render(BACKEND)["scripts/deploy/images.sh"])
+        out = tmp / "out"
+        r = subprocess.run(
+            ["bash", str(script), action],
+            env={**fakes(tmp / "bin", gh=gh), "PREFIX": self.PREFIX, "OUT": str(out), **env},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return r, out
+
+    def test_built_names_each_app_by_its_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            digests = Path(tmp) / "digests"
+            digests.mkdir()
+            (digests / "backend").write_text(DIGEST + "\n")
+            r, out = self.run_images("built", Path(tmp), DIGESTS=str(digests))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual((out / "backend").read_text(), f"{self.PREFIX}-backend@{DIGEST}\n")
+
+    def test_built_refuses_a_missing_or_bad_digest(self):
+        for value in (None, "sha256:abc", "latest", DIGEST + "\nsha256:" + "e" * 64):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
+                digests = Path(tmp) / "digests"
+                digests.mkdir()
+                if value is not None:
+                    (digests / "backend").write_text(value + "\n")
+                r, out = self.run_images("built", Path(tmp), DIGESTS=str(digests))
+                self.assertNotEqual(r.returncode, 0)
+                self.assertFalse((out / "backend").exists())
+
+    def test_tagged_names_the_tag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, out = self.run_images("tagged", Path(tmp), TAG="abc123")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual((out / "backend").read_text(), f"{self.PREFIX}-backend:abc123\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            r, _ = self.run_images("tagged", Path(tmp), TAG="a b")
+            self.assertNotEqual(r.returncode, 0)
+
+    def recorded(self, tmp: Path, artifacts: list, commit="c" * 40):
+        """Runs `recorded` with a fake gh serving `artifacts` and, for each id, a zip holding its digest."""
+        import zipfile
+
+        zips = tmp / "zips"
+        zips.mkdir()
+        for a in artifacts:
+            with zipfile.ZipFile(zips / f"{a['id']}.zip", "w") as z:
+                z.writestr("backend", a.pop("_digest") + "\n")
+        listing = tmp / "listing.json"
+        listing.write_text(json.dumps({"total_count": len(artifacts), "artifacts": artifacts}))
+        gh = f"""[ "$1" = api ] || exit 2
+case "$*" in
+  *"actions/artifacts?name=image-production-{commit}-backend"*) cat {listing} ;;
+  */zip*) for a in "$@"; do case "$a" in */zip) id="${{a%/zip}}"; id="${{id##*/}}" ;; esac; done; cat "{zips}/$id.zip" ;;
+  *) echo "unexpected: $*" >&2; exit 2 ;;
+esac
+"""
+        return self.run_images("recorded", tmp, gh=gh, COMMIT=commit, DEFAULT_BRANCH="main", GITHUB_REPOSITORY="acme/slotwise-api")
+
+    @staticmethod
+    def artifact(id_, digest, branch="main", repo=1, head_repo=1, expired=False, created="2026-12-01T00:00:00Z"):
+        return {
+            "id": id_,
+            "name": "image-production-" + "c" * 40 + "-backend",
+            "expired": expired,
+            "created_at": created,
+            "workflow_run": {"id": 9, "repository_id": repo, "head_repository_id": head_repo, "head_branch": branch, "head_sha": "x"},
+            "_digest": digest,
+        }
+
+    def test_recorded_takes_the_default_branch_record(self):
+        good = "sha256:" + "1" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            r, out = self.recorded(
+                Path(tmp),
+                [
+                    self.artifact(11, "sha256:" + "2" * 64, branch="evil", created="2026-12-20T00:00:00Z"),
+                    self.artifact(12, "sha256:" + "3" * 64, head_repo=2, created="2026-12-21T00:00:00Z"),
+                    self.artifact(13, "sha256:" + "4" * 64, expired=True, created="2026-12-22T00:00:00Z"),
+                    self.artifact(14, good),
+                ],
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual((out / "backend").read_text(), f"{self.PREFIX}-backend@{good}\n")
+
+    def test_recorded_refuses_without_a_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, out = self.recorded(Path(tmp), [self.artifact(11, DIGEST, branch="feature")])
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("deploy.yml", r.stdout + r.stderr)
+            self.assertFalse((out / "backend").exists())
+
+    def test_recorded_refuses_a_bad_commit_or_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, _ = self.recorded(Path(tmp), [self.artifact(11, "sha256:nope")])
+            self.assertNotEqual(r.returncode, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            r, _ = self.recorded(Path(tmp), [], commit="abc")
+            self.assertNotEqual(r.returncode, 0)
 
 
 class NotCreatedTest(unittest.TestCase):

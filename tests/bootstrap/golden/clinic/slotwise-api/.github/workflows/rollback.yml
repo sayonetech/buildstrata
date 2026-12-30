@@ -6,6 +6,9 @@ name: Rollback
 # image runs on the current schema. Restore a backup only for lost data (docs/runbooks/rollback.md).
 #
 #   gh workflow run rollback.yml -f environment=production -f image_tag=<commit SHA of the release before>
+#
+# Production puts back the image digest that commit's own production build recorded, never a tag (ADR 0048 of
+# Buildstrata).
 on:
   workflow_dispatch:
     inputs:
@@ -16,7 +19,7 @@ on:
           - staging
           - production
       image_tag:
-        description: The image tag to put back (the commit SHA of a release deployed before; see the runbook)
+        description: The commit SHA of a release deployed before (production puts back the digest its build recorded); elsewhere any image tag
         type: string
         required: true
 
@@ -60,8 +63,8 @@ jobs:
             echo "::error::Not an image tag: $TAG"
             exit 1
           fi
-          # Production gets back only what it could have run: an image deploy.yml built from a commit on the default
-          # branch (its tag is that commit's SHA). Staging shares the registry and may run a branch nobody merged.
+          # Production gets back only what it ran: the digest deploy.yml recorded for a commit on the default branch
+          # (the rollback job looks it up). Staging shares the registry and may run a branch nobody merged.
           if [ "$ENVIRONMENT" = production ]; then
             if ! [[ "$TAG" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$TAG" "refs/remotes/origin/${DEFAULT_BRANCH:-main}" 2> /dev/null; then
               echo "::error title=Not on ${DEFAULT_BRANCH:-main}::Production rolls back only to the image of a commit on ${DEFAULT_BRANCH:-main}; $TAG is not one."
@@ -84,6 +87,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      actions: read # the digests production's builds recorded (artifacts)
     strategy:
       matrix:
         include: [{"app": "backend", "context": ".", "port": 8000, "health_path": "/healthz", "smoke_path": "/readyz", "url_var": "APP_URL"}]
@@ -98,12 +102,33 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
         id: registry
+      # Production: the digest that commit's own production build recorded, or nothing (ADR 0048 of Buildstrata).
+      # Elsewhere: the tag given.
+      - name: The images to put back
+        id: images
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          TAG: ${{ inputs.image_tag }}
+          COMMIT: ${{ inputs.image_tag }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          PREFIX: ${{ steps.registry.outputs.registry }}/slotwise
+          OUT: ${{ runner.temp }}/images
+          APP: ${{ matrix.app }}
+        run: |
+          if [ "$ENVIRONMENT" = production ]; then
+            scripts/deploy/images.sh recorded
+          else
+            scripts/deploy/images.sh tagged
+          fi
+          echo "ref=$(cat "$OUT/$APP")" >> "$GITHUB_OUTPUT"
       - name: The image is in the registry
         env:
           REPOSITORY: slotwise-${{ matrix.app }}
-          TAG: ${{ inputs.image_tag }}
+          REF: ${{ steps.images.outputs.ref }}
         run: |
-          aws ecr describe-images --repository-name "$REPOSITORY" --image-ids imageTag="$TAG" > /dev/null
+          case "$REF" in *@*) id="imageDigest=${REF#*@}" ;; *) id="imageTag=${REF##*:}" ;; esac
+          aws ecr describe-images --repository-name "$REPOSITORY" --image-ids "$id" > /dev/null
       - name: Current task definition
         env:
           CLUSTER: ${{ vars.ECS_CLUSTER }}
@@ -116,7 +141,7 @@ jobs:
         with:
           task-definition: ${{ runner.temp }}/task-definition.json
           container-name: ${{ matrix.app }}
-          image: ${{ steps.registry.outputs.registry }}/slotwise-${{ matrix.app }}:${{ inputs.image_tag }}
+          image: ${{ steps.images.outputs.ref }}
       - uses: aws-actions/amazon-ecs-deploy-task-definition@9063232df05ea8445e5f7a43715a5e9b8a5cfa9f # v2.6.5
         with:
           task-definition: ${{ steps.render.outputs.task-definition }}

@@ -35,8 +35,14 @@ Deploy flow (N4): {{N4}}.
 {{/if}}
 - Any environment, by hand: `gh workflow run deploy.yml -f environment=<environment> -f ref=<commit, branch or tag>`.
 - Rollback: `gh workflow run rollback.yml -f environment=<environment> -f image_tag=<commit SHA>`, never a down-migration.
+- Production runs an image by its digest (`<image>@sha256:...`), never by a tag: each production deploy builds the
+  images itself, from a commit on the default branch, deploys the digests that build pushed, and records them as the
+  run's artifacts `image-production-<commit SHA>-<app>`. A production rollback puts back the digests recorded for the
+  commit it is given, and refuses a commit with no record (artifacts are kept 90 days). So an image pushed to the
+  shared registry under a tag, by another environment's role, never reaches production.
 
-Each deploy (`.github/workflows/deploy.yml`) builds every app's image once, tagged with the commit SHA
+Each deploy (`.github/workflows/deploy.yml`) builds every app's image once, tagged with the commit SHA (in production
+`<commit SHA>-production-<run>-<attempt>`, and deployed by its digest)
 {{#if pack.deploy_migrate_app set}}
 ({{#if pack.deploy_cloud = aws}}Amazon ECR{{/if}}{{#if pack.deploy_cloud = gcp}}Artifact Registry{{/if}}{{#if pack.deploy_cloud = azure}}Azure Container Registry{{/if}}), backs up the database and runs the migration in the new image ({{#if N6 set}}N6: {{N6}}{{else}}N6{{/if}}),
 {{else}}
@@ -105,9 +111,9 @@ Tick these off once, in order. Write who did each in `STATE.md`.
 {{#if pack.deploy_target = ec2}}
   - per environment, EC2 instances tagged `App={{project.slug}}` and `Environment=<environment>`, with the SSM agent, an
     instance profile that allows SSM and pulling from ECR, Docker with Compose, and Caddy for TLS;
-  - on each instance, `/opt/{{project.slug}}/docker-compose.yml`, whose images are `${REGISTRY}/{{project.slug}}-<app>:${<APP>_TAG}`
-    (`BACKEND_TAG`, `WEB_TAG`) and whose services are named after the apps; this repo's deploy sets `REGISTRY` and the
-    tags of its own apps ({{pack.deploy_apps}}) in `release.env` beside it, under a lock, and restarts only those apps;
+  - on each instance, `/opt/{{project.slug}}/docker-compose.yml`, whose images are `${<APP>_IMAGE}` (`BACKEND_IMAGE`,
+    `WEB_IMAGE`: `<registry>/{{project.slug}}-<app>@sha256:...`) and whose services are named after the apps; this repo's
+    deploy sets the images of its own apps ({{pack.deploy_apps}}) in `release.env` beside it, under a lock, and restarts only those apps;
     another repo's apps keep their release. Before the restart it runs `refresh-secrets.sh` there if it exists, which
     the infra repo's server writes: each app's secrets into its own `<app>.env`;
 {{/if}}
