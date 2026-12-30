@@ -77,3 +77,7 @@ coverage:
   logic: ["src/**/*.service.ts"]
   # entry points and module wiring no unit test runs (main.ts, env.ts, instrument.ts, export-openapi.ts, *.module.ts)
   exclude: ["src/main.ts", "src/env.ts", "src/instrument.ts", "src/export-openapi.ts", "src/**/*.module.ts", "**/*.spec.ts", "**/*.test.ts", "src/seed.ts"]
+# The committed OpenAPI document that clients read; the web and mobile repos name it (#166)
+contract: openapi.json
+# F16: where the seed code goes; the README names it (#159)
+seed_file: src/seed.ts

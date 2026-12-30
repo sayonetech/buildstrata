@@ -1,7 +1,17 @@
 {{#if pack.deploy_target set}}
 name: Deploy
 
+{{#if pack.deploy_migrate_app set}}
 # Builds each app's image once, backs up the database and migrates (N6), deploys ({{F2}}{{#if F3 set}}, {{F3}}{{/if}}), then checks the app.
+{{else}}
+{{#if pack.deploy_no_migrate set}}
+# Builds each app's image once, deploys ({{F2}}{{#if F3 set}}, {{F3}}{{/if}}), then checks the app.
+# TODO: no backup and no migration step: the {{pack.deploy_no_migrate}} pack names no migration command (N6). Add a migrate
+# job here (a backup, then the migration in the new image) before the first migration ships (docs/runbooks/deploy.md).
+{{else}}
+# Builds each app's image once, deploys ({{F2}}{{#if F3 set}}, {{F3}}{{/if}}), then checks the app.
+{{/if}}
+{{/if}}
 # Called by deploy-main.yml and release.yml; run it by hand from the Actions tab. How it works and what to set before the
 # first run: docs/deploy.md. When it goes wrong: docs/runbooks/rollback.md.
 on:
@@ -15,6 +25,10 @@ on:
         description: The commit, branch or tag to deploy (empty is the commit that started the run)
         type: string
         default: ""
+    outputs:
+      deployed:
+        description: "'true' when the deploy settings were set and the deploy jobs ran; 'false' when they were skipped"
+        value: ${{ jobs.config.outputs.ready }}
   workflow_dispatch:
     inputs:
       environment:
@@ -92,7 +106,9 @@ jobs:
     name: Build ${{ matrix.app }}
     needs: config
     if: needs.config.outputs.ready == 'true'
-    runs-on: ubuntu-latest
+    # The servers run {{pack.deploy_platform}} (the infra repo's compute file): the image is built on a runner of that
+    # processor type, natively, so it runs there (#135).
+    runs-on: {{pack.deploy_runner}}
     timeout-minutes: 30
     environment: ${{ inputs.environment }}
     permissions:
@@ -162,6 +178,7 @@ jobs:
 {{/if}}
         with:
           context: ${{ matrix.context }}
+          platforms: {{pack.deploy_platform}}
           push: true
 {{#if pack.deploy_cloud = aws}}
           tags: ${{ steps.registry.outputs.registry }}/{{project.slug}}-${{ matrix.app }}:${{ needs.config.outputs.sha }}

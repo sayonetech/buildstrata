@@ -4,16 +4,26 @@ name: App
 options:
   bundleIdPrefix: com.example
   deploymentTarget:
+    # E9, the oldest iOS the app runs on (docs/stack-conventions.md, "Minimum OS versions")
+{{#if E9 = iOS 15 / Android 8 (API 26)}}
+    iOS: "15.0"
+{{else}}
+{{#if E9 = iOS 16 / Android 10 (API 29)}}
+    iOS: "16.0"
+{{else}}
     iOS: "17.0"
+{{/if}}
+{{/if}}
   createIntermediateGroups: true
 settings:
   base:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
-    # Where the backend is: Info.plist's API_URL. `sh scripts/native.sh` passes API_URL from .env; the simulator
-    # reaches the backend on this computer as localhost.
-    API_URL: "http://localhost:8000"
+    # Where the backend is: Info.plist's API_URL. XcodeGen fills it from the environment: `sh scripts/native.sh`
+    # sets API_URL from .env, else http://localhost:8000, where the simulator reaches the backend on this computer.
+    # Run XcodeGen through native.sh, or set API_URL first: a bare `xcodegen generate` leaves the literal ${API_URL}.
+    API_URL: "${API_URL}"
 packages:
   AppCore:
     path: AppCore

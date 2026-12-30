@@ -14,37 +14,55 @@ Run them in this folder. `sh scripts/native.sh <task>` runs the task for `androi
 - `{{pack.format}}`: `./gradlew ktlintFormat` and `swift format --in-place`.
 - `{{pack.typecheck}}`: compiles the Kotlin (app and tests) and builds the Swift package with its tests.
 - `{{pack.build}}`: `./gradlew assembleRelease` (unsigned) and, with Xcode, `xcodebuild` for the iOS simulator. Without Xcode only `ios/AppCore` is built: the SwiftUI app needs Xcode on macOS.
+- `sh scripts/native.sh lock`: writes the Gradle lock files again (`./gradlew buildEnvironment :app:dependencies --write-locks`). Run it after changing an Android library or plugin, and commit the lock files.
 
 ## Layout
 
-- `android/`: one Gradle module, `app`. Versions in `android/gradle/libs.versions.toml`, all exact. AGP 9 compiles Kotlin itself (no Kotlin Android plugin).
+- `android/`: one Gradle module, `app`. Versions in `android/gradle/libs.versions.toml`, all exact. AGP 9 compiles Kotlin itself (no Kotlin Android plugin). Every version Gradle resolves, with what each library pulls in, is pinned in `android/app/gradle.lockfile` (the app) and `android/buildscript-gradle.lockfile` (the Gradle plugins); the dependency scan reads them.
   - `app/src/main/java/com/example/app/MainActivity.kt` starts the app; `HomeScreen.kt` is the first screen.
-  - `Config.kt`: where the backend is. `api/ApiClient.kt`: `ApiClient` calls it and throws `ApiException` with the backend's problem document (RFC 9457) on an error status. Tests pass their own `Transport` instead of the network.
-- `ios/`: `project.yml` describes the Xcode project; `xcodegen generate` writes `App.xcodeproj` and `App/Info.plist`, which are not committed (change `project.yml`, never the generated project).
+  - `Config.kt`: where the backend is. `api/ApiClient.kt`: `ApiClient` calls it and throws `ApiException` with the backend's problem document (RFC 9457) on an error status (an error page that is not JSON still gives the status), and `BadResponseException` (an `IOException`) when a success answer is not the JSON it claims to be, such as one cut off on the way. Tests pass their own `Transport` instead of the network.
+- `ios/`: `project.yml` describes the Xcode project; `scripts/native.sh` runs `xcodegen generate`, which writes `App.xcodeproj` and `App/Info.plist`, which are not committed (change `project.yml`, never the generated project). Run XcodeGen through the script: it sets `API_URL`, which `project.yml` reads.
   - `App/`: the SwiftUI app (`App.swift`, `HomeView.swift`).
   - `AppCore/`: a Swift package with what is not UI: `Config.swift`, `APIClient.swift` (same shape as the Android client), and its tests. Put logic here so it is tested without a simulator.
 - `scripts/native.sh`: the tasks above.
 
 ## Settings and the backend
 
-`API_URL` in `.env` (copy `.env.example`) is the backend for `dev` and `build`. Empty, each platform uses the address that reaches this computer from its emulator: `http://10.0.2.2:8000` on Android (`app/build.gradle.kts`, `BuildConfig.API_URL`), `http://localhost:8000` on the iOS simulator (`project.yml`, the `API_URL` build setting, read from Info.plist). A phone needs this computer's address on the local network. The value is built into the app and can be read from it: never put a secret in it. Tests do not read `.env`.
+`API_URL` in `.env` (copy `.env.example`) is the backend for `dev` and `build`. Empty, each platform uses the address that reaches this computer from its emulator: `http://10.0.2.2:8000` on Android (`app/build.gradle.kts`, `BuildConfig.API_URL`), `http://localhost:8000` on the iOS simulator (`project.yml`, the `API_URL` build setting, read from Info.plist). A phone needs this computer's address on the local network. For iOS the value goes into the Xcode project when the script runs XcodeGen (`dev`, `install`, `build`): after changing it, run `{{pack.dev}}` again, then Run in Xcode. The value is built into the app and can be read from it: never put a secret in it. Tests do not read `.env`.
 
 Plain `http://` is allowed only where it is needed: Android debug builds (`app/src/debug/AndroidManifest.xml`) and, on iOS, local addresses (`NSAllowsLocalNetworking`). Production uses `https://`.
 
+## Minimum OS versions
+
+{{#if E9 = iOS 15 / Android 8 (API 26)}}
+E9 asks for iOS 15 / Android 8 (API 26), and the apps have those minimums: iOS 15 (`deploymentTarget` in `ios/project.yml` and `platforms` in `ios/AppCore/Package.swift`) and Android API 26 (`minSdk` in `android/app/build.gradle.kts`).
+{{else}}
+{{#if E9 = iOS 16 / Android 10 (API 29)}}
+E9 asks for iOS 16 / Android 10 (API 29), and the apps have those minimums: iOS 16 (`deploymentTarget` in `ios/project.yml` and `platforms` in `ios/AppCore/Package.swift`) and Android API 29 (`minSdk` in `android/app/build.gradle.kts`).
+{{else}}
+Not set yet{{#if E9 set}}: E9's answer is "{{E9}}"{{/if}}. The apps start at iOS 17 and Android API 26. See the TODO below.
+{{/if}}
+{{/if}}
+
+Keep the two iOS settings equal. Code that needs a newer OS than the minimum goes behind `if #available(iOS 17, *)` (Swift) or `Build.VERSION.SDK_INT` (Kotlin).
+
 ## Rules
 
-- Add an Android library to `gradle/libs.versions.toml` with an exact version, then to `app/build.gradle.kts`. Add a Swift package to `ios/project.yml` (`packages:`) or `ios/AppCore/Package.swift`, pinned with `exact:`.
+- Add an Android library to `gradle/libs.versions.toml` with an exact version, then to `app/build.gradle.kts`, then run `sh scripts/native.sh lock`. Add a Swift package to `ios/project.yml` (`packages:`) or `ios/AppCore/Package.swift`, pinned with `exact:`.
 - Keep the two API clients alike: same paths, same error handling.
 - Run `{{pack.format}}`, `{{pack.lint}}` and `{{pack.test}}` before a pull request.
 - Open `ios/` in Xcode only through the generated project; Android Studio opens `android/`.
 
 ## Not built yet (TODO)
 
+{{#if E9 != iOS 15 / Android 8 (API 26) and E9 != iOS 16 / Android 10 (API 29)}}
+- TODO: set the minimum OS versions E9 asks for (E9: {{E9}}): `deploymentTarget` in `ios/project.yml`, `platforms` in `ios/AppCore/Package.swift` and `minSdk` in `android/app/build.gradle.kts`. The latest versions move with each iOS and Android release, so check them again before each store release.
+{{/if}}
 - TODO: set your own store id. Both apps use `com.example.app`: change `applicationId` and `namespace` in `android/app/build.gradle.kts` (and the `com.example.app` package folders), `PRODUCT_BUNDLE_IDENTIFIER` and `bundleIdPrefix` in `ios/project.yml`, and the name people see (`app_name` in `android/app/src/main/res/values/strings.xml`, `CFBundleDisplayName` in `ios/project.yml`).
 {{#if E3 != iOS + Android}}
 - TODO: both apps were created; this project wants {{E3}}, so delete the other platform's folder (`scripts/native.sh` skips a missing one).
 {{/if}}
-- TODO: CI runs on Linux, so it builds and tests `ios/AppCore` but not the SwiftUI app. Add a macOS job with `xcodegen generate` and `xcodebuild test` when the app target has code worth testing there.
+- TODO: CI runs on Linux, so it builds and tests `ios/AppCore` but not the SwiftUI app. Add a macOS job with `API_URL=<backend URL> xcodegen generate` (without it the app gets the literal `${API_URL}`) and `xcodebuild test` when the app target has code worth testing there.
 - TODO: release builds are unsigned. Set the Android upload key (`android/key.properties`, never committed) and iOS signing (a team in `project.yml`, or Fastlane `match`).
 {{#if E12 set}}
 - TODO: build and release automation ({{E12}}) is not generated.

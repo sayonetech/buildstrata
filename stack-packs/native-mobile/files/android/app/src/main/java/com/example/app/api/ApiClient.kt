@@ -5,6 +5,7 @@ import java.net.URL
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -32,6 +33,10 @@ class ApiException(val status: Int, val problem: JsonObject? = null) :
             ?: problem?.get("title")?.jsonPrimitive?.contentOrNull
             ?: "HTTP $status"
     )
+
+/** A success status whose body is not the JSON it claims to be, such as an answer cut off on the way. */
+class BadResponseException(url: String, cause: Throwable) :
+    java.io.IOException("The answer from $url is not valid JSON", cause)
 
 /** Calls the backend (paths such as /api/v1/things) and decodes its JSON. */
 class ApiClient(
@@ -62,11 +67,13 @@ class ApiClient(
 
     private suspend fun send(request: HttpRequest): JsonElement? {
         val response = withContext(dispatcher) { transport.send(request) }
+        val isJson = response.contentType.orEmpty().contains("json") && response.body.isNotEmpty()
         val json =
-            if (response.contentType.orEmpty().contains("json") && response.body.isNotEmpty()) {
-                Json.parseToJsonElement(response.body)
-            } else {
-                null
+            try {
+                if (isJson) Json.parseToJsonElement(response.body) else null
+            } catch (e: SerializationException) {
+                // A cut-off answer, or an error page sent as JSON: an error status still names the status.
+                if (response.status >= 400) null else throw BadResponseException(request.url, e)
             }
         if (response.status >= 400) throw ApiException(response.status, json as? JsonObject)
         return json

@@ -99,3 +99,7 @@ coverage:
 # The README's run steps (#99): APP_KEY is needed locally too, and this writes it into the app's settings file.
 secrets:
   - {name: APP_KEY, command: [php, artisan, key:generate]}
+# The committed OpenAPI document that clients read; the web and mobile repos name it (#166)
+contract: openapi.json
+# F16: where the seed code goes; the README names it (#159)
+seed_file: database/seeders/DatabaseSeeder.php

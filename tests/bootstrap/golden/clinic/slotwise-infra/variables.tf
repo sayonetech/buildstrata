@@ -47,7 +47,7 @@ variable "app_image_tag" {
 variable "db_engine_version" {
   description = "Database engine version (D3 PostgreSQL)."
   type        = string
-  default     = "17"
+  default     = "18"
 }
 
 variable "db_instance_class" {
@@ -80,10 +80,13 @@ variable "budget_alert_emails" {
 }
 
 variable "app_secret_names" {
-  description = "One secret per name, created empty; a person sets each value (never in git or state)."
-  type        = list(string)
-  # TODO: one entry per secret in the app's .env.example (API keys, signing keys).
-  default = ["APP_SECRET_KEY"]
+  description = "Each app's secrets, by app: one secret per name, created empty; a person sets each value (never in git or state). An app gets only its own."
+  type        = map(list(string))
+  # TODO: one entry per secret in each app's .env.example (API keys, signing keys).
+  default = {
+    backend = ["APP_SECRET_KEY"]
+    web     = []
+  }
 }
 
 # tflint-ignore: terraform_unused_declarations # read once dns.tf is set up (A16)

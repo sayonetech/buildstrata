@@ -54,3 +54,9 @@ Run them in this folder.
 - Run `pnpm exec prettier --write --no-error-on-unmatched-pattern app components lib hooks store tests e2e next.config.ts playwright.config.ts vitest.config.mts eslint.config.mjs`, `pnpm run lint` and `pnpm exec tsc --noEmit` before a pull request.
 - Call the backend only through `lib/api.ts`.
 - Add a dependency with `pnpm add --save-exact` and commit `pnpm-lock.yaml`.
+
+## Not built yet (TODO)
+
+Chosen in `project-profile.yaml`, not in the starter yet:
+
+- TODO: no security headers are sent yet (G7: Security headers (CSP, HSTS...)): add Strict-Transport-Security, X-Content-Type-Options, Referrer-Policy, X-Frame-Options and a Content-Security-Policy with `async headers()` in `next.config.ts`. The policy depends on the UI kit, the fonts and where the API is: start it as `Content-Security-Policy-Report-Only`.

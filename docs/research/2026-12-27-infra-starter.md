@@ -257,3 +257,14 @@ In a separate infra repo the targets drop the `tf-` prefix (`make plan ENV=stagi
 4. Change F4's `drives` from "Terraform workspaces" to "One tfvars and backend file per environment, CI stages".
 5. Raise separately with the developer: F3's option text "PaaS (App Runner / App Service)" is out of date for AWS (Finding 3).
 6. Review item 23: the second region for F9 = India is ap-south-2 / asia-south2 / South India, and the copy's storage and transfer cost must be added to the estimate.
+
+## Addendum, 2026-12-29: versions and processor type (trial #123)
+
+| Fact | Source, seen 2026-12-29 |
+|---|---|
+| RDS for PostgreSQL supports major version 18 from 18.1; later minor versions up to 18.7 are listed | [What's new, 2025-11](https://aws.amazon.com/about-aws/whats-new/2025/11/amazon-rds-postgresql-major-version-18/), [RDS for PostgreSQL release notes](https://docs.aws.amazon.com/AmazonRDS/latest/PostgreSQLReleaseNotes/postgresql-versions.html) |
+| Cloud SQL for PostgreSQL 18 is generally available (2025-12-16) | [Cloud SQL for PostgreSQL release notes](https://cloud.google.com/sql/docs/postgres/release-notes) |
+| Azure Database for PostgreSQL flexible server 18 is generally available (release notes, November 2025) | [Microsoft Tech Community, PostgreSQL 18 GA](https://techcommunity.microsoft.com/blog/adforpostgresql/postgresql-18-now-ga-on-azure-postgres-flexible-server/4469802) |
+| GitHub-hosted `ubuntu-24.04-arm` runners work in private repositories (2 vCPUs), and in public ones (4 vCPUs) | [GitHub changelog, 2026-01-29](https://github.blog/changelog/2026-01-29-arm64-standard-runners-are-now-available-in-private-repositories), [Supported runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) |
+
+So the starter's PostgreSQL is 18, as local development and CI already run (#142), and the AWS deploy builds its images on an arm64 runner for the Graviton servers, natively, without QEMU (#135). Not checked: whether RDS for MySQL offers 8.4 (local runs `mysql:8.4`, the starter 8.0); that version stays for a maintainer to decide.

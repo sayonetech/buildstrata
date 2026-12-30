@@ -365,6 +365,61 @@ class GenerateTest(unittest.TestCase):
         self.assertEqual(self.readme().read_text(), mine)
         self.assertEqual(again["repos"][0]["kept"], ["README.md"])
 
+    def test_a_repo_with_nothing_in_docker_gets_no_compose_file(self):
+        """#145: the web repo got `services:` with nothing under it, which Docker refuses."""
+        services_only = "docker-compose for services only (DB, cache), apps run natively"
+        self.edit(lambda d: d["answers"]["F11"].update(value=services_only))
+        self.run_gen(templates=ROOT / "templates")
+        web, api = self.repo("slotwise-web"), self.repo("slotwise-api")
+        self.assertFalse((web / "docker-compose.yml").exists())
+        self.assertFalse((web / "docs" / "docker.md").exists())
+        self.assertNotIn("docker compose", (web / "Makefile").read_text())
+        self.assertTrue((api / "docker-compose.yml").is_file())
+        self.assertIn("HOST_DB_PORT", (api / "docs" / "docker.md").read_text())  # #147
+
+    def test_no_buildstrata_new_beside_a_file_that_is_the_same(self):
+        """#165: a file we did not write (a generator's), with the bytes we would write, got a copy of itself."""
+        self.run_gen()
+        readme, new = self.readme(), self.readme().with_name("README.md.buildstrata-new")
+        manifest = self.repo() / ".buildstrata" / "manifest.json"
+        data = json.loads(manifest.read_text())
+        del data["files"]["README.md"]  # as if the generator had written it
+        manifest.write_text(json.dumps(data))
+        new.write_text(readme.read_text())  # and an earlier run had left a copy, made the same by a formatter
+        report = self.run_gen()["repos"][0]
+        self.assertFalse(new.exists())
+        self.assertNotIn("README.md.buildstrata-new", report["new"])
+        self.assertNotIn("README.md", report["kept"])
+
+    def test_a_file_that_is_the_same_gets_a_current_digest(self):
+        """Review of #170: with an old or missing digest, a later template change would look like a person's edit."""
+        for case in ("missing", "old"):
+            with self.subTest(case=case):
+                self.run_gen()
+                manifest = self.repo() / ".buildstrata" / "manifest.json"
+                data = json.loads(manifest.read_text())
+                if case == "missing":
+                    del data["files"]["README.md"]
+                else:
+                    data["files"]["README.md"] = "0" * 64
+                manifest.write_text(json.dumps(data))
+                self.run_gen()
+                recorded = json.loads(manifest.read_text())["files"].get("README.md")
+                self.assertEqual(recorded, generate.digest(self.readme().read_text()))
+
+    def test_a_copy_made_the_same_later_is_removed(self):
+        """#165: `check` formats the app after generate.py wrote the copy; the first commit must not get it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "src" / "a.css").write_text("x\n")
+            (root / "src" / "a.css.buildstrata-new").write_text("x\n")
+            (root / "b.kt").write_text("mine\n")
+            (root / "b.kt.buildstrata-new").write_text("ours\n")
+            (root / "gone.buildstrata-new").write_text("x\n")
+            self.assertEqual(generate.drop_same_copies(root), ["src/a.css.buildstrata-new"])
+            self.assertEqual(sorted(p.name for p in root.rglob("*.buildstrata-new")), ["b.kt.buildstrata-new", "gone.buildstrata-new"])
+
     def test_stale_buildstrata_new_is_removed_once_file_is_unchanged(self):
         self.run_gen()
         orig = self.readme().read_text()
@@ -559,6 +614,88 @@ class RealTemplatesTest(unittest.TestCase):
         data = yaml.safe_load(self.profile.read_text())
         fn(data)
         self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+
+    def test_paths_in_generated_markdown_exist(self):
+        """#144, #166: a path written as code in a generated Markdown file names a file of that repo. Allowed: files a
+        later step writes, and the app repos' own files that the infrastructure repo points to."""
+        later = {"docs/estimation/changes.md", "docs/adr/README.md"}  # the estimate change log; an optional ADR index
+        other_repos = {("slotwise-infra", "docs/deploy.md")}
+        ref = re.compile(r"`((?:docs|\.github|\.claude)/[A-Za-z0-9_./-]+\.(?:md|ya?ml))`")
+        self.run_gen()
+        for repo in REPOS:
+            base = self.ws / repo
+            for md in base.rglob("*.md"):
+                for path in ref.findall(md.read_text()):
+                    if path in later or (repo, path) in other_repos:
+                        continue
+                    with self.subTest(file=f"{repo}/{md.relative_to(base)}", path=path):
+                        self.assertTrue((base / path).exists())
+
+    def test_clients_are_told_where_the_contract_is_and_how_it_changes(self):
+        """#166: web and mobile name the contract's repo, path and version; D15's rule is in CLAUDE.md and build-feature."""
+        self.run_gen()
+        for repo in ("slotwise-web", "slotwise-mobile"):
+            with self.subTest(repo=repo):
+                claude = (self.ws / repo / "CLAUDE.md").read_text()
+                self.assertIn("`openapi.json` in the `slotwise-api` repo", claude)
+                self.assertIn("version 1 (`/api/v1`)", claude)
+                ref = (self.ws / repo / "docs" / "api-reference.md").read_text()
+                self.assertIn("`openapi.json` in the `slotwise-api` repo", ref)
+        api = (self.ws / "slotwise-api" / "CLAUDE.md").read_text()
+        self.assertIn("`openapi.json` is the API contract", api)
+        for repo in REPOS:
+            with self.subTest(repo=repo):
+                claude = (self.ws / repo / "CLAUDE.md").read_text()
+                self.assertIn("- Versioning (D15): Version in the URL (/v1) + 6-month deprecation notice before breaking changes.", claude)
+                self.assertIn("six months", claude)
+                skill = (self.ws / repo / ".claude" / "skills" / "build-feature" / "SKILL.md").read_text()
+                self.assertNotIn("workflow step 2c", skill)
+                self.assertIn('`CLAUDE.md`, "API contract"', skill)
+
+        def no_versioning(d):
+            d["answers"]["D15"] = {"value": "No versioning", "source": "user"}
+
+        self.edit(no_versioning)
+        self.run_gen()
+        claude = (self.ws / "slotwise-web" / "CLAUDE.md").read_text()
+        self.assertIn("- Versioning (D15): No versioning.", claude)
+        self.assertNotIn("six months", claude)
+
+    def test_generated_files_name_only_skills_buildstrata_has(self):
+        """#166: the README sent people to buildstrata:api-contract and other skills not released yet."""
+        have = {d.name for d in (ROOT / "skills").iterdir() if (d / "SKILL.md").is_file()}
+        self.run_gen()
+        for repo in REPOS:
+            base = self.ws / repo
+            for f in base.rglob("*"):
+                if f.is_file() and f.suffix in (".md", ".yml", ".yaml", ".json") and f.name != "project-profile.yaml":
+                    for name in set(re.findall(r"buildstrata:([a-z][a-z-]*)", f.read_text())) - {"prose"}:
+                        with self.subTest(file=f"{repo}/{f.relative_to(base)}", skill=name):
+                            self.assertIn(name, have)
+
+    def test_state_lists_the_open_questions(self):
+        """#144: STATE.md gave docs/architecture.md, which no repo has, as the place of the open questions."""
+        out = self.run_gen()
+        text = (self.ws / "slotwise-api" / "STATE.md").read_text()
+        self.assertNotIn("architecture.md", text)
+        self.assertIn("`open_questions` in `project-profile.yaml`", text)
+        self.assertIn(("STATE.md", "open-questions"), {(p["file"], p["slot"]) for p in out["prose"] if p["repo"] == "slotwise-api"})
+
+    def test_accepted_adrs_hold_no_instruction_to_the_writer(self):
+        """#143: the rule, the options weighed and the consequences are prose slots the skill fills (TODO: where the
+        sources say nothing), never "Add ..." lines left in an Accepted ADR."""
+        out = self.run_gen()
+        for repo in REPOS:
+            for adr in sorted((self.ws / repo / "docs" / "adr").glob("0*.md")):
+                text = adr.read_text()
+                with self.subTest(adr=f"{repo}/{adr.name}"):
+                    self.assertIn("- Status: Accepted", text)
+                    body = generate.PROSE.sub("", text)  # the slots' briefs are instructions to the skill, not text
+                    self.assertNotRegex(body, r"(?m)^\s*- (Rule: |Reversibility: )?Add ")
+                    for slot in ("rule", "options", "consequences"):
+                        self.assertIn(f"<!-- buildstrata:prose {slot}: ", text)
+        reported = {(p["file"], p["slot"]) for p in out["prose"] if p["repo"] == "slotwise-api"}
+        self.assertIn(("docs/adr/0003-database.md", "rule"), reported)
 
     def test_compliance_answer_carries_the_starting_point_note(self):
         """#113: G1 set to a framework puts the answer and the not-legal-advice note in CLAUDE.md; None puts neither."""
@@ -836,11 +973,12 @@ class RealTemplatesTest(unittest.TestCase):
                     self.assertIn(f"`{skill}`", guide, skill)
                 self.assertIn("`db-migration`", guide, "D3 is set in the fixture")
 
-    def test_standard_allowlist_readme_line_says_it_is_empty_until_a_stack_pack(self):
+    def test_standard_allowlist_readme_line_names_the_infra_targets(self):
         self.run_gen()  # the fixture's J1 is the Standard allowlist
         lines = [line for line in (self.ws / "slotwise-infra" / "README.md").read_text().splitlines() if "allowlist" in line]
         self.assertEqual(len(lines), 1, lines)
-        for word in ("empty", "`make test`", "`make lint`", "stack pack"):
+        # an infra repo has no stack pack: its line names its own Makefile targets (#132)
+        for word in ("empty", "`make lint`", "`make check`"):
             self.assertIn(word, lines[0])
         self.assertNotIn("allowlist", (self.ws / "slotwise-api" / "README.md").read_text(), "the pack fills it")
         shutil.rmtree(self.ws / "slotwise-infra")
@@ -1525,19 +1663,14 @@ class CiTemplatesTest(unittest.TestCase):
                             self.assertRegex(u, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
                 self.assertEqual(yaml.safe_load(f.read_text())["permissions"], {"contents": "read"})
 
-    def test_jobs_that_need_a_stack_fail_with_the_stack_from_the_profile(self):
+    def test_infra_ci_has_no_stack_placeholder_and_packs_fill_the_jobs(self):
         self.run_gen()
-        for repo, stack in (("slotwise-infra", "Terraform"),):
-            ci = self.wf("ci.yml", repo)
-            for job, body in ci["jobs"].items():
-                placeholders = [s for s in body["steps"] if s.get("env", {}).get("MESSAGE") == stack_message(stack)]
-                with self.subTest(repo=repo, job=job):
-                    # the security job's scanners need no stack (ADR 0010)
-                    self.assertEqual(len(placeholders), 0 if job == "security" else 1)
-                    if job == "security":
-                        continue
-                    self.assertIn("exit 1", placeholders[0]["run"])
-                    self.assertIn(stack_message(stack), (self.ws / repo / WORKFLOWS / "ci.yml").read_text())
+        # an infra repo has its own checks (infra.yml), so its CI has no placeholder that fails (#132)
+        ci = self.wf("ci.yml", "slotwise-infra")
+        for job, body in ci["jobs"].items():
+            with self.subTest(repo="slotwise-infra", job=job):
+                self.assertFalse([s for s in body["steps"] if "MESSAGE" in s.get("env", {})])
+        self.assertNotIn(stack_message("Terraform"), (self.ws / "slotwise-infra" / WORKFLOWS / "ci.yml").read_text())
         # the Flutter pack serves the mobile repo: its jobs install the pinned SDK and run its commands
         runs = {job: [s.get("run", "") for s in body["steps"]] for job, body in self.wf("ci.yml", "slotwise-mobile")["jobs"].items()}
         for job in ("lint", "typecheck", "unit-tests"):
@@ -2018,6 +2151,62 @@ class ShippedPacksTest(unittest.TestCase):
             [],
         )
 
+    BACKEND_PACKS = (
+        "aspnet-core", "django", "fastapi", "fastify", "go", "laravel", "nestjs", "nextjs", "rails", "rust", "spring-boot",
+        "spring-boot-kotlin",
+    )  # fmt: skip
+    BUILT = {  # the D4 and D8 answers a starter builds
+        "D4": {"django": "Django ORM", "fastapi": "SQLAlchemy", "aspnet-core": "EF Core", "laravel": "Eloquent",
+               "rails": "Active Record", "rust": "SQLx / SeaORM"},
+        "D8": {"django": "Celery + Beat", "fastapi": "Celery + Beat", "aspnet-core": "Hangfire (.NET)",
+               "laravel": "Laravel queues"},
+    }  # fmt: skip
+
+    def test_backend_conventions_name_each_choice_not_built(self):
+        """#149, #154, #141, ADR 0047: a chosen ORM, sign-in, job queue or contract test the starter does not build is
+        named under "Not built yet" in docs/stack-conventions.md, never left out without a word."""
+        packs_ = self.packs()
+        for name in self.BACKEND_PACKS:
+            extra = {"D2": "Next.js (full-stack)"} if name == "nextjs" else {}
+            with self.subTest(pack=name):
+                files = self.plan(packs_[name], D4="Drizzle", D7="Auth0", D8="Temporal", H6="Pact (consumer-driven)", **extra)
+                todo = section(files["docs/stack-conventions.md"], "## Not built yet")
+                for text in ("(D4: Drizzle)", "(D7: Auth0)", "(D8: Temporal)", "(H6: Pact (consumer-driven))"):
+                    self.assertIn(text, todo)
+                todo = section(
+                    self.plan(packs_[name], H6="OpenAPI schema validation", **extra)["docs/stack-conventions.md"], "## Not built yet"
+                )
+                self.assertIn("(H6: OpenAPI schema validation)", todo)
+                built = {qid: by[name] for qid, by in self.BUILT.items() if name in by}
+                if built:
+                    todo = section(self.plan(packs_[name], **built, **extra)["docs/stack-conventions.md"], "## Not built yet")
+                    for qid in built:
+                        self.assertNotIn(f"({qid}: ", todo)
+                none = self.plan(packs_[name], D8="None", H6="None", **extra)["docs/stack-conventions.md"]
+                self.assertNotIn("(D8: ", none)
+                self.assertNotIn("(H6: ", none)
+        web = self.plan(packs_["nextjs"], D4="Drizzle")["docs/stack-conventions.md"]  # the web app of another backend
+        self.assertNotIn("(D4: ", web)
+
+    def test_web_security_headers_follow_g7(self):
+        """#158: the web image sends HSTS beside the other headers, and the Content-Security-Policy that G7 asks for,
+        which depends on the app, is named under "Not built yet" (with every header, for the server-rendered packs)."""
+        packs_ = self.packs()
+        headers = ["Rate limiting", "CORS allowlist", "Security headers (CSP, HSTS...)"]
+        for name in WEB_PACKS:
+            with self.subTest(pack=name):
+                files = self.plan(packs_[name], G7=headers)
+                todo = section(files["docs/stack-conventions.md"], "## Not built yet")
+                self.assertIn("(G7: Security headers (CSP, HSTS...))", todo)
+                self.assertIn("Content-Security-Policy", todo)
+                if "nginx.conf" in files:
+                    self.assertIn('add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;', files["nginx.conf"])
+                    self.assertNotIn("Strict-Transport-Security", todo)
+                else:  # served by its own Node server, which sends no security header yet
+                    self.assertIn("Strict-Transport-Security", todo)
+                other = self.plan(packs_[name], G7=["Rate limiting"])["docs/stack-conventions.md"]
+                self.assertNotIn("(G7: ", other)
+
     def test_seed_command_follows_f16(self):
         """#55, F16, ADR 0018: `make seed` runs each stack's seed, a stub until the app has models."""
         stubs = {
@@ -2058,6 +2247,9 @@ class ShippedPacksTest(unittest.TestCase):
                 todo = section(files["README.md"], "## Not generated yet")
                 self.assertIn("`make seed` (F16)" if seed else "seed command for local and staging data (F16)", todo)
                 self.assertNotIn("CommandLineRunner", todo)  # the Spring packs ship a seed profile (Seeder), so no TODO for one
+                if seed:  # #159: the README names the pack's own seed file, never a Python path in a Rust repo
+                    self.assertIn(f"`{pack['seed_file']}`", todo)
+                    self.assertNotIn("scripts/seed.py", todo.replace(f"`{pack['seed_file']}`", ""))
                 other = self.plan(pack, F16="Copy production into staging")
                 self.assertNotIn("\nseed:", other["Makefile"])
                 if stubs[name]:
@@ -2515,6 +2707,50 @@ class ShippedPacksTest(unittest.TestCase):
         self.assertNotIn("expo-build-properties", extras("Latest two major versions"))
         self.assertIn("TODO", latest["docs/stack-conventions.md"])
 
+    def test_native_minimum_os_follows_e9(self):
+        """#153: the native apps took iOS 17 and API 26 whatever E9 said; "Latest two" keeps a TODO, as Expo does."""
+        pack = self.packs()["native-mobile"]
+        for e9, ios, sdk in (("iOS 15 / Android 8 (API 26)", 15, 26), ("iOS 16 / Android 10 (API 29)", 16, 29)):
+            with self.subTest(e9=e9):
+                files = self.plan(pack, E9=e9)
+                self.assertIn(f'    iOS: "{ios}.0"\n', files["ios/project.yml"])
+                self.assertIn(f"platforms: [.iOS(.v{ios}), .macOS(.v14)]", files["ios/AppCore/Package.swift"])
+                self.assertIn(f"        minSdk = {sdk}\n", files["android/app/build.gradle.kts"])
+                conventions = files["docs/stack-conventions.md"]
+                self.assertIn(f"iOS {ios} ", section(conventions, "## Minimum OS versions", "## "))
+                self.assertNotIn("(E9", section(conventions, "## Not built yet"))
+        latest = self.plan(pack, E9="Latest two major versions")["docs/stack-conventions.md"]
+        self.assertIn("(E9: Latest two major versions)", section(latest, "## Not built yet"))
+
+    def test_native_android_ships_its_lock_files(self):
+        """#156: OSV-Scanner reads gradle.lockfile, not libs.versions.toml; the app had none, so nothing was scanned."""
+        files = self.plan(self.packs()["native-mobile"])
+        lock = files["android/app/gradle.lockfile"]
+        self.assertIn("org.jetbrains.kotlinx:kotlinx-serialization-json:", lock)
+        self.assertIn("releaseRuntimeClasspath", lock)
+        self.assertIn("com.android.application:", files["android/buildscript-gradle.lockfile"])
+        self.assertIn("lockAllConfigurations()", files["android/app/build.gradle.kts"])
+        self.assertIn("activateDependencyLocking()", files["android/build.gradle.kts"])
+        self.assertIn("lock) gradle buildEnvironment :app:dependencies --write-locks", files["scripts/native.sh"])
+        self.assertIn("sh scripts/native.sh lock", files["docs/stack-conventions.md"])
+
+    def test_native_android_lock_files_match_the_catalog(self):
+        """The lock files hold the catalog's exact versions. A generated project's own build keeps them in step:
+        Gradle's default lock mode fails any build whose libraries differ from the lock state, so it is never relaxed."""
+        import tomllib
+
+        files = self.plan(self.packs()["native-mobile"])
+        catalog = tomllib.loads(files["android/gradle/libs.versions.toml"])
+        lock = files["android/app/gradle.lockfile"]
+        for name, lib in catalog["libraries"].items():
+            if "version" in lib:
+                with self.subTest(library=name):
+                    self.assertIn(f"{lib['module']}:{catalog['versions'][lib['version']['ref']]}=", lock)
+        agp = catalog["versions"]["agp"]
+        self.assertIn(f"com.android.application:com.android.application.gradle.plugin:{agp}=", files["android/buildscript-gradle.lockfile"])
+        for rel in ("android/app/build.gradle.kts", "android/build.gradle.kts", "android/settings.gradle.kts"):
+            self.assertNotIn("LENIENT", files.get(rel, ""), rel)
+
     def test_nuxt_spa_follows_c6(self):
         """ADR 0041: C6 = SPA turns server rendering off; the Nitro server (API proxy, health route) stays."""
         pack = self.packs()["nuxt"]
@@ -2778,10 +3014,11 @@ class ShippedPacksTest(unittest.TestCase):
 
     def test_every_pack_ships_a_gitignore_that_ignores_secrets(self):
         extra = {
-            "fastapi": {".venv/", "__pycache__/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/"},
+            # #148: Celery's beat writes its schedule into the app's folder
+            "fastapi": {".venv/", "__pycache__/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/", "celerybeat-schedule*"},
             "nestjs": {"node_modules/", "dist/", "coverage/"},
             "nextjs": {"node_modules/", ".next/", "out/", "next-env.d.ts"},
-            "django": {".venv/", "__pycache__/", ".mypy_cache/", "db.sqlite3"},
+            "django": {".venv/", "__pycache__/", ".mypy_cache/", "db.sqlite3", "celerybeat-schedule*"},
             "rails": {"/.bundle", "/log/*", "/tmp/*", "/config/*.key"},
             "spring-boot": {"target/", "HELP.md"},
             "spring-boot-kotlin": {"target/", "HELP.md"},

@@ -102,6 +102,31 @@ def wants_compose(answers: dict) -> bool:
     return value("F10") == "Docker Compose" or "docker-compose" in str(value("F11") or "")
 
 
+def compose_wanted(served: list[tuple[dict, str]], answers: dict, services: list[dict]) -> bool:
+    """Whether this repo gets docker-compose.yml (and its make targets and docs/docker.md): Docker was chosen, the repo
+    holds a server (a mobile app is not one), and something of it runs in Compose: a backing service, or its apps
+    with the full stack. A web repo of a multi-repo project with only the services in Docker has neither (#145)."""
+    servers = any("health" in p for p, _ in served)
+    return servers and wants_compose(answers) and bool(services or full_stack(answers))
+
+
+def host_port(service: str, port: int | str, several: bool = False) -> str:
+    """A `ports:` entry on this machine only, whose host side a person can change without editing the file (#147):
+    `127.0.0.1:${HOST_DB_PORT:-5432}:5432`. `several`: the service publishes more than one port, so the name says which.
+    HOST_ keeps it apart from the apps' own settings: Compose reads the repo's env file, where DB_PORT may be the app's."""
+    variable = "HOST_" + re.sub(r"[^A-Z0-9]", "_", service.upper()) + "_PORT" + (f"_{port}" if several else "")
+    return f"127.0.0.1:${{{variable}:-{port}}}:{port}"
+
+
+# Reads back what host_port writes: change the two together, or docs/docker.md loses its port table
+HOST_PORT = re.compile(r"\$\{([A-Z][A-Z0-9_]*):-(\d+)\}:\d+")
+
+
+def host_ports(compose_text: str) -> list[tuple[str, str]]:
+    """[(variable, default port)] of a docker-compose.yml from compose_file, in order, for docs/docker.md."""
+    return list(dict.fromkeys(HOST_PORT.findall(compose_text)))
+
+
 def full_stack(answers: dict) -> bool:
     return str((answers.get("F11") or {}).get("value") or "").startswith(FULL_STACK)
 
@@ -213,7 +238,12 @@ def compose_make(answers: dict, services: list[dict], served: list[tuple[dict, s
     if not compose:
         if any(p["commands"].get("dev") for p, _ in served):
             # #105: a repo of only mobile apps runs on this machine whatever F11 says: an app is not a server
-            why = "no Docker was chosen" if not wants_compose(answers) else "a mobile app does not run in Docker"
+            if not wants_compose(answers):
+                why = "no Docker was chosen"
+            elif any("health" in p for p, _ in served):  # #145: no service, and the apps run here
+                why = "nothing of this repo runs in Docker"
+            else:
+                why = "a mobile app does not run in Docker"
             out.append(f"up: ## Run every app on this machine ({why}; Ctrl-C stops them)\n\t$(MAKE) --no-print-directory dev")
         return " ".join(t.split(":", 1)[0] for t in out), "\n\n".join(out)
     names = " ".join(s["name"] for s in services)
@@ -351,7 +381,7 @@ def _app_service(
         out += ["    extra_hosts:", f"      - {_quote('host.docker.internal:host-gateway')}"]
     if network:  # this repo's own network for its services, the backend repo's for the API
         out += ["    networks:", "      - default", f"      - {BACKEND_NETWORK}"]
-    out += ["    ports:", f"      - {_quote(f'127.0.0.1:{port}:{port}')}"]  # this machine only
+    out += ["    ports:", f"      - {_quote(host_port(name, port))}"]  # this machine only
     if check := spec.get("healthcheck") or default_healthcheck(spec.get("image") or "", pack["health"]):
         test = "CMD, " + ", ".join(_quote(a) for a in check)
         if absent and spec.get("image"):  # healthy while it waits, so an app that depends on it still starts
@@ -417,8 +447,8 @@ def _worker_services(name: str, folder: str, pack: dict, answers: dict, env: dic
         out += [f"      - {name}-cache-{i}:{path}" for i, path in enumerate(spec.get("cache", []))]
         out += _app_env_lines(folder, env)
         if w.get("port"):
-            wport = w["port"]
-            out += ["    ports:", f"      - {_quote(f'127.0.0.1:{wport}:{wport}')}"]
+            worker = f"{name}-{w['name']}"
+            out += ["    ports:", f"      - {_quote(host_port(worker, w['port']))}"]
         out += _depends(services, name)
     return out
 
@@ -456,7 +486,8 @@ def compose_file(
             out.append("    environment:")
             out += [f"      {k}: {_quote(_fill(v, db))}" for k, v in s["environment"].items()]
         out.append("    ports:")
-        out += [f"      - {_quote(p)}" for p in s["ports"]]
+        several = len(s["ports"]) > 1
+        out += [f"      - {_quote(host_port(s['name'], p.rsplit(':', 1)[1], several))}" for p in s["ports"]]
         if s.get("volume"):
             volumes.append(f"{s['name']}-data")
             out.append("    volumes:")
@@ -639,7 +670,7 @@ def run_steps(
             "Start everything.",
             f"`make up` starts {names} in Docker, then {'every app' if apps else 'the app'} on this machine. Ctrl-C stops the apps.",
             block=("make up",),
-            windows=f"`docker compose up -d --wait {names}`, then {_mise('dev')}",
+            windows=f"`docker compose up -d --wait {' '.join(s['name'] for s in services)}`, then {_mise('dev')}",
         )
     elif has("dev"):
         step(
@@ -737,7 +768,13 @@ def run_steps(
     return "\n".join(out)
 
 
-def docker_doc(answers: dict, services: list[dict], served: list[tuple[dict, str]], compose: bool) -> str:
+def docker_doc(
+    answers: dict,
+    services: list[dict],
+    served: list[tuple[dict, str]],
+    compose: bool,
+    ports: tuple[tuple[str, str], ...] | list[tuple[str, str]] = (),
+) -> str:
     """docs/docker.md (#99): each Compose make target, what it does and the command it runs, from the same targets
     the Makefile gets, so the two never drift. Empty without Compose."""
     if not compose:
@@ -778,4 +815,19 @@ def docker_doc(answers: dict, services: list[dict], served: list[tuple[dict, str
         "Each app's own settings come from its `.env`; in Docker, `docker-compose.yml` sets the addresses of the"
         " services (the database is `db`, not `localhost`).",
     ]
+    if ports:  # #147
+        first, default = ports[0]
+        lines += [
+            "",
+            "## A port that is already in use",
+            "",
+            "Each port on this machine has a setting. Set it in your shell or in a `.env` file beside"
+            f" `docker-compose.yml`, for example `{first}={int(default) + 1}`, then start again. An app that runs on this"
+            " machine and reaches that service at `localhost` needs the new port in its own `.env` too, and an address"
+            " this page or the README gives changes with it.",
+            "",
+            "| Setting | Port |",
+            "|---|---|",
+            *(f"| `{name}` | {port} |" for name, port in ports),
+        ]
     return "\n".join(lines)  # the template adds the file's one final newline

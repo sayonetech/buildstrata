@@ -65,3 +65,9 @@ development and from the Docker image, which runs the Node server on the same po
 - In templates, show values with `v-text` or `v-bind`.
 - Add a dependency with `pnpm add --save-exact` and commit `pnpm-lock.yaml`. A dependency that needs its install
   script is listed in `pnpm-workspace.yaml` (`allowBuilds`).
+{{#if G7 includes Security headers}}
+
+## Not built yet (TODO)
+
+- TODO: no security headers are sent yet (G7: Security headers (CSP, HSTS...)): add Strict-Transport-Security, X-Content-Type-Options, Referrer-Policy, X-Frame-Options and a Content-Security-Policy with `routeRules` (`'/**': { headers: { ... } }`) in `nuxt.config.ts`. The policy depends on the UI kit, the fonts and where the API is: start it as `Content-Security-Policy-Report-Only`.
+{{/if}}

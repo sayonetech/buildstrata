@@ -8,6 +8,8 @@ Where the project is now. Claude updates this at the end of each step and reads 
 - Hours: `/buildstrata:estimate` shows each phase's hours used and left
 - Estimate: docs/estimation/clinic-estimate.md: 1,100 hours, team of 4
 - Budget rule: Warn at 20% over the phase's hours
-- Report: run `/buildstrata:report` when needed (Tasks done / in progress / blocked per phase, Estimate vs actual)
-- Open questions: the "Open questions" of `docs/architecture.md`, and any answer that does not match the requirements in `docs/requirements/source/`. List each here with who answers it, and remove it once it is answered.
+- Report: when needed (Tasks done / in progress / blocked per phase, Estimate vs actual), from this file, the plans and `/buildstrata:estimate`
+- Open questions: `open_questions` in `project-profile.yaml`, and any answer that does not match the requirements in `docs/requirements/source/`, copied below. Add who answers each, and remove it once it is answered.
+<!-- buildstrata:prose open-questions: Each entry of open_questions in project-profile.yaml, copied word for word, one line each as "  - <question>"; the line "  - None" when the list is empty. -->
+<!-- /buildstrata:prose -->
 - Blockers: none recorded yet

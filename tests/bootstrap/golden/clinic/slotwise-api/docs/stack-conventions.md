@@ -51,3 +51,10 @@ Run them in this folder.
   committed with it.
 - A model change comes with its migration in the same commit.
 - Never read `os.environ` in app code: add a field to `Settings`.
+
+## Not built yet (TODO)
+
+Chosen in `project-profile.yaml`, not in the starter yet:
+
+- TODO: sign-in (D7: AWS Cognito) is not built: no sign-in flow, token or session check yet.
+- TODO: the contract test (H6: OpenAPI schema validation) is not generated: CI does not validate `openapi.json` against the OpenAPI specification.

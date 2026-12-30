@@ -396,8 +396,13 @@ def check_templates(templates: Path | None = None, packs_root: Path | None = Non
             "migrate_json",
             "migrate_todo",
             "backup",
+            "no_migrate",
+            "apps",
+            "platform",
+            "runner",
         )
     }
+    known |= {"pack.api_contract", "pack.api_repo"}  # generate.api_contract: where the API contract is (#166)
     found = [(templates, p) for p in templates.rglob("*")]
     found += [(packs_root, p) for files in packs_root.glob("*/files") for p in files.rglob("*")]
     for top, f in sorted((t, p) for t, p in found if p.is_file() and p.name != ".DS_Store"):  # generation skips it too

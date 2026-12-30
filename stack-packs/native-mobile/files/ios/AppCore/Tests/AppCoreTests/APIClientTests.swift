@@ -65,6 +65,24 @@ struct Thing: Codable, Equatable {
     }
 }
 
+@Test func anErrorPageThatIsNotJSONStillNamesTheStatus() async {
+    let backend = FakeBackend(status: 500, json: "<html>Internal Server Error</html>")
+    await #expect(throws: APIError(status: 500, problem: nil)) {
+        try await backend.client().get("/api/v1/things", as: Thing.self)
+    }
+}
+
+@Test func aCutOffBodyIsADecodingError() async {
+    let backend = FakeBackend(status: 200, json: #"{"name": "#)
+    await #expect(throws: DecodingError.self) {
+        try await backend.client().get("/api/v1/things/1", as: Thing.self)
+    }
+}
+
+@Test func backendIsDownWhenItAnswersWithBrokenJSON() async {
+    #expect(await FakeBackend(status: 200, json: #"{"status": "o"#).client().backendIsUp() == false)
+}
+
 @Test func backendIsUpReadsTheHealthRoute() async {
     let up = FakeBackend(status: 200, json: #"{"status": "ok"}"#)
     #expect(await up.client().backendIsUp())

@@ -40,24 +40,30 @@ Work in the workspace, never in the plugin's folder. The format is the plugin's 
 3. **`stack-packs/<id>/files/`.** Only what the generator does not give: `.gitignore`, `.env.example`, a health route that answers 200 at `health.path`, one test of it, the linter's and formatter's config, the production `Dockerfile` (it listens on `health.port`, not as root), and `docs/stack-conventions.md` (the folders, the commands, how to add a feature). A backend serves its API under `/api/v1` with docs at `/api/v1/docs`. No sign-in, no example feature, no secrets. No `.git`, `.github`, `.claude`, `.husky`, `CLAUDE.md`, `AGENTS.md` or `.mcp.json`: Buildstrata writes those.
 4. Run the preview again. It checks the pack: fix each problem it names. It now shows the pack's exact commands, those that create the app and those that check it. The person sees both again in Step 9 before the yes.
 
-**mise**, for a language with no toolchain of its own (Elixir, Kotlin, Gleam). `tools` are names from `mise registry` with exact versions, and `manifest` is the file that shows the app exists. Its `create` commands run the tools through mise:
+**mise**, for a language with no toolchain of its own (Elixir, Kotlin, Gleam). `tools` are names from `mise registry` with exact versions, and `manifest` is the file that shows the app exists. Its `create` commands run the tools through mise. This one creates a Phoenix app on a computer with only mise (the trial run is in `docs/research/2026-12-29-parts-without-a-starter.md`):
 
 ```yaml
 toolchain:
   name: mise
   floor: ["2026.12.19"]
   check: [mise, --version]
-  tools: {erlang: "28.1", elixir: "1.19.0-otp-28"}
+  tools: {erlang: "29.2", elixir: "1.20.5-otp-29"}
   manifest: mix.exs
 create:
   kind: generator
   run:
-    - [mise, exec, erlang@28.1, elixir@1.19.0-otp-28, --, mix, ...]
+    - [mise, exec, erlang@29.2, elixir@1.20.5-otp-29, --, mix, local.hex, --force]
+    - [mise, exec, erlang@29.2, elixir@1.20.5-otp-29, --, mix, archive.install, hex, phx_new, "1.8.19", --force]
+    - [mise, exec, erlang@29.2, elixir@1.20.5-otp-29, --, mix, phx.new, "{name}", --app, todo_api, --no-install]
 ```
+
+Before the first of them (and before `check`), `stackpack.py` runs one `mise install` of every tool in `tools` (`mise install erlang@29.2 elixir@1.20.5-otp-29`), and the preview shows it: `mise exec` alone cannot install Elixir, whose install needs Erlang's `erl`, while one `mise install` of both installs Erlang first. `--app`: Mix names the app after the folder, and a name with `-` is refused; `todo_api` is an example: use this app's name with `_` for `-`.
 
 **Infrastructure** (F1 = Pulumi, AWS CDK, Bicep or typed, or a cloud the Terraform starter does not cover). `matches` holds the F1 text. In a single repo the code goes to `apps/infra/`. `build` validates without credentials (`cdk synth`, `bicep build`, a type check for Pulumi) and `test` asserts one resource. No command applies, deploys, destroys or bootstraps anything, and none needs an account. The preview refuses the cloud tools' own applying commands, but it cannot see inside a script, so never hide one there. Say in `docs/stack-conventions.md` how a person does that. Write what the answers ask for (F2 to F4), as little as possible: one network, the app's compute, the database, one stack per F4 environment. No secrets and no account ids.
 
 ## 3. Check it (Step 9, after the generators)
+
+**When the generator fails** (`stackpack.py run` exits 1 for a part with a pack made here), that part copied nothing. When the error names one of the pack's commands (or its `mise install`), fix that command, or a tool's version, in the workspace's `stack-packs/<id>/pack.yaml` from what the error and the docs say; any other error is handled as `generation.md`'s exit-1 row says. Then run `generate.py` again (the repo's `mise.toml` pins the tools `run` installs), the preview (it checks the pack), and `stackpack.py plan`; show its `commands` and `checks` as printed, and ask `Run these generators now?` again before running `run` again. At most three times, as for a check below; still failing: give the command and its error under **Left by hand**.
 
 For each repo with a pack made here, once its generator ran (or its template was written). `plan` lists the commands under `checks` for each such part; one with `checked: true` passed in an earlier run and is not checked again. Show them with the generator commands in Step 9, so one yes covers both. When nothing is `ready` (a `template` pack, or a later run), show the `checks` and ask `Run these generators now?` for them alone. Show the list of this step, not the preview's: another app in the repo can raise a tool's version. No yes: check nothing, and say so under **Left by hand**. Run it in the background: it installs packages.
 

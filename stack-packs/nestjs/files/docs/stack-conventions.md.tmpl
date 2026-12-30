@@ -55,3 +55,25 @@ pino, one line per request and per log call: `LOG_FORMAT=json` gives JSON, anyth
 
 - A new endpoint gets a test with supertest, as in `src/app.spec.ts`.
 - Add a dependency with `pnpm add --save-exact <name>@<version>` and commit `pnpm-lock.yaml`. A dependency that needs its install script is listed in `pnpm-workspace.yaml` (`allowBuilds`).
+
+{{#if D7 set or D4 set or D8 != None or H6 != None}}
+## Not built yet (TODO)
+
+Chosen in `project-profile.yaml`, not in the starter yet:
+
+{{#if D7 set}}
+- TODO: sign-in (D7: {{D7}}) is not built: no sign-in flow, token or session check yet.
+{{/if}}
+{{#if D4 set}}
+- TODO: data access (D4: {{D4}}) is not set up: no ORM is wired yet, only `DATABASE_URL`. Add it, with an exact version, before the first model.
+{{/if}}
+{{#if D8 != None}}
+- TODO: background jobs (D8: {{D8}}) are not set up: no worker, queue or schedule yet.
+{{/if}}
+{{#if H6 = OpenAPI}}
+- TODO: the contract test (H6: {{H6}}) is not generated: CI does not validate {{#if pack.contract set}}`{{pack.contract}}`{{else}}the OpenAPI document served at `/api/v1/schema`{{/if}} against the OpenAPI specification.
+{{/if}}
+{{#if H6 = Pact}}
+- TODO: consumer-driven contract tests (H6: {{H6}}) are not generated, here or in the apps that call this API.
+{{/if}}
+{{/if}}

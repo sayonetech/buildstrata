@@ -24,7 +24,16 @@ android {
     defaultConfig {
         // TODO: your own store id (docs/stack-conventions.md)
         applicationId = "com.example.app"
+        // E9, the oldest Android the app runs on (docs/stack-conventions.md, "Minimum OS versions")
+{{#if E9 = iOS 15 / Android 8 (API 26)}}
         minSdk = 26
+{{else}}
+{{#if E9 = iOS 16 / Android 10 (API 29)}}
+        minSdk = 29
+{{else}}
+        minSdk = 26
+{{/if}}
+{{/if}}
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
@@ -54,6 +63,13 @@ android {
 
 ktlint {
     version.set(libs.versions.ktlint)
+}
+
+// Every library version the app resolves, direct and transitive, is pinned in gradle.lockfile (committed, read by
+// the dependency scan). After changing a library: sh scripts/native.sh lock. Gradle's default lock mode is the check
+// that keeps the two in step: a build (CI's too) whose libraries differ from the lock file fails, so keep it default.
+dependencyLocking {
+    lockAllConfigurations()
 }
 
 dependencies {

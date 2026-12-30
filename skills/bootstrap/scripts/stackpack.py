@@ -78,6 +78,7 @@ from generate import (  # noqa: E402
     additions_of,
     app_file,
     digest,
+    drop_same_copies,
     holds_back,
     load_stack_packs,
     packs_of,
@@ -219,7 +220,8 @@ def entry(repo: dict, out: Path, prefix: str, pack: dict | None, answers: dict |
         item["status"] = "toolchain-missing" if item["missing"] else "ready"
     if kind == "generator":
         run, after = commands_of(pack, project_name(repo, prefix), answers)
-        item["commands"] = [shlex.join(a) for a in run + after]
+        first = [install] if (install := install_tools(pack, _repo_pins(out / repo["path"]))) else []
+        item["commands"] = [shlex.join(a) for a in first + run + after]
     return item
 
 
@@ -238,8 +240,19 @@ def plan(profile: dict, packs: dict, out: Path) -> list[dict]:
         answers = confirmed_answers(profile)
         for kind, prefix in parts_of(repo, profile):
             named = {"kind": kind, "stack": part_stack(repo, profile, kind)}
-            entries.append(entry(repo, out, prefix, served.get(prefix), answers) | named)
+            item = entry(repo, out, prefix, served.get(prefix), answers) | named
+            if kind == "infra" and item["status"] == "no-pack" and _infra_starter(profile):
+                item["status"] = "template"  # generate.py writes the infrastructure starter: nothing to run or ask (#152)
+            entries.append(item)
     return entries
+
+
+def _infra_starter(profile: dict) -> bool:
+    """True when the Terraform starter writes this project's infrastructure code (generation.md, ADR 0025)."""
+    import infra  # here, not at the top: infra.py imports the renderer, which plan needs only for this
+
+    f1 = infra._value(confirmed_answers(profile), "F1")
+    return bool(f1) and not f1.startswith("Manual") and infra.unserved(profile) is None
 
 
 # ---- notice -----------------------------------------------------------------------------------------------
@@ -384,11 +397,23 @@ def _repo_pins(repo_dir: Path) -> dict[str, str]:
     return {k: v for k, v in tools.items() if isinstance(v, str)} if isinstance(tools, dict) else {}
 
 
+def _tools(pack: dict, pins: dict | None = None) -> dict[str, str]:
+    """A mise pack's tools, at the versions the repo pins (another app can raise one), else the pack's."""
+    return {t: (pins or {}).get(t, v) for t, v in (pack["toolchain"].get("tools") or {}).items()}
+
+
 def _in_tools(pack: dict, argv: list[str], pins: dict | None = None) -> list[str]:
-    """The command with the pack's own tools on PATH: a mise pack's come from `mise exec`, at the versions the repo
-    pins (another app can raise one), else the pack's."""
-    tools = {t: (pins or {}).get(t, v) for t, v in (pack["toolchain"].get("tools") or {}).items()}
+    """The command with the pack's own tools on PATH: a mise pack's come from `mise exec`."""
+    tools = _tools(pack, pins)
     return ["mise", "exec", *(f"{t}@{v}" for t, v in tools.items()), "--", *argv] if tools else argv
+
+
+def install_tools(pack: dict, pins: dict | None = None) -> list[str] | None:
+    """The command that installs a mise pack's tools, run before its generator and its checks; None for other packs.
+    `mise exec erlang@x elixir@y -- ...` cannot install them: Elixir's install runs `elixir`, which needs Erlang's
+    `erl` on PATH, and exec does not put it there. One `mise install` of all of them installs Erlang first (#164)."""
+    tools = _tools(pack, pins)
+    return ["mise", "install", *(f"{t}@{v}" for t, v in tools.items())] if tools else None
 
 
 def _launch(argv: list[str], folder: Path, env: dict, log) -> subprocess.Popen:
@@ -439,7 +464,8 @@ def check_commands(pack: dict, pins: dict | None = None) -> list[list[str]]:
     """Every command `check` runs for the part, in order, with the tool versions the repo pins; `dev` is stopped once
     the health check answers."""
     names = [*CHECKS, *(["dev"] if pack.get("health") else [])]
-    return [_in_tools(pack, pack["commands"][n], pins) for n in names if pack["commands"].get(n)]
+    first = [install] if (install := install_tools(pack, pins)) else []
+    return first + [_in_tools(pack, pack["commands"][n], pins) for n in names if pack["commands"].get(n)]
 
 
 def created(repo_dir: Path, prefix: str, pack: dict) -> bool:
@@ -458,11 +484,18 @@ def check_part(pack: dict, repo_dir: Path, prefix: str, added: list[str]) -> dic
     result = {"prefix": prefix, "pack": pack["id"], "passed": [], "failed": None, "error": None}
     # `format` rewrites files: only while the app is being made, never on a tested starter or an app people work on
     fresh = pack.project and not passed_before(repo_dir, prefix)
-    for name in (n for n in CHECKS if pack["commands"].get(n) and (n != "format" or fresh)):
-        argv = pack["commands"][name]
+    install = install_tools(pack, pins)
+    # (name, the command as reported, the command as run): the install step is reported as itself
+    steps = [("tools", install, install)] if install else []
+    steps += [
+        (n, pack["commands"][n], _in_tools(pack, pack["commands"][n], pins))
+        for n in CHECKS
+        if pack["commands"].get(n) and (n != "format" or fresh)
+    ]
+    for name, argv, command in steps:
         with tempfile.TemporaryFile() as log:
             try:
-                proc = _launch(_in_tools(pack, argv, pins), folder, env, log)
+                proc = _launch(command, folder, env, log)
             except OSError as e:
                 result.update(failed=shlex.join(argv), error=_last_line(str(e)))
                 break
@@ -486,6 +519,8 @@ def check_part(pack: dict, repo_dir: Path, prefix: str, added: list[str]) -> dic
                 result.update(failed=shlex.join(pack["commands"]["dev"]), error=why)
             else:
                 result["passed"].append("start")
+    for rel in drop_same_copies(folder):  # `format` can make a copy the same as its file (#165)
+        print(f"{prefix}{rel}: the same as its file, removed", file=sys.stderr)
     # an addition counts as made only once the app passes with it
     added = sorted({*last_check(repo_dir, prefix).get("added", []), *([] if result["failed"] else added)})
     kept = {"added": added} if added else {}
@@ -665,10 +700,12 @@ def seed_project(pack: dict, project: Path) -> None:
         shutil.copyfile(src, dst)
 
 
-def run_part(repo: dict, dest: Path, prefix: str, pack: dict, answers: dict | None = None) -> dict:
-    """Generate one part and write its marker. On any failure the repo is left as it was."""
+def run_part(repo: dict, dest: Path, prefix: str, pack: dict, answers: dict | None = None, pins: dict | None = None) -> dict:
+    """Generate one part and write its marker. On any failure the repo is left as it was. `pins`: the repo's mise.toml
+    tools, so a mise pack's tools are installed at the versions the repo uses."""
     name = project_name(repo, prefix)
     run, after = commands_of(pack, name, answers)
+    install = install_tools(pack, pins)
     tmp = Path(tempfile.mkdtemp())
     project = tmp / name
 
@@ -681,7 +718,7 @@ def run_part(repo: dict, dest: Path, prefix: str, pack: dict, answers: dict | No
         if pack["create"].get("cwd") == "project":  # the generator writes into the folder it is in
             project.mkdir()
             cwd = project
-        for argv in run:
+        for argv in ([install] if install else []) + run:
             execute(argv, cwd)
         check_project()
         seed_project(pack, project)
@@ -741,7 +778,8 @@ def run_repo(profile: dict, packs: dict, out: Path, name: str) -> int:
     parts, status = [], 0
     for pack, prefix in runnable:
         try:
-            parts.append({"prefix": prefix, **run_part(repo, repo_dir / prefix, prefix, pack, confirmed_answers(profile))})
+            marker = run_part(repo, repo_dir / prefix, prefix, pack, confirmed_answers(profile), _repo_pins(repo_dir))
+            parts.append({"prefix": prefix, **marker})
         except (GeneratorFailed, GenerateError, OSError, ValueError) as e:
             print(f"{name}: {pack['id']}: {e}", file=sys.stderr)
             status = 1

@@ -62,16 +62,31 @@ jobs:
     permissions:
       contents: read
     steps:
+      # A new repo deploys nothing until its settings are set (docs/deploy.md): then there is nothing to measure (#140).
+      - name: Was anything deployed?
+        id: deployed
+        env:
+          DEPLOYED: ${{ needs.deploy.outputs.deployed }}
+        run: |
+          if [ "$DEPLOYED" = true ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Performance budgets skipped::Nothing was deployed to staging (the deploy settings are not set), so nothing was measured."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.deployed.outputs.ready == 'true'
         with:
           persist-credentials: false
 {{#if pack.bundle_dir set}}
 {{#if H10 includes Lighthouse}}
       # Three runs, the median scored; the budget is in lighthouserc.json. Reports stay in the run (no upload).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.deployed.outputs.ready == 'true'
         with:
           node-version: "{{pack.node_version}}"
       - name: Lighthouse
+        if: steps.deployed.outputs.ready == 'true'
         env:
           APP_URL: ${{ vars.APP_URL }}
         run: |
@@ -84,6 +99,7 @@ jobs:
 {{else}}
       # k6 runs perf/api-p95.js: add the routes that matter to it. The p95 budget is its threshold.
       - name: API p95
+        if: steps.deployed.outputs.ready == 'true'
         env:
           APP_URL: ${{ vars.APP_URL }}
         run: |

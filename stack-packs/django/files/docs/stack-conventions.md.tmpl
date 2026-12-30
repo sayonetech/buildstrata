@@ -75,3 +75,29 @@ The load balancer must send `X-Forwarded-Proto: https`: plain HTTP is redirected
 - Type hints on every function: `{{pack.typecheck}}` runs mypy.
 - A new endpoint gets a test with `django.test.Client`, as in `apps/common/tests/`.
 - Settings come from the environment: a new variable goes in `config/settings/base.py` with a safe default, and in `.env.example`.
+
+{{#if D7 set or D4 set or D8 != None or H6 != None}}
+## Not built yet (TODO)
+
+Chosen in `project-profile.yaml`, not in the starter yet:
+
+{{#if D7 set}}
+{{#if D7 = The framework}}
+- TODO: sign-in (D7: {{D7}}): DRF checks the Django session (`SessionAuthentication`), but no sign-in or sign-out endpoint is built yet.
+{{else}}
+- TODO: sign-in (D7: {{D7}}) is not built: no sign-in flow, token check or user sync with it yet.
+{{/if}}
+{{/if}}
+{{#if D4 set and D4 != Django ORM}}
+- TODO: data access (D4: {{D4}}) is not set up: the starter uses the Django ORM. Add it, with an exact version, before the first model.
+{{/if}}
+{{#if D8 != None and D8 != Celery}}
+- TODO: background jobs (D8: {{D8}}) are not set up: no worker, queue or schedule yet.
+{{/if}}
+{{#if H6 = OpenAPI}}
+- TODO: the contract test (H6: {{H6}}) is not generated: CI does not validate {{#if pack.contract set}}`{{pack.contract}}`{{else}}the OpenAPI document served at `/api/v1/schema`{{/if}} against the OpenAPI specification.
+{{/if}}
+{{#if H6 = Pact}}
+- TODO: consumer-driven contract tests (H6: {{H6}}) are not generated, here or in the apps that call this API.
+{{/if}}
+{{/if}}

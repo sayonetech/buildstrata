@@ -1,6 +1,6 @@
 name: Deploy
 
-# Builds each app's image once, backs up the database and migrates (N6), deploys (AWS, Containers (ECS Fargate / Cloud Run / ACA)), then checks the app.
+# Builds each app's image once, deploys (AWS, Containers (ECS Fargate / Cloud Run / ACA)), then checks the app.
 # Called by deploy-main.yml and release.yml; run it by hand from the Actions tab. How it works and what to set before the
 # first run: docs/deploy.md. When it goes wrong: docs/runbooks/rollback.md.
 on:
@@ -14,6 +14,10 @@ on:
         description: The commit, branch or tag to deploy (empty is the commit that started the run)
         type: string
         default: ""
+    outputs:
+      deployed:
+        description: "'true' when the deploy settings were set and the deploy jobs ran; 'false' when they were skipped"
+        value: ${{ jobs.config.outputs.ready }}
   workflow_dispatch:
     inputs:
       environment:
@@ -76,7 +80,9 @@ jobs:
     name: Build ${{ matrix.app }}
     needs: config
     if: needs.config.outputs.ready == 'true'
-    runs-on: ubuntu-latest
+    # The servers run linux/arm64 (the infra repo's compute file): the image is built on a runner of that
+    # processor type, natively, so it runs there (#135).
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     environment: ${{ inputs.environment }}
     permissions:
@@ -115,6 +121,7 @@ jobs:
         if: steps.image.outputs.built != 'true'
         with:
           context: ${{ matrix.context }}
+          platforms: linux/arm64
           push: true
           tags: ${{ steps.registry.outputs.registry }}/slotwise-${{ matrix.app }}:${{ needs.config.outputs.sha }}
           cache-from: type=gha,scope=${{ matrix.app }}

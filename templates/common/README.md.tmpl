@@ -37,6 +37,8 @@ This product also runs on: {{pack.platform_apps}}. Buildstrata has no starter fo
 ## Start the app
 
 `./setup` installs the dependencies.{{#if pack.dev set}} `make dev` then {{#if pack.health_port set}}runs the app, which answers on http://localhost:{{pack.health_port}}{{pack.health_path}}{{else}}{{#if pack.id = expo}}starts the Expo dev server (open it in Expo Go, an iOS simulator or an Android emulator){{else}}runs the app{{#if pack.id = flutter}} with hot reload on an emulator, simulator or device (copy `.env.example` to `.env` first){{/if}}{{/if}}. On the Android emulator the backend on this computer is http://10.0.2.2:8000, not localhost (`.env.example`){{/if}}.{{/if}} `make test` runs the first test.{{#if F16 = Seed command and pack.seed set}} `make seed` loads the seed data.{{/if}}
+
+`docs/stack-conventions.md` describes the starter. Its "Not built yet" list, when it has one, names each answer in `project-profile.yaml` that the starter does not build yet.
 {{#if pack.toolchain = go}}
 
 `make lint` also needs golangci-lint: `./setup` installs it (`mise.toml` pins it).
@@ -58,7 +60,7 @@ The hooks run the format, lint and test commands outside Claude Code's Bash sand
 {{#if pack.parts set}}
 ## Apps
 
-This repo holds {{pack.parts}}, each in its own `apps/<kind>/` folder with its conventions in `docs/stack-conventions.md`. The Makefile at the root runs them: `make test` runs every app's tests, `make backend-test` one app's.
+This repo holds {{pack.parts}}, each in its own `apps/<kind>/` folder with its conventions in `docs/stack-conventions.md`, whose "Not built yet" list names each answer that app does not build yet. The Makefile at the root runs them: `make test` runs every app's tests, `make backend-test` one app's.
 {{#if J1 = Standard}}
 The Standard allowlist is empty here, so Claude asks before it runs tests or a linter.
 {{/if}}
@@ -90,14 +92,14 @@ To bump one by hand, `docker buildx imagetools inspect <image:tag>` prints the d
 {{/if}}
 ## How we build a feature
 
-Every feature follows the same steps. Each step is a Superpowers skill; start it by describing the work to Claude, or type `/` and its name. The Buildstrata skills named under a step join it when they are installed.
+Every feature follows the same steps. Each step is a Superpowers skill; start it by describing the work to Claude, or type `/` and its name. `.claude/skills/build-feature` lists the same steps with this project's rules.
 
-1. `superpowers:brainstorming`: turns the idea into a spec you approve, saved in `docs/superpowers/specs/`. Buildstrata adds `buildstrata:research`, the spec template (requirement ID, copy, states, roles, numbered acceptance criteria), `buildstrata:discuss` for open questions, `buildstrata:ui-spec` for screens and `buildstrata:api-contract` for API changes.
-2. `superpowers:writing-plans`: turns the approved spec into a plan with one small task per step, saved in `docs/superpowers/plans/`. Buildstrata adds `buildstrata:plan-check`, `buildstrata:estimate` and `buildstrata:issues`.
+1. `superpowers:brainstorming`: turns the idea into a spec you approve, saved in `docs/superpowers/specs/`. A change to an API another repo calls starts with its contract (`CLAUDE.md`, "API contract").
+2. `superpowers:writing-plans`: turns the approved spec into a plan with one small task per step, saved in `docs/superpowers/plans/`. `buildstrata:estimate` checks the plan's hours against what is left of the phase.
 3. `superpowers:subagent-driven-development`: carries out the plan task by task in a git worktree, one commit per task, with `superpowers:test-driven-development` for the tests. The project agents in `.claude/agents/` do the work.
-4. `superpowers:verification-before-completion`: proves each acceptance criterion with evidence before anything is called done, saved in `docs/superpowers/verification/`. Buildstrata adds `buildstrata:chrome-verify` for a browser walkthrough.
+4. `superpowers:verification-before-completion`: proves each acceptance criterion with evidence before anything is called done, saved in `docs/superpowers/verification/`.
 5. `superpowers:requesting-code-review`: has the change reviewed before it merges: a draft PR, an AI review, every finding fixed, then a person's review as the review rule in `CLAUDE.md` says.
-6. `superpowers:finishing-a-development-branch`: merges or closes the branch and cleans up. Buildstrata adds `buildstrata:archive`, which folds the spec into `docs/system/` and updates the project documents.
+6. `superpowers:finishing-a-development-branch`: merges or closes the branch and cleans up. Fold the spec into `docs/system/` once the feature is done.
 
 In this repo, `/build-feature` walks these steps in order, and the project skills in `.claude/skills/` join them: `requirements-lifecycle` (a requirement's status), `impact-check` (what a change touches), `project-conventions` and `new-adr` (while building){{#if D3 set}}, `db-migration` (database changes, in the repo that holds the backend){{/if}} and `release-check` (before a release).
 
@@ -129,6 +131,10 @@ Bug fixes and small changes (one module, under about a day) take the lite track:
 - TODO: {{pack.deploy_todo}}
 {{else}}
 `docs/deploy.md` says how a change reaches each environment and lists what to set up once before the first deploy; until then the deploy jobs are skipped.{{#if K6 set or K1 includes Runbooks}} Day to day: `docs/runbooks/deploy.md` and `docs/runbooks/rollback.md`.{{/if}}
+{{#if pack.deploy_no_migrate set}}
+
+- TODO: no backup and no migration step is generated: the {{pack.deploy_no_migrate}} pack names no migration command (N6). Before the first migration ships, add a migrate job to `.github/workflows/deploy.yml` (a backup, then the migration in the new image, before the deploy); until then a deploy runs the new code on the old tables.
+{{/if}}
 {{/if}}
 
 {{/if}}
@@ -228,7 +234,7 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 {{/if}}
 {{#if F16 = Seed command}}
 {{#if pack.seed set or pack.apps_seed set}}
-- TODO: `make seed` (F16) loads no data yet: once the app has models, put seed code that is safe to run twice in {{#if pack.id = rails}}`db/seeds.rb`{{else}}its seed script (`scripts/seed.py` or the pack's equivalent){{/if}}. The anonymised copy of production for staging is not generated{{#if D3 = PostgreSQL}}; PostgreSQL Anonymizer and Greenmask are maintained open-source tools for it{{/if}}{{#if D3 = MySQL}}; Greenmask supports MySQL (in beta){{/if}}.
+- TODO: `make seed` (F16) loads no data yet: once the app has models, put seed code that is safe to run twice in {{#if pack.seed_file set}}`{{pack.seed_file}}`{{else}}each app's seed script{{/if}}. The anonymised copy of production for staging is not generated{{#if D3 = PostgreSQL}}; PostgreSQL Anonymizer and Greenmask are maintained open-source tools for it{{/if}}{{#if D3 = MySQL}}; Greenmask supports MySQL (in beta){{/if}}.
 {{else}}
 - TODO: the seed command for local and staging data (F16) is not generated{{#if pack.id = spring-boot}}: add a `CommandLineRunner` that runs only under a `seed` profile{{/if}}.
 {{/if}}
@@ -248,7 +254,11 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 {{/if}}
 {{#if pack.id set or pack.parts set}}
 {{else}}
+{{#if J1 = Standard and pack.tf_infra_repo set}}
+- The Standard allowlist in `.claude/settings.json` is empty: this repo has `make lint` and `make check` (the Terraform checks, above), and Claude asks before it runs them. Add `"Bash(make lint)"` there to let it lint without asking; `make check` also formats files.
+{{else}}
 {{#if J1 = Standard}}
 - The Standard allowlist in `.claude/settings.json` is empty for now: a stack pack adds `make test` and `make lint` targets and allows them; until then Claude asks before it runs the tests or the linter, as with Conservative.
+{{/if}}
 {{/if}}
 {{/if}}

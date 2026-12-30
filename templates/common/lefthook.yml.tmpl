@@ -18,6 +18,16 @@ pre-commit:
       run: '{{pack.lint}}'
 {{/if}}
 {{else}}
+{{#if pack.tf_infra_repo set}}
+    # The repo's own Terraform targets (#132): format the .tf files, then TFLint, on a commit that changes one.
+    - name: format
+      glob: "*.{tf,tfvars}"
+      run: make fmt
+      stage_fixed: true
+    - name: lint
+      glob: "*.{tf,tfvars}"
+      run: make lint
+{{else}}
 {{#if pack.apps_lefthook set}}
     # One job per app, run only when that app's files are staged: one app's broken toolchain never blocks another.
 {{pack.apps_lefthook}}
@@ -28,6 +38,7 @@ pre-commit:
       run: 'echo "set this up: the format command for this repo is not set (lefthook.yml)"'
     - name: lint
       run: 'echo "set this up: the lint command for this repo is not set (lefthook.yml)"'
+{{/if}}
 {{/if}}
 {{/if}}
     - name: secret-scan

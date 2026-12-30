@@ -1,5 +1,13 @@
 {{#if K1 includes API reference}}
 # API reference: {{project.name}}
 
+{{#if pack.api_repo set}}
+The API reference is generated from the API contract, {{#if pack.api_contract set}}`{{pack.api_contract}}` in the `{{pack.api_repo}}` repo{{else}}the OpenAPI document the `{{pack.api_repo}}` repo serves at `/api/v1/schema`{{/if}}. `CLAUDE.md` ("API contract") says which version this app calls and how a change is announced. Link to the published reference here once it exists.
+{{else}}
+{{#if pack.api_contract set}}
+The API reference is generated from the API contract, `{{pack.api_contract}}` in this repo. Link to the published reference here once it exists.
+{{else}}
 The API reference is generated from the API contract, which lives in the repo that serves the API. Link to the published reference here once it exists.
+{{/if}}
+{{/if}}
 {{/if}}

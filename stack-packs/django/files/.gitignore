@@ -15,6 +15,9 @@ dist/
 db.sqlite3
 /staticfiles/
 
+# Celery beat's schedule state (D8 = Celery + Beat), written where beat runs
+celerybeat-schedule*
+
 # Tool caches and coverage
 .pytest_cache/
 .mypy_cache/

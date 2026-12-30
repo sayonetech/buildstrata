@@ -60,6 +60,8 @@ If the person answers none of the follow-ups (or says "none" / "skip"), write ea
 
 A person's answer that contradicts the PRD stays as given; add a follow-up (or an open question once 10 are used) naming both, with the PRD section.
 
+An answer the estimate cannot hold (two native apps in a 45-hour estimate) stays as given too; add an open question naming the answer and the estimate's phase or total. Never put your own hours figure in it: the estimate changes only as the estimate skill says (Change).
+
 ## House defaults (B11 = "Yes, use the defaults")
 
 Write once `next` returns `{"done": true}`, because the fitting rules need answers from later sections. In a bootstrap run only bootstrap writes this block; the architect asks B11, saves that answer with `source: user`, and does not write the block (its Step 8).

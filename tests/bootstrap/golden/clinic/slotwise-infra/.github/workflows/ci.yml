@@ -24,40 +24,8 @@ jobs:
       - name: Claude and generator JSON files parse
         run: |
           git ls-files -z '.claude/*.json' '.buildstrata/*.json' | xargs -0 -r -n1 python3 -m json.tool > /dev/null
-      - name: Format and lint
-        env:
-          MESSAGE: "set this up: no stack pack for Terraform yet"
-        run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1
-  typecheck:
-    name: Type check
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set this up
-        env:
-          MESSAGE: "set this up: no stack pack for Terraform yet"
-        run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1
-  unit-tests:
-    name: Unit tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set this up
-        env:
-          MESSAGE: "set this up: no stack pack for Terraform yet"
-        run: |
-          printf '%s\n' "$MESSAGE" >&2
-          exit 1
+      # An infra repo (#132): its Terraform checks (format, validate, TFLint, Trivy) run in infra.yml, and the type
+      # check, tests, image build and migration check do not apply, so CI has no placeholder jobs for them.
   security:
     name: Security scan
     runs-on: ubuntu-latest

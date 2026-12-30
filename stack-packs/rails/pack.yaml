@@ -78,3 +78,7 @@ coverage:
   format: simplecov
   all: ["app/**/*.rb", "lib/**/*.rb"]
   logic: ["app/models/**/*.rb", "app/services/**/*.rb"]
+# The committed OpenAPI document that clients read; the web and mobile repos name it (#166)
+contract: openapi.yaml
+# F16: where the seed code goes; the README names it (#159)
+seed_file: db/seeds.rb

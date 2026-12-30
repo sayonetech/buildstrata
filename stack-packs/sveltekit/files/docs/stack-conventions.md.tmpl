@@ -70,3 +70,9 @@ Run them in this folder.
 - Call the backend only through `src/lib/api.ts`.
 - Add a dependency with `pnpm add --save-exact` and commit `pnpm-lock.yaml`. A dependency that needs its install
   script is listed in `pnpm-workspace.yaml` (`allowBuilds`).
+{{#if G7 includes Security headers}}
+
+## Not built yet (TODO)
+
+- TODO: no security headers are sent yet (G7: Security headers (CSP, HSTS...)): add Strict-Transport-Security, X-Content-Type-Options, Referrer-Policy, X-Frame-Options and a Content-Security-Policy with a `handle` hook in `src/hooks.server.ts` that sets them on each response. The policy depends on the UI kit, the fonts and where the API is: start it as `Content-Security-Policy-Report-Only`.
+{{/if}}

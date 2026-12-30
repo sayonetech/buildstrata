@@ -57,3 +57,7 @@ coverage:
   logic: ["internal/**/*.go"]
   # main.go and the commands only wire the app; logic goes in packages, where tests reach it
   exclude: ["**/*_test.go", "main.go", "cmd/**/*.go"]
+# The committed OpenAPI document that clients read; the web and mobile repos name it (#166)
+contract: openapi.yaml
+# F16: where the seed code goes; the README names it (#159)
+seed_file: cmd/seed/main.go

@@ -86,3 +86,7 @@ coverage:
   logic: ["**/services.py", "**/services/**/*.py", "**/domain/**/*.py"]
   # entry points a test never runs (scripts, the migration runner) and generated migrations
   exclude: ["tests/**", "**/test_*.py", "conftest.py", ".venv/**", "migrations/**", "scripts/**"]
+# The committed OpenAPI document that clients read; the web and mobile repos name it (#166)
+contract: openapi.json
+# F16: where the seed code goes; the README names it (#159)
+seed_file: scripts/seed.py

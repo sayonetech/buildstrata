@@ -164,7 +164,7 @@ class ComposeTest(unittest.TestCase):
         self.assertEqual(web["environment"]["API_PROXY_TARGET"], "http://backend:8000")
         self.assertEqual(web["networks"], ["default", run_local.BACKEND_NETWORK])
         self.assertNotIn("extra_hosts", web)
-        self.assertEqual(web["ports"], ["127.0.0.1:5173:5173"])  # still this machine only
+        self.assertEqual(web["ports"], ["127.0.0.1:${HOST_WEB_PORT:-5173}:5173"])  # still this machine only
         self.assertEqual(compose["networks"][run_local.BACKEND_NETWORK], {"name": "slotwise-api_default", "external": True})
         # the backend repo's own Compose: that project name, and a service called backend
         backend = yaml.safe_load(
@@ -276,7 +276,7 @@ class ComposeTest(unittest.TestCase):
         self.assertEqual(doc["backend-worker"]["command"], ["uv", "run", "celery", "worker"])
         self.assertEqual(doc["backend-worker"]["volumes"], ["./apps/backend:/app", "backend-cache-0:/app/.venv"])
         self.assertEqual(doc["backend-worker"]["depends_on"]["backend"], {"condition": "service_healthy"})
-        self.assertEqual(doc["backend-flower"]["ports"], ["127.0.0.1:5555:5555"])
+        self.assertEqual(doc["backend-flower"]["ports"], ["127.0.0.1:${HOST_BACKEND_FLOWER_PORT:-5555}:5555"])
         self.assertNotIn("backend-jobs", doc)  # its answer was not given
         self.assertNotIn("backend-worker", self.compose(D8="None")["services"])
 
@@ -524,3 +524,100 @@ class ExtrasTest(unittest.TestCase):
         pack = {**PACKS["django"], "create": {**PACKS["django"]["create"], "extras": [{"when": "D3 = PostgreSQL"}]}}
         problems = pack_problems(dict(pack), None)
         self.assertTrue(any("extras[0]: missing run" in p for p in problems), problems)
+
+
+SERVICES_ONLY = "docker-compose for services only (DB, cache), apps run natively"
+WEB_ALONE = [(PACKS["react-vite"], "")]
+HOST_PORT = re.compile(r"^127\.0\.0\.1:\$\{([A-Z][A-Z0-9_]*):-(\d+)\}:(\d+)$")
+
+
+def compose_files():
+    """(label, docker-compose.yml text) for the repo shapes the trial (#123) generated."""
+    out = []
+    for f11 in ("Dockerfile per app + docker-compose for the full stack", SERVICES_ONLY):
+        a = answers(F11=f11, D8="Celery + Beat", D5="Redis", D10="S3", F12="Mailpit (email), SeaweedFS S3 (file storage)")
+        services = run_local.services_for(a, run_local.load_services())
+        apps = [(PACKS["django"], "apps/backend/"), (PACKS["react-vite"], "apps/web/"), (PACKS["expo"], "apps/mobile/")]
+        shapes = [(REPO, apps, services), ({"name": "x-api", "kind": "backend", "path": "x-api"}, [(PACKS["go"], "")], services)]
+        shapes.append(({"name": "x-web", "kind": "web", "path": "x-web"}, WEB_ALONE, []))
+        for repo, served, found in shapes:
+            if run_local.compose_wanted(served, a, found):
+                out.append((f"{repo['name']} {f11[:12]}", run_local.compose_file(repo, served, a, "x", found)))
+    return out
+
+
+class TrialFirstRunTest(unittest.TestCase):
+    """The first-run bugs of the trial in #123."""
+
+    def test_a_repo_with_nothing_to_run_in_docker_gets_no_compose(self):
+        """#145: a web repo with services in Docker and its app on this machine got `services:` with nothing under it."""
+        a = answers(F11=SERVICES_ONLY)
+        self.assertFalse(run_local.compose_wanted(WEB_ALONE, a, []))
+        self.assertTrue(run_local.compose_wanted(WEB_ALONE, answers(), []))  # the full stack runs the web app in Docker
+        services = run_local.services_for(a, run_local.load_services())
+        self.assertTrue(run_local.compose_wanted([(PACKS["django"], "")], a, services))
+        phony, make = run_local.compose_make(a, [], WEB_ALONE, False)
+        self.assertEqual(phony, "up")
+        self.assertIn("nothing of this repo runs in Docker", make)
+        self.assertEqual(run_local.docker_doc(a, [], WEB_ALONE, False), "")
+        steps = run_local.run_steps({"name": "x-web", "kind": "web"}, [("web", "")], WEB_ALONE, a, [], False)
+        self.assertNotIn("Docker", steps)
+
+    def test_every_compose_file_has_services(self):
+        """#145: `services must be a mapping`."""
+        files = compose_files()
+        self.assertGreaterEqual(len(files), 4)
+        for label, text in files:
+            services = yaml.safe_load(text)["services"]
+            self.assertTrue(isinstance(services, dict) and services, label)
+
+    @unittest.skipUnless(shutil.which("docker"), "docker is not installed")
+    def test_docker_accepts_every_compose_file(self):
+        """#145: every generated Compose file passes `docker compose config`."""
+        for label, text in compose_files():
+            with tempfile.TemporaryDirectory() as t:
+                (Path(t) / "docker-compose.yml").write_text(text)
+                done = subprocess.run(["docker", "compose", "config", "-q"], cwd=t, capture_output=True, text=True, check=False)
+            self.assertEqual(done.returncode, 0, f"{label}: {done.stderr}")
+
+    def test_the_readmes_windows_command_is_the_one_of_the_docker_page(self):
+        """#146: the README said `docker compose up -d --wait db, mailpit, s3`."""
+        a = answers(F11=SERVICES_ONLY, D10="S3", F12="Mailpit (email), SeaweedFS S3 (file storage)")
+        services = run_local.services_for(a, run_local.load_services())
+        self.assertGreaterEqual(len(services), 3)
+        steps = run_local.run_steps(REPO, PARTS, SERVED, a, services, True)
+        command = re.search(r"Windows without make: `(docker compose up [^`]*)`", steps).group(1)
+        self.assertNotIn(",", command)
+        self.assertIn(f"`{command}`", run_local.docker_doc(a, services, SERVED, True))
+
+    def test_each_host_port_can_be_changed_without_editing_the_file(self):
+        """#147: another project on this computer already used 5432."""
+        seen = {}
+        for label, text in compose_files():
+            for name, service in yaml.safe_load(text)["services"].items():
+                for port in service.get("ports", []):
+                    found = HOST_PORT.match(port)
+                    self.assertTrue(found, f"{label} {name}: {port}")
+                    variable, default, inside = found.groups()
+                    self.assertEqual(default, inside, port)  # the same port as before, unless the person sets it
+                    self.assertEqual(seen.setdefault(variable, default), default, variable)  # one name, one port
+        self.assertEqual(seen["HOST_DB_PORT"], "5432")
+        a = answers()
+        services = run_local.services_for(a, run_local.load_services())
+        ports = run_local.host_ports(run_local.compose_file(REPO, SERVED, a, "x", services))
+        self.assertEqual(ports[0], ("HOST_DB_PORT", "5432"))
+        doc = run_local.docker_doc(a, services, SERVED, True, ports)
+        self.assertIn("`HOST_DB_PORT=5433`", doc)
+        self.assertIn("| `HOST_DB_PORT` | 5432 |", doc)
+
+    @unittest.skipUnless(shutil.which("docker"), "docker is not installed")
+    def test_docker_uses_the_port_a_person_sets(self):
+        a = answers(F11=SERVICES_ONLY)
+        services = run_local.services_for(a, run_local.load_services())
+        text = run_local.compose_file(REPO, SERVED, a, "x", services)
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "docker-compose.yml").write_text(text)
+            variables = dict(os.environ, HOST_DB_PORT="5433")
+            done = subprocess.run(["docker", "compose", "config"], cwd=t, env=variables, capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('published: "5433"', done.stdout)

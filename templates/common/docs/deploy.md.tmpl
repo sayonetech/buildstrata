@@ -63,6 +63,14 @@ and then stops at a "set this up" step: no deploy step is generated for {{#if F3
 then calls `{{pack.deploy_smoke_path}}` on the environment's URL. A deploy that fails its smoke check stays red: roll back.
 {{/if}}
 Two deploys to one environment never run at once.
+{{#if pack.deploy_runner = ubuntu-24.04-arm}}
+The images are built on GitHub's `ubuntu-24.04-arm` runner, for the ARM (Graviton) servers. In a private repository its
+minutes are billed against the plan's GitHub Actions minutes (GitHub's Actions pricing page has the rates).
+{{/if}}
+{{#if pack.deploy_no_migrate set}}
+
+- TODO: no backup and no migration step is generated: the {{pack.deploy_no_migrate}} pack names no migration command (N6). Before the first migration ships, add a migrate job to `.github/workflows/deploy.yml` (a backup, then the migration in the new image, before the deploy); until then a deploy runs the new code on the old tables.
+{{/if}}
 {{#if pack.deploy_migrate_todo set}}
 
 - TODO: the migration step says "set this up": back up the database and run the migration in the new image as a
@@ -97,8 +105,11 @@ Tick these off once, in order. Write who did each in `STATE.md`.
 {{#if pack.deploy_target = ec2}}
   - per environment, EC2 instances tagged `App={{project.slug}}` and `Environment=<environment>`, with the SSM agent, an
     instance profile that allows SSM and pulling from ECR, Docker with Compose, and Caddy for TLS;
-  - on each instance, `/opt/{{project.slug}}/docker-compose.yml`, whose images are `${REGISTRY}/{{project.slug}}-<app>:${IMAGE_TAG}`
-    and whose services are named after the apps; the deploy writes `release.env` with those two values beside it;
+  - on each instance, `/opt/{{project.slug}}/docker-compose.yml`, whose images are `${REGISTRY}/{{project.slug}}-<app>:${<APP>_TAG}`
+    (`BACKEND_TAG`, `WEB_TAG`) and whose services are named after the apps; this repo's deploy sets `REGISTRY` and the
+    tags of its own apps ({{pack.deploy_apps}}) in `release.env` beside it, under a lock, and restarts only those apps;
+    another repo's apps keep their release. Before the restart it runs `refresh-secrets.sh` there if it exists, which
+    the infra repo's server writes: each app's secrets into its own `<app>.env`;
 {{/if}}
 {{#if pack.deploy_target = cloudrun}}
   - per app, a Cloud Run service `{{project.slug}}-<app>` in `GCP_REGION`;

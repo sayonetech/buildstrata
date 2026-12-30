@@ -42,6 +42,10 @@ jobs:
     outputs:
       ready: ${{ steps.check.outputs.ready }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the default branch's history, to check what production may run
+          persist-credentials: false
       - name: Check
         id: check
         env:
@@ -71,6 +75,14 @@ jobs:
           if ! [[ "$TAG" =~ ^[A-Za-z0-9._-]{1,128}$ ]]; then
             echo "::error::Not an image tag: $TAG"
             exit 1
+          fi
+          # Production gets back only what it could have run: an image deploy.yml built from a commit on the default
+          # branch (its tag is that commit's SHA). Staging shares the registry and may run a branch nobody merged.
+          if [ "$ENVIRONMENT" = production ]; then
+            if ! [[ "$TAG" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$TAG" "refs/remotes/origin/${DEFAULT_BRANCH:-main}" 2> /dev/null; then
+              echo "::error title=Not on ${DEFAULT_BRANCH:-main}::Production rolls back only to the image of a commit on ${DEFAULT_BRANCH:-main}; $TAG is not one."
+              exit 1
+            fi
           fi
           if [ -z "$SETTING" ]; then
             echo "::error::The repository variable $SETTING_NAME is not set, so nothing was ever deployed from here (docs/deploy.md)."

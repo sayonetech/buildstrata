@@ -128,6 +128,15 @@ class StackPackTest(unittest.TestCase):
         self.assertEqual((web["pack"], web["status"], web["commands"]), (None, "no-pack", []))
         self.assertEqual(tree(repo), before)
 
+    def test_the_infrastructure_starter_is_a_template_not_a_missing_part(self):
+        """#152: an infra repo the Terraform starter serves was `no-pack`, which asks the no-starter question."""
+        self.generate()
+        self.assertEqual(self.plan()["slotwise-infra", ""]["status"], "template")
+        data = yaml.safe_load(self.profile.read_text())
+        data["answers"]["F1"] = {"value": "Pulumi", "source": "user"}
+        self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+        self.assertEqual(self.plan()["slotwise-infra", ""]["status"], "no-pack")
+
     def test_name_is_made_safe(self):
         self.generate([{"name": "api", "kind": "backend", "stack": "Django", "path": "My_Api.v2"}])
         self.assertTrue(self.plan()["api", ""]["commands"][0].endswith(" my-api-v2"))
