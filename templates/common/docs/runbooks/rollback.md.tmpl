@@ -36,7 +36,8 @@ lead decides; when in doubt, roll back first and find the cause after.
    On production it takes only a full 40-character commit SHA on the default branch, as a deploy does: a short SHA
    or a hotfix branch's commit is refused. It then puts back the image digests that commit's own production deploy
    recorded (the run's artifacts `image-production-<commit SHA>-<app>`), never an image found by its tag. With no
-   record (the commit never reached production, or its record is older than the 90 days artifacts are kept) it
+   record (the commit never reached production, or its record is older than the artifact retention: 90 days, or the
+   repository's setting if lower) it
    refuses: deploy that commit instead, `gh workflow run deploy.yml -f environment=production -f ref=<commit SHA>`,
    which builds and records it again and runs its migration step. Elsewhere it takes an image tag. It checks the
    image is in the registry, puts it back on every app, and runs the smoke check. It runs no

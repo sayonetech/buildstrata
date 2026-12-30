@@ -38,8 +38,10 @@ Deploy flow (N4): {{N4}}.
 - Production runs an image by its digest (`<image>@sha256:...`), never by a tag: each production deploy builds the
   images itself, from a commit on the default branch, deploys the digests that build pushed, and records them as the
   run's artifacts `image-production-<commit SHA>-<app>`. A production rollback puts back the digests recorded for the
-  commit it is given, and refuses a commit with no record (artifacts are kept 90 days). So an image pushed to the
-  shared registry under a tag, by another environment's role, never reaches production.
+  commit it is given, and refuses a commit with no record (artifacts are kept 90 days, or less if the repository's
+  artifact retention setting is lower). A record counts only if the run that made it ran the default branch's own
+  code. So an image pushed to the shared registry under a tag, by another environment's role, never reaches
+  production. Production builds use no build cache, as any run can write the shared one.
 
 Each deploy (`.github/workflows/deploy.yml`) builds every app's image once, tagged with the commit SHA (in production
 `<commit SHA>-production-<run>-<attempt>`, and deployed by its digest)
@@ -116,6 +118,11 @@ Tick these off once, in order. Write who did each in `STATE.md`.
     deploy sets the images of its own apps ({{pack.deploy_apps}}) in `release.env` beside it, under a lock, and restarts only those apps;
     another repo's apps keep their release. Before the restart it runs `refresh-secrets.sh` there if it exists, which
     the infra repo's server writes: each app's secrets into its own `<app>.env`;
+  - the instance metadata service answers only the host (hop limit 1): the apps' containers cannot use the
+    instance's role. An app that calls an AWS service needs credentials of its own;
+  - **Servers made before deploy by digest** read `${REGISTRY}/...:${<APP>_TAG}` in `docker-compose.yml`. A release
+    refuses such a server and changes nothing. Replace the file with the one the infra repo's user data writes now
+    (one `${<APP>_IMAGE}` per app), or recreate the instance; `release.env` keeps `REGISTRY` for other repos' apps;
 {{/if}}
 {{#if pack.deploy_target = cloudrun}}
   - per app, a Cloud Run service `{{project.slug}}-<app>` in `GCP_REGION`;

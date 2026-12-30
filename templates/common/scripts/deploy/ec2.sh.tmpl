@@ -29,9 +29,11 @@ dir=/opt/{{project.slug}}
 apps="{{pack.deploy_apps}}"
 
 # This repo's lines of release.env: one <APP>_IMAGE for each of its apps, by digest after a deploy; the other apps'
-# lines stay. The lines an older server used (REGISTRY, <APP>_TAG) are dropped.
-keep="REGISTRY=.*"
+# lines stay. This repo's <APP>_TAG lines (an older server's) are dropped; REGISTRY stays, as another repo's apps on
+# an older server may still read it.
+keep=""
 lines=""
+guard=""
 for app in $apps; do
   ref=$(tr -d '\n' < "$IMAGES/$app" 2> /dev/null || true)
   case "$ref" in
@@ -40,15 +42,19 @@ for app in $apps; do
     *) echo "no image $REGISTRY/{{project.slug}}-$app for $app in $IMAGES: $ref" >&2; exit 2 ;;
   esac
   name="$(printf '%s' "$app" | tr '[:lower:]' '[:upper:]')"
-  keep="$keep|${name}_TAG=.*|${name}_IMAGE=.*"
+  keep="${keep:+$keep|}${name}_TAG=.*|${name}_IMAGE=.*"
   lines="$lines ${name}_IMAGE=$ref"
+  # A server the older starter made reads \${REGISTRY}/...:\${<APP>_TAG}: a release by image would start nothing new
+  # there, so it stops before it changes anything.
+  guard="$guard
+grep -q '\${${name}_IMAGE' docker-compose.yml || { echo 'docker-compose.yml on this server does not read \${${name}_IMAGE}: an older starter made it. Replace it as docs/deploy.md says (Servers made before deploy by digest).' >&2; exit 1; }"
 done
 
 # The script the instances run, as root, in $dir. The lock is the server's: one release at a time, from any repo.
 header="set -eu
 cd $dir
 exec 9> .release.lock
-flock 9
+flock 9$guard
 aws ecr get-login-password --region $region | docker login --username AWS --password-stdin $REGISTRY"
 case "$action" in
   release)

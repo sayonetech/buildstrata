@@ -262,6 +262,9 @@ class ProcessorTypeTest(unittest.TestCase):
 class Ec2ReleaseTest(unittest.TestCase):
     """#136: each app repo sets and restarts only its own apps on the server, one release at a time."""
 
+    # The server's compose file as the current starter writes it: one ${<APP>_IMAGE} per app.
+    COMPOSE = "services:\n  backend:\n    image: ${BACKEND_IMAGE:-x}\n  web:\n    image: ${WEB_IMAGE:-x}\n"
+
     def run_release(self, repo, tag, server: Path, log: Path, action="release", ok=True, fail_pull=False, refs=None):
         script = render(repo, **EC2)["scripts/deploy/ec2.sh"]
         with tempfile.TemporaryDirectory() as tmp:
@@ -299,6 +302,8 @@ esac
                 return r
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             remote = json.loads(sent.read_text())["commands"][0].replace("cd /opt/slotwise", f"cd {server}")
+            if not (server / "docker-compose.yml").exists():
+                (server / "docker-compose.yml").write_text(self.COMPOSE)
             server_env = fakes(
                 Path(tmp) / "server-bin",
                 aws="echo token\n",
@@ -374,7 +379,24 @@ esac
             server.mkdir()
             (server / "release.env").write_text("REGISTRY=old\nBACKEND_TAG=b0\nWEB_IMAGE=reg/slotwise-web:w0\n")
             self.run_release(BACKEND, "c" * 40, server, log, refs={"backend": ref})
-            self.assertEqual((server / "release.env").read_text(), f"WEB_IMAGE=reg/slotwise-web:w0\nBACKEND_IMAGE={ref}\n")
+            # REGISTRY stays: another repo's apps on an older server may still read it.
+            self.assertEqual((server / "release.env").read_text(), f"REGISTRY=old\nWEB_IMAGE=reg/slotwise-web:w0\nBACKEND_IMAGE={ref}\n")
+
+    def test_a_server_with_an_older_compose_file_is_refused(self):
+        # A server the older starter made reads ${REGISTRY}/...:${<APP>_TAG}: a release by image would start nothing new.
+        for action in ("release", "migrate"):
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as tmp:
+                server, log = Path(tmp) / "server", Path(tmp) / "docker.log"
+                server.mkdir()
+                (server / "docker-compose.yml").write_text(
+                    "services:\n  backend:\n    image: ${REGISTRY}/slotwise-backend:${BACKEND_TAG}\n"
+                )
+                (server / "release.env").write_text("REGISTRY=old\nBACKEND_TAG=b0\n")
+                r = self.run_release(BACKEND, "b1", server, log, action=action, ok=False)
+                self.assertIn("BACKEND_IMAGE", r.stderr)
+                self.assertIn("docs/deploy.md", r.stderr)
+                self.assertEqual((server / "release.env").read_text(), "REGISTRY=old\nBACKEND_TAG=b0\n")
+                self.assertFalse(log.exists() and [c for c in log.read_text().splitlines() if " pull " in c])
 
     def test_a_release_refuses_a_reference_that_is_not_an_image(self):
         for ref in ("reg/slotwise-backend@sha256:short", "reg/slotwise-backend:b1;rm -rf /", "", "reg/other:b1"):
@@ -736,7 +758,7 @@ class DigestDeployTest(unittest.TestCase):
                 build = steps["docker/build-push-action"]
                 self.assertEqual(build["id"], "build")
                 self.assertNotIn(":${{ needs.config.outputs.sha }}", build["with"]["tags"])
-                self.assertIn(":${{ needs.config.outputs.tag }}", build["with"]["tags"])
+                self.assertIn(":${{ env.IMAGE_TAG }}", build["with"]["tags"])
                 upload = steps["actions/upload-artifact"]
                 self.assertEqual(
                     upload["with"]["name"], "image-${{ inputs.environment }}-${{ needs.config.outputs.sha }}-${{ matrix.app }}"
@@ -745,29 +767,13 @@ class DigestDeployTest(unittest.TestCase):
                 self.assertIn("steps.build.outputs.digest", json.dumps(steps["Record the digest"]))
 
     def test_production_tags_its_own_build_and_never_reuses_one(self):
+        # The tag is the build job's: a re-run of a failed build has a new attempt, so a new tag (tags never move).
         wf = yaml.safe_load(render(BACKEND)[".github/workflows/deploy.yml"])
-        run = steps_named(wf["jobs"]["config"])["Check the settings"]["run"]
-        for env, expect in (("staging", "c" * 40), ("production", "c" * 40 + "-production-77-2")):
-            with self.subTest(env=env), tempfile.TemporaryDirectory() as tmp:
-                out = Path(tmp) / "out"
-                bin_env = fakes(Path(tmp) / "bin", git=f'[ "$1" = rev-parse ] && echo {"c" * 40}\nexit 0\n')
-                r = subprocess.run(
-                    ["bash", "-c", run],
-                    env={
-                        **bin_env,
-                        "GITHUB_OUTPUT": str(out),
-                        "ENVIRONMENT": env,
-                        "SETTING": "x",
-                        "SETTING_NAME": "AWS_REGION",
-                        "GITHUB_RUN_ID": "77",
-                        "GITHUB_RUN_ATTEMPT": "2",
-                    },
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                )
-                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-                self.assertIn(f"tag={expect}\n", out.read_text())
+        tag = wf["jobs"]["build"]["env"]["IMAGE_TAG"]
+        self.assertIn("inputs.environment == 'production'", tag)
+        self.assertIn("'{0}-production-{1}-{2}', needs.config.outputs.sha, github.run_id, github.run_attempt", tag)
+        self.assertTrue(tag.endswith("|| needs.config.outputs.sha }}"), tag)
+        self.assertNotIn("tag", wf["jobs"]["config"]["outputs"])
         built = steps_named(wf["jobs"]["build"])["Is this commit built already?"]
         self.assertIn("production", json.dumps(built))
 
@@ -782,6 +788,29 @@ class DigestDeployTest(unittest.TestCase):
                 migrate = json.dumps(wf["jobs"].get("migrate", {}))
                 if "scripts/deploy/" in migrate:
                     self.assertIn("scripts/deploy/images.sh built", migrate)
+
+    def test_production_builds_without_the_shared_cache(self):
+        # Any run can write the GitHub Actions cache, a run of an unmerged ref included: production must not read it.
+        for target, answers in TARGETS.items():
+            with self.subTest(target=target):
+                wf = yaml.safe_load(render(BACKEND, **answers)[".github/workflows/deploy.yml"])
+                build = steps_named(wf["jobs"]["build"])["docker/build-push-action"]["with"]
+                self.assertEqual(build["no-cache"], "${{ inputs.environment == 'production' }}")
+                for key in ("cache-from", "cache-to"):
+                    self.assertIn("inputs.environment != 'production'", build[key])
+
+    def test_deploy_scripts_come_from_the_workflows_own_commit(self):
+        # A run started from the default branch may deploy another ref: its image is built from that ref, but no
+        # script of that ref runs on the runner, beside actions that hold the run's token.
+        for target, answers in TARGETS.items():
+            with self.subTest(target=target):
+                wf = yaml.safe_load(render(BACKEND, **answers)[".github/workflows/deploy.yml"])
+                for name in ("migrate", "deploy"):
+                    job = wf["jobs"].get(name)
+                    if not job or "scripts/deploy/" not in json.dumps(job):
+                        continue
+                    checkout = steps_named(job)["actions/checkout"]["with"]
+                    self.assertEqual(checkout["ref"], "${{ github.sha }}", name)
 
     def test_actions_are_pinned(self):
         text = render(BACKEND)[".github/workflows/deploy.yml"]
@@ -852,36 +881,60 @@ class ImagesScriptTest(unittest.TestCase):
             r, _ = self.run_images("tagged", Path(tmp), TAG="a b")
             self.assertNotEqual(r.returncode, 0)
 
-    def recorded(self, tmp: Path, artifacts: list, commit="c" * 40, compare="ahead"):
+    def recorded(self, tmp: Path, artifacts: list, commit="c" * 40, compare="ahead", runs=None):
         """Runs `recorded` with a fake gh serving `artifacts` and, for each id, a zip holding its digest."""
         import zipfile
 
         zips = tmp / "zips"
         zips.mkdir()
+        run_lines = ""
         for a in artifacts:
             with zipfile.ZipFile(zips / f"{a['id']}.zip", "w") as z:
                 z.writestr("backend", a.pop("_digest") + "\n")
+            run = a.pop("_run")
+            if run is not None:
+                run_lines += f'  *"actions/runs/{a["workflow_run"]["id"]} "*|*"actions/runs/{a["workflow_run"]["id"]}") echo "{run}" ;;\n'
+
         listing = tmp / "listing.json"
         listing.write_text(json.dumps({"total_count": len(artifacts), "artifacts": artifacts}))
+        # Each run's commit: whether the compare API puts it on the default branch.
+        extra = "".join(f'  *"compare/{sha}...main"*) echo {status} ;;\n' for sha, status in (runs or {}).items())
         gh = f"""[ "$1" = api ] || exit 2
 case "$*" in
   *"actions/artifacts?name=image-production-{commit}-backend"*) cat {listing} ;;
   *"compare/{commit}...main"*) printf '%s\n' {compare} ;;
-  */zip*) for a in "$@"; do case "$a" in */zip) id="${{a%/zip}}"; id="${{id##*/}}" ;; esac; done; cat "{zips}/$id.zip" ;;
+{extra}{run_lines}  */zip*) for a in "$@"; do case "$a" in */zip) id="${{a%/zip}}"; id="${{id##*/}}" ;; esac; done; cat "{zips}/$id.zip" ;;
   *) echo "unexpected: $*" >&2; exit 2 ;;
 esac
 """
         return self.run_images("recorded", tmp, gh=gh, COMMIT=commit, DEFAULT_BRANCH="main", GITHUB_REPOSITORY="acme/slotwise-api")
 
     @staticmethod
-    def artifact(id_, digest, branch="main", repo=1, head_repo=1, expired=False, created="2026-12-01T00:00:00Z", sha="c" * 40):
+    def artifact(
+        id_,
+        digest,
+        branch="main",
+        repo=1,
+        head_repo=1,
+        expired=False,
+        created="2026-12-01T00:00:00Z",
+        sha="c" * 40,
+        run="push .github/workflows/deploy-production.yml",
+    ):
         return {
             "id": id_,
             "name": "image-production-" + "c" * 40 + "-backend",
             "expired": expired,
             "created_at": created,
-            "workflow_run": {"id": 9, "repository_id": repo, "head_repository_id": head_repo, "head_branch": branch, "head_sha": sha},
+            "workflow_run": {
+                "id": 900 + id_,
+                "repository_id": repo,
+                "head_repository_id": head_repo,
+                "head_branch": branch,
+                "head_sha": sha,
+            },
             "_digest": digest,
+            "_run": run,
         }
 
     def test_recorded_takes_the_default_branch_record(self):
@@ -890,20 +943,61 @@ esac
             r, out = self.recorded(
                 Path(tmp),
                 [
-                    self.artifact(11, "sha256:" + "2" * 64, branch="evil", created="2026-12-20T00:00:00Z"),
+                    self.artifact(11, "sha256:" + "2" * 64, branch="evil", sha="f" * 40, created="2026-12-20T00:00:00Z"),
                     self.artifact(12, "sha256:" + "3" * 64, head_repo=2, created="2026-12-21T00:00:00Z"),
                     self.artifact(13, "sha256:" + "4" * 64, expired=True, created="2026-12-22T00:00:00Z"),
-                    # A run from a tag named after the default branch has head_branch "main" but built other code.
+                    # A run from a tag named after the default branch has head_branch "main" but ran other code.
                     self.artifact(15, "sha256:" + "5" * 64, sha="d" * 40, created="2026-12-23T00:00:00Z"),
                     self.artifact(14, good),
                 ],
+                runs={"d" * 40: "diverged", "f" * 40: "diverged"},
             )
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual((out / "backend").read_text(), f"{self.PREFIX}-backend@{good}\n")
 
+    def test_recorded_takes_a_record_from_a_later_run_on_the_default_branch(self):
+        # A manual production deploy of an older commit runs from the default branch's newer head.
+        good = "sha256:" + "1" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            r, out = self.recorded(Path(tmp), [self.artifact(14, good, sha="e" * 40)], runs={"e" * 40: "identical"})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual((out / "backend").read_text(), f"{self.PREFIX}-backend@{good}\n")
+
+    def test_recorded_takes_a_record_from_a_release_tag_run(self):
+        # A pushed release tag's run has the tag's name as head_branch; its commit is on the default branch.
+        good = "sha256:" + "1" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            r, out = self.recorded(Path(tmp), [self.artifact(14, good, branch="v1.2.0")])
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual((out / "backend").read_text(), f"{self.PREFIX}-backend@{good}\n")
+
+    def test_recorded_takes_only_a_deploy_workflows_run(self):
+        # A pull request's run executes its merge ref, whatever its head_sha: a PR whose head is a merged commit,
+        # opened against another branch, runs that branch's workflow.
+        good = "sha256:" + "1" * 64
+        for run in (
+            "pull_request .github/workflows/deploy.yml",
+            "pull_request_target .github/workflows/deploy-production.yml",
+            "push .github/workflows/ci.yml",
+            None,  # the run could not be read: refuse
+        ):
+            with self.subTest(run=run), tempfile.TemporaryDirectory() as tmp:
+                r, out = self.recorded(Path(tmp), [self.artifact(14, good, run=run)])
+                self.assertNotEqual(r.returncode, 0)
+                self.assertFalse((out / "backend").exists())
+        for run in (
+            "workflow_dispatch .github/workflows/deploy.yml",
+            "workflow_run .github/workflows/deploy-main.yml",
+            "push .github/workflows/deploy-main.yml",
+            "push .github/workflows/release.yml",
+        ):
+            with self.subTest(run=run), tempfile.TemporaryDirectory() as tmp:
+                r, out = self.recorded(Path(tmp), [self.artifact(14, good, run=run)])
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_recorded_refuses_without_a_record(self):
         with tempfile.TemporaryDirectory() as tmp:
-            r, out = self.recorded(Path(tmp), [self.artifact(11, DIGEST, branch="feature")])
+            r, out = self.recorded(Path(tmp), [self.artifact(11, DIGEST, branch="feature", sha="f" * 40)], runs={"f" * 40: "diverged"})
             self.assertNotEqual(r.returncode, 0)
             self.assertIn("deploy.yml", r.stdout + r.stderr)
             self.assertFalse((out / "backend").exists())
@@ -914,7 +1008,7 @@ esac
             with tempfile.TemporaryDirectory() as tmp:
                 r, out = self.recorded(Path(tmp), [self.artifact(11, DIGEST)], compare=status)
                 self.assertNotEqual(r.returncode, 0, status)
-                self.assertIn("not on main", r.stderr)
+                self.assertIn("not on main", r.stdout + r.stderr)
                 self.assertFalse((out / "backend").exists())
         with tempfile.TemporaryDirectory() as tmp:
             r, out = self.recorded(Path(tmp), [self.artifact(11, DIGEST)], compare="identical")

@@ -48,7 +48,6 @@ jobs:
     outputs:
       ready: ${{ steps.check.outputs.ready }}
       sha: ${{ steps.check.outputs.sha }}
-      tag: ${{ steps.check.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,14 +69,6 @@ jobs:
             echo "::error title=Not on ${DEFAULT_BRANCH:-main}::Production deploys only commits on ${DEFAULT_BRANCH:-main}; $sha is not. Merge it first."
             exit 1
           fi
-          # Production pushes its own build under a tag of its own: the commit's tag may exist already (another
-          # environment built it) and tags never move. It deploys that build's digest, not a tag (ADR 0048 of
-          # Buildstrata).
-          if [ "$ENVIRONMENT" = production ]; then
-            echo "tag=$sha-production-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=$sha" >> "$GITHUB_OUTPUT"
-          fi
           if [ -z "$SETTING" ]; then
             echo "::notice title=Deploy skipped::The repository variable $SETTING_NAME is not set. Follow docs/deploy.md to turn deploys on."
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -97,6 +88,10 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      # Production pushes its own build under a tag of its own (tags never move): this job's run and attempt, so a
+      # re-run of a failed build pushes under a new tag. It deploys that build's digest, not the tag (ADR 0048).
+      IMAGE_TAG: ${{ inputs.environment == 'production' && format('{0}-production-{1}-{2}', needs.config.outputs.sha, github.run_id, github.run_attempt) || needs.config.outputs.sha }}
     strategy:
       matrix:
         include: [{"app": "web", "context": ".", "port": 3000, "health_path": "/healthz", "smoke_path": "/healthz", "url_var": "APP_URL"}]
@@ -119,7 +114,7 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           REPOSITORY: slotwise-${{ matrix.app }}
-          TAG: ${{ needs.config.outputs.tag }}
+          TAG: ${{ env.IMAGE_TAG }}
         run: |
           if [ "$ENVIRONMENT" != production ] && digest=$(aws ecr describe-images --repository-name "$REPOSITORY" --image-ids imageTag="$TAG" --query 'imageDetails[0].imageDigest' --output text 2> /dev/null); then
             echo "::notice::$REPOSITORY:$TAG is in the registry already ($digest); deploying it as built"
@@ -137,15 +132,17 @@ jobs:
           context: ${{ matrix.context }}
           platforms: linux/arm64
           push: true
-          tags: ${{ steps.registry.outputs.registry }}/slotwise-${{ matrix.app }}:${{ needs.config.outputs.tag }}
-          cache-from: type=gha,scope=${{ matrix.app }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+          tags: ${{ steps.registry.outputs.registry }}/slotwise-${{ matrix.app }}:${{ env.IMAGE_TAG }}
+          # Any run can write the GitHub Actions cache, a run of an unmerged ref included: production reads none of it.
+          no-cache: ${{ inputs.environment == 'production' }}
+          cache-from: ${{ inputs.environment != 'production' && format('type=gha,scope={0}', matrix.app) || '' }}
+          cache-to: ${{ inputs.environment != 'production' && format('type=gha,mode=max,scope={0}', matrix.app) || '' }}
       # The record a deploy takes its image from, and a production rollback too: an artifact only a run of this repo
       # can write, named after the environment, the commit and the app (ADR 0048 of Buildstrata).
       - name: Record the digest
         env:
           APP: ${{ matrix.app }}
-          TAG: ${{ needs.config.outputs.tag }}
+          TAG: ${{ env.IMAGE_TAG }}
           DIGEST: ${{ steps.build.outputs.digest || steps.image.outputs.digest }}
         run: |
           if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
@@ -177,9 +174,11 @@ jobs:
       matrix:
         include: [{"app": "web", "context": ".", "port": 3000, "health_path": "/healthz", "smoke_path": "/healthz", "url_var": "APP_URL"}]
     steps:
+      # The deploy scripts come from this workflow's own commit, not the requested one: a run from the default branch
+      # may deploy an unmerged ref, and no script of that ref runs here beside actions that hold the run's token.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.config.outputs.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
