@@ -96,3 +96,5 @@ admin:
   when: D18 = Yes  # ADR 0036: no admin site unless asked for
   path: /admin/
   create: [uv, run, python, manage.py, createsuperuser, --settings=config.settings.local]
+# F16: where the seed code goes; the README names it (#159)
+seed_file: scripts/seed.py

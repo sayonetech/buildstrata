@@ -25,6 +25,8 @@ Order and marks:
 
 A mark is not part of the value: save the bare option text.
 
+**Multi-select.** For a `multi` question, `recommended` (and `prefill`, or an answer held from a message) can be a list. Then every option in it comes first, in questionnaire order, and each gets the mark; with more than 4 options, as many as fit, and the rest are listed first under "Also possible", each with the same mark. Marked is not selected: the person still picks each one.
+
 **More than 4 options.** The shown set is the marked option (pre-filled, from the person's message, or recommended) first, then the remaining options in questionnaire order until there are 4 in all; "Other" is automatic. Every option not shown is available by typing: list them in the question text, "Also possible (type it under Other): <option>; <option>; ...", copied exactly. When the person types under Other, save the matching option's exact text if the typed words clearly name an offered one; otherwise save `value: "Other"` with what they typed in `other`. "Every option not shown" means the offered ones only. If the typed words name an option the earlier answers hide (Django after D1 = Go), do not save it: name the answer it conflicts with, and ask whether to change that answer or save Other with their words.
 
 **No recommendation for facts.** When the engine gives `recommended: null`, mark nothing "(Recommended)". Never pick a favourite stack for a `no_default` id. If the person asks which to choose, offer `buildstrata:architect` (it compares stacks against this project) instead of naming one.

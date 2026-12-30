@@ -1,6 +1,6 @@
 #!/bin/sh
 # One entry point for the two native apps: `sh scripts/native.sh <task>` runs the task for android/ (Gradle) and
-# ios/ (Swift), each when its folder is there. Tasks: install, dev, build, test, coverage, lint, format, typecheck.
+# ios/ (Swift), each when its folder is there. Tasks: install, dev, build, test, coverage, lint, format, typecheck, lock.
 # coverage: the tests, with the Android app's JaCoCo report (android/app/build/reports/coverage/test/debug/report.xml).
 # The Makefile and CI call it; docs/stack-conventions.md says what each task runs.
 set -eu
@@ -159,6 +159,8 @@ android() {
         typecheck) gradle compileDebugKotlin compileDebugUnitTestKotlin ;;
         lint) gradle ktlintCheck lintDebug ;;
         format) gradle ktlintFormat ;;
+        # rewrite android/app/gradle.lockfile and android/buildscript-gradle.lockfile after a library changes
+        lock) gradle buildEnvironment :app:dependencies --write-locks ;;
         build)
             load_api_url
             gradle assembleRelease
@@ -172,8 +174,8 @@ android() {
 }
 
 case "$TASK" in
-    install | dev | build | test | coverage | lint | format | typecheck) ;;
-    *) fail "usage: sh scripts/native.sh install|dev|build|test|coverage|lint|format|typecheck" ;;
+    install | dev | build | test | coverage | lint | format | typecheck | lock) ;;
+    *) fail "usage: sh scripts/native.sh install|dev|build|test|coverage|lint|format|typecheck|lock" ;;
 esac
 
 [ -d android ] || [ -d ios ] || fail "neither android/ nor ios/ is here ($ROOT)"

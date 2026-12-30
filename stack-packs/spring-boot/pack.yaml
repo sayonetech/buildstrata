@@ -59,3 +59,7 @@ coverage:
   all: ["src/main/java/**/*.java"]
   logic: ["src/main/java/**/*Service.java", "src/main/java/**/service/**/*.java", "src/main/java/**/domain/**/*.java"]
   exclude: ["src/main/java/**/*Application.java"]
+# The committed OpenAPI document that clients read; the web and mobile repos name it (#166)
+contract: openapi.yaml
+# F16: where the seed code goes; the README names it (#159)
+seed_file: src/main/resources/db/seed.sql

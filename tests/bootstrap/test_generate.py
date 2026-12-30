@@ -615,6 +615,88 @@ class RealTemplatesTest(unittest.TestCase):
         fn(data)
         self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
 
+    def test_paths_in_generated_markdown_exist(self):
+        """#144, #166: a path written as code in a generated Markdown file names a file of that repo. Allowed: files a
+        later step writes, and the app repos' own files that the infrastructure repo points to."""
+        later = {"docs/estimation/changes.md", "docs/adr/README.md"}  # the estimate change log; an optional ADR index
+        other_repos = {("slotwise-infra", "docs/deploy.md")}
+        ref = re.compile(r"`((?:docs|\.github|\.claude)/[A-Za-z0-9_./-]+\.(?:md|ya?ml))`")
+        self.run_gen()
+        for repo in REPOS:
+            base = self.ws / repo
+            for md in base.rglob("*.md"):
+                for path in ref.findall(md.read_text()):
+                    if path in later or (repo, path) in other_repos:
+                        continue
+                    with self.subTest(file=f"{repo}/{md.relative_to(base)}", path=path):
+                        self.assertTrue((base / path).exists())
+
+    def test_clients_are_told_where_the_contract_is_and_how_it_changes(self):
+        """#166: web and mobile name the contract's repo, path and version; D15's rule is in CLAUDE.md and build-feature."""
+        self.run_gen()
+        for repo in ("slotwise-web", "slotwise-mobile"):
+            with self.subTest(repo=repo):
+                claude = (self.ws / repo / "CLAUDE.md").read_text()
+                self.assertIn("`openapi.json` in the `slotwise-api` repo", claude)
+                self.assertIn("version 1 (`/api/v1`)", claude)
+                ref = (self.ws / repo / "docs" / "api-reference.md").read_text()
+                self.assertIn("`openapi.json` in the `slotwise-api` repo", ref)
+        api = (self.ws / "slotwise-api" / "CLAUDE.md").read_text()
+        self.assertIn("`openapi.json` is the API contract", api)
+        for repo in REPOS:
+            with self.subTest(repo=repo):
+                claude = (self.ws / repo / "CLAUDE.md").read_text()
+                self.assertIn("- Versioning (D15): Version in the URL (/v1) + 6-month deprecation notice before breaking changes.", claude)
+                self.assertIn("six months", claude)
+                skill = (self.ws / repo / ".claude" / "skills" / "build-feature" / "SKILL.md").read_text()
+                self.assertNotIn("workflow step 2c", skill)
+                self.assertIn('`CLAUDE.md`, "API contract"', skill)
+
+        def no_versioning(d):
+            d["answers"]["D15"] = {"value": "No versioning", "source": "user"}
+
+        self.edit(no_versioning)
+        self.run_gen()
+        claude = (self.ws / "slotwise-web" / "CLAUDE.md").read_text()
+        self.assertIn("- Versioning (D15): No versioning.", claude)
+        self.assertNotIn("six months", claude)
+
+    def test_generated_files_name_only_skills_buildstrata_has(self):
+        """#166: the README sent people to buildstrata:api-contract and other skills not released yet."""
+        have = {d.name for d in (ROOT / "skills").iterdir() if (d / "SKILL.md").is_file()}
+        self.run_gen()
+        for repo in REPOS:
+            base = self.ws / repo
+            for f in base.rglob("*"):
+                if f.is_file() and f.suffix in (".md", ".yml", ".yaml", ".json") and f.name != "project-profile.yaml":
+                    for name in set(re.findall(r"buildstrata:([a-z][a-z-]*)", f.read_text())) - {"prose"}:
+                        with self.subTest(file=f"{repo}/{f.relative_to(base)}", skill=name):
+                            self.assertIn(name, have)
+
+    def test_state_lists_the_open_questions(self):
+        """#144: STATE.md gave docs/architecture.md, which no repo has, as the place of the open questions."""
+        out = self.run_gen()
+        text = (self.ws / "slotwise-api" / "STATE.md").read_text()
+        self.assertNotIn("architecture.md", text)
+        self.assertIn("`open_questions` in `project-profile.yaml`", text)
+        self.assertIn(("STATE.md", "open-questions"), {(p["file"], p["slot"]) for p in out["prose"] if p["repo"] == "slotwise-api"})
+
+    def test_accepted_adrs_hold_no_instruction_to_the_writer(self):
+        """#143: the rule, the options weighed and the consequences are prose slots the skill fills (TODO: where the
+        sources say nothing), never "Add ..." lines left in an Accepted ADR."""
+        out = self.run_gen()
+        for repo in REPOS:
+            for adr in sorted((self.ws / repo / "docs" / "adr").glob("0*.md")):
+                text = adr.read_text()
+                with self.subTest(adr=f"{repo}/{adr.name}"):
+                    self.assertIn("- Status: Accepted", text)
+                    body = generate.PROSE.sub("", text)  # the slots' briefs are instructions to the skill, not text
+                    self.assertNotRegex(body, r"(?m)^\s*- (Rule: |Reversibility: )?Add ")
+                    for slot in ("rule", "options", "consequences"):
+                        self.assertIn(f"<!-- buildstrata:prose {slot}: ", text)
+        reported = {(p["file"], p["slot"]) for p in out["prose"] if p["repo"] == "slotwise-api"}
+        self.assertIn(("docs/adr/0003-database.md", "rule"), reported)
+
     def test_compliance_answer_carries_the_starting_point_note(self):
         """#113: G1 set to a framework puts the answer and the not-legal-advice note in CLAUDE.md; None puts neither."""
         self.run_gen()
@@ -2073,6 +2155,62 @@ class ShippedPacksTest(unittest.TestCase):
             [],
         )
 
+    BACKEND_PACKS = (
+        "aspnet-core", "django", "fastapi", "fastify", "go", "laravel", "nestjs", "nextjs", "rails", "rust", "spring-boot",
+        "spring-boot-kotlin",
+    )  # fmt: skip
+    BUILT = {  # the D4 and D8 answers a starter builds
+        "D4": {"django": "Django ORM", "fastapi": "SQLAlchemy", "aspnet-core": "EF Core", "laravel": "Eloquent",
+               "rails": "Active Record", "rust": "SQLx / SeaORM"},
+        "D8": {"django": "Celery + Beat", "fastapi": "Celery + Beat", "aspnet-core": "Hangfire (.NET)",
+               "laravel": "Laravel queues"},
+    }  # fmt: skip
+
+    def test_backend_conventions_name_each_choice_not_built(self):
+        """#149, #154, #141, ADR 0047: a chosen ORM, sign-in, job queue or contract test the starter does not build is
+        named under "Not built yet" in docs/stack-conventions.md, never left out without a word."""
+        packs_ = self.packs()
+        for name in self.BACKEND_PACKS:
+            extra = {"D2": "Next.js (full-stack)"} if name == "nextjs" else {}
+            with self.subTest(pack=name):
+                files = self.plan(packs_[name], D4="Drizzle", D7="Auth0", D8="Temporal", H6="Pact (consumer-driven)", **extra)
+                todo = section(files["docs/stack-conventions.md"], "## Not built yet")
+                for text in ("(D4: Drizzle)", "(D7: Auth0)", "(D8: Temporal)", "(H6: Pact (consumer-driven))"):
+                    self.assertIn(text, todo)
+                todo = section(
+                    self.plan(packs_[name], H6="OpenAPI schema validation", **extra)["docs/stack-conventions.md"], "## Not built yet"
+                )
+                self.assertIn("(H6: OpenAPI schema validation)", todo)
+                built = {qid: by[name] for qid, by in self.BUILT.items() if name in by}
+                if built:
+                    todo = section(self.plan(packs_[name], **built, **extra)["docs/stack-conventions.md"], "## Not built yet")
+                    for qid in built:
+                        self.assertNotIn(f"({qid}: ", todo)
+                none = self.plan(packs_[name], D8="None", H6="None", **extra)["docs/stack-conventions.md"]
+                self.assertNotIn("(D8: ", none)
+                self.assertNotIn("(H6: ", none)
+        web = self.plan(packs_["nextjs"], D4="Drizzle")["docs/stack-conventions.md"]  # the web app of another backend
+        self.assertNotIn("(D4: ", web)
+
+    def test_web_security_headers_follow_g7(self):
+        """#158: the web image sends HSTS beside the other headers, and the Content-Security-Policy that G7 asks for,
+        which depends on the app, is named under "Not built yet" (with every header, for the server-rendered packs)."""
+        packs_ = self.packs()
+        headers = ["Rate limiting", "CORS allowlist", "Security headers (CSP, HSTS...)"]
+        for name in WEB_PACKS:
+            with self.subTest(pack=name):
+                files = self.plan(packs_[name], G7=headers)
+                todo = section(files["docs/stack-conventions.md"], "## Not built yet")
+                self.assertIn("(G7: Security headers (CSP, HSTS...))", todo)
+                self.assertIn("Content-Security-Policy", todo)
+                if "nginx.conf" in files:
+                    self.assertIn('add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;', files["nginx.conf"])
+                    self.assertNotIn("Strict-Transport-Security", todo)
+                else:  # served by its own Node server, which sends no security header yet
+                    self.assertIn("Strict-Transport-Security", todo)
+                other = self.plan(packs_[name], G7=["Rate limiting"])["docs/stack-conventions.md"]
+                self.assertNotIn("(G7: ", other)
+
     def test_seed_command_follows_f16(self):
         """#55, F16, ADR 0018: `make seed` runs each stack's seed, a stub until the app has models."""
         stubs = {
@@ -2113,6 +2251,9 @@ class ShippedPacksTest(unittest.TestCase):
                 todo = section(files["README.md"], "## Not generated yet")
                 self.assertIn("`make seed` (F16)" if seed else "seed command for local and staging data (F16)", todo)
                 self.assertNotIn("CommandLineRunner", todo)  # the Spring packs ship a seed profile (Seeder), so no TODO for one
+                if seed:  # #159: the README names the pack's own seed file, never a Python path in a Rust repo
+                    self.assertIn(f"`{pack['seed_file']}`", todo)
+                    self.assertNotIn("scripts/seed.py", todo.replace(f"`{pack['seed_file']}`", ""))
                 other = self.plan(pack, F16="Copy production into staging")
                 self.assertNotIn("\nseed:", other["Makefile"])
                 if stubs[name]:
@@ -2569,6 +2710,33 @@ class ShippedPacksTest(unittest.TestCase):
         self.assertNotIn("minSdkVersion", latest["app.config.ts"])
         self.assertNotIn("expo-build-properties", extras("Latest two major versions"))
         self.assertIn("TODO", latest["docs/stack-conventions.md"])
+
+    def test_native_minimum_os_follows_e9(self):
+        """#153: the native apps took iOS 17 and API 26 whatever E9 said; "Latest two" keeps a TODO, as Expo does."""
+        pack = self.packs()["native-mobile"]
+        for e9, ios, sdk in (("iOS 15 / Android 8 (API 26)", 15, 26), ("iOS 16 / Android 10 (API 29)", 16, 29)):
+            with self.subTest(e9=e9):
+                files = self.plan(pack, E9=e9)
+                self.assertIn(f'    iOS: "{ios}.0"\n', files["ios/project.yml"])
+                self.assertIn(f"platforms: [.iOS(.v{ios}), .macOS(.v14)]", files["ios/AppCore/Package.swift"])
+                self.assertIn(f"        minSdk = {sdk}\n", files["android/app/build.gradle.kts"])
+                conventions = files["docs/stack-conventions.md"]
+                self.assertIn(f"iOS {ios} ", section(conventions, "## Minimum OS versions", "## "))
+                self.assertNotIn("(E9", section(conventions, "## Not built yet"))
+        latest = self.plan(pack, E9="Latest two major versions")["docs/stack-conventions.md"]
+        self.assertIn("(E9: Latest two major versions)", section(latest, "## Not built yet"))
+
+    def test_native_android_ships_its_lock_files(self):
+        """#156: OSV-Scanner reads gradle.lockfile, not libs.versions.toml; the app had none, so nothing was scanned."""
+        files = self.plan(self.packs()["native-mobile"])
+        lock = files["android/app/gradle.lockfile"]
+        self.assertIn("org.jetbrains.kotlinx:kotlinx-serialization-json:", lock)
+        self.assertIn("releaseRuntimeClasspath", lock)
+        self.assertIn("com.android.application:", files["android/buildscript-gradle.lockfile"])
+        self.assertIn("lockAllConfigurations()", files["android/app/build.gradle.kts"])
+        self.assertIn("activateDependencyLocking()", files["android/build.gradle.kts"])
+        self.assertIn("lock) gradle buildEnvironment :app:dependencies --write-locks", files["scripts/native.sh"])
+        self.assertIn("sh scripts/native.sh lock", files["docs/stack-conventions.md"])
 
     def test_nuxt_spa_follows_c6(self):
         """ADR 0041: C6 = SPA turns server rendering off; the Nitro server (API proxy, health route) stays."""

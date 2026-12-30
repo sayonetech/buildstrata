@@ -533,19 +533,48 @@ class RealPacksTest(unittest.TestCase):
             with self.subTest(bundle=bad):
                 self.assertTrue([p for p in packs.pack_problems(pack, None) if "bundle" in p])
 
-    def test_config_check_names_a_file_of_the_pack(self):
-        """#106: the README named a startup check as not generated in packs that have one."""
-        for bad in ("/app/settings.py", "../settings.py", "", 3, "app settings.py"):
-            pack = dict(self.packs["fastapi"], config_check=bad)
-            with self.subTest(config_check=bad):
-                self.assertTrue([p for p in packs.pack_problems(pack, None) if "config_check" in p])
+    def test_file_keys_name_a_file_of_the_pack(self):
+        """#106, #159, #166: config_check, contract and seed_file name a file the starter writes."""
+        for key in packs.FILE_KEYS:
+            for bad in ("/app/settings.py", "../settings.py", "", 3, "app settings.py"):
+                pack = dict(self.packs["fastapi"], **{key: bad})
+                with self.subTest(key=key, bad=bad):
+                    self.assertTrue([p for p in packs.pack_problems(pack, None) if f"{key}:" in p])
         for pack in self.packs.values():
-            if "config_check" in pack:
+            for key in packs.FILE_KEYS:
+                if key in pack:
+                    with self.subTest(pack=pack["id"], key=key):
+                        files = ROOT / "stack-packs" / pack["id"] / "files"
+                        path = pack[key]
+                        # a contract may first be written by the pack's export command; a generator writes its own files
+                        if key != "contract" and pack["create"]["kind"] == "template":
+                            self.assertTrue((files / path).exists() or (files / f"{path}.tmpl").exists())
+                        self.assertEqual(packs.pack_values(pack)[f"pack.{key}"], path)
+
+    def test_packs_that_check_settings_or_seed_say_where(self):
+        """#159: the Rust starter checks its settings in src/config.rs, and every pack with seed code names its file,
+        so the README does not call a written module missing or point a Rust repo at scripts/seed.py."""
+        self.assertEqual(self.packs["rust"].get("config_check"), "src/config.rs")
+        for pack in self.packs.values():
+            if pack["commands"].get("seed"):
                 with self.subTest(pack=pack["id"]):
-                    files = ROOT / "stack-packs" / pack["id"] / "files"
-                    path = pack["config_check"]
-                    self.assertTrue((files / path).exists() or (files / f"{path}.tmpl").exists())
-                    self.assertEqual(packs.pack_values(pack)["pack.config_check"], path)
+                    self.assertIn("seed_file", pack)
+        self.assertEqual(self.packs["rust"]["seed_file"], "src/bin/seed.rs")
+
+    def test_backend_packs_with_a_committed_contract_name_it(self):
+        """#166: the web and mobile repos are told where the API contract is, so each pack that commits one names it
+        (Spring, NestJS and Fastify write theirs with an export command; Django serves its document only)."""
+        for pack in self.packs.values():
+            files = ROOT / "stack-packs" / pack["id"] / "files"
+            shipped = [n for n in ("openapi.yaml", "openapi.json") if (files / n).exists() or (files / f"{n}.tmpl").exists()]
+            exported = {
+                "spring-boot": "openapi.yaml",
+                "spring-boot-kotlin": "openapi.yaml",
+                "nestjs": "openapi.json",
+                "fastify": "openapi.json",
+            }
+            with self.subTest(pack=pack["id"]):
+                self.assertEqual(pack.get("contract"), shipped[0] if shipped else exported.get(pack["id"]))
 
     def test_command_rejects_an_unknown_name(self):
         with self.assertRaises(ValueError):
@@ -909,8 +938,14 @@ class NativeApiUrlTest(unittest.TestCase):
         self.assertEqual(self.dev(None), "http://localhost:8000")
 
     def test_the_project_takes_it_from_xcodegen(self):
-        spec = yaml.safe_load((PACKS / "native-mobile/files/ios/project.yml").read_text())
-        self.assertEqual(spec["settings"]["base"]["API_URL"], "${API_URL}")
+        import render
+
+        text = (PACKS / "native-mobile/files/ios/project.yml.tmpl").read_text()
+        for e9 in ("iOS 15 / Android 8 (API 26)", "Latest two major versions"):
+            profile = {"answers": {"E9": {"value": e9, "source": "user"}}}
+            spec = yaml.safe_load(render.render(text, profile))
+            self.assertEqual(spec["settings"]["base"]["API_URL"], "${API_URL}")
+            self.assertRegex(spec["options"]["deploymentTarget"]["iOS"], r"^1[5-7]\.0$")
 
 
 if __name__ == "__main__":

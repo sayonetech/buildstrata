@@ -56,3 +56,9 @@ development and preview, `nginx.conf` in the Docker image, which also sends unkn
 - Run `{{pack.format}}`, `{{pack.lint}}` and `{{pack.typecheck}}` before a pull request.
 - Call the backend only through `src/lib/api.ts`.
 - Add a dependency with `pnpm add --save-exact` and commit `pnpm-lock.yaml`.
+{{#if G7 includes Security headers}}
+
+## Not built yet (TODO)
+
+- TODO: no Content-Security-Policy is sent yet (G7: Security headers (CSP, HSTS...)): it depends on the UI kit, the fonts and where the API is. Add one in `nginx.conf` beside the other headers, first as `Content-Security-Policy-Report-Only`, and switch it on once the browser console shows no report.
+{{/if}}

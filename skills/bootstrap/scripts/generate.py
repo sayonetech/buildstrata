@@ -437,6 +437,19 @@ def missing_parts(repo: dict, profile: dict, parts: list[tuple[str, str]], serve
     return "\n\n".join("\n".join(found) + "\n\n" + text for text, found in lines.items())
 
 
+def api_contract(repo: dict, profile: dict, packs: dict) -> dict[str, str]:
+    """`pack.api_contract` (the committed OpenAPI document, with its app folder) and, for a repo that only calls the
+    API, `pack.api_repo` (the repo that serves it), so every repo can say where the contract is (#166)."""
+    if repo["kind"] not in ("backend", "web", "mobile", "apps"):  # infrastructure does not call the API
+        return {}
+    for other in [repo] + [r for r in profile.get("repos") or [] if r.get("name") != repo.get("name")]:
+        for pack, prefix in packs_of(other, profile, packs):
+            if prefix == "apps/backend/" or (not prefix and other["kind"] == "backend"):
+                found = {"pack.api_contract": prefix + pack["contract"]} if pack.get("contract") else {}
+                return found if other is repo else {**found, "pack.api_repo": str(other["name"])}
+    return {}
+
+
 def packs_of(repo: dict, profile: dict, packs: dict) -> list[tuple[dict, str]]:
     """(pack, destination prefix) for each part of this repo whose stack has a pack."""
     answers = confirmed_answers(profile)
@@ -602,6 +615,8 @@ def plan_repo(
             local.update(run_local.apps_hooks(served))
         local["pack.compose_phony"], local["pack.compose_make"] = run_local.compose_make(answers_, services, served, bool(compose))
         repo_values = {**(repo_values or {}), **{k: v for k, v in local.items() if v}}
+    if contract := api_contract(repo, profile, packs or {}):  # #166
+        repo_values = {**(repo_values or {}), **contract}
     if absent := missing_parts(repo, profile, parts, served):
         repo_values = {**(repo_values or {}), "pack.missing_parts": absent}
     if (platforms := platform_apps(profile)) and platform_host(profile) == repo["name"]:

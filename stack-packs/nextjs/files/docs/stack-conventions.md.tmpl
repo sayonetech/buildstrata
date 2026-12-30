@@ -58,3 +58,30 @@ Run them in this folder.
 - Run `{{pack.format}}`, `{{pack.lint}}` and `{{pack.typecheck}}` before a pull request.
 - Call the backend only through `lib/api.ts`.
 - Add a dependency with `pnpm add --save-exact` and commit `pnpm-lock.yaml`.
+
+{{#if G7 includes Security headers or D2 = Next.js}}
+## Not built yet (TODO)
+
+Chosen in `project-profile.yaml`, not in the starter yet:
+
+{{#if G7 includes Security headers}}
+- TODO: no security headers are sent yet (G7: Security headers (CSP, HSTS...)): add Strict-Transport-Security, X-Content-Type-Options, Referrer-Policy, X-Frame-Options and a Content-Security-Policy with `async headers()` in `next.config.ts`. The policy depends on the UI kit, the fonts and where the API is: start it as `Content-Security-Policy-Report-Only`.
+{{/if}}
+{{#if D2 = Next.js}}
+{{#if D7 set}}
+- TODO: sign-in (D7: {{D7}}) is not built: no sign-in flow, token or session check yet.
+{{/if}}
+{{#if D4 set}}
+- TODO: data access (D4: {{D4}}) is not set up: the starter has no database code. Add it, with an exact version, before the first model.
+{{/if}}
+{{#if D8 != None}}
+- TODO: background jobs (D8: {{D8}}) are not set up: no worker, queue or schedule yet.
+{{/if}}
+{{#if H6 = OpenAPI}}
+- TODO: the contract test (H6: {{H6}}) is not generated: CI does not validate {{#if pack.contract set}}`{{pack.contract}}`{{else}}the OpenAPI document served at `/api/v1/schema`{{/if}} against the OpenAPI specification.
+{{/if}}
+{{#if H6 = Pact}}
+- TODO: consumer-driven contract tests (H6: {{H6}}) are not generated, here or in the apps that call this API.
+{{/if}}
+{{/if}}
+{{/if}}

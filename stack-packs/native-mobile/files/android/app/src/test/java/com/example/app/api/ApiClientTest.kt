@@ -69,6 +69,37 @@ class ApiClientTest {
     }
 
     @Test
+    fun anErrorPageThatIsNotJsonStillNamesTheStatus() = runTest {
+        try {
+            client(500, "<html>Internal Server Error</html>").get("/api/v1/things")
+            fail("expected ApiException")
+        } catch (e: ApiException) {
+            assertEquals(500, e.status)
+            assertEquals("HTTP 500", e.message)
+        }
+    }
+
+    @Test
+    fun aCutOffBodyIsABadResponse() = runTest {
+        try {
+            client(200, """{"items": [""").get("/api/v1/things")
+            fail("expected BadResponseException")
+        } catch (e: BadResponseException) {
+            assertTrue(e.message!!.contains("http://backend.test/api/v1/things"))
+        }
+    }
+
+    @Test
+    fun anEmptyAnswerIsNoBody() = runTest {
+        assertEquals(null, client(204, "").post("/api/v1/things", buildJsonObject {}))
+    }
+
+    @Test
+    fun backendIsDownWhenItAnswersWithBrokenJson() = runTest {
+        assertFalse(client(200, """{"status": "o""").backendIsUp())
+    }
+
+    @Test
     fun backendIsUpReadsTheHealthRoute() = runTest {
         assertTrue(client(200, """{"status": "ok"}""").backendIsUp())
         assertEquals("http://backend.test/healthz", sent.single().url)

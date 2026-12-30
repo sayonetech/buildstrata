@@ -94,3 +94,7 @@ coverage:
   logic: ["src/**/Services/**/*.cs", "src/**/Domain/**/*.cs"]
   # the entry point (its `migrate`/`healthcheck` branches run outside tests), migrations and generated code
   exclude: ["tests/**", "src/Api/Program.cs", "src/Api/Migrations/**", "src/Api/obj/**", "**/bin/**", "**/obj/**"]
+# The committed OpenAPI document that clients read; the web and mobile repos name it (#166)
+contract: openapi.json
+# F16: where the seed code goes; the README names it (#159)
+seed_file: src/Api/Infrastructure/Seed.cs

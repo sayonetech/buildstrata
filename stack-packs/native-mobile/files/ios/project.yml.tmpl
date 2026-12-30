@@ -4,7 +4,16 @@ name: App
 options:
   bundleIdPrefix: com.example
   deploymentTarget:
+    # E9, the oldest iOS the app runs on (docs/stack-conventions.md, "Minimum OS versions")
+{{#if E9 = iOS 15 / Android 8 (API 26)}}
+    iOS: "15.0"
+{{else}}
+{{#if E9 = iOS 16 / Android 10 (API 29)}}
+    iOS: "16.0"
+{{else}}
     iOS: "17.0"
+{{/if}}
+{{/if}}
   createIntermediateGroups: true
 settings:
   base:

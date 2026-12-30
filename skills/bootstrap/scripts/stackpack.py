@@ -240,8 +240,19 @@ def plan(profile: dict, packs: dict, out: Path) -> list[dict]:
         answers = confirmed_answers(profile)
         for kind, prefix in parts_of(repo, profile):
             named = {"kind": kind, "stack": part_stack(repo, profile, kind)}
-            entries.append(entry(repo, out, prefix, served.get(prefix), answers) | named)
+            item = entry(repo, out, prefix, served.get(prefix), answers) | named
+            if kind == "infra" and item["status"] == "no-pack" and _infra_starter(profile):
+                item["status"] = "template"  # generate.py writes the infrastructure starter: nothing to run or ask (#152)
+            entries.append(item)
     return entries
+
+
+def _infra_starter(profile: dict) -> bool:
+    """True when the Terraform starter writes this project's infrastructure code (generation.md, ADR 0025)."""
+    import infra  # here, not at the top: infra.py imports the renderer, which plan needs only for this
+
+    f1 = infra._value(confirmed_answers(profile), "F1")
+    return bool(f1) and not f1.startswith("Manual") and infra.unserved(profile) is None
 
 
 # ---- notice -----------------------------------------------------------------------------------------------

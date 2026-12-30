@@ -330,6 +330,39 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(r["failed"], [])
         self.assertTrue(any("npm-not-here-xyz" in m for m in r["manual"]), r["manual"])
 
+    def test_a_program_installed_a_moment_ago_is_found(self):
+        """#152: rustup, just installed into ~/.cargo/bin, is not on this shell's PATH yet; rust-analyzer was then
+        a manual step instead of `rustup component add rust-analyzer`."""
+        cargo = self.tmp / "home" / ".cargo" / "bin"
+        cargo.mkdir(parents=True)
+        tool = cargo / "fresh-tool-xyz"
+        tool.write_text(f'#!/bin/sh\necho "$@" > {self.tmp / "ran"}\n')
+        tool.chmod(0o755)
+        command = "fresh-tool-xyz component add rust-analyzer"
+        cli = {"macos": command, "linux": command, "windows": command, "check": "command -v definitely-not-there-xyz"}
+        plan = {"version": 1, "items": [{"id": 94, "name": "rust-analyzer", "when": "always", "kind": "cli", "cli": cli}]}
+        f = self.tmp / "cli.json"
+        f.write_text(json.dumps(plan))
+        p = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--plan", str(f), "--json"], capture_output=True, text=True, env=self.env, timeout=60
+        )
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertEqual((r["manual"], r["failed"]), ([], []))
+        self.assertIn("cli:rust-analyzer", r["installed"])
+        self.assertEqual((self.tmp / "ran").read_text().strip(), "component add rust-analyzer")
+
+    def test_install_dirs_match_the_bootstrap_list(self):
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest("repo_tools needs PyYAML")
+        sys.path.insert(0, str(SCRIPT.parent))
+        self.addCleanup(sys.path.remove, str(SCRIPT.parent))
+        import install
+        import repo_tools
+
+        self.assertEqual(install.INSTALL_DIRS, repo_tools.INSTALL_DIRS)
+
     def test_an_install_warning_goes_on_the_manual_list_whole(self):
         # #51: Claude Code installed the plugin but says it is not ready; the whole message is kept, never cut.
         warning = "1 userConfig option not yet set — run /plugin configure shopify-ai-toolkit " + "x" * 400

@@ -12,6 +12,8 @@ Where the project is now. Claude updates this at the end of each step and reads 
 {{#if M5 set}}
 - Budget rule: {{M5}}
 {{/if}}
-- Report: run `/buildstrata:report` when needed{{#if M4 set}} ({{M4}}){{/if}}
-- Open questions: the "Open questions" of `docs/architecture.md`{{#if A2 set}}, and any answer that does not match the requirements in `docs/requirements/source/`{{/if}}. List each here with who answers it, and remove it once it is answered.
+- Report: when needed{{#if M4 set}} ({{M4}}){{/if}}, from this file, the plans and `/buildstrata:estimate`
+- Open questions: `open_questions` in `project-profile.yaml`{{#if A2 set}}, and any answer that does not match the requirements in `docs/requirements/source/`{{/if}}, copied below. Add who answers each, and remove it once it is answered.
+<!-- buildstrata:prose open-questions: Each entry of open_questions in project-profile.yaml, copied word for word, one line each as "  - <question>"; the line "  - None" when the list is empty. -->
+<!-- /buildstrata:prose -->
 - Blockers: none recorded yet

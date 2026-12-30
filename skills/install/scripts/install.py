@@ -42,6 +42,10 @@ DEFAULT_PLAN = Path(__file__).resolve().parent.parent / "install-set.json"
 sys.path.append(str(Path(__file__).resolve().parent.parent.parent / "bootstrap" / "scripts"))
 import conditions  # noqa: E402
 
+# Where installers put programs, under the home folder: repo_tools.INSTALL_DIRS, copied because that module needs
+# PyYAML and this script needs only the standard library (a test keeps the two equal).
+INSTALL_DIRS = [".local/bin", ".cargo/bin", ".local/share/mise/shims", ".local/share/pnpm", "Library/pnpm"]
+
 PARTS = ("backend", "web", "mobile")
 MANIFEST = Path(".buildstrata") / "manifest.json"  # written by bootstrap's generate.py into every generated repo
 TIMEOUT = 600
@@ -52,10 +56,23 @@ CHILD_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)  # POSIX; Windows has no symlink-following open to guard
 
 
+def search_path() -> str:
+    """This shell's PATH, then the folders installers put programs in (~/.cargo/bin, ...) that are not on it: a
+    program the bootstrap's programs step installed a moment ago, such as rustup, is not on PATH until the next
+    shell (#152). Looked up at each call, as those folders can appear during the run."""
+    own = os.environ.get("PATH", "")
+    parts = own.split(os.pathsep)
+    extra = [str(d) for d in (Path.home() / rel for rel in INSTALL_DIRS) if d.is_dir() and str(d) not in parts]
+    return os.pathsep.join([own, *extra]) if extra else own
+
+
+def which(program: str) -> str | None:
+    return shutil.which(program, path=search_path())
+
+
 def run(cmd: list[str] | str, shell: bool = False, cwd: Path | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        cmd, shell=shell, capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL, env=CHILD_ENV, cwd=cwd
-    )
+    env = {**CHILD_ENV, "PATH": search_path()}
+    return subprocess.run(cmd, shell=shell, capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL, env=env, cwd=cwd)
 
 
 def version_tuple(text: str) -> tuple[int, ...] | None:
@@ -426,7 +443,7 @@ class Installer:
         req = item.get("requires") or {}
         if req.get("os") and os_key() != req["os"]:
             return req.get("why") or f"needs {req['os']}"
-        missing = [c for c in req.get("commands") or [] if not shutil.which(c)]
+        missing = [c for c in req.get("commands") or [] if not which(c)]
         if missing:
             return (req.get("why") or "needs") + f" (`{'`, `'.join(missing)}` not found)"
         return ""
@@ -639,7 +656,7 @@ class Installer:
             self.manual(f"{item['name']}: no automatic install on this system; see {item.get('upstream', 'its docs')}")
             return
         tool = command.split()[0] if command else ""
-        if not already and tool not in ("irm", "iwr") and not shutil.which(tool):
+        if not already and tool not in ("irm", "iwr") and not which(tool):
             self.manual(f"{item['name']}: its program was not installed: it needs `{tool}`. Install `{tool}`, then run: {command}")
             return
 

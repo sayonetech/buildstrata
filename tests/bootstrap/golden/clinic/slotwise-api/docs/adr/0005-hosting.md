@@ -15,14 +15,16 @@
 - Infrastructure as code: Terraform
 - Environments: dev + staging + prod
 - Data residency: India
-- Rule: Add the one-line rule that feature specs cite for this ADR.
+<!-- buildstrata:prose rule: One line, "- Rule: <the rule feature specs cite for this ADR>", from the requirements and the answers in the profile; "- Rule: TODO: <what is missing>" when they give none. -->
+<!-- /buildstrata:prose -->
 
 ## Options considered
 
 - AWS (chosen)
-- Add each other hosting option that was weighed, with one line on why it was not taken.
+<!-- buildstrata:prose options: One line per other hosting option the requirements or the architecture discussion weighed, with why it was not taken, as "- <option>: <why not>"; "- TODO: the options weighed" when the sources name none. -->
+<!-- /buildstrata:prose -->
 
 ## Consequences
 
-- Add what becomes easier and what becomes harder.
-- Reversibility: Add cheap or costly; exit cost: what leaving AWS would take.
+<!-- buildstrata:prose consequences: Lines "- <what becomes easier or harder>" from the requirements, then "- Reversibility: <cheap or costly>; exit cost: what leaving AWS would take". Write TODO: for what the sources do not say. -->
+<!-- /buildstrata:prose -->

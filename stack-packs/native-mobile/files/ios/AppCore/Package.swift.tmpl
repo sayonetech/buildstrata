@@ -5,7 +5,16 @@ import PackageDescription
 
 let package = Package(
     name: "AppCore",
+    // iOS: E9, the same minimum as project.yml. macOS: where `swift test` runs.
+{{#if E9 = iOS 15 / Android 8 (API 26)}}
+    platforms: [.iOS(.v15), .macOS(.v14)],
+{{else}}
+{{#if E9 = iOS 16 / Android 10 (API 29)}}
+    platforms: [.iOS(.v16), .macOS(.v14)],
+{{else}}
     platforms: [.iOS(.v17), .macOS(.v14)],
+{{/if}}
+{{/if}}
     products: [
         .library(name: "AppCore", targets: ["AppCore"])
     ],

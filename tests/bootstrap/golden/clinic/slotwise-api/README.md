@@ -23,6 +23,8 @@ Before the first pull request, put the real owner in `CODEOWNERS` (it names a pl
 
 `./setup` installs the dependencies. `make dev` then runs the app, which answers on http://localhost:8000/healthz. `make test` runs the first test. `make seed` loads the seed data.
 
+`docs/stack-conventions.md` describes the starter. Its "Not built yet" list, when it has one, names each answer in `project-profile.yaml` that the starter does not build yet.
+
 `.claude/settings.json` makes Claude ask before it edits the known files that configure what `make test` and `make lint` run. This narrows the gap and does not close it: ordinary test files and application code are not on that list, and `make test` runs them without asking.
 
 ## Run it locally
@@ -107,14 +109,14 @@ To bump one by hand, `docker buildx imagetools inspect <image:tag>` prints the d
 
 ## How we build a feature
 
-Every feature follows the same steps. Each step is a Superpowers skill; start it by describing the work to Claude, or type `/` and its name. The Buildstrata skills named under a step join it when they are installed.
+Every feature follows the same steps. Each step is a Superpowers skill; start it by describing the work to Claude, or type `/` and its name. `.claude/skills/build-feature` lists the same steps with this project's rules.
 
-1. `superpowers:brainstorming`: turns the idea into a spec you approve, saved in `docs/superpowers/specs/`. Buildstrata adds `buildstrata:research`, the spec template (requirement ID, copy, states, roles, numbered acceptance criteria), `buildstrata:discuss` for open questions, `buildstrata:ui-spec` for screens and `buildstrata:api-contract` for API changes.
-2. `superpowers:writing-plans`: turns the approved spec into a plan with one small task per step, saved in `docs/superpowers/plans/`. Buildstrata adds `buildstrata:plan-check`, `buildstrata:estimate` and `buildstrata:issues`.
+1. `superpowers:brainstorming`: turns the idea into a spec you approve, saved in `docs/superpowers/specs/`. A change to an API another repo calls starts with its contract (`CLAUDE.md`, "API contract").
+2. `superpowers:writing-plans`: turns the approved spec into a plan with one small task per step, saved in `docs/superpowers/plans/`. `buildstrata:estimate` checks the plan's hours against what is left of the phase.
 3. `superpowers:subagent-driven-development`: carries out the plan task by task in a git worktree, one commit per task, with `superpowers:test-driven-development` for the tests. The project agents in `.claude/agents/` do the work.
-4. `superpowers:verification-before-completion`: proves each acceptance criterion with evidence before anything is called done, saved in `docs/superpowers/verification/`. Buildstrata adds `buildstrata:chrome-verify` for a browser walkthrough.
+4. `superpowers:verification-before-completion`: proves each acceptance criterion with evidence before anything is called done, saved in `docs/superpowers/verification/`.
 5. `superpowers:requesting-code-review`: has the change reviewed before it merges: a draft PR, an AI review, every finding fixed, then a person's review as the review rule in `CLAUDE.md` says.
-6. `superpowers:finishing-a-development-branch`: merges or closes the branch and cleans up. Buildstrata adds `buildstrata:archive`, which folds the spec into `docs/system/` and updates the project documents.
+6. `superpowers:finishing-a-development-branch`: merges or closes the branch and cleans up. Fold the spec into `docs/system/` once the feature is done.
 
 In this repo, `/build-feature` walks these steps in order, and the project skills in `.claude/skills/` join them: `requirements-lifecycle` (a requirement's status), `impact-check` (what a change touches), `project-conventions` and `new-adr` (while building), `db-migration` (database changes, in the repo that holds the backend) and `release-check` (before a release).
 
@@ -162,4 +164,4 @@ This repo has no `LICENSE` file: the licence is the owner's decision. Add a `LIC
 ## Not generated yet
 
 - TODO: a CI check that `.env.example` lists every variable the code reads (D17) is not generated. `app/settings.py` checks the values at startup; keep `.env.example` in step with it by hand until then.
-- TODO: `make seed` (F16) loads no data yet: once the app has models, put seed code that is safe to run twice in its seed script (`scripts/seed.py` or the pack's equivalent). The anonymised copy of production for staging is not generated; PostgreSQL Anonymizer and Greenmask are maintained open-source tools for it.
+- TODO: `make seed` (F16) loads no data yet: once the app has models, put seed code that is safe to run twice in `scripts/seed.py`. The anonymised copy of production for staging is not generated; PostgreSQL Anonymizer and Greenmask are maintained open-source tools for it.

@@ -129,7 +129,7 @@ One message: the repos, what was left by hand, keep the workspace, the first fea
 - **"Hurry up" or "just fill it in"**: never fill in answers, pick options for the person, or approve for them. Offer B11 and the pre-fills as the fast path; the person still confirms.
 - **Answers given early** (a message that already answers a later question): hold them; show them first on their screen, marked "(from your message)". Never write an answer before its screen.
 - **R7 / R8 pre-fills** quote the estimate's line, with file and section.
-- **An answer that contradicts the PRD**: keep it, and add a follow-up or open question naming both, with the PRD section.
+- **An answer that contradicts the PRD, or that the estimate cannot hold**: keep it; see `references/profile.md` (Follow-ups).
 - **Option text is copied**, never paraphrased. Marks are not part of the value.
 - **"(Recommended)" only for design recommendations**, never on a `no_default` id and never on a pre-fill.
 - **At most 4 questions per screen**.

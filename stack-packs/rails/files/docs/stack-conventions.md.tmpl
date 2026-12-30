@@ -60,3 +60,25 @@ The tests never use the development database: with `DATABASE_URL` set they use t
 - The Solid gems (database-backed cache, jobs and Action Cable) were left out, so production uses Rails' default cache, files in `tmp/cache` on each server (the rate limit counts per server), until you set `config.cache_store` in `config/environments/production.rb`. `config/cable.yml` names Redis for Action Cable in production: before you use it, uncomment `gem "redis"` in the `Gemfile`, run `bundle install` and set `REDIS_URL`.
 - The image has no libvips, so it logs a warning at start. Add it to the `Dockerfile` if you process images with Active Storage.
 - Production redirects plain HTTP to HTTPS, except the probes, and expects TLS to end at a proxy in front of it.
+
+{{#if D7 set or D4 set or D8 != None or H6 != None}}
+## Not built yet (TODO)
+
+Chosen in `project-profile.yaml`, not in the starter yet:
+
+{{#if D7 set}}
+- TODO: sign-in (D7: {{D7}}) is not built: no sign-in flow, token or session check yet.
+{{/if}}
+{{#if D4 set and D4 != Active Record}}
+- TODO: data access (D4: {{D4}}) is not set up: the starter uses Active Record. Add it, with an exact version, before the first model.
+{{/if}}
+{{#if D8 != None}}
+- TODO: background jobs (D8: {{D8}}) are not set up: no worker, queue or schedule yet.
+{{/if}}
+{{#if H6 = OpenAPI}}
+- TODO: the contract test (H6: {{H6}}) is not generated: CI does not validate {{#if pack.contract set}}`{{pack.contract}}`{{else}}the OpenAPI document served at `/api/v1/schema`{{/if}} against the OpenAPI specification.
+{{/if}}
+{{#if H6 = Pact}}
+- TODO: consumer-driven contract tests (H6: {{H6}}) are not generated, here or in the apps that call this API.
+{{/if}}
+{{/if}}

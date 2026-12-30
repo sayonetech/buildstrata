@@ -16,8 +16,25 @@ from conditions import evaluate, parse
 
 # `health` is left out only by a mobile app pack (E2): a mobile app is not a server.
 TOP_KEYS = ("id", "matches", "toolchain", "create", "commands")
-OPTIONAL_TOP_KEYS = ("health", "coverage", "compose", "when", "bundle", "config_check", "admin", "secrets", "fixed")
+OPTIONAL_TOP_KEYS = (
+    "health",
+    "coverage",
+    "compose",
+    "when",
+    "bundle",
+    "config_check",
+    "contract",
+    "seed_file",
+    "admin",
+    "secrets",
+    "fixed",
+)
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+FILE_KEYS = {
+    "config_check": "internal/config/config.go",
+    "contract": "openapi.yaml",
+    "seed_file": "scripts/seed.py",
+}  # relative files of the starter
 COVERAGE_FORMATS = ("cobertura", "lcov", "jacoco", "go", "simplecov")  # what check_coverage.py reads
 TOOLCHAINS = (
     "python-uv",
@@ -68,6 +85,8 @@ VALUE_NAMES = (
     "image",  # "yes" when the app is a server that gets a Docker image, else "no" (mobile, infrastructure)
     "bundle_dir",  # a web pack's client build folder (H10, ADR 0030)
     "config_check",  # the file that checks the settings at startup (D17, #106)
+    "contract",  # the committed OpenAPI document clients read (#166)
+    "seed_file",  # where seed code goes (F16, #159)
     # set only when the repo has a coverage gate (coverage_values)
     "coverage",
     "coverage_min",
@@ -446,11 +465,13 @@ def pack_problems(pack: dict, options: set[str] | None) -> list[str]:
             isinstance(bundle, str) and bundle and not bundle.startswith("/") and SAFE.fullmatch(bundle) and ".." not in bundle.split("/")
         ):
             out.append(f"{who}: bundle: must be a relative folder such as dist/assets")
-    if "config_check" in pack:
-        path = pack["config_check"]
-        # the starter's file that reads every setting at startup and refuses bad values; it is named in the README
-        if not (isinstance(path, str) and path and not path.startswith("/") and SAFE.fullmatch(path) and ".." not in path.split("/")):
-            out.append(f"{who}: config_check: must be a relative file such as internal/config/config.go")
+    # config_check: the starter's file that reads every setting at startup and refuses bad values (#106);
+    # contract: its committed OpenAPI document (#166); seed_file: where its seed code goes (#159). The docs name them.
+    for key, example in FILE_KEYS.items():
+        if key in pack:
+            path = pack[key]
+            if not (isinstance(path, str) and path and not path.startswith("/") and SAFE.fullmatch(path) and ".." not in path.split("/")):
+                out.append(f"{who}: {key}: must be a relative file such as {example}")
     if "admin" in pack:
         # #99: the admin page and the command that creates its first user, for the README's run steps
         admin = pack["admin"]
@@ -701,8 +722,7 @@ def pack_values(pack: dict) -> dict[str, str]:
         values["pack.flutter_commit"] = pack["toolchain"]["commit"]
     if "bundle" in pack:
         values["pack.bundle_dir"] = pack["bundle"]
-    if "config_check" in pack:
-        values["pack.config_check"] = pack["config_check"]
+    values.update({f"pack.{key}": pack[key] for key in FILE_KEYS if key in pack})
     values.update({f"pack.{n}": command(pack, n) for n in COMMANDS if pack["commands"].get(n)})
     return values
 

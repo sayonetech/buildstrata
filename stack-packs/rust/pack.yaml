@@ -52,3 +52,9 @@ coverage:
   logic: ["src/domain/**/*.rs", "src/services/**/*.rs"]
   # main.rs only reads the settings and starts the app; the binaries in src/bin are small tools
   exclude: ["src/main.rs", "src/bin/**"]
+# D17: reads every setting at startup and refuses bad values (#106, #159)
+config_check: src/config.rs
+# The committed OpenAPI document that clients read; the web and mobile repos name it (#166)
+contract: openapi.yaml
+# F16: where the seed code goes; the README names it (#159)
+seed_file: src/bin/seed.rs
