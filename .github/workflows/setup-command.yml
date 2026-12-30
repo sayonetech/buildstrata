@@ -52,7 +52,13 @@ jobs:
           uv run --no-project --with pyyaml python skills/bootstrap/scripts/generate.py \
             --profile tests/bootstrap/fixtures/profile-approved.yaml --out "$out" > /dev/null
           echo "REPO=$out/slotwise-api" >> "$GITHUB_ENV"
+      # Each setup step has its own limit, below the job's: a hang fails the step with its log kept (a cancelled job
+      # keeps none). GITHUB_TOKEN lifts GitHub's anonymous rate limit for mise's downloads (mise docs, "GitHub, GitLab,
+      # and Forgejo tokens"); the job's token is read-only.
       - name: ./setup (Linux, macOS)
+        timeout-minutes: 10
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -63,6 +69,9 @@ jobs:
           bin/mise exec -- uv --version
           bin/mise tasks ls | grep -q '^test'
       - name: setup.cmd (Windows)
+        timeout-minutes: 10
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         if: runner.os == 'Windows'
         shell: cmd
         run: |

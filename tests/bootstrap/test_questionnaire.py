@@ -625,7 +625,7 @@ class SummaryTest(unittest.TestCase):
             }
         }
         s = qn.summary(REAL, profile, REAL_DEFAULTS)
-        self.assertEqual(set(s), {"you", "prd", "architect", "default", "implied", "not_asked", "unanswered_due", "repos"})
+        self.assertEqual(set(s), {"you", "prd", "architect", "default", "implied", "not_asked", "unanswered_due", "repos", "warnings"})
         self.assertEqual([e["id"] for e in s["you"]], ["A1"])
         self.assertEqual(s["you"][0]["value"], "Acme portal")
         self.assertIn("question", s["you"][0])
@@ -721,6 +721,40 @@ class Issue95EngineTest(unittest.TestCase):
         by_id = {q["id"]: q for q in REAL}
         for qid in REAL_DEFAULTS["unasked"]:
             self.assertEqual(by_id[qid].get("ask_if"), "never", qid)
+
+
+class NoDeployWarningTest(unittest.TestCase):
+    """#152 point 4: before approval, a cloud host with apps that get no image says it gets no deploy workflow."""
+
+    SERVICES = "docker-compose for services only (DB, cache), apps run natively"
+
+    def answers(self, f2, f11):
+        return {"F2": {"value": f2, "source": "user"}, "F11": {"value": f11, "source": "user"}}
+
+    def test_services_only_on_a_cloud_warns(self):
+        warnings = qn.approval_warnings(self.answers("AWS", self.SERVICES))
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("No deploy workflow", warnings[0])
+        self.assertIn(self.SERVICES, warnings[0])
+        self.assertIn("Dockerfile per app + docker-compose for the full stack", warnings[0])
+
+    def test_no_docker_on_a_cloud_warns_too(self):
+        self.assertEqual(len(qn.approval_warnings(self.answers("GCP", "No Docker"))), 1)
+
+    def test_a_dockerfile_per_app_or_no_cloud_does_not_warn(self):
+        self.assertEqual(qn.approval_warnings(self.answers("AWS", "Dockerfile per app + docker-compose for the full stack")), [])
+        self.assertEqual(qn.approval_warnings(self.answers("Not yet (local only)", self.SERVICES)), [])
+        self.assertEqual(qn.approval_warnings({}), [])
+
+    def test_the_clouds_are_the_ones_deploy_generates_for(self):
+        sys.path.insert(0, str(ROOT / "skills" / "bootstrap" / "scripts"))
+        import deploy  # noqa: PLC0415
+
+        self.assertEqual(set(qn.DEPLOY_CLOUDS), set(deploy.CLOUDS))
+
+    def test_the_summary_prints_it(self):
+        data = {"repos": [], "unanswered_due": [], "warnings": ["No deploy workflow: x"]}
+        self.assertIn("Before you approve:\n  No deploy workflow: x", qn.format_summary(data))
 
 
 class CheckSummaryCliTest(unittest.TestCase):
@@ -846,6 +880,14 @@ class QuestionNoteTest(unittest.TestCase):
         screen = qn.build_question(g1, {}, {}, {q["id"]: q for q in qs})
         self.assertIn("not legal advice", screen["note"])
         self.assertIn("do not make your product compliant", screen["note"])
+
+    def test_a12_screen_says_which_platforms_are_built(self):
+        """#167 (option A): the platform options stay, and A12 says only Shopify has a starter."""
+        qs = qn.load_questions(ROOT / "data" / "questionnaire.yaml")
+        a12 = next(q for q in qs if q["id"] == "A12")
+        note = qn.build_question(a12, {}, {}, {q["id"]: q for q in qs})["note"]
+        self.assertIn("Shopify has a starter", note)
+        self.assertIn("does not build the app yet", note)
 
     def test_a_question_without_a_note_has_none(self):
         qs = qn.load_questions(ROOT / "data" / "questionnaire.yaml")

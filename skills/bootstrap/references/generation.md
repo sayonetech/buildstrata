@@ -97,14 +97,25 @@ A slot is `<!-- buildstrata:prose <slot>: <brief> -->`, then the body, then `<!-
 
 For each repo in `repos[]` that has no commit yet (`git -C <path> rev-parse --verify HEAD` fails), except one whose `run` was killed or timed out:
 
-```bash
-git -C <path> add -A -- . ':(exclude,glob)**/*.buildstrata-new'
-git -C <path> commit -m "chore: bootstrap from buildstrata"
-```
+1. Create its Terraform lock files (#134), so they are in the first commit. Not in a demo. It takes about ten minutes (provider downloads, well over 1.5 GB), longer than one tool call: say so, run it in the background, and wait for it to finish:
+
+   ```bash
+   python3 -I <this skill's folder>/scripts/tf_lock.py <path>
+   ```
+
+   - `{}`: no Terraform starter in this repo.
+   - `{"locked": [...]}`: both lock files are there; they are committed with the rest.
+   - `{"left": "<why>"}`, or no JSON line (killed, or a non-zero exit): not made. Commit no `.terraform.lock.hcl` from this run, and put the README's "First day" step 2 under **Left by hand**, with the reason.
+2. Make the first commit:
+
+   ```bash
+   git -C <path> add -A -- . ':(exclude,glob)**/*.buildstrata-new'
+   git -C <path> commit -m "chore: bootstrap from buildstrata"
+   ```
 
 A `<file>.buildstrata-new` is never committed (#165). `generate.py` and `check` delete one that is the same as its file; one that is still there differs from it: name it under **Left by hand** with what to do (Re-runs, below).
 
-A repo with `existed: true` and no commits (an empty repo the person made) gets this first commit too, but files already in it are theirs: stage only the generated files: those in its `written` list and `.buildstrata/manifest.json` (paths from the repo root), for each part that `run` printed, its `copied` files and `.buildstrata/stack.json`, and what `made-packs.md` added (`.buildstrata/check.json`, the lockfile, the files of an addition) (paths under that part's `prefix`; in a resumed session take `copied` from `<prefix>.buildstrata/stack.json`). Leave the rest unstaged, and name them in the finish message.
+A repo with `existed: true` and no commits (an empty repo the person made) gets this first commit too, but files already in it are theirs: stage only the generated files: those in its `written` list and `.buildstrata/manifest.json` (paths from the repo root), for each part that `run` printed, its `copied` files and `.buildstrata/stack.json`, what `made-packs.md` added (`.buildstrata/check.json`, the lockfile, the files of an addition) (paths under that part's `prefix`; in a resumed session take `copied` from `<prefix>.buildstrata/stack.json`), and the paths `tf_lock.py` printed under `locked` (from the repo root). Leave the rest unstaged, and name them in the finish message.
 
 The message is exactly that. If git refuses because `user.name` or `user.email` is not set, show git's message and the two `git config --global` commands it names, leave that repo uncommitted, and say so in the finish message.
 
@@ -133,7 +144,7 @@ Invoke `buildstrata:install` from the workspace. When Step 9 ran its programs st
 Show one message, in this order:
 
 1. **Repos**: each repo's name, absolute path, kind and stack, and whether its first commit was made.
-2. **Made for this project**: each app from a pack in the workspace's `stack-packs/`, what `check` passed, and that it is not a tested starter. Then **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install and "then run `/buildstrata:bootstrap` again here", not tried after a failure, or no generator), except a `template` part (its starter was written, or its app was already there), plus the points step 2 lists for a held-back starter; the `TODO` lines under "Not generated yet" in each README, and under "Not built yet" in each `docs/stack-conventions.md` (`apps/<kind>/docs/` in a repo with several apps); install's ☐ steps (loading the plugins first) and 🟡 Optional ones; the programs step's ☐ lines, what is still missing or was skipped, and "Open a new terminal" after an install; any repo left uncommitted; the `.buildstrata-new` files left out of the first commit, and on a re-run the `stale` and `.buildstrata-new` files, with what to do (above); any `TODO:` written into a prose slot.
+2. **Made for this project**: each app from a pack in the workspace's `stack-packs/`, what `check` passed, and that it is not a tested starter. Then **Left by hand**: starting each app that no generator started (declined, failed with its error, missing toolchain with what to install and "then run `/buildstrata:bootstrap` again here", not tried after a failure, or no generator), except a `template` part (its starter was written, or its app was already there), plus the points step 2 lists for a held-back starter; the `TODO` lines under "Not generated yet" in each README, and under "Not built yet" in each `docs/stack-conventions.md` (`apps/<kind>/docs/` in a repo with several apps); install's ☐ steps (loading the plugins first) and 🟡 Optional ones; the programs step's ☐ lines, what is still missing or was skipped, and "Open a new terminal" after an install; for each repo where `tf_lock.py` printed `left` (or no JSON line), the README's "First day" step 2, with the reason; any repo left uncommitted; the `.buildstrata-new` files left out of the first commit, and on a re-run the `stale` and `.buildstrata-new` files, with what to do (above); any `TODO:` written into a prose slot.
 3. **Keep the workspace**: keep this folder (or make it a private repo of its own). Re-runs and updates start from its `project-profile.yaml`; the copy in each repo is only a copy. To change an answer: set `status: draft` in the workspace profile, run `/buildstrata:bootstrap` again, approve, and the re-run updates the repos while keeping human edits.
 4. **Set up each repo** (ADR 0027), as below, once per repo with its path:
 

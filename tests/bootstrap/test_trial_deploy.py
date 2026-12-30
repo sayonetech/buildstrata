@@ -363,6 +363,22 @@ esac
         self.assertIn("up -d --no-deps backend", files["docs/runbooks/rollback.md"])
 
 
+class Ec2MetadataTest(unittest.TestCase):
+    """2026-12-30 decision: the apps' containers cannot reach the instance metadata service, so they cannot use the
+    server's role, which may read every app's secrets. Only the host (refresh-secrets.sh, the ECR login) uses it."""
+
+    def test_containers_cannot_reach_the_metadata_service(self):
+        compute = render(INFRA_REPO, **EC2)["compute-ec2-caddy.tf"]
+        self.assertIn("http_put_response_hop_limit = 1", compute)
+        self.assertNotIn("hop_limit = 2", compute)
+
+    def test_no_file_claims_each_app_reads_only_its_secrets(self):
+        files = render(INFRA_REPO, **EC2)
+        for rel, text in files.items():
+            with self.subTest(rel=rel):
+                self.assertNotIn("reads only its own secrets", text)
+
+
 @unittest.skipUnless(shutil.which("terraform"), "needs terraform on PATH (templatefile)")
 class BootTest(unittest.TestCase):
     """#137 and #138: the server's boot script, as Terraform renders it."""

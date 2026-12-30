@@ -62,7 +62,7 @@ What it creates in ap-south-1 (F9 India):
 ### First day
 
 1. Install Terraform 1.17.3 and TFLint 0.66.0 (`make setup` checks them); `mise install` reads the repo's `mise.toml`.
-2. `make lock`, then commit `.terraform.lock.hcl` and `bootstrap/.terraform.lock.hcl`: CI and every machine then use the same provider builds. They are not generated, because a lock file records the checksums of the provider downloads (`make check` writes them too, as new files, until they are committed).
+2. Check that `.terraform.lock.hcl` and `bootstrap/.terraform.lock.hcl` are committed: CI and every machine then use the same provider builds. The bootstrap made them in the first commit when Terraform and the network were there; if they are missing, run `make lock` and commit both (a lock file records the checksums of the provider downloads, so it is made, not written; `make check` writes them too, as new files, until they are committed).
 3. Once per account, an admin runs the bootstrap: `./bootstrap/README.md`.
 4. `make plan ENV=dev`, read the plan, then `make apply ENV=dev`. The app's container answers /healthz on port 8000.
 5. Once per account, in the Billing console, activate `Environment` as a cost allocation tag (Cost allocation tags, user-defined). Until then the budget in `budget.tf` matches no cost and never alerts; AWS lists a tag there only after a resource carries it, up to a day after the first apply.

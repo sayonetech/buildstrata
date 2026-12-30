@@ -225,7 +225,10 @@ class DryRunTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(snapshot(self.ws), before)
         self.assertIn("slotwise-api", out)
-        self.assertIn("Would install (1): x@y", out)
+        self.assertIn("Would install on this machine (1): x@y", out)
+        # #152 point 3: the total is what the install step installs, the repos' project-only items included
+        into_repos = sum(len(n) for n in preview.project_part(self.profile)["repos"].values())
+        self.assertIn(f"The install step would install {1 + into_repos}: 1 on this machine, {into_repos} into the repos", out)
         self.assertLessEqual(len(out.splitlines()), 25, out)
 
     def test_preview_names_plugins_synced_from_the_claude_account(self):
@@ -267,8 +270,18 @@ class DryRunTest(unittest.TestCase):
         self.assertEqual(repos["slotwise-infra"], [])
         with mock.patch.object(preview, "machine_part", lambda _p: {"would_install": [], "skipped": [], "manual": [], "failed": []}):
             _, out = self.run_preview()
-        self.assertIn("Into the repos, after generation", out)
+        self.assertIn("Into the repos, by the install step after generation", out)
         self.assertIn("slotwise-infra: nothing", out)
+
+    def test_a_cloud_host_with_no_app_images_warns_before_approval(self):
+        """#152 point 4: services-only Compose on a cloud host gets no deploy workflow; the preview says so."""
+        self.make_real_draft()
+        data = yaml.safe_load(self.profile.read_text())
+        data["answers"]["F11"] = {"value": "docker-compose for services only (DB, cache), apps run natively", "source": "user"}
+        self.profile.write_text(yaml.safe_dump(data, sort_keys=False))
+        with mock.patch.object(preview, "machine_part", lambda _p: {"would_install": [], "skipped": [], "manual": [], "failed": []}):
+            _, out = self.run_preview()
+        self.assertIn("Before you approve:\n  No deploy workflow: F11", out)
 
     def test_install_failures_and_installed_items_are_shown(self):
         machine = {"would_install": [], "skipped": ["a@b", "c@d"], "manual": [], "failed": [{"item": "x@y", "error": "wrong marketplace"}]}
