@@ -111,7 +111,7 @@ def deploy_values(repo: dict, served: list[tuple[dict, str]], answers: dict, dat
     out["pack.deploy_target"] = target
     out["pack.deploy_cloud"] = cloud
     out["pack.deploy_matrix"] = json.dumps([{k: v for k, v in a.items() if k != "pack"} for a in apps])
-    for a in apps:  # each name becomes a Compose service and an <APP>_TAG variable on the server
+    for a in apps:  # each name becomes a Compose service and an <APP>_IMAGE variable on the server
         if not re.fullmatch(r"[a-z][a-z0-9_]*", a["app"]):
             raise ValueError(f"app name {a['app']!r}: use lower-case letters, digits and _ only")
     out["pack.deploy_apps"] = " ".join(a["app"] for a in apps)  # the apps this repo releases, and only those (#136)

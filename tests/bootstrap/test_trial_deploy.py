@@ -434,10 +434,12 @@ class Ec2MetadataTest(unittest.TestCase):
         self.assertNotIn("hop_limit = 2", compute)
 
     def test_no_file_claims_each_app_reads_only_its_secrets(self):
+        # On EC2 the server's role may read every app's secrets (#171): no generated file may say otherwise.
         files = render(INFRA_REPO, **EC2)
         for rel, text in files.items():
             with self.subTest(rel=rel):
-                self.assertNotIn("reads only its own secrets", text)
+                self.assertNotIn("app reads only its own", text)
+                self.assertNotIn("TODO when one does", text)
 
 
 @unittest.skipUnless(shutil.which("terraform"), "needs terraform on PATH (templatefile)")
@@ -776,6 +778,48 @@ class DigestDeployTest(unittest.TestCase):
         self.assertNotIn("tag", wf["jobs"]["config"]["outputs"])
         built = steps_named(wf["jobs"]["build"])["Is this commit built already?"]
         self.assertIn("production", json.dumps(built))
+
+    def run_config(self, env: str, workflow_sha: str):
+        """Runs the config job's check with a fake git: only the commit "b" * 40 is off the default branch."""
+        wf = yaml.safe_load(render(BACKEND)[".github/workflows/deploy.yml"])
+        run = steps_named(wf["jobs"]["config"])["Check the settings"]["run"]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            git = f"""case "$1" in
+  rev-parse) echo {"c" * 40} ;;
+  merge-base) [ "$3" != {"b" * 40} ] ;;
+esac
+"""
+            r = subprocess.run(
+                ["bash", "-c", run],
+                env={
+                    **fakes(Path(tmp) / "bin", git=git),
+                    "GITHUB_OUTPUT": str(out),
+                    "ENVIRONMENT": env,
+                    "WORKFLOW_SHA": workflow_sha,
+                    "DEFAULT_BRANCH": "main",
+                    "SETTING": "x",
+                    "SETTING_NAME": "AWS_REGION",
+                },
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            return r, (out.read_text() if out.exists() else "")
+
+    def test_production_starts_only_from_the_default_branchs_workflow(self):
+        # Its record would be refused at rollback (images.sh recorded): say so now, not during an incident.
+        r, _ = self.run_config("production", "b" * 40)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--ref main", r.stdout)
+        for env, sha in (("production", "c" * 40), ("staging", "b" * 40)):
+            with self.subTest(env=env):
+                r, out = self.run_config(env, sha)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn("ready=true", out)
+        wf = yaml.safe_load(render(BACKEND)[".github/workflows/deploy.yml"])
+        check = steps_named(wf["jobs"]["config"])["Check the settings"]
+        self.assertEqual(check["env"]["WORKFLOW_SHA"], "${{ github.sha }}")
 
     def test_every_deploy_takes_the_image_by_digest(self):
         for target, answers in TARGETS.items():

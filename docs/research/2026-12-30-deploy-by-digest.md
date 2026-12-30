@@ -37,6 +37,7 @@ Issue: [#160](https://github.com/sayonetech/buildstrata/issues/160). The maintai
 - Nothing here was run against a real cloud: `az containerapp update --image <acr>/<repo>@sha256:...` and the ECS Express Mode action's `image` input ("The container image URI to deploy", [README](https://github.com/aws-actions/amazon-ecs-deploy-express-service), seen 2026-12-30) do not say in their docs that they take a digest; both pass the reference to the platform, which the ACR and ECS pages above say accepts one. The first deploy of a trial project checks it.
 - Whether the artifacts API lists an artifact of a run that is still in progress; the rollback only reads finished runs' artifacts, and a deploy reads its own run's with `download-artifact`.
 - A record lasts as long as the artifact retention (90 days by default; a private repository can allow more) and as long as the registry keeps the image (the infra keeps the last 30 per repository). After that a rollback refuses, and the way back is a deploy of that commit, which builds and records it again.
+- What `head_sha` a `workflow_run`-triggered run (`deploy-main.yml`) reports: the docs say the event runs the default branch's workflow; the record check needs that run's `head_sha` to be on the default branch. The first trial deploy and rollback check it.
 - Option C (deployment payloads) was not tried; it was dropped on the permission argument above.
 
 ## Recommendation

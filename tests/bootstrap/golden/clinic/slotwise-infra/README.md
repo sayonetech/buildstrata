@@ -54,7 +54,7 @@ What it creates in ap-south-1 (F9 India):
 - F3 Containers (ECS Fargate / Cloud Run / ACA): a load balancer and one ECS Fargate service (`compute-ecs-fargate.tf`);
 - D3 PostgreSQL: one RDS instance reachable only from the app; RDS keeps the password in Secrets Manager (`database.tf`);
 - K4: 7 days of backups with point-in-time restore. `docs/runbooks/restore.md` has the restore steps;
-- F7 AWS Secrets Manager: one empty secret per app and name in `app_secret_names`; a person sets each value, so none is in git or in the state (`secrets.tf`). Each app reads only its own;
+- F7 AWS Secrets Manager: one empty secret per app and name in `app_secret_names`; a person sets each value, so none is in git or in the state (`secrets.tf`). On ECS each task reads only its own app's secrets; on EC2 the server reads them all, so the apps there share one trust boundary, and their containers cannot use the server's role (hop limit 1): an app that calls AWS needs credentials of its own;
 - F14: logs kept 30 days (`logging.tf`);
 - F15: a monthly budget with alerts at 80% and 100% (`budget.tf`);
 - `bootstrap/`: the state bucket and the identities GitHub Actions signs in with (OIDC, no stored keys).

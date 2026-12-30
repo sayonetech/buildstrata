@@ -41,7 +41,7 @@ What it creates in {{pack.tf_region}} (F9 {{F9}}):
 - K4: {{pack.tf_backup_days}} days of backups with point-in-time restore{{#if pack.tf_dr set}}, and a copy of the backups in {{pack.tf_backup_region}}, in the same country{{/if}}. `docs/runbooks/restore.md` has the restore steps;
 {{/if}}
 {{#if pack.tf_secrets set}}
-- F7 {{F7}}: one empty secret per {{#if pack.tf_cloud = aws}}app and {{/if}}name in `app_secret_names`; a person sets each value, so none is in git or in the state (`secrets.tf`){{#if pack.tf_cloud = aws}}. Each app reads only its own{{/if}};
+- F7 {{F7}}: one empty secret per {{#if pack.tf_cloud = aws}}app and {{/if}}name in `app_secret_names`; a person sets each value, so none is in git or in the state (`secrets.tf`){{#if pack.tf_cloud = aws}}. On ECS each task reads only its own app's secrets; on EC2 the server reads them all, so the apps there share one trust boundary, and their containers cannot use the server's role (hop limit 1): an app that calls AWS needs credentials of its own{{/if}};
 {{/if}}
 {{#if pack.tf_logs set}}
 - F14: logs kept 30 days (`logging.tf`);

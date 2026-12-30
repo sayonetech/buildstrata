@@ -3,7 +3,7 @@
 # with AWS Systems Manager Session Manager (`aws ssm start-session --target <instance id>`).
 # The deploy workflow (deploy.yml in the app repos) finds the server by its tags App=<project> and
 # Environment=<env> (default_tags) and runs `docker compose` in /opt/<project> through SSM Run Command: it sets its
-# own apps' tags in release.env (REGISTRY, <APP>_TAG), reads the secrets again and restarts only those apps. This file
+# own apps' images in release.env (<APP>_IMAGE, by digest), reads the secrets again and restarts only those apps. This file
 # only sets that up.
 locals {
   # the app Caddy serves without a domain, and on the bare domain when there is no web app
@@ -37,7 +37,7 @@ module "server" {
 
   # IMDSv2 only, and one hop: the apps' containers cannot reach the metadata service, so they cannot use the server's
   # role, which may read every app's secrets. Only the host uses it (refresh-secrets.sh, the ECR login). An app that
-  # needs an AWS service gets its own credentials (TODO when one does); never raise the hop limit for it.
+  # needs an AWS service gets credentials of its own, scoped to that app; never raise the hop limit for it.
   metadata_options = {
     http_endpoint               = "enabled"
     http_tokens                 = "required"

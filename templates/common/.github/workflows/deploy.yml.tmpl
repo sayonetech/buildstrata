@@ -75,6 +75,7 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          WORKFLOW_SHA: ${{ github.sha }}
 {{#if pack.deploy_cloud = aws}}
           SETTING: ${{ vars.AWS_REGION }}
           SETTING_NAME: AWS_REGION
@@ -93,6 +94,12 @@ jobs:
           # Production runs only what is on the default branch: a manual run cannot ship a branch nobody merged.
           if [ "$ENVIRONMENT" = production ] && ! git merge-base --is-ancestor "$sha" "refs/remotes/origin/${DEFAULT_BRANCH:-main}"; then
             echo "::error title=Not on ${DEFAULT_BRANCH:-main}::Production deploys only commits on ${DEFAULT_BRANCH:-main}; $sha is not. Merge it first."
+            exit 1
+          fi
+          # And it starts only from the default branch's own workflow: a rollback trusts only the records such a run
+          # made (scripts/deploy/images.sh), so a production deploy started from another branch could not be rolled back.
+          if [ "$ENVIRONMENT" = production ] && ! git merge-base --is-ancestor "$WORKFLOW_SHA" "refs/remotes/origin/${DEFAULT_BRANCH:-main}"; then
+            echo "::error title=Not started from ${DEFAULT_BRANCH:-main}::Start production deploys from ${DEFAULT_BRANCH:-main}: gh workflow run deploy.yml --ref ${DEFAULT_BRANCH:-main} -f environment=production -f ref=<commit>. A deploy run from another branch's workflow could not be rolled back."
             exit 1
           fi
           if [ -z "$SETTING" ]; then

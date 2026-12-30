@@ -12,6 +12,8 @@ Deploy flow (N4): Merge to main deploys staging; release tag deploys prod.
   (`.github/workflows/release.yml`). A tag made by release-please cannot start a workflow of its own, so the deploy is a
   job of the release workflow.
 - Any environment, by hand: `gh workflow run deploy.yml -f environment=<environment> -f ref=<commit, branch or tag>`.
+  Production starts only from the default branch's workflow (`--ref main`, the default): a rollback
+  trusts only what such a run recorded.
 - Rollback: `gh workflow run rollback.yml -f environment=<environment> -f image_tag=<commit SHA>`, never a down-migration.
 - Production runs an image by its digest (`<image>@sha256:...`), never by a tag: each production deploy builds the
   images itself, from a commit on the default branch, deploys the digests that build pushed, and records them as the

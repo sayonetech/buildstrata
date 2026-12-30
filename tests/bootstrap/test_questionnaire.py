@@ -752,6 +752,11 @@ class NoDeployWarningTest(unittest.TestCase):
 
         self.assertEqual(set(qn.DEPLOY_CLOUDS), set(deploy.CLOUDS))
 
+    def test_the_image_option_is_f11s_own_text(self):
+        # Option text is copied, never paraphrased (CLAUDE.md): the warning names F11's real option.
+        f11 = next(q for q in REAL if q["id"] == "F11")
+        self.assertIn(qn.IMAGE_PER_APP, f11["options"])
+
     def test_the_summary_prints_it(self):
         data = {"repos": [], "unanswered_due": [], "warnings": ["No deploy workflow: x"]}
         self.assertIn("Before you approve:\n  No deploy workflow: x", qn.format_summary(data))
