@@ -325,6 +325,11 @@ class PrReviewFindings(unittest.TestCase):
         self.assertTrue(r["ok"], r["problems"])
         self.assertNotIn("Rules", r["criteria"][0]["text"])
 
+    def test_a_bare_requirement_id_opens_the_line(self):
+        for line, rid in (('R4: "A member sees', "R4"), ('- R12: "A member sees', "R12"), ('**R4**: "A member sees', "R4")):
+            with self.subTest(line=line):
+                self.assertEqual(check(UI.replace('requirements R4: "A member sees', line))["requirement"], rid)
+
     def test_notes_list_under_a_sub_heading_is_not_criteria(self):
         text = UI.replace("## States", "### Notes\n\n- ADR 0001 decides time.\n\n## States", 1)
         r = check(text)

@@ -13,6 +13,8 @@ transcript at outputs/transcript.md. The checks here need no model:
 The `expectations` in evals.json need a model to judge them; this grader does not run them.
 Writes grading.json (skill-creator format: expectations[{text, passed, evidence}]) into every run folder.
 Standard library only.
+Exit: 0 when runs were graded (failed checks are expected in baseline runs, so read the scores), 2 on bad usage,
+3 when no run folder matched an eval in evals.json.
 """
 
 import json
@@ -90,10 +92,12 @@ def main(argv):
     if len(argv) != 2:
         print(__doc__.splitlines()[0], file=sys.stderr)
         return 2
+    graded = 0
     iteration = Path(argv[1])
     for eval_dir in sorted(d for d in iteration.iterdir() if d.is_dir() and d.name in EVALS):
         fixture = HERE / EVALS[eval_dir.name]["files"][0]
         for run in sorted(d for d in eval_dir.iterdir() if d.is_dir()):
+            graded += 1
             results = grade_run(run, fixture)
             (run / "grading.json").write_text(json.dumps({"expectations": results}, indent=2))
             passed = sum(r["passed"] for r in results)
@@ -101,6 +105,9 @@ def main(argv):
             for r in results:
                 if not r["passed"]:
                     print(f"  FAIL {r['text']}: {r['evidence']}")
+    if not graded:
+        print(f"no eval runs under {argv[1]}", file=sys.stderr)
+        return 3
     return 0
 
 

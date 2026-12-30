@@ -13,6 +13,8 @@ outputs/transcript.md, where each question is a line holding "Q:". The checks ne
 
 The `expectations` in evals.json need a model to judge them. Writes grading.json into every run folder.
 Standard library only.
+Exit: 0 when runs were graded (failed checks are expected in baseline runs, so read the scores), 2 on bad usage,
+3 when no run folder matched an eval in evals.json.
 """
 
 import json
@@ -117,15 +119,20 @@ def main(argv):
     if len(argv) != 2:
         print(__doc__.splitlines()[0], file=sys.stderr)
         return 2
+    graded = 0
     for eval_dir in sorted(d for d in Path(argv[1]).iterdir() if d.is_dir() and d.name in EVALS):
         e = EVALS[eval_dir.name]
         for run in sorted(d for d in eval_dir.iterdir() if d.is_dir()):
+            graded += 1
             results = grade_run(run, HERE / e["files"][0], e)
             (run / "grading.json").write_text(json.dumps({"expectations": results}, indent=2))
             print(f"{eval_dir.name}/{run.name}: {sum(r['passed'] for r in results)}/{len(results)}")
             for r in results:
                 if not r["passed"]:
                     print(f"  FAIL {r['text']}: {r['evidence']}")
+    if not graded:
+        print(f"no eval runs under {argv[1]}", file=sys.stderr)
+        return 3
     return 0
 
 

@@ -11,7 +11,9 @@ problems, 2 on bad usage or an unreadable file (message on stderr):
    "open": ["Open: ..."], "problems": ["no Copy section (Touches: UI)"]}
 
 form is "gwt" (Given/When/Then), "ears" (one EARS sentence) or null (dropped, or
-neither). Lines inside fenced code blocks are ignored. Standard library only.
+neither). "open" lists `Open:` lines (anywhere outside code spans) and lines starting `open:`; a `TBD`
+(upper case) is reported in problems as "placeholder left: TBD". Real copy that holds such text goes in
+backticks. Lines inside fenced code blocks are ignored. Standard library only.
 """
 
 import json
@@ -34,7 +36,8 @@ CODE_SPAN = re.compile(r"`[^`]*`")
 # The requirement's first line names its id: "requirements R4" anywhere in it, a tracker key or REQ-<n> opening it
 # (after an optional "ID:"), or an issue link anywhere or an issue number (a bug fix: "Bug fix for #45").
 REQ_KEYWORD = re.compile(r"\brequirements\s+[A-Za-z]*\d[\w.-]*", re.IGNORECASE)
-REQ_KEY_START = re.compile(r"^(?:[-*+]\s+)?(?:ID:\s*)?([A-Z][A-Z0-9]*-\d+)\b")
+# An id opening the line: a tracker key or REQ-<n> ("PROJ-12 ..."), or a bare id followed by a colon ("R4: ...").
+REQ_KEY_START = re.compile(r"^(?:[-*+]\s+)?(?:ID:\s*)?([A-Z][A-Z0-9]*-\d+\b|[A-Z]+\d+(?=:))")
 ISSUE_URL = re.compile(r"https?://\S+/issues/\d+")
 # "#45" opens the line, sits in brackets ("(#45)", "[#45]"), or follows a word that names an issue ("Bug fix for #45",
 # "Fixes #45", "Reported in #45"); "#1 priority" is not one.

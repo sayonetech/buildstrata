@@ -40,11 +40,12 @@ exists belong to `superpowers:brainstorming`.
    design, say so in a new line in the sections after `Requirement` (never in Design or Non-goals) and tell the
    person.
 5. **Check and hand back.** Run `python3 -I <this skill's folder>/../spec-template/scripts/spec_check.py <spec>` (on
-   Windows, `py` for `python3`) until it exits 0 on open points and criterion forms; leave any other problem (a
-   missing section, no `Touches:`) to `buildstrata:spec-template`. List what you settled, assumptions to confirm
-   first, then the other `(Claude's call)` items. If `buildstrata:spec-template` sent you here, go back to its step
-   5 (the full check); its step 6 asks for approval. Otherwise ask the person to approve the spec. Approval is theirs: never
-   write "approved" into the spec, and do not start `superpowers:writing-plans` until they say yes.
+   Windows, `py` for `python3`) and read its JSON. Repeat until `open` is empty and no problem names a criterion's
+   form or a placeholder; leave other problems (a missing section, no `Touches:`) to `buildstrata:spec-template`, and
+   name them in your reply. List what you settled, assumptions to confirm first, then the other `(Claude's call)`
+   items. If `buildstrata:spec-template` sent you here, go back to its step 5 (the full check); its step 6 asks for
+   approval. Otherwise ask the person to approve the spec. Approval is theirs: never write "approved" into the spec,
+   and do not start `superpowers:writing-plans` until they say yes.
 
 ## Common mistakes
 

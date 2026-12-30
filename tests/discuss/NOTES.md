@@ -3,7 +3,7 @@
 Run like `tests/spec-template`: each run gets a copy of the fixture and the prompt from `evals.json` and writes
 `transcript.md`; `grade.py <iteration-dir>` runs the checks that need no model.
 
-## Baseline, without the skill (2026-12-30, Sonnet, iteration 1): 15 of 22 checks
+## Baseline, without the skill (2026-12-30, Sonnet, iteration 1): 15 of 22 checks (19 of 27 after the regrade below)
 
 - It found the planted gaps (cancelling twice, refunds, leaving the gym), asking 8 questions in `find-gaps`.
 - All three runs edited brainstorming's Design (and Non-goals) to record answers.

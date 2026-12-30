@@ -35,7 +35,7 @@ added sections, and the later skills read the criteria through it. This ADR fixe
    - With `UI`: `States` (empty, loading, error, many items) and `Copy` (the exact text).
    - With `AI`: `Eval plan` (inputs, the bar to pass, how it is scored).
 6. **Gray areas are `Open:` lines, settled before approval, in the spec.** A spec with any left is not ready for
-   approval. `buildstrata:discuss` asks them; until it is built, `spec-template` asks them itself, one at a time. Each
+   approval. `buildstrata:discuss` asks them, one at a time (it shipped with `spec-template` in PR #177). Each
    answer replaces its `Open:` line where it belongs in the spec, so a feature keeps one file (no separate decisions
    file). The maintainer chose this on 2026-12-30.
 

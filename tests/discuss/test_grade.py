@@ -148,5 +148,13 @@ class GradeRun(unittest.TestCase):
         self.assertIn("at most 2 questions", bad)
 
 
+class Main(unittest.TestCase):
+    def test_no_matching_eval_folder_is_an_error(self):
+        from grade import main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(main(["grade.py", tmp]), 3)
+
+
 if __name__ == "__main__":
     unittest.main()
