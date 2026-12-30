@@ -33,13 +33,15 @@ lead decides; when in doubt, roll back first and find the cause after.
    gh run watch
    ```
 
-   It checks the image is in the registry, puts it back on every app, and runs the smoke check. It runs no
+   On production it takes only a full 40-character commit SHA on the default branch, as a deploy does: a short SHA
+   or a hotfix branch's commit is refused. It checks the image is in the registry, puts it back on every app, and
+   runs the smoke check. It runs no
    migration: migrations only add (expand, then contract), so the release before works on today's schema.
 {{#if pack.deploy_target = ec2}}
 3. If GitHub Actions is down: on an instance (SSM Session Manager), `cd /opt/{{project.slug}}`, put back this repo's
-   apps' lines (`<APP>_TAG`) into `release.env` from the entry in `release.history` written just before the bad release
-   (each entry starts `# before <apps>=<tag> (<time>)`, newest last), leave the other apps' lines as they are, and run
-   `docker compose --env-file release.env up -d --no-deps {{pack.deploy_apps}}`. A release restarts only its own apps
+   apps' lines (`<APP>_TAG`) into `release.env` from the file saved just before the bad release,
+   `cat releases/*-<bad release's tag>.env` (`releases/` keeps the last 20), leave the other apps' lines as they are, and
+   run `docker compose --env-file release.env up -d --no-deps {{pack.deploy_apps}}`. A release restarts only its own apps
    and removes nothing: a service dropped from `docker-compose.yml` keeps running until
    `docker compose --env-file release.env up -d --remove-orphans` is run by hand.
 {{/if}}

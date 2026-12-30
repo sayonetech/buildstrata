@@ -83,7 +83,7 @@
     "docs/runbooks/deploy.md": "42a409aff9ff658d71f2e31622554fd426d6d20c2fb7ad5e3b6ca44f9f36ebb8",
     "docs/runbooks/incident.md": "10966fea608a96402a3ca7e9b684107fa8aaa82a1547e5d815c739e776e9f6ab",
     "docs/runbooks/postmortem-template.md": "6913dab3ee6111dba325ed5a308c9c25c2cbf0f4617ee3f73099d0801e7842bc",
-    "docs/runbooks/rollback.md": "dde85c2b57f581c100314d59d15a735aa5c2cdc1760729ad5fffc35a7781979b",
+    "docs/runbooks/rollback.md": "928d8b7ba68b365a6fceb5f16773bed633ebef00d5d6f922142273e029074720",
     "docs/stack-conventions.md": "a04ac7fdd91a75ee0bf023d59edf204da9130db7061e28c505d49db6bbb52bc3",
     "docs/superpowers/plans/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "docs/superpowers/research/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",

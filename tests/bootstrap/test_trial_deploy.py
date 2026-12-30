@@ -241,6 +241,12 @@ class ProcessorTypeTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, r"data/infra\.yaml `architecture` has no entry for aws"):
                 deploy.deploy_values(BACKEND, generate.packs_of(BACKEND, profile(F3=F3["ecs"]), PACKS), answers)
 
+    def test_app_names_are_identifiers(self):
+        served = generate.packs_of(BACKEND, profile(**EC2), PACKS)
+        values = deploy.deploy_values(BACKEND, served, confirmed_answers(profile(**EC2)))
+        for app in values["pack.deploy_apps"].split():
+            self.assertRegex(app, r"^[a-z][a-z0-9_]*$")
+
     def test_other_clouds_build_amd64(self):
         for cloud in ("GCP", "Azure"):
             with self.subTest(cloud=cloud):
@@ -254,7 +260,7 @@ class ProcessorTypeTest(unittest.TestCase):
 class Ec2ReleaseTest(unittest.TestCase):
     """#136: each app repo sets and restarts only its own apps on the server, one release at a time."""
 
-    def run_release(self, repo, tag, server: Path, log: Path, action="release") -> None:
+    def run_release(self, repo, tag, server: Path, log: Path, action="release", ok=True, fail_pull=False):
         script = render(repo, **EC2)["scripts/deploy/ec2.sh"]
         with tempfile.TemporaryDirectory() as tmp:
             sent = Path(tmp) / "sent.json"
@@ -286,11 +292,13 @@ esac
             server_env = fakes(
                 Path(tmp) / "server-bin",
                 aws="echo token\n",
-                docker=f'[ "$1" = login ] && {{ cat > /dev/null; exit 0; }}; echo "docker $*" >> {log}\n',
+                docker=f'[ "$1" = login ] && {{ cat > /dev/null; exit 0; }}; echo "docker $*" >> {log}\n'
+                + ('case "$*" in *" pull "*) exit 1 ;; esac\n' if fail_pull else ""),
                 flock=f'echo "flock $*" >> {log}\n',
             )
             r = subprocess.run(["bash", "-c", remote], env=server_env, capture_output=True, text=True, timeout=60)
-            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(r.returncode == 0, ok, r.stdout + r.stderr)
+            return r
 
     def test_two_repos_keep_each_others_release(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -301,16 +309,48 @@ esac
             self.run_release(WEB, "w1", server, log)
             release = dict(line.split("=", 1) for line in (server / "release.env").read_text().split())
             self.assertEqual(release, {"REGISTRY": "1.dkr.ecr.ap-south-1.amazonaws.com", "BACKEND_TAG": "b1", "WEB_TAG": "w1"})
-            history = (server / "release.history").read_text()
-            self.assertIn("# before backend=b1 (", history)
-            self.assertIn("WEB_TAG=w0", history.split("# before web=w1")[0])
-            self.assertIn("BACKEND_TAG=b1", history.split("# before web=w1")[1])
+            before_b1 = next((server / "releases").glob("*-b1.env")).read_text()
+            self.assertTrue(before_b1.startswith("# before backend=b1\n"), before_b1)
+            self.assertIn("WEB_TAG=w0", before_b1)
+            self.assertIn("BACKEND_TAG=b1", next((server / "releases").glob("*-w1.env")).read_text())
             calls = log.read_text().splitlines()
             self.assertEqual(sum(c.startswith("flock") for c in calls), 2)
             pulls = [c for c in calls if " pull " in c]
             self.assertTrue(pulls[0].endswith("pull backend") and pulls[1].endswith("pull web"), pulls)
             ups = [c for c in calls if " up " in c]
             self.assertTrue(ups[0].endswith("up -d --no-deps backend") and ups[1].endswith("up -d --no-deps web"), ups)
+
+    def test_releases_keep_the_last_twenty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server, log = Path(tmp) / "server", Path(tmp) / "docker.log"
+            (server / "releases").mkdir(parents=True)
+            for i in range(25):
+                (server / "releases" / f"20260101T0000{i:02d}Z-old{i}.env").write_text("x\n")
+            self.run_release(BACKEND, "b1", server, log)
+            kept = sorted(f.name for f in (server / "releases").iterdir())
+            self.assertEqual(len(kept), 20)
+            self.assertTrue(kept[-1].endswith("-b1.env"), kept)
+            self.assertEqual(kept[0], "20260101T000006Z-old6.env")
+
+    def test_a_failed_secrets_read_leaves_the_release_as_it_was(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server, log = Path(tmp) / "server", Path(tmp) / "docker.log"
+            server.mkdir()
+            (server / "release.env").write_text("REGISTRY=old\nBACKEND_TAG=b0\n")
+            (server / "refresh-secrets.sh").write_text("#!/bin/bash\necho 'error: could not read' >&2\nexit 1\n")
+            (server / "refresh-secrets.sh").chmod(0o700)
+            self.run_release(BACKEND, "b1", server, log, ok=False)
+            self.assertEqual((server / "release.env").read_text(), "REGISTRY=old\nBACKEND_TAG=b0\n")
+            self.assertFalse((server / "releases").exists())
+            self.assertFalse([c for c in log.read_text().splitlines() if " pull " in c or " up " in c])
+
+    def test_a_failed_pull_leaves_the_release_as_it_was(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server, log = Path(tmp) / "server", Path(tmp) / "docker.log"
+            server.mkdir()
+            (server / "release.env").write_text("REGISTRY=old\nBACKEND_TAG=b0\n")
+            self.run_release(BACKEND, "b1", server, log, ok=False, fail_pull=True)
+            self.assertEqual((server / "release.env").read_text(), "REGISTRY=old\nBACKEND_TAG=b0\n")
 
     def test_server_compose_has_one_tag_per_app(self):
         user_data = render(INFRA_REPO, **EC2)["templates/ec2-user-data.sh.tftpl"]
@@ -427,6 +467,28 @@ echo v; exit 0
         unescape = lambda v: v.replace("$$", "$")  # noqa: E731  (config prints $ as $$)
         self.assertEqual(unescape(environment["APP_SECRET_KEY"]), "a\"b$c\\d\ne'f")
         self.assertEqual(unescape(environment["NOTE"]), 'say "hi" $HOME')
+
+    def test_a_failed_secrets_read_at_first_boot_still_starts_caddy(self):
+        boot = boot_script(self.tftpl, self.APPS, self.SECRETS, image_tag="abc")
+        tail = boot[boot.index("chmod 700 refresh-secrets.sh") :]
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "docker.log"
+            env = fakes(Path(tmp) / "bin", aws="exit 0\n", docker=f'echo "docker $*" >> {log}\n')
+            server = Path(tmp) / "server"
+            server.mkdir()
+            (server / "refresh-secrets.sh").write_text("#!/bin/bash\nexit 1\n")
+            r = subprocess.run(
+                ["bash", "-c", tail.replace("chmod 700 refresh-secrets.sh", "chmod 700 refresh-secrets.sh", 1)],
+                cwd=server,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("the apps start at the first deploy", r.stderr)
+            ups = [c for c in log.read_text().splitlines() if " up " in c]
+            self.assertEqual(ups, ["docker compose --env-file release.env up -d caddy"])
+            self.assertEqual(sorted(f.name for f in server.glob("*.env")), ["backend.env", "release.env", "web.env"])
 
     def test_secrets_are_read_again_at_each_deploy(self):
         self.assertIn("./refresh-secrets.sh", self.boot)

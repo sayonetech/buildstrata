@@ -43,16 +43,18 @@ flock 9
 aws ecr get-login-password --region $region | docker login --username AWS --password-stdin $REGISTRY"
 case "$action" in
   release)
-    # release.history gets release.env as it was before each release, newest last, for a rollback by hand
-    # (docs/runbooks/rollback.md); a rollback is a release too, so it is recorded the same way.
-    # refresh-secrets.sh (the infra repo's user data) reads each app's secrets again: a value set since takes effect.
+    # In order, so that a failure leaves release.env naming what runs: read the secrets again (refresh-secrets.sh, the
+    # infra repo's user data: a value set since takes effect) and pull the new images, then save release.env as it
+    # was in releases/<time>-<tag>.env (the last 20, for a rollback by hand: docs/runbooks/rollback.md), then switch.
     script="$header
 touch release.env
-{ printf '# before %s (%s)\n' \"$apps=$TAG\" \"\$(date -u +%Y-%m-%dT%H:%M:%SZ)\"; cat release.env; } >> release.history
-{ grep -v -x -E '$keep' release.env || true; printf '%s\n' $lines; } > release.env.next
-mv release.env.next release.env
 if [ -x ./refresh-secrets.sh ]; then ./refresh-secrets.sh; fi
-docker compose --env-file release.env pull $apps
+{ grep -v -x -E '$keep' release.env || true; printf '%s\n' $lines; } > release.env.next
+docker compose --env-file release.env.next pull $apps
+mkdir -p releases
+{ printf '# before %s\n' \"$apps=$TAG\"; cat release.env; } > \"releases/\$(date -u +%Y%m%dT%H%M%SZ)-$TAG.env\"
+ls releases | sort -r | tail -n +21 | while read -r old; do rm -f \"releases/\$old\"; done
+mv release.env.next release.env
 docker compose --env-file release.env up -d --no-deps $apps"
     ;;
 {{#if pack.deploy_migrate set}}

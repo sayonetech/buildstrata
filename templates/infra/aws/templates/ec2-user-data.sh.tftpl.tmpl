@@ -57,7 +57,8 @@ COMPOSE
 # Each app's secrets into its own <app>.env, at boot and before each deploy's restart (scripts/deploy/ec2.sh).
 # A secret with no value yet (secrets.tf creates them empty) is left out with a warning, so the boot goes on; set it,
 # then deploy again. Any other failure (throttling, network, permissions) is retried, then keeps that app's old <app>.env
-# and exits 1: the deploy stops before the restart, and a first boot stops, instead of starting an app without a secret.
+# and exits 1: the deploy stops before the restart instead of starting an app without a secret. At first boot (this
+# script runs once) Caddy still starts and the apps wait for the first deploy, which reads the secrets again.
 # Values are written double-quoted with \ " $ and newlines escaped, which Compose's env-file parser reads back as is.
 cat > refresh-secrets.sh <<'SECRETS'
 #!/bin/bash
@@ -101,7 +102,14 @@ fi
 exit "$failed"
 SECRETS
 chmod 700 refresh-secrets.sh
-./refresh-secrets.sh
+apps_ready=yes
+if ! ./refresh-secrets.sh; then
+  apps_ready=no
+  echo "warning: the apps start at the first deploy, which reads their secrets again" >&2
+%{ for app, cfg in apps ~}
+  touch ${app}.env
+%{ endfor ~}
+fi
 # TODO: the database settings the apps read (DATABASE_URL); the password is in the RDS-managed secret.
 
 %{ if image_tag != "" ~}
@@ -112,7 +120,7 @@ chmod 700 refresh-secrets.sh
 %{ endfor ~}
 } > release.env
 aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}
-docker compose --env-file release.env up -d
+if [ "$apps_ready" = yes ]; then docker compose --env-file release.env up -d; else docker compose --env-file release.env up -d caddy; fi
 %{ else ~}
 # No release yet: Caddy only. Each app repo's first deploy sets its tag in release.env and starts its apps.
 printf 'REGISTRY=%s\n' '${registry}' > release.env

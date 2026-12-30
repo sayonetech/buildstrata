@@ -29,7 +29,9 @@ lead decides; when in doubt, roll back first and find the cause after.
    gh run watch
    ```
 
-   It checks the image is in the registry, puts it back on every app, and runs the smoke check. It runs no
+   On production it takes only a full 40-character commit SHA on the default branch, as a deploy does: a short SHA
+   or a hotfix branch's commit is refused. It checks the image is in the registry, puts it back on every app, and
+   runs the smoke check. It runs no
    migration: migrations only add (expand, then contract), so the release before works on today's schema.
 3. If GitHub Actions is down: in the ECS console, update each service to the task definition revision before.
 

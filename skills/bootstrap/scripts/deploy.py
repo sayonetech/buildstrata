@@ -28,6 +28,7 @@ prefix of another, since `=` compares as "starts with".
 from __future__ import annotations
 
 import json
+import re
 import shlex
 from pathlib import Path
 
@@ -110,6 +111,9 @@ def deploy_values(repo: dict, served: list[tuple[dict, str]], answers: dict, dat
     out["pack.deploy_target"] = target
     out["pack.deploy_cloud"] = cloud
     out["pack.deploy_matrix"] = json.dumps([{k: v for k, v in a.items() if k != "pack"} for a in apps])
+    for a in apps:  # each name becomes a Compose service and an <APP>_TAG variable on the server
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", a["app"]):
+            raise ValueError(f"app name {a['app']!r}: use lower-case letters, digits and _ only")
     out["pack.deploy_apps"] = " ".join(a["app"] for a in apps)  # the apps this repo releases, and only those (#136)
     # the servers' processor type (data/infra.yaml `architecture`, #135): the images are built for it, on a runner of it
     arch = infra.load()["architecture"].get(cloud)

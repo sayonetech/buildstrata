@@ -1132,7 +1132,25 @@ def write_repo(
 
 
 # where `drop_same_copies` never looks: dependencies and build output, which hold no copy of ours
-NOT_OURS = {".git", "node_modules", ".venv", "venv", "deps", "_build", "target", "build", "dist", ".gradle", "Pods", ".dart_tool"}
+NOT_OURS = {
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "deps",
+    "_build",
+    "target",
+    "build",
+    "dist",
+    ".gradle",
+    "Pods",
+    ".dart_tool",
+    "vendor",
+    ".next",
+    ".nuxt",
+    ".svelte-kit",
+    "coverage",
+}
 
 
 def drop_same_copies(folder: Path) -> list[str]:
