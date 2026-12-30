@@ -14,8 +14,8 @@ Buildstrata reuses [Superpowers](https://github.com/obra/superpowers) skills for
 |---|---|---|---|---|---|
 | 0 | One-time setup | Machine install skill (no questions), requirements and estimate intake, questionnaire with PRD follow-ups, architecture proposal, profile, repo generation | `install`, `bootstrap`, `architect`, `estimate`, `issues` | `project-profile.yaml`, CLAUDE.md, `.claude/`, `docs/requirements/`, `docs/estimation/`, `docs/adr/`, ROADMAP.md | Tech lead approves the profile |
 | 1 | `using-superpowers` (SessionStart) | Second SessionStart hook injects `using-buildstrata`: which add-on fires at which step | `using-buildstrata` | - | - |
-| 2 | `brainstorming` | Research for new areas; spec template: requirement id, exact copy, states, roles, numbered acceptance criteria (EARS / Given-When-Then), compliance notes, eval plan for AI | `research`, `spec-template`, architect + spec-shape-reviewer agents | `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` | Human approves the spec |
-| 2a | - | **Discuss**: list the gray areas, ask clickable questions until each has a decision | `discuss` | `...-decisions.md` next to the spec | Every gray area answered |
+| 2 | `brainstorming` | Research for new areas; spec template: requirement id, exact copy, states, roles, numbered acceptance criteria (EARS / Given-When-Then), compliance notes, eval plan for AI, added to the same spec before approval ([ADR 0049](adr/0049-feature-spec-format.md)) | `research`, `spec-template`, architect + spec-shape-reviewer agents | `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` | Human approves the spec |
+| 2a | - | **Discuss**: list the gray areas, ask clickable questions until each has a decision | `discuss` | The spec itself: each `Open:` line replaced by its answer (no separate decisions file) | Every gray area answered, before the spec is approved |
 | 2b | - | **UI spec** (screens only): layout, components, states, spacing, copy, accessibility, checked against the design source | `ui-spec`, ui-design-reviewer | `...-ui-spec.md` | Designer or tech lead approves |
 | 2c | - | **API contract and handoff** (features that add or change an API another repo or service calls): write the contract change, get it approved, then hand it off: the contract version, a mock server, generated clients and a short changelog. Backend, web and mobile then build in parallel against it | `api-contract` (to build), api-contract-checker | The contract file in its owner repo (`openapi.yaml` for REST), changelog entry | Backend owner and each consumer approve |
 | 3 | `writing-plans` | Plan covers every acceptance criterion with a verify step; fits the phase's hours; tasks become tracker issues; a changed requirement stops for a new estimate | `plan-check`, `estimate`, `issues` | `docs/superpowers/plans/YYYY-MM-DD-<feature>.md` | Automatic check |
@@ -37,7 +37,7 @@ Buildstrata reuses [Superpowers](https://github.com/obra/superpowers) skills for
 
 Tools for each slot (mock server, client generator, breaking-change check, schema validation or Pact) and where a cross-repo spec lives are open: they go through the `decide` skill and an ADR before step 2c is built.
 
-**Lite track** (bug fixes and small changes, one module, under about a day): short brainstorm (spec in the PR description) → short plan → TDD → verification (+ browser check for UI) → finish.
+**Lite track** (bug fixes and small changes, one module, under about a day): short brainstorm (a short spec, still in `docs/superpowers/specs/`; the PR description links it) → short plan → TDD → verification (+ browser check for UI) → finish.
 
 ## How it hooks in without editing Superpowers
 

@@ -16,7 +16,7 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 | 1. Setup | trial | Group 1 end to end on one sample project (invented data); steps in [docs/maintainers/group-1-trial.md](maintainers/group-1-trial.md) | Done: three multi-repo trials, Spring Boot + React ([#102](https://github.com/sayonetech/buildstrata/issues/102)), Django + Angular + Flutter ([#103](https://github.com/sayonetech/buildstrata/issues/103), [#105](https://github.com/sayonetech/buildstrata/issues/105)) and Go + React + Expo ([#106](https://github.com/sayonetech/buildstrata/issues/106)); fixes merged, open decisions in [#108](https://github.com/sayonetech/buildstrata/issues/108) and [#94](https://github.com/sayonetech/buildstrata/issues/94). The single-repo code review trial is still open ([#82](https://github.com/sayonetech/buildstrata/issues/82)) |
 | 2. Feature | `using-buildstrata` | Tells Claude which of our skills to run at each workflow step | To do |
 | 2. Feature | `research` | Research before design | To do |
-| 2. Feature | `spec-template` | Our spec format | To do |
+| 2. Feature | `spec-template` | Our spec format | Built ([#173](https://github.com/sayonetech/buildstrata/issues/173), ADR 0049) |
 | 2. Feature | `discuss` | Settles open questions before planning | To do |
 | 2. Feature | `api-contract` | Contract-first API handoff between repos and services (workflow step 2c); tools decided by ADR first | To do |
 | 2. Feature | `ui-spec` | The design contract for screens | To do |

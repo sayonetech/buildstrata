@@ -1,0 +1,1 @@
+brainstorming just wrote docs/superpowers/specs/2026-12-30-booking-list-design.md for R4. before I approve it, can you add the acceptance criteria, roles and states it still needs

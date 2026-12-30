@@ -23,7 +23,7 @@ Before the first pull request, put the real owner in `CODEOWNERS` (it names a pl
 
 Every feature follows the same steps. Each step is a Superpowers skill; start it by describing the work to Claude, or type `/` and its name. `.claude/skills/build-feature` lists the same steps with this project's rules.
 
-1. `superpowers:brainstorming`: turns the idea into a spec you approve, saved in `docs/superpowers/specs/`. A change to an API another repo calls starts with its contract (`CLAUDE.md`, "API contract").
+1. `superpowers:brainstorming`: turns the idea into a spec you approve, saved in `docs/superpowers/specs/`. `buildstrata:spec-template` adds the acceptance criteria and the other spec sections to it before you approve. A change to an API another repo calls starts with its contract (`CLAUDE.md`, "API contract").
 2. `superpowers:writing-plans`: turns the approved spec into a plan with one small task per step, saved in `docs/superpowers/plans/`. `buildstrata:estimate` checks the plan's hours against what is left of the phase.
 3. `superpowers:subagent-driven-development`: carries out the plan task by task in a git worktree, one commit per task, with `superpowers:test-driven-development` for the tests. The project agents in `.claude/agents/` do the work.
 4. `superpowers:verification-before-completion`: proves each acceptance criterion with evidence before anything is called done, saved in `docs/superpowers/verification/`.
@@ -32,7 +32,7 @@ Every feature follows the same steps. Each step is a Superpowers skill; start it
 
 In this repo, `/build-feature` walks these steps in order, and the project skills in `.claude/skills/` join them: `requirements-lifecycle` (a requirement's status), `impact-check` (what a change touches), `project-conventions` and `new-adr` (while building), `db-migration` (database changes, in the repo that holds the backend) and `release-check` (before a release).
 
-Bug fixes and small changes (one module, under about a day) take the lite track: a short brainstorm (the spec goes in the PR description), a short plan, tests, verification, then finish.
+Bug fixes and small changes (one module, under about a day) take the lite track: a short brainstorm (a short spec, still in `docs/superpowers/specs/`; the PR description links it), a short plan, tests, verification, then finish.
 
 ## Project documents
 
