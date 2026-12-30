@@ -44,8 +44,8 @@
 1. Run `gh workflow run deploy.yml -f environment=staging -f ref=<commit>` and check the feature on staging.
 2. Run it again with `-f environment=production`.
 {{/if}}
-3. Watch the run: `gh run watch`. The jobs are: build the images (tagged with the commit SHA){{#if pack.deploy_migrate_app set}}, back up the database and migrate{{#if N6 = Manual}} (waits for approval on `<environment>-migrations`){{/if}}{{/if}}, deploy, smoke check. The run's summary lists the image tag{{#if pack.deploy_backup = rds}} and the RDS snapshot (`pre-deploy-<sha>-<run>`){{/if}}.
-4. Write the image tag of this release and of the one before into the release notes: the one before is the rollback.
+3. Watch the run: `gh run watch`. The jobs are: build the images (tagged with the commit SHA){{#if pack.deploy_migrate_app set}}, back up the database and migrate{{#if N6 = Manual}} (waits for approval on `<environment>-migrations`){{/if}}{{/if}}, deploy, smoke check. The run's summary lists each image's digest and tag{{#if pack.deploy_backup = rds}} and the RDS snapshot (`pre-deploy-<sha>-<run>`){{/if}}.
+4. Write the commit SHA of this release and of the one before into the release notes: the one before is the rollback.
 {{else}}
 - TODO: {{pack.deploy_todo}} Until there is one, this repo has no deploy steps: write them here, with the
   workflow or command that ships a release and where its image tag or version is recorded, once it exists.

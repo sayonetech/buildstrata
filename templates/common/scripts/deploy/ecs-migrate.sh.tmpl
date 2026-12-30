@@ -5,17 +5,18 @@
 # (deploy.yml, N6). It copies the service's task definition with the new image, runs it with the migration as its
 # command in the service's subnets, waits, and fails unless the container exits 0.
 #
-# Needs CLUSTER (the ECS_CLUSTER variable), REGISTRY (the ECR registry), TAG (the commit SHA) and AWS credentials.
+# Needs CLUSTER (the ECS_CLUSTER variable), IMAGE (the new image, by digest: scripts/deploy/images.sh), TAG (the
+# commit SHA, to name the task) and AWS credentials.
 set -euo pipefail
 
-: "${CLUSTER:?set the ECS_CLUSTER variable (docs/deploy.md)}" "${REGISTRY:?}" "${TAG:?}"
+: "${CLUSTER:?set the ECS_CLUSTER variable (docs/deploy.md)}" "${IMAGE:?}" "${TAG:?}"
 service={{project.slug}}-{{pack.deploy_migrate_app}}
 {{#if pack.deploy_target = express}}
 container=Main # the container ECS Express Mode names in the task definitions it makes
 {{else}}
 container={{pack.deploy_migrate_app}}
 {{/if}}
-image="$REGISTRY/$service:$TAG"
+image="$IMAGE"
 spec="${RUNNER_TEMP:-/tmp}/migrate-task-definition.json"
 
 current=$(aws ecs describe-services --cluster "$CLUSTER" --services "$service" --query 'services[0].taskDefinition' --output text)

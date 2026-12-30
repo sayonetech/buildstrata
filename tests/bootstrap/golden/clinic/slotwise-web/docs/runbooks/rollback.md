@@ -19,9 +19,9 @@ lead decides; when in doubt, roll back first and find the cause after.
 
 ## Steps
 
-1. Find the image tag of the release before: it is in the release notes, in the previous deploy run's summary, or
+1. Find the commit of the release before: it is in the release notes, in the previous deploy run's summary, or
    `gh api "repos/<owner>/<repo>/deployments?environment=production&per_page=5" --jq '.[] | [.created_at, .sha] | @tsv'`
-   (each deploy records the commit; the image tag is that commit SHA).
+   (each deploy records the commit). In other environments the image tag is that commit SHA.
 2. Run it:
 
    ```bash
@@ -30,8 +30,12 @@ lead decides; when in doubt, roll back first and find the cause after.
    ```
 
    On production it takes only a full 40-character commit SHA on the default branch, as a deploy does: a short SHA
-   or a hotfix branch's commit is refused. It checks the image is in the registry, puts it back on every app, and
-   runs the smoke check. It runs no
+   or a hotfix branch's commit is refused. It then puts back the image digests that commit's own production deploy
+   recorded (the run's artifacts `image-production-<commit SHA>-<app>`), never an image found by its tag. With no
+   record (the commit never reached production, or its record is older than the 90 days artifacts are kept) it
+   refuses: deploy that commit instead, `gh workflow run deploy.yml -f environment=production -f ref=<commit SHA>`,
+   which builds and records it again and runs its migration step. Elsewhere it takes an image tag. It checks the
+   image is in the registry, puts it back on every app, and runs the smoke check. It runs no
    migration: migrations only add (expand, then contract), so the release before works on today's schema.
 3. If GitHub Actions is down: in the ECS console, update each service to the task definition revision before.
 
