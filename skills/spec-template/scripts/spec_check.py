@@ -28,7 +28,7 @@ EARS_START = {"the", "when", "while", "if", "where"}
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
-CRITERION = re.compile(r"^(?:\*\*|__)?AC-(\d+)(?:\*\*|__)?(?=[\s:(]|$)(.*)$")
+CRITERION = re.compile(r"^(?:\*\*|__)?AC-(\d+)(?:\*\*|__)?(?=[\s:(.)]|$)(.*)$")
 DROPPED = re.compile(r"^\(dropped:[^)]*\)", re.IGNORECASE)
 BARE_AC = re.compile(r"^(?:\*\*|__)?(AC-\d+)\b")
 OPEN = re.compile(r"(?<![\w\"-])Open:")
@@ -37,7 +37,8 @@ CODE_SPAN = re.compile(r"`[^`]*`")
 # (after an optional "ID:"), or an issue link anywhere or an issue number (a bug fix: "Bug fix for #45").
 REQ_KEYWORD = re.compile(r"\brequirements\s+[A-Za-z]*\d[\w.-]*", re.IGNORECASE)
 # An id opening the line: a tracker key or REQ-<n> ("PROJ-12 ..."), or a bare id followed by a colon ("R4: ...").
-REQ_KEY_START = re.compile(r"^(?:[-*+]\s+)?(?:ID:\s*)?([A-Z][A-Z0-9]*-\d+\b|[A-Z]+\d+(?=:))")
+# Standards that look like keys ("UTF-8", "ISO-8601") are not ids.
+REQ_KEY_START = re.compile(r"^(?:[-*+>]\s*)*(?:ID:\s*)?(?!(?:UTF|ISO|IEC|RFC|SHA|MD|UTC|GMT)-)([A-Z][A-Z0-9]*-\d+\b|[A-Z]+\d+(?=:))")
 ISSUE_URL = re.compile(r"https?://\S+/issues/\d+")
 # "#45" opens the line, sits in brackets ("(#45)", "[#45]"), or follows a word that names an issue ("Bug fix for #45",
 # "Fixes #45", "Reported in #45"); "#1 priority" is not one.
@@ -162,7 +163,7 @@ def _criteria(body, problems):
                 problems.append(f"{bare.group(1)} is not a list item")
     criteria = []
     for number, rest in items:
-        rest = rest.strip().lstrip(":*_ ").strip()
+        rest = rest.strip().lstrip(":*_.) ").strip()
         dropped = bool(DROPPED.match(rest))
         text = rest
         criteria.append({"id": f"AC-{number}", "form": None if dropped else _form(text), "text": text, "dropped": dropped})

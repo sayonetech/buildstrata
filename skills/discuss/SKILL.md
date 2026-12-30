@@ -21,7 +21,7 @@ exists belong to `superpowers:brainstorming`.
    and numbering. A spec without `Acceptance criteria` is not ready: run `buildstrata:spec-template` first.
 2. **Find the gaps.** Walk `references/gray-areas.md` (read it now). Skip an area the spec, requirement, an ADR or
    `CLAUDE.md` already answers, or that does not apply. Otherwise write an `Open:` line in the section its answer
-   belongs to. Keep the existing `Open:` lines. Do not invent gaps to look thorough: a complete spec may need no
+   belongs to, always one after `Requirement` (never in brainstorming's sections). Keep the existing `Open:` lines. Do not invent gaps to look thorough: a complete spec may need no
    questions, and saying so is a good result.
 3. **Ask, one at a time,** because people answer the first question in a list and skip the rest. Use AskUserQuestion
    where you have it, otherwise one plain question, and wait. Most important first: money, permissions and data

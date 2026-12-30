@@ -326,9 +326,24 @@ class PrReviewFindings(unittest.TestCase):
         self.assertNotIn("Rules", r["criteria"][0]["text"])
 
     def test_a_bare_requirement_id_opens_the_line(self):
-        for line, rid in (('R4: "A member sees', "R4"), ('- R12: "A member sees', "R12"), ('**R4**: "A member sees', "R4")):
+        for line, rid in (
+            ('R4: "A member sees', "R4"),
+            ('- R12: "A member sees', "R12"),
+            ('**R4**: "A member sees', "R4"),
+            ('> R4: "A member sees', "R4"),
+        ):
             with self.subTest(line=line):
                 self.assertEqual(check(UI.replace('requirements R4: "A member sees', line))["requirement"], rid)
+        for line in ("UTF-8 names: a member sees", "ISO-8601 dates: a member sees"):
+            with self.subTest(line=line):
+                self.assertIsNone(check(UI.replace('requirements R4: "A member sees', line))["requirement"])
+
+    def test_ac_number_followed_by_a_dot_or_paren(self):
+        for sep in (".", ")"):
+            with self.subTest(sep=sep):
+                r = check(UI.replace("- AC-1:", f"- AC-1{sep}", 1))
+                self.assertTrue(r["ok"], r["problems"])
+                self.assertEqual(r["criteria"][0]["id"], "AC-1")
 
     def test_notes_list_under_a_sub_heading_is_not_criteria(self):
         text = UI.replace("## States", "### Notes\n\n- ADR 0001 decides time.\n\n## States", 1)
