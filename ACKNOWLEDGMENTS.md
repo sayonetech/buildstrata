@@ -29,6 +29,8 @@ The `architect` skill's review checks borrow ideas only, with no text copied, fr
 
 The `spec-template` skill borrows ideas only, with no text copied: EARS acceptance criteria from [Kiro specs](https://kiro.dev/docs/specs/), and numbered items and an inline marker for unclear points from [spec-kit](https://github.com/github/spec-kit) (MIT). The comparison is in [`docs/research/2026-12-30-feature-spec-format.md`](docs/research/2026-12-30-feature-spec-format.md).
 
+The `discuss` skill borrows ideas only, with no text copied, from [Get Shit Done](https://github.com/gsd-build/get-shit-done)'s `discuss-phase`: find the gray areas by analysis, skip what earlier decisions settled, and park scope creep for later (MIT).
+
 ## How we run this repository
 
 Our issue and pull request templates, release-notes guidance, skill tests (size limit, no dev files inside skills, trigger tests with `claude -p`) and skill-writing style follow [Superpowers](https://github.com/obra/superpowers) (MIT License, Copyright (c) 2025 Jesse Vincent). Files with adapted text say so in a comment.

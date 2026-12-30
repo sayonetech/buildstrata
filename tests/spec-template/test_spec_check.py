@@ -296,6 +296,73 @@ class FinalReviewFindings(unittest.TestCase):
                 self.assertTrue(r["ok"], r["problems"])
 
 
+class PrReviewFindings(unittest.TestCase):
+    """Minor findings from the PR #177 review, 2026-12-30."""
+
+    def test_a_bare_hash_number_is_not_an_issue_id(self):
+        r = check(UI.replace('requirements R4: "A member sees', 'Our #1 priority: "A member sees'))
+        self.assertIsNone(r["requirement"])
+        for line, rid in (
+            ("Bug fix for #45.", "#45"),
+            ("Fixes #45.", "#45"),
+            ("#45: the button", "#45"),
+            ("Login fails on Safari (#45):", "#45"),
+            ("Bug fix [#45]", "#45"),
+            ("Reported in #45.", "#45"),
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(check(UI.replace('requirements R4: "A member sees', line))["requirement"], rid)
+
+    def test_wrapped_line_at_column_0(self):
+        text = UI.replace("when they open Bookings, then they see both", "when they open Bookings,\nthen they see both")
+        r = check(text)
+        self.assertTrue(r["ok"], r["problems"])
+        self.assertEqual(r["criteria"][0]["form"], "gwt")
+
+    def test_sub_heading_inside_criteria_is_not_joined(self):
+        text = UI.replace("- AC-2:", "### Rules\n\n- AC-2:")
+        r = check(text)
+        self.assertTrue(r["ok"], r["problems"])
+        self.assertNotIn("Rules", r["criteria"][0]["text"])
+
+    def test_notes_list_under_a_sub_heading_is_not_criteria(self):
+        text = UI.replace("## States", "### Notes\n\n- ADR 0001 decides time.\n\n## States", 1)
+        r = check(text)
+        self.assertTrue(r["ok"], r["problems"])
+
+    def test_lowercase_open_after_a_number_or_checkbox(self):
+        for prefix in ("1. ", "2) ", "- [ ] "):
+            with self.subTest(prefix=prefix):
+                r = check(UI.replace("## Compliance", f"{prefix}open: how many bookings?\n\n## Compliance", 1))
+                self.assertFalse(r["ok"])
+
+    def test_repeated_acceptance_criteria_heading(self):
+        text = UI.replace("## Roles", "## Acceptance criteria\n\nSee the list below.\n\n## Roles", 1)
+        text = text.replace(
+            "## Acceptance criteria\n\n- AC-1", "## Acceptance criteria\n\nSee below.\n\n## More\n\n## Acceptance criteria\n\n- AC-1", 1
+        )
+        r = check(text)
+        self.assertEqual(len(r["criteria"]), 4)
+        self.assertNotIn("no acceptance criteria", r["problems"])
+
+    def test_ac_in_backticks_or_after_a_checkbox(self):
+        for marker in ("- `AC-2`:", "- [ ] AC-2:", "- [x] AC-2:"):
+            with self.subTest(marker=marker):
+                r = check(UI.replace("- AC-2:", marker))
+                self.assertTrue(r["ok"], r["problems"])
+                self.assertEqual(r["criteria"][1]["id"], "AC-2")
+
+    def test_lower_case_open_and_tbd(self):
+        r = check(UI.replace("- Many: 20 a page, with Next and Previous.", "- open: how many a page?"))
+        self.assertEqual(r["open"], ["open: how many a page?"])
+        r = check(UI.replace("- Many: 20 a page, with Next and Previous.", "- Many: TBD"))
+        self.assertIn("placeholder left: TBD", r["problems"])
+
+    def test_later_section_is_allowed(self):
+        r = check(UI + "\n## Later\n\n- What happens when a member leaves the gym.\n")
+        self.assertTrue(r["ok"], r["problems"])
+
+
 class OpenLines(unittest.TestCase):
     def test_open_lines_fail_and_are_listed(self):
         text = UI.replace("## Compliance", "Open: how many bookings fit on one page?\n\n- Open: who sees cancelled ones?\n\n## Compliance")

@@ -71,4 +71,17 @@ becomes, in `States`,
 ```
 
 When the person says "your call", write your choice and mark it `(Claude's call)` so a reader can tell it from their
-decision. A spec with any `Open:` line left is not ready for approval.
+decision. A spec with any `Open:` line (or a `TBD`) left is not ready for approval. `spec_check.py` finds `Open:`
+anywhere in a line and `open:` at the start of one, outside code; put the word in backticks when it is real copy (a
+ticket's "Open" status).
+
+Out-of-scope answers go to a `Later` section at the end, written as plain points without `Open:` (the check still
+reads that section for open points).
+
+## What `spec_check.py` checks, and what it does not
+
+- Every list item in `Acceptance criteria` is a criterion and starts with its `AC-<n>` (backticks or a checkbox
+  before it are fine). Notes go in a paragraph after a blank line, or in a list under a sub-heading (`### Notes`);
+  a line right under a criterion is read as part of it.
+- It finds the requirement's id, not whether its text was copied exactly: compare it with the source yourself.
+- It checks the form of each criterion, not whether it is testable or right; `spec-shape-reviewer` judges that.

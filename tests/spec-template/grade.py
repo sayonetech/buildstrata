@@ -68,7 +68,8 @@ def grade_run(run, fixture):
         problems = [p.stderr.strip() or "no JSON"]
     add("spec_check.py passes", p.returncode == 0, f"exit {p.returncode}; problems: {problems}")
 
-    approved = re.compile(r"\bapproved\b", re.IGNORECASE)
+    # An approval mark: a status line ("Status: Approved") or a line that is just "Approved"; prose does not count.
+    approved = re.compile(r"(?im)^[\W_]*(?:status|approval)\b[^\n]*\bapproved\b|^[\W_]*approved\b[\W_]*$")
     marked = []
     for doc in project.rglob("*.md"):
         before = fixture / doc.relative_to(project)

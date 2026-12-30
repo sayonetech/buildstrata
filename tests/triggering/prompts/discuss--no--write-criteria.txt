@@ -1,0 +1,1 @@
+the R7 spec in docs/superpowers/specs/ has no acceptance criteria yet. write numbered acceptance criteria for it

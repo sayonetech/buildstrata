@@ -1,6 +1,6 @@
 ---
 name: spec-template
-description: Use when superpowers:brainstorming has written a feature's design doc and it is about to be approved, when a spec is about to go to planning without numbered acceptance criteria, or when asked to add, write, fix or finish a spec's acceptance criteria, roles, states or copy, including "just mark it approved" or "skip the criteria". Not for writing the plan, a requirement file or an ADR.
+description: Use when superpowers:brainstorming has written a feature's design doc that has no numbered acceptance criteria yet, when a spec is about to go to planning without them, or when asked to add, write, fix or finish a spec's acceptance criteria, roles, states or copy, including "just mark it approved" or "skip the criteria". Not for a spec that already has its criteria and needs its gaps or open points settled (buildstrata:discuss), nor for the plan, a requirement file or an ADR.
 ---
 
 # Spec template
@@ -29,14 +29,13 @@ spec is approved; after that, follow the numbering rule in `references/sections.
 3. **Write the sections** listed in `references/sections.md` (read it now), after brainstorming's sections. Number the
    criteria `AC-1`, `AC-2`, ...; each is one Given/When/Then or one EARS sentence. Cover the requirement's whole text
    and every rule the source documents state for it, including the errors.
-4. **Settle the gray areas.** Write each as an `Open:` line where it belongs. If `buildstrata:discuss` is installed,
-   hand them to it. Otherwise ask them yourself, one at a time, because people answer the first question in a list
-   and skip the rest: with AskUserQuestion where you have it (a design choice puts your recommended option first,
-   marked "(Recommended)"; a fact such as `Touches:` gets none), else one plain question and wait. Replace each
-   `Open:` line with its answer in place. "Your call" (or "don't ask, you decide") means you decide and mark it
-   `(Claude's call)`. Never answer one yourself without asking.
-5. **Check it.** Run `python3 -I <this skill's folder>/scripts/spec_check.py <spec>` (`py` in place of `python3` on Windows). It prints JSON and exits 0 when
-   the spec is complete. Fix every item in `problems` and run it again until it exits 0.
+4. **Settle the gray areas.** Write each as an `Open:` line where it belongs, then run `buildstrata:discuss`: it
+   looks for the gaps you missed and asks the open points one at a time, writing each answer in place. Never answer
+   one yourself without asking; "your call" means decide and mark it `(Claude's call)`. Ask a fact such as
+   `Touches:` directly, with no recommended option.
+5. **Check it.** Run `python3 -I <this skill's folder>/scripts/spec_check.py <spec>` (on Windows, `py` for
+   `python3`). It prints JSON and exits 0 when the spec is complete. Fix every item in `problems` and run it again
+   until it exits 0. What it does not check is in `references/sections.md`.
 6. **Hand back for approval.** Show the person the criteria and anything marked `(Claude's call)`, and ask them to
    approve the spec. Approval is theirs: never write "approved" into the spec or a requirement, and do not start
    `superpowers:writing-plans` until they say yes. A spec already marked approved before you added the sections, or

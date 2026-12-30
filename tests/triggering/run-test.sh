@@ -17,6 +17,15 @@ if grep -q 'docs/requirements/prd.md' "$PROMPT_FILE"; then
   mkdir -p "$OUT/project/docs/requirements"
   cp "$PLUGIN_DIR/tests/architect/fixtures/rental-prd.md" "$OUT/project/docs/requirements/prd.md"
 fi
+# A prompt about the booking-list spec gets the discuss fixture project (the spec with its criteria, ADRs, PRD).
+if grep -q '2026-12-30-booking-list-design.md' "$PROMPT_FILE"; then
+  cp -R "$PLUGIN_DIR/tests/discuss/fixtures/gaps/." "$OUT/project/"
+  # A prompt that says the spec has Open: lines gets one.
+  if grep -q 'Open: lines' "$PROMPT_FILE"; then
+    printf '\nOpen: what happens to bookings when a member leaves the gym?\n' \
+      >> "$OUT/project/docs/superpowers/specs/2026-12-30-booking-list-design.md"
+  fi
+fi
 cd "$OUT/project"
 # macOS has no `timeout`; use GNU coreutils' gtimeout when present, else run without a limit.
 TO=(); if command -v timeout >/dev/null; then TO=(timeout 300); elif command -v gtimeout >/dev/null; then TO=(gtimeout 300); fi

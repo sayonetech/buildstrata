@@ -32,10 +32,16 @@ BARE_AC = re.compile(r"^(?:\*\*|__)?(AC-\d+)\b")
 OPEN = re.compile(r"(?<![\w\"-])Open:")
 CODE_SPAN = re.compile(r"`[^`]*`")
 # The requirement's first line names its id: "requirements R4" anywhere in it, a tracker key or REQ-<n> opening it
-# (after an optional "ID:"), or an issue number or link anywhere (a bug fix: "Bug fix for #45").
+# (after an optional "ID:"), or an issue link anywhere or an issue number (a bug fix: "Bug fix for #45").
 REQ_KEYWORD = re.compile(r"\brequirements\s+[A-Za-z]*\d[\w.-]*", re.IGNORECASE)
 REQ_KEY_START = re.compile(r"^(?:[-*+]\s+)?(?:ID:\s*)?([A-Z][A-Z0-9]*-\d+)\b")
-ISSUE = re.compile(r"https?://\S+/issues/\d+|#\d+\b")
+ISSUE_URL = re.compile(r"https?://\S+/issues/\d+")
+# "#45" opens the line, sits in brackets ("(#45)", "[#45]"), or follows a word that names an issue ("Bug fix for #45",
+# "Fixes #45", "Reported in #45"); "#1 priority" is not one.
+ISSUE_NUM = re.compile(r"(?:^|[(\[]|\b(?:issue|bug|fix|fixes|fixed|closes|resolves|for|see|in)\s+)(#\d+)\b", re.IGNORECASE)
+OPEN_START = re.compile(r"^(?:(?:[-*+>|]|\d+[.)]|\[[ xX]\])\s*)*(open:)", re.IGNORECASE)
+TBD = re.compile(r"\bTBD\b")
+MARKER = re.compile(r"^(?:\[[ xX]\]\s*)?`?(AC-\d+)`?")
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
 
@@ -83,7 +89,7 @@ def _sections(lines):
             if later_level <= level:
                 end = later_pos
                 break
-        sections.setdefault(name, [line for _, line in lines[pos + 1 : end]])
+        sections[name] = sections.get(name, []) + [line for _, line in lines[pos + 1 : end]]  # repeated headings merge
     return sections
 
 
@@ -125,23 +131,27 @@ def _form(text):
 
 
 def _criteria(body, problems):
-    items, current, indent = [], None, 0
+    items, current, indent, notes = [], None, 0, False
     for line in body:
         item = ITEM.match(line)
+        content = MARKER.sub(r"\1", item.group(1).strip()) if item else ""
         depth = len(line) - len(line.lstrip())
-        if item and (current is None or depth <= indent):
+        bare = BARE_AC.match(line.strip())
+        if HEADING.match(line):
+            current, notes = None, True  # a list under a sub-heading is notes until an AC item
+        elif item and (current is None or depth <= indent):
             current, indent = None, depth
-            m = CRITERION.match(item.group(1).strip())
+            m = CRITERION.match(content)
             if m:
-                current = [int(m.group(1)), m.group(2)]
+                current, notes = [int(m.group(1)), m.group(2)], False
                 items.append(current)
-            else:
+            elif not notes:
                 problems.append(f"criterion not numbered: {_plain(item.group(1))}")
-        elif current is not None and line.strip() and depth > indent:
-            nested = CRITERION.match(item.group(1).strip()) if item else None
+        elif current is not None and line.strip() and (depth > indent or not (item or bare)):
+            nested = CRITERION.match(content) if item else None
             if nested:
                 problems.append(f"AC-{nested.group(1)} is not a top-level list item")
-            current[1] += " " + (item.group(1).strip() if item else line.strip())
+            current[1] += " " + (item.group(1).strip() if item else line.strip())  # wrapped or nested line
         else:
             current = None
             bare = BARE_AC.match(line.strip())
@@ -178,9 +188,10 @@ def check(text):
         body = [line for line in sections["requirement"] if line.strip()]
         body = [line for line in body if not _plain(line).lower().startswith("touches:")]
         first = LINK.sub(r"\1", _plain(body[0]) if body else "")
-        m = REQ_KEYWORD.search(first) or REQ_KEY_START.match(first) or ISSUE.search(first)
+        m = REQ_KEYWORD.search(first) or REQ_KEY_START.match(first) or ISSUE_URL.search(first) or ISSUE_NUM.search(first)
         if m:
-            requirement = (m.group(1) if m.re is REQ_KEY_START else m.group(0)).rstrip(".,;:)")
+            grouped = m.re in (REQ_KEY_START, ISSUE_NUM)
+            requirement = (m.group(1) if grouped else m.group(0)).rstrip(".,;:)")
         else:
             problems.append("Requirement names no id")
 
@@ -198,11 +209,14 @@ def check(text):
     open_points = []
     for _, line in lines:
         plain = _plain(CODE_SPAN.sub("", line))
+        start = OPEN_START.match(plain)
         m = OPEN.search(plain)
-        if m:
-            point = plain[m.start() :].rstrip(" |")
+        if start or m:
+            point = plain[start.start(1) if start else m.start() :].rstrip(" |")
             open_points.append(point)
             problems.append(f"open point left: {point}")
+        if TBD.search(plain):
+            problems.append("placeholder left: TBD")
 
     return {
         "ok": not problems,

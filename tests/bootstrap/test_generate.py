@@ -3692,6 +3692,7 @@ class ProjectSkillsTest(unittest.TestCase):
         """ADR 0049: buildstrata:spec-template adds the criteria to the brainstorming spec before approval."""
         step = section(self.skill("build-feature"), "\n2. ", "\n3. ")
         self.assertLess(step.index("superpowers:brainstorming"), step.index("buildstrata:spec-template"))
+        self.assertLess(step.index("buildstrata:spec-template"), step.index("buildstrata:discuss"))
         self.assertIn("spec_check.py", step)
         self.assertIn("`Open:`", step)
         for name in ("Requirement", "Acceptance criteria", "Roles", "Compliance", "AC-"):
@@ -3707,6 +3708,7 @@ class ProjectSkillsTest(unittest.TestCase):
         guide = section(text, "## How we build a feature", "## Project documents")
         first = section(guide, "\n1. ", "\n2. ")
         self.assertIn("`buildstrata:spec-template`", first)
+        self.assertLess(first.index("`buildstrata:spec-template`"), first.index("`buildstrata:discuss`"))
         self.assertNotIn("the spec goes in the PR description", guide)
         self.assertIn("the PR description links it", guide)
 

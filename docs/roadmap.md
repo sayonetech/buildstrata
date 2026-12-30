@@ -17,7 +17,7 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 | 2. Feature | `using-buildstrata` | Tells Claude which of our skills to run at each workflow step | To do |
 | 2. Feature | `research` | Research before design | To do |
 | 2. Feature | `spec-template` | Our spec format | Built ([#173](https://github.com/sayonetech/buildstrata/issues/173), ADR 0049) |
-| 2. Feature | `discuss` | Settles open questions before planning | To do |
+| 2. Feature | `discuss` | Settles open questions before planning | Built ([#173](https://github.com/sayonetech/buildstrata/issues/173), ADR 0049) |
 | 2. Feature | `api-contract` | Contract-first API handoff between repos and services (workflow step 2c); tools decided by ADR first | To do |
 | 2. Feature | `ui-spec` | The design contract for screens | To do |
 | 2. Feature | `plan-check` | Checks the plan covers every acceptance criterion | To do |
