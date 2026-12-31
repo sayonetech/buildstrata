@@ -5,6 +5,7 @@
 - Issue: [#160](https://github.com/sayonetech/buildstrata/issues/160)
 - Decided by: the maintainer, 2026-12-30
 - Amends: point 8 of [ADR 0026](0026-deploy-and-review-workflows.md)
+- Amended by: [ADR 0053](0053-signed-rollback-records.md) (points 2 and 3: production's rollback records are signed)
 - Research: [How does production deploy by image digest, and where is the digest recorded?](../research/2026-12-30-deploy-by-digest.md)
 
 ## Context

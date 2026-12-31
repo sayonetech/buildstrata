@@ -25,6 +25,10 @@ on:
         description: The commit, branch or tag to deploy (empty is the commit that started the run)
         type: string
         default: ""
+    secrets:
+      IMAGE_RECORD_KEY:
+        description: Signs production's rollback records (ADR 0053); a secret of the production environment
+        required: false
     outputs:
       deployed:
         description: "'true' when the deploy settings were set and the deploy jobs ran; 'false' when they were skipped"
@@ -211,10 +215,15 @@ jobs:
           cache-to: ${{ inputs.environment != 'production' && format('type=gha,mode=max,scope={0}', matrix.app) || '' }}
       # The record a deploy takes its image from, and a production rollback too: an artifact only a run of this repo
       # can write, named after the environment, the commit and the app (ADR 0048 of Buildstrata).
+      # Production signs the record with a key only its environment holds, so the rollback can tell its own build's
+      # record from one any branch run uploaded under the same name (ADR 0053 of Buildstrata).
       - name: Record the digest
         env:
           APP: ${{ matrix.app }}
           TAG: ${{ env.IMAGE_TAG }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          COMMIT: ${{ needs.config.outputs.sha }}
+          IMAGE_RECORD_KEY: ${{ secrets.IMAGE_RECORD_KEY }}
 {{#if pack.deploy_cloud = aws}}
           DIGEST: ${{ steps.build.outputs.digest || steps.image.outputs.digest }}
 {{else}}
@@ -225,13 +234,23 @@ jobs:
             echo "::error::The build of $APP gave no image digest ($DIGEST)."
             exit 1
           fi
+          if [ "$ENVIRONMENT" = production ] && ! [[ "$IMAGE_RECORD_KEY" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error title=No IMAGE_RECORD_KEY::Production signs its rollback records with IMAGE_RECORD_KEY, a secret of the production environment (64 hex characters). Set it: openssl rand -hex 32 | gh secret set IMAGE_RECORD_KEY --env production"
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/image"
           printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/image/$APP"
+          if [ "$ENVIRONMENT" = production ]; then
+            printf 'buildstrata-image-record/1\n%s\nproduction\n%s\n%s\n%s\n' "$GITHUB_REPOSITORY_ID" "$COMMIT" "$APP" "$DIGEST" |
+              openssl dgst -sha256 -mac HMAC -macopt "hexkey:$IMAGE_RECORD_KEY" -r | cut -d' ' -f1 > "$RUNNER_TEMP/image/$APP.mac"
+          fi
           echo "- $APP: \`$DIGEST\` (tag \`$TAG\`)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-${{ inputs.environment }}-${{ needs.config.outputs.sha }}-${{ matrix.app }}
-          path: ${{ runner.temp }}/image/${{ matrix.app }}
+          path: |
+            ${{ runner.temp }}/image/${{ matrix.app }}
+            ${{ runner.temp }}/image/${{ matrix.app }}.mac
           if-no-files-found: error
           overwrite: true # a re-run of this job records the image it built
           retention-days: 90 # how far back a production rollback reaches (docs/runbooks/rollback.md)
