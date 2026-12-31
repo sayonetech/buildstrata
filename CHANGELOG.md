@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/sayonetech/buildstrata/compare/v0.2.0...v0.2.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* test the production rollback guard and finish the [#174](https://github.com/sayonetech/buildstrata/issues/174) review follow-ups ([#182](https://github.com/sayonetech/buildstrata/issues/182)) ([4c912af](https://github.com/sayonetech/buildstrata/commit/4c912afb43863b2834170e2e453f68d0553d99ce))
+
 ## [0.2.0](https://github.com/sayonetech/buildstrata/compare/v0.1.0...v0.2.0) (2026-12-31)
 
 
