@@ -234,6 +234,13 @@ class DesignAndBrowserItemsTest(unittest.TestCase):
                 self.assertFalse(self.on(item_id, C1="Yes", C7="Figma"))
                 self.assertFalse(self.on(item_id, C1="Yes", C7="HTML prototype in repo (docs/design/prototype.html)"))
 
+    def test_design_plugins_for_a_mobile_only_app_with_no_designer(self):
+        for item_id in (13, 15):
+            with self.subTest(item=item_id):
+                self.assertTrue(self.on(item_id, C1="No", E1="Yes", C7="No designs (build from guidelines)"))
+                self.assertFalse(self.on(item_id, C1="No", E1="Yes", C7="Figma"))
+                self.assertFalse(self.on(item_id, C1="No", E1="No", C7="No designs (build from guidelines)"))
+
     def test_playwright_for_every_web_front_end(self):
         self.assertTrue(self.on(20, C1="Yes", H3="No"))
         self.assertTrue(self.on(20, C1="No", H3="Yes, Playwright"))
