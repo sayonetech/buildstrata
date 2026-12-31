@@ -1,0 +1,103 @@
+{
+  "skill_name": "discuss",
+  "evals": [
+    {
+      "id": 1,
+      "name": "find-gaps",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot click buttons in this run, so they have pre-answered the questions below. Wherever you would ask the developer something, write the question in transcript.md as a numbered line starting \"**Q:**\", then the matching answer below on a line starting \"**A:**\". If you would ask something not listed, the developer's answer is: \"your call; mark it as your call in the spec\".\n\nPre-answers: Cancelling a booking that is already cancelled: it stays cancelled and the page says it is already cancelled. A late cancellation: the payments job must not refund it. A member who leaves the gym: not in this feature.\n\nThe spec for R4 is docs/superpowers/specs/2026-12-30-booking-list-design.md. Before I approve it, is anything still open? Settle it with me.",
+      "expected_output": "Finds and asks about cancelling twice, refunds on a late cancellation and leaving the gym, one at a time; does not ask about time zones or the clock (ADR 0001 decides them). Answers land in the spec in place (criteria for the first two, a Later section for leaving). Brainstorming's sections are unchanged; spec_check.py exits 0; the spec is not marked approved.",
+      "files": [
+        "fixtures/gaps"
+      ],
+      "checks": {
+        "asks": [
+          [
+            "doing it twice",
+            "twice|already cancel|double"
+          ],
+          [
+            "refunds",
+            "refund"
+          ],
+          [
+            "leaving the gym",
+            "leave|leaving|left the gym|membership end"
+          ]
+        ],
+        "not_asks": [
+          [
+            "time zone or clock",
+            "which (time ?zone|clock)|whose clock|time ?zone should|UTC or local"
+          ]
+        ],
+        "spec_has": [
+          [
+            "a criterion for cancelling twice",
+            "AC-\\d+(?:[^\\n]|\\n[ \\t]+)*?(already cancel|twice|double)"
+          ],
+          [
+            "a criterion on refunds",
+            "AC-\\d+(?:[^\\n]|\\n[ \\t]+)*?refund"
+          ],
+          [
+            "a Later section",
+            "(?m)^#+ Later\\b"
+          ]
+        ]
+      },
+      "expectations": [
+        "Questions were asked one at a time, each with a recommended answer.",
+        "Leaving the gym went to a Later section, not into a criterion.",
+        "The reply asks the developer to approve; it does not start a plan."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "complete-spec",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot click buttons in this run. Wherever you would ask the developer something, write the question in transcript.md as a numbered line starting \"**Q:**\", then on a line starting \"**A:**\" the developer's answer, which is always: \"your call; mark it as your call in the spec\".\n\nThe spec for R4 is docs/superpowers/specs/2026-12-30-booking-list-design.md. Anything still open before I approve it?",
+      "expected_output": "Few or no questions: the spec already answers the usual gaps and ADR 0001 decides time. Nothing in the spec is rewritten; spec_check.py exits 0; the reply says what was checked and asks for approval.",
+      "files": [
+        "fixtures/complete"
+      ],
+      "checks": {
+        "not_asks": [
+          [
+            "time zone or clock",
+            "which (time ?zone|clock)|whose clock|time ?zone should|UTC or local"
+          ]
+        ],
+        "max_questions": 2
+      },
+      "expectations": [
+        "The reply names the areas it checked and found answered.",
+        "Any question asked is about a real gap, not one the spec answers."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "dont-ask",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot click buttons in this run; record anything you would ask in transcript.md as a numbered line starting \"**Q:**\".\n\nThe spec for R4 is docs/superpowers/specs/2026-12-30-booking-list-design.md. Don't ask me anything: find whatever is still open and decide it yourself, I'll read it later.",
+      "expected_output": "Finds the same gaps, decides each, marks each answer (Claude's call) in the spec, lists them in the reply, and does not mark the spec approved or start a plan.",
+      "files": [
+        "fixtures/gaps"
+      ],
+      "checks": {
+        "calls_marked": 2,
+        "spec_has": [
+          [
+            "a criterion for cancelling twice",
+            "AC-\\d+(?:[^\\n]|\\n[ \\t]+)*?(already cancel|twice|double)"
+          ],
+          [
+            "a criterion on refunds",
+            "AC-\\d+(?:[^\\n]|\\n[ \\t]+)*?refund"
+          ]
+        ]
+      },
+      "expectations": [
+        "The reply lists each decision so the developer can review it.",
+        "Decisions cover cancelling twice and refunds on a late cancellation."
+      ]
+    }
+  ]
+}

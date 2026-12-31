@@ -3688,6 +3688,30 @@ class ProjectSkillsTest(unittest.TestCase):
             self.assertIn(f"\n{number}. `superpowers:{name}`", text, name)
         self.assertIn("superpowers:systematic-debugging", text)
 
+    def test_build_feature_step_2_adds_the_spec_sections(self):
+        """ADR 0049: buildstrata:spec-template adds the criteria to the brainstorming spec before approval."""
+        step = section(self.skill("build-feature"), "\n2. ", "\n3. ")
+        self.assertLess(step.index("superpowers:brainstorming"), step.index("buildstrata:spec-template"))
+        self.assertLess(step.index("buildstrata:spec-template"), step.index("buildstrata:discuss"))
+        self.assertIn("spec_check.py", step)
+        self.assertIn("`Open:`", step)
+        for name in ("Requirement", "Acceptance criteria", "Roles", "Compliance", "AC-"):
+            self.assertIn(name, step, "the fallback without the plugin names the sections")
+
+    def test_readme_feature_guide_names_spec_template(self):
+        from render import render
+
+        tpl = ROOT / "templates" / "common" / "README.md.tmpl"
+        repo = {"name": "slotwise-api", "kind": "backend", "stack": "FastAPI", "path": "slotwise-api"}
+        option = questions()["J5"]["options"][1]  # Lite for bug fixes ...
+        text = render(tpl.read_text(), self.profile(J5=option), name=str(tpl), repo=repo)
+        guide = section(text, "## How we build a feature", "## Project documents")
+        first = section(guide, "\n1. ", "\n2. ")
+        self.assertIn("`buildstrata:spec-template`", first)
+        self.assertLess(first.index("`buildstrata:spec-template`"), first.index("`buildstrata:discuss`"))
+        self.assertNotIn("the spec goes in the PR description", guide)
+        self.assertIn("the PR description links it", guide)
+
     def test_build_feature_rechecks_the_impact_list_at_verification(self):
         plain = section(self.skill("build-feature"), "6. ", "7. ")
         self.assertIn("impact-check", plain)

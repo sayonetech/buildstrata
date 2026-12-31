@@ -1,0 +1,1 @@
+there are still a few Open: lines in docs/superpowers/specs/2026-12-30-booking-list-design.md, let's settle them before I approve the spec

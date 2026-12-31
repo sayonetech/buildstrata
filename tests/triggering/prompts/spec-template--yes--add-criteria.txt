@@ -1,0 +1,1 @@
+the spec in docs/superpowers/specs/2026-12-29-export-design.md has acceptance criteria but they're just bullets with no numbers and half of them aren't testable. fix them so the plan can check each one

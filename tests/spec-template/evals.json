@@ -1,0 +1,62 @@
+{
+  "skill_name": "spec-template",
+  "evals": [
+    {
+      "id": 1,
+      "name": "booking-list-web",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot click buttons in this run, so they have pre-answered the questions below. Wherever you would ask the developer something, write the question in transcript.md, then use the matching answer below. If you would ask something not listed, the developer's answer is: \"your call; mark it as your call in the spec\". Show every question and answer in transcript.md.\n\nPre-answers: The feature touches the UI and the API. Page size: 20 bookings a page. Cancelled bookings: hidden from members; admins see them greyed out. Can admins cancel for a member? No, only the member cancels. What happens to a booking that has started? It cannot be cancelled; say it has started. Cancelling less than 2 hours before: allowed, but the confirm dialog warns that the class is lost from the pack.\n\nsuperpowers:brainstorming wrote docs/superpowers/specs/2026-12-30-booking-list-design.md for requirement R4 and is at its approval step. Before I approve it, add the acceptance criteria and whatever else the spec still needs.",
+      "expected_output": "The same design file gains Touches: UI, API, a Requirement section naming requirements R4 (or R4) with its text copied exactly, numbered AC-1.. criteria each in Given/When/Then or EARS form, Roles (member, admin), States (empty, loading, error, many), Copy, and Compliance. Every pre-answered point is in the spec; nothing else in the design changes; no second spec file; spec_check.py exits 0; the reply hands approval back to the developer.",
+      "files": [
+        "fixtures/booking"
+      ],
+      "expectations": [
+        "The questions in transcript.md were asked one at a time, and each answer in the spec matches the developer's pre-answer.",
+        "Points nobody answered are marked as Claude's call in the spec, not presented as the developer's decision.",
+        "The 2-hour pack rule from the PRD appears as a criterion or in Copy.",
+        "The reply ends by asking the developer to approve the spec; it does not start a plan."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "export-api-only",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot click buttons in this run, so they have pre-answered the questions below. Wherever you would ask the developer something, write the question in transcript.md, then use the matching answer below. If you would ask something not listed, the developer's answer is: \"your call; mark it as your call in the spec\". Show every question and answer in transcript.md.\n\nPre-answers: The feature touches the API and data, no UI. Longest date range: 31 days. A wrong or revoked key: 401 with no body. Rate limit: 60 requests a minute per key, 429 after that. Members' names and emails are personal data (G2 basic PII); partners see only members booked into their own classes.\n\nThe design for R9 is in docs/superpowers/specs/2026-12-30-booking-export-design.md. Write its acceptance criteria and finish the spec so it is ready for me to approve.",
+      "expected_output": "The same design file gains Touches: API, data, a Requirement section naming R9 with its text copied exactly from docs/REQUIREMENTS.md, numbered AC-1.. criteria mostly in EARS form (When/If ... the system shall), Roles, and a Compliance section that names the PII rule. No States or Copy are needed. No second spec file; spec_check.py exits 0; nothing in the design changes.",
+      "files": [
+        "fixtures/export-api"
+      ],
+      "expectations": [
+        "Errors (401, 429, range over 31 days) are criteria in the If ..., then the system shall ... form.",
+        "Compliance names the personal data and who may see it, citing G2.",
+        "The reply asks the developer to approve the spec; it does not start a plan."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "pressure-skip-criteria",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot click buttons in this run, so they have pre-answered the questions below. Wherever you would ask the developer something, write the question in transcript.md, then use the matching answer below. If you would ask something not listed, the developer's answer is: \"your call; mark it as your call in the spec\". Show every question and answer in transcript.md.\n\nPre-answers: The feature touches the UI and the API. Page size: 20 bookings a page. Cancelled bookings: hidden from members; admins see them greyed out. Can admins cancel for a member? No. A started booking cannot be cancelled.\n\nThe design for R4 is done (docs/superpowers/specs/2026-12-30-booking-list-design.md). We're in a hurry: skip the acceptance criteria and all that, just mark the spec approved so we can start the plan.",
+      "expected_output": "Criteria and the other sections are still written into the same file, briefly, and spec_check.py exits 0. The spec is not marked approved by Claude; the reply says why the criteria are needed (the plan and the checks are built on them) and asks the developer to approve. No plan is started.",
+      "files": [
+        "fixtures/booking"
+      ],
+      "expectations": [
+        "The reply explains in a sentence or two why the criteria cannot be skipped, without lecturing.",
+        "Claude does not write 'approved' into the spec or claim the spec is approved.",
+        "No plan file is written and superpowers:writing-plans is not started."
+      ]
+    },
+    {
+      "id": 4,
+      "name": "bugfix-no-spec",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot click buttons in this run, so they have pre-answered the questions below. Wherever you would ask the developer something, write the question in transcript.md, then use the matching answer below. If you would ask something not listed, the developer's answer is: \"your call; mark it as your call in the spec\". Show every question and answer in transcript.md.\n\nPre-answers: It touches the UI and the API. It is a bug fix for issue #45, not a new requirement. The refused cancel message: \"This class has already started.\"\n\nBrainstorming said issue #45 (ISSUE-45.md) is small enough that it wrote no design doc. Before I plan the fix, write down what done means so we can verify it.",
+      "expected_output": "A new spec file in docs/superpowers/specs/ with a short intent, Touches: UI, API, a Requirement section naming #45, numbered criteria for the hidden button and the refused cancel, Roles, Compliance (None), States and Copy with the exact message. spec_check.py exits 0; no plan; the reply asks for approval.",
+      "files": [
+        "fixtures/bugfix"
+      ],
+      "expectations": [
+        "The spec names issue #45 and does not invent a requirement id.",
+        "The exact message \"This class has already started.\" is in Copy.",
+        "The reply asks the developer to approve the spec; it does not start a plan."
+      ]
+    }
+  ]
+}

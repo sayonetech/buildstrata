@@ -1,0 +1,1 @@
+we decided to use Postgres instead of MySQL for the reporting database. write an ADR for that decision
