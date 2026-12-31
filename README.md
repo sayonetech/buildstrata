@@ -17,6 +17,14 @@ It works with Claude Code today. Support for other coding agents is planned afte
 
 > **Early development.** Version 0.x. The architecture assistant, machine setup and check (`install`, `doctor`), the estimate tracking and bootstrap (the full questionnaire and the repo generator, with a demo) are built; the feature workflow and the progress report are not yet; stack packs, which add each stack's app skeleton, are built for FastAPI, Django, Rails, Spring Boot, NestJS, Next.js, React + Vite, Go and Rust (Axum). See the [roadmap](docs/roadmap.md).
 
+## Who this is for
+
+Buildstrata is an open source product for teams that start new projects with Claude Code. [SayOne Technologies](https://www.sayonetech.com) builds it and uses it first on its own projects; nothing in it is specific to SayOne.
+
+- **To use it**, install the plugin and run it. You do not need to fork anything.
+- **For your company's own defaults** (cloud, database, conventions), fork it and edit two files: see [Make it yours](#make-it-yours).
+- **To help build it**, send a pull request. Most changes are ordinary ones; only decisions about defaults and tools go through a decision record, and the maintainers write those. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Install
 
 In Claude Code:
@@ -151,7 +159,7 @@ Shows, in the chat, where each phase stands against the current estimate: tasks 
 
 ## Make it yours
 
-Everything a team would want to change lives in two files:
+You can use Buildstrata as it is. A company that wants its own house defaults changes two files:
 
 - [`defaults/house-defaults.yaml`](defaults/house-defaults.yaml): your house defaults (cloud, database, CI, coverage targets, conventions).
 - [`data/questionnaire.yaml`](data/questionnaire.yaml): the questions and their options.

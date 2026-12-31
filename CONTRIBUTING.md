@@ -9,6 +9,11 @@ Thanks for helping. Buildstrata is mostly Claude Code skills, data files (YAML) 
 - **Ask a question or share an idea**: [Discussions](https://github.com/sayonetech/buildstrata/discussions).
 - **Send a pull request**: for anything bigger than a typo, open an issue first so we can agree on the approach.
 
+A pull request takes one of two routes:
+
+- **Everyday changes**: a stack pack, a fix to a skill or a question's wording, a doc, a bug. Send it as a normal pull request, with tests where it changes code. You do not write a decision record.
+- **Decisions**: a new default, a third-party tool in the install set, a file format, or anything hard to undo. These need a research note and a decision record (ADR). The maintainers write them, usually with the `decide` skill. Open an issue or a discussion with your case and the facts you have, and a maintainer takes it from there.
+
 ## Development setup
 
 You need Git, Python 3.10+, [uv](https://docs.astral.sh/uv/) (recommended, for the checks) and Claude Code.
@@ -39,7 +44,7 @@ The [contributor guide](docs/contributing/README.md) covers the architecture, wr
 
 ## How we work
 
-- **Decisions need sources.** A new default, plugin, format or dependency comes with a research note in `docs/research/` and a decision record in `docs/adr/`. The `decide` skill walks you through it.
+- **Decisions need sources.** A new default, plugin, format or dependency comes with a research note in `docs/research/` and a decision record in `docs/adr/`. The maintainers write them with the `decide` skill; the sources you bring in the issue are what it starts from.
 - **Never copy third-party skills or plugins in.** Add them to `defaults/plugins.yaml` with their upstream URL and license; the `install` skill installs them. If you adapt a file, keep its license header and credit it in ACKNOWLEDGMENTS.md.
 - **One home for each fact.** Question and option text: `data/questionnaire.yaml`. Defaults: `defaults/house-defaults.yaml`. Skills cite question ids instead of repeating text.
 - **No favoured stack.** Recommendations must come from a project's needs, never from habit.
