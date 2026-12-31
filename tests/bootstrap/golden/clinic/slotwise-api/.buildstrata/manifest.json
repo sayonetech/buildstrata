@@ -114,7 +114,7 @@
     "scripts/check-coverage.py": "e229b79d9950a1589db0a672d79586f34a6059aaeda1981b1b930bd4315c2218",
     "scripts/check-tools.sh": "06f2e86ad55f3f54ee43aa495ad30af9dad58c5cdffe02c206743ff73c2e14e6",
     "scripts/deploy/ecs-migrate.sh": "3540c62c72d0fc07ace09d9c6a4d9677af6a7a5dfa7c83d2d6f233ff35aafdbd",
-    "scripts/deploy/images.sh": "ee82d89b0467291933d5474bc147072aab30eca1e577d0203bad65ef418a5e10",
+    "scripts/deploy/images.sh": "5abd45631f0d2add4dcbc26719d3fdde56ba09bdc79537e0af212c913e2370d8",
     "scripts/deploy/smoke.sh": "24baddd7e591e5ab05f23bc23b0d938faf08fbbffbf4e7adc62365efc4f948a6",
     "scripts/healthcheck.py": "068b342c018207777ff5ed2c22f94ba9ac7d54c872acc8e68ee2f9f6a30780d7",
     "scripts/openapi.py": "ce2bbc34a80ffcd37c4ac38a79dd244c52ae96ee9dca582400aedc352e440832",

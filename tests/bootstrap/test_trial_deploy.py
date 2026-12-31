@@ -1052,6 +1052,38 @@ esac
             calls = (Path(tmp) / "gh.log").read_text().splitlines()
             self.assertLessEqual(sum("actions/runs/" in c for c in calls), 50, len(calls))
 
+    def test_branch_records_cannot_push_the_real_one_out_of_the_cap(self):
+        # Security review of PR #182: anyone who pushes a branch can make artifacts of this name. 60 of them, newer
+        # than the real record, must not hide it (the cap counts only runs of the default branch or a release tag).
+        good = "sha256:" + "1" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            arts = [
+                self.artifact(
+                    200 + i, "sha256:" + "2" * 64, branch=f"evil-{i}", sha="f" * 40, created=f"2026-12-20T00:{i // 60:02d}:{i % 60:02d}Z"
+                )
+                for i in range(60)
+            ]
+            arts.append(self.artifact(14, good))
+            r, out = self.recorded(Path(tmp), arts, runs={"f" * 40: "diverged"})
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual((out / "backend").read_text(), f"{self.PREFIX}-backend@{good}\n")
+
+    def test_a_full_cap_says_older_records_were_not_checked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            arts = [
+                self.artifact(
+                    300 + i,
+                    "sha256:" + "2" * 64,
+                    run="pull_request .github/workflows/ci.yml",
+                    created=f"2026-12-01T00:{i // 60:02d}:{i % 60:02d}Z",
+                )
+                for i in range(60)
+            ]
+            r, _ = self.recorded(Path(tmp), arts)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("newest 50", r.stdout)
+            self.assertIn("gh workflow run deploy.yml", r.stdout)
+
     def test_recorded_takes_the_default_branch_record(self):
         good = "sha256:" + "1" * 64
         with tempfile.TemporaryDirectory() as tmp:

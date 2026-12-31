@@ -105,7 +105,7 @@
     "scripts/check-commit-msg.py": "c34afa95ef05d5d21e2176dba9680b1da00490656e90e4077d7e261a69dbb604",
     "scripts/check-coverage.py": "e229b79d9950a1589db0a672d79586f34a6059aaeda1981b1b930bd4315c2218",
     "scripts/check-tools.sh": "dff6ccb68e26280754ecb9bbd16dbc0e182714e8b94a6f48a7550653ff227ee2",
-    "scripts/deploy/images.sh": "d4582f24dd7d4539114df21245a5448eb90fc2608185ec3fcd19b80fbe4579a1",
+    "scripts/deploy/images.sh": "37d36416177f5da2a6f2e8a42d41804a209529bd11204a6e0d404957c140ad81",
     "scripts/deploy/smoke.sh": "24baddd7e591e5ab05f23bc23b0d938faf08fbbffbf4e7adc62365efc4f948a6",
     "scripts/tools-path.sh": "b0ef7488b5ecaac88e49ffed0af6da4e8c2e4ab478e49db905d6e79f3b30f8d7",
     "setup": "0500e7c13b965a0f303885b13c9305ce0d7fc2813e9d92364ba2fdf52923a034",

@@ -86,15 +86,20 @@ case "$action" in
       # scripts; deploy.yml runs no script of the ref it deploys) must be on the branch. Its head_branch is no proof:
       # a tag named after the branch has it too, and a release tag's run has the tag's name.
       # Every page (another branch's runs may make many artifacts of this name), read in full before any is trusted.
-      # Then only the newest 50 are checked (each costs an API call): a longer history would only run the job into
-      # the API rate limit, and the record that counts is a recent one.
+      # Only runs of the default branch or a release tag can hold the record, so only those are checked; a branch
+      # anyone can push cannot crowd the real record out. head_branch is no proof (a tag can be named like the branch),
+      # so each is still checked below. Of those, the newest 50 (each costs API calls): a longer history would only
+      # run the job into the API rate limit.
       if ! listing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100") ||
-        ! candidates=$(printf '%s' "$listing" | jq -rs '[.[].artifacts[]
-          | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)]
-          | sort_by(.created_at) | reverse | .[:50][] | "\(.id):\(.workflow_run.id):\(.workflow_run.head_sha)"'); then
+        ! all=$(printf '%s' "$listing" | jq -rs --arg branch "$DEFAULT_BRANCH" '[.[].artifacts[]
+          | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)
+          | select(.workflow_run.head_branch == $branch or (.workflow_run.head_branch // "" | test("^v[0-9]")))]
+          | sort_by(.created_at) | reverse | map("\(.id):\(.workflow_run.id):\(.workflow_run.head_sha)")'); then
         echo "::error title=Could not read the records::Could not read the artifacts named $name (the job needs actions: read). Nothing was rolled back; run it again."
         exit 1
       fi
+      candidates=$(printf '%s' "$all" | jq -r '.[:50][]')
+      total=$(printf '%s' "$all" | jq 'length')
       id=""
       for candidate in $candidates; do
         run=${candidate#*:}
@@ -103,6 +108,10 @@ case "$action" in
           break
         fi
       done
+      if [ -z "$id" ] && [ "$total" -gt 50 ]; then
+        echo "::error title=No production image in the newest 50 records::None of the newest 50 of $total records of $app (artifact $name) came from a production deploy of $DEFAULT_BRANCH; older ones were not checked. Deploy that commit instead: gh workflow run deploy.yml -f environment=production -f ref=$COMMIT"
+        exit 1
+      fi
       if [ -z "$id" ]; then
         echo "::error title=No production image recorded::No production build of $COMMIT recorded the digest of $app (artifact $name): it never reached production, or its record expired. Deploy that commit instead: gh workflow run deploy.yml -f environment=production -f ref=$COMMIT"
         exit 1
