@@ -212,6 +212,50 @@ class ProjectScopeRulesTest(unittest.TestCase):
         self.assertEqual((java["min"], java["when_needed"]), ("25", True))
 
 
+class DesignAndBrowserItemsTest(unittest.TestCase):
+    """#173 decisions 2 and 5, ADR 0050: the design plugins only with no designer; Playwright for every web app."""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "skills" / "bootstrap" / "scripts"))
+        from conditions import evaluate
+
+        plan, errs = b.build()
+        self.assertEqual(errs, [])
+        self.items = {i["id"]: i for i in plan["items"]}
+        self.evaluate = evaluate
+
+    def on(self, item_id, **answers):
+        return self.evaluate(self.items[item_id]["when"], answers)
+
+    def test_design_plugins_only_with_no_designer(self):
+        for item_id in (13, 15):
+            with self.subTest(item=item_id):
+                self.assertTrue(self.on(item_id, C1="Yes", C7="No designs (build from guidelines)"))
+                self.assertFalse(self.on(item_id, C1="Yes", C7="Figma"))
+                self.assertFalse(self.on(item_id, C1="Yes", C7="HTML prototype in repo (docs/design/prototype.html)"))
+
+    def test_playwright_for_every_web_front_end(self):
+        self.assertTrue(self.on(20, C1="Yes", H3="Unit only"))
+        self.assertTrue(self.on(20, C1="No", H3="Playwright"))
+
+
+class C7AskedForMobileTest(unittest.TestCase):
+    """#173 decision 3: C7 (design source) is asked for a mobile app too."""
+
+    def test_c7_asked_when_there_is_a_web_or_mobile_app(self):
+        import yaml
+
+        sys.path.insert(0, str(ROOT / "skills" / "bootstrap" / "scripts"))
+        from conditions import evaluate
+
+        data = yaml.safe_load((ROOT / "data" / "questionnaire.yaml").read_text())
+        qs = [q for s in data["sections"] for q in s.get("questions", [])] if "sections" in data else []
+        c7 = next(q for q in qs if q["id"] == "C7")
+        self.assertTrue(evaluate(c7["ask_if"], {"C1": "No", "E1": "Yes"}))
+        self.assertTrue(evaluate(c7["ask_if"], {"C1": "Yes", "E1": "No"}))
+        self.assertFalse(evaluate(c7["ask_if"], {"C1": "No", "E1": "No"}))
+
+
 class PinCliVersionsTest(unittest.TestCase):
     """scripts/pin-cli-versions.py rewrites the `version:` lines whose registry moved (ADR 0017)."""
 

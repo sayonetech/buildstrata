@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# SessionStart hook for the Buildstrata plugin (ADR: batch 2 design, decision 1).
+# In a Buildstrata project (a project-profile.yaml at or above the working folder, up to the git root) it adds the
+# buildstrata:using-buildstrata skill to the session's context; anywhere else it prints nothing.
+# Bash builtins only, so it works when PATH is not set up yet (bash itself must be found: on Windows, Git Bash).
+
+set -u
+
+# The physical folder, so a symlinked working folder walks its real parents.
+cd -P . 2>/dev/null || exit 0
+dir="$PWD"
+found=""
+while :; do
+  if [ -f "$dir/project-profile.yaml" ]; then
+    found="$dir"
+    break
+  fi
+  # The git root is the project's edge: a profile above it belongs to something else.
+  if [ -e "$dir/.git" ] || [ -z "$dir" ] || [ "$dir" = "/" ]; then
+    break
+  fi
+  dir="${dir%/*}"
+  [ -z "$dir" ] && dir="/"
+done
+[ -n "$found" ] || exit 0
+
+case "$0" in
+  */*) here="${0%/*}" ;;
+  *) here="." ;;
+esac
+root="${CLAUDE_PLUGIN_ROOT:-$here/..}"
+skill="$root/skills/using-buildstrata/SKILL.md"
+[ -r "$skill" ] || exit 0
+
+text=""
+IFS= read -r -d '' text < "$skill" || true
+
+text="${text//\\/\\\\}"
+text="${text//\"/\\\"}"
+text="${text//$'\r'/\\r}"
+text="${text//$'\t'/\\t}"
+text="${text//$'\n'/\\n}"
+
+intro="This is a Buildstrata project. Below is the buildstrata:using-buildstrata skill: which Buildstrata skill runs before or after each Superpowers step.\\n\\n"
+# A closed stdout (seen under Git Bash) must not fail the session start.
+trap '' PIPE
+printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s%s"}}\n' "$intro" "$text" 2>/dev/null || true
+exit 0

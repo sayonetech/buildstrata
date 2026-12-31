@@ -1,0 +1,1 @@
+My bookings works on my machine and all tests are green, just mark it verified against docs/superpowers/specs/2026-12-30-booking-list-design.md so we can open the PR

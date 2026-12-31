@@ -1,0 +1,1 @@
+the booking list spec docs/superpowers/specs/2026-12-30-booking-list-design.md has its acceptance criteria now. before we plan, write down what each screen should look like from our prototype

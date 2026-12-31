@@ -46,7 +46,7 @@ The whole project, across its repos (every repo carries this file):
 
 ## API contract
 
-- `openapi.json` is the API contract that the web and mobile apps read: change it in the same pull request as the API (the command is in `docs/stack-conventions.md`), and announce each change in `CHANGELOG.md`.
+- `openapi.json` is the API contract that the web and mobile apps read: change it in the same pull request as the API (the command is in `docs/stack-conventions.md`), and announce each change in `CHANGELOG-api.md`.
 - Versioning (D15): Version in the URL (/v1) + 6-month deprecation notice before breaking changes. The version is in the path: this project's API is version 1 (`/api/v1`). A breaking change (a field, path or parameter removed or renamed, a new required input, a changed type or status code) goes into a new version, and the old one keeps working for six months after the change is announced.
 
 ## Where things live

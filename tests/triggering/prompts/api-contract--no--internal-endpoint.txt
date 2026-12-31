@@ -1,0 +1,1 @@
+add a GET /internal/health/db endpoint to the api that only our own k8s probe calls, return 200 when postgres answers

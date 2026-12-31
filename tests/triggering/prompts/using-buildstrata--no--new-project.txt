@@ -1,0 +1,1 @@
+set up a new project for a climbing gym booking app, web and mobile, with a python backend

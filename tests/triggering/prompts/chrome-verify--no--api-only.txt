@@ -1,0 +1,1 @@
+the bookings API changed: add a pytest that POST /api/bookings/<id>/cancel returns 409 when the class has started

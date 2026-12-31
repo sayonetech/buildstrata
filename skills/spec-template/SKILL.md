@@ -18,7 +18,7 @@ spec is approved; after that, follow the numbering rule in `references/sections.
 
 ## Steps
 
-1. **Find the spec and the requirement.** The spec is the newest file in `docs/superpowers/specs/` for this feature;
+1. **Find the spec and the requirement.** The spec is the newest `*-design.md` in `docs/superpowers/specs/` for this feature (a `-ui-spec.md` is not it);
    ask if two fit. No spec yet (a small change brainstorming did not write up, or no Superpowers): create
    `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` with a short intent, then add the sections. Read the
    requirement where this project keeps them: `docs/requirements/in-progress/`, a row in `docs/REQUIREMENTS.md`, or

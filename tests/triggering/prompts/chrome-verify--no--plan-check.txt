@@ -1,0 +1,1 @@
+before we execute docs/superpowers/plans/2026-12-31-my-bookings.md, does it cover every acceptance criterion in the spec?

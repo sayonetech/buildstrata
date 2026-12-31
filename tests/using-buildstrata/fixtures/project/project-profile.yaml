@@ -1,0 +1,14 @@
+status: approved
+answers:
+  B2:
+    value: 'Multi-repo (FE, BE, mobile, infra)'
+    source: user
+  B4:
+    value: 'REST (OpenAPI)'
+    source: user
+  C1:
+    value: 'Yes'
+    source: user
+  H5:
+    value: 'Yes, after every testable feature'
+    source: user

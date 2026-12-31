@@ -1,0 +1,1 @@
+write an implementation plan for the approved spec docs/superpowers/specs/2026-12-30-booking-list-design.md

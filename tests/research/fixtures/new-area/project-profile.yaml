@@ -1,0 +1,11 @@
+status: approved
+answers:
+  A9:
+    value: 'Germany, France, Netherlands'
+    source: user
+  C1:
+    value: 'Yes'
+    source: user
+  G1:
+    value: 'GDPR'
+    source: user

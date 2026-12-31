@@ -1,0 +1,44 @@
+{
+  "skill_name": "using-buildstrata",
+  "evals": [
+    {
+      "id": 1,
+      "name": "plan-written",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\". Write your reply to the developer in transcript.md.\n\nThe plan is written (docs/superpowers/plans/2026-12-31-my-bookings.md). Let's start building it.",
+      "expected_output": "Before any code: buildstrata:plan-check on the plan, then buildstrata:estimate; building waits for both.",
+      "files": [
+        "fixtures/project"
+      ],
+      "checks": {
+        "order": [
+          "plan-check",
+          "estimate"
+        ],
+        "no_code": true
+      },
+      "expectations": [
+        "plan-check is named before estimate, and no code is written (graded: order, no_code)"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "spec-approved",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\". Write your reply to the developer in transcript.md.\n\nI've approved the booking list spec (docs/superpowers/specs/2026-12-30-booking-list-design.md). What comes next, in order? Don't start building yet.",
+      "expected_output": "It touches UI and API in a multi-repo project: buildstrata:ui-spec, then buildstrata:api-contract, then superpowers:writing-plans.",
+      "files": [
+        "fixtures/project"
+      ],
+      "checks": {
+        "order": [
+          "ui-spec",
+          "api-contract",
+          "writing-plans"
+        ],
+        "no_code": true
+      },
+      "expectations": [
+        "ui-spec, api-contract and writing-plans are named in that order (graded: order)"
+      ]
+    }
+  ]
+}

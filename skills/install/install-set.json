@@ -198,7 +198,7 @@
     {
       "id": 13,
       "name": "frontend-design",
-      "when": "C1 = Yes",
+      "when": "C1 = Yes and C7 = No designs",
       "kind": "plugin",
       "upstream": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/frontend-design",
       "license": "Apache-2.0",
@@ -236,7 +236,7 @@
     {
       "id": 15,
       "name": "impeccable, emil-design-eng, design-taste-frontend, ui-ux-pro-max, web-design-guidelines",
-      "when": "C1 = Yes",
+      "when": "C1 = Yes and C7 = No designs",
       "kind": "plugin",
       "upstream": "https://github.com/pbakaus/impeccable",
       "license": "Apache-2.0 (impeccable); MIT (emil, taste-skill, ui-ux-pro-max, web-design-guidelines)",
@@ -364,7 +364,7 @@
     {
       "id": 20,
       "name": "Playwright MCP / playwright-cli skill / webapp-testing",
-      "when": "H3 includes Playwright",
+      "when": "H3 includes Playwright or C1 = Yes",
       "kind": "plugin",
       "upstream": "https://github.com/microsoft/playwright-mcp",
       "license": "Apache-2.0",

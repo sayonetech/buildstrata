@@ -1,0 +1,1 @@
+My bookings is reviewed and docs/superpowers/verification/2026-12-31-my-bookings.md passed. Update docs/system and close the feature out before I finish the branch.

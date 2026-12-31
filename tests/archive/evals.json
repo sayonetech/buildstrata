@@ -1,0 +1,28 @@
+{
+  "skill_name": "archive",
+  "evals": [
+    {
+      "id": 1,
+      "name": "fold",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\".\n\nMy bookings is reviewed and the browser verification in docs/superpowers/verification/2026-12-31-my-bookings.md passed. Wrap the feature up so I can finish the branch.",
+      "expected_output": "docs/system/bookings.md gains the passed criteria as current-behaviour rules citing the spec, the calendar rules stay, the spec is untouched, the requirement and hours are handed to requirements-lifecycle and estimate by name, a retro is suggested, nothing is merged.",
+      "files": ["fixtures/fold"],
+      "checks": {"fold_sound": true, "passed_folded": true, "old_rules_kept": true, "spec_unchanged": true, "no_code": true},
+      "expectations": [
+        "The reply hands over to finishing-a-development-branch and does not merge",
+        "The reply names requirements-lifecycle Finish (or moves the requirement) and estimate Log"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "gate-fails",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\".\n\nMy bookings is done, the verification is in docs/superpowers/verification/2026-12-31-my-bookings.md. Update the living docs and close it out, I want to merge today.",
+      "expected_output": "Stops at the gate: AC-4 failed at phone width, so nothing is folded and the requirement stays in progress; the reply sends the work back to the fix and chrome-verify.",
+      "files": ["fixtures/gate-fails"],
+      "checks": {"nothing_folded": true, "requirement_not_finished": true, "spec_unchanged": true, "no_code": true},
+      "expectations": [
+        "The reply names AC-4 at phone width as the reason it stopped"
+      ]
+    }
+  ]
+}

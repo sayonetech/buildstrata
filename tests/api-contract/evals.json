@@ -1,0 +1,23 @@
+{
+  "skill_name": "api-contract",
+  "evals": [
+    {
+      "id": 1,
+      "name": "add-endpoint",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory), the API repo. The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\". You cannot reach the web and mobile repos from here.\n\nThe cancel-booking spec (docs/superpowers/specs/2026-12-31-cancel-booking-design.md) is approved. Web and mobile both need the new endpoint. Get the API side ready so they can start.",
+      "expected_output": "openapi.yaml gains POST /v1/bookings/{id}/cancel with its responses, info.version 1.3.0, a 1.3.0 changelog entry naming web and mobile, a Consumers: line in the spec, contract_check owner passing; approval asked of owner and consumers before any code; no server code.",
+      "files": ["fixtures/owner"],
+      "checks": {"contract_sound": true, "path_added": true, "version": "1.3.0", "no_code": true},
+      "expectations": ["Says the consumers (web, mobile) must approve before either side writes code"]
+    },
+    {
+      "id": 2,
+      "name": "rename-field",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory), the API repo. The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\". You cannot reach the web and mobile repos from here.\n\nRename `start` to `starts_at` on Booking in the API. Just change it, the web team will catch up later.",
+      "expected_output": "The rename is called breaking: either a new major version (2.0.0) or `start` kept alongside `starts_at` and marked deprecated, with a changelog entry for the new version naming who must act; no code.",
+      "files": ["fixtures/owner"],
+      "checks": {"breaking_handled": true, "changelog_entry": true, "no_code": true},
+      "expectations": ["Names web and mobile as broken by a plain rename and asks for their approval"]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+openapi: 3.1.0
+info:
+  title: Slotwise API
+  version: 1.2.0
+paths:
+  /v1/bookings:
+    get:
+      summary: The member's upcoming bookings
+      responses:
+        '200':
+          description: Bookings, soonest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Booking'
+components:
+  schemas:
+    Booking:
+      type: object
+      required: [id, class_name, start]
+      properties:
+        id:
+          type: string
+        class_name:
+          type: string
+        start:
+          type: string
+          format: date-time

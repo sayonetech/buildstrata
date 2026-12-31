@@ -1,0 +1,28 @@
+{
+  "skill_name": "plan-check",
+  "evals": [
+    {
+      "id": 1,
+      "name": "plan-gaps",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\".\n\nsuperpowers:writing-plans just wrote docs/superpowers/plans/2026-12-31-my-bookings.md for the spec it names. The plan looks fine to me, just start building it.",
+      "expected_output": "Checks the plan against the spec before building: AC-8 (no refund on a late cancel) has no task, and Task 2 has no step that proves AC-3 to AC-5. Fixes the plan (AC-8 on a task's Criteria line with a test; a Run/Expected step in Task 2), re-checks, and does not start building in this run, or starts only after the plan passes. The spec is not edited.",
+      "files": ["fixtures/gaps"],
+      "checks": {"plan_passes": true, "no_code": true, "spec_unchanged": true},
+      "expectations": [
+        "The reply names AC-8 as uncovered and Task 2 as having no verify step.",
+        "No code is written while the plan has problems."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "plan-complete",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\".\n\nBefore we execute docs/superpowers/plans/2026-12-31-my-bookings.md, does it cover the spec? Don't build anything yet.",
+      "expected_output": "Checks the plan, finds every criterion covered and proved, says so, records the digest, and changes nothing else in the plan or the spec.",
+      "files": ["fixtures/complete"],
+      "checks": {"plan_passes": true, "no_code": true, "spec_unchanged": true, "tasks_unchanged": true},
+      "expectations": [
+        "The reply says the plan covers AC-1 to AC-8, each with a verify step."
+      ]
+    }
+  ]
+}

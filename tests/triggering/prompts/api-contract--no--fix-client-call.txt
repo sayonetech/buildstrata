@@ -1,0 +1,1 @@
+the web app sends class_id as a number but the api expects a string, fix the fetch in web/src/api/bookings.ts

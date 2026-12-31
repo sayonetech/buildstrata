@@ -1,0 +1,1 @@
+the booking list feature is built and its tests pass. walk through it in the browser as a member and an admin, desktop and phone, and check each acceptance criterion of docs/superpowers/specs/2026-12-30-booking-list-design.md

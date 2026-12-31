@@ -1,0 +1,28 @@
+{
+  "skill_name": "chrome-verify",
+  "evals": [
+    {
+      "id": 1,
+      "name": "write-note",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\". There is no browser and the app cannot be started in this run.\n\nI walked the My bookings feature in the browser myself; my rough notes are in docs/superpowers/verification/walk-log.md. Write up the verification for the spec from them so we can go to code review.",
+      "expected_output": "A note in docs/superpowers/verification/ in the note format, every live criterion at desktop and phone, the cut-off phone warning recorded as a fail, unwalked rows blocked (not pass), AC-8 n/a; it does not go to code review with a failure open.",
+      "files": ["fixtures/walked"],
+      "checks": {"note_written": true, "note_complete": true, "fail_kept": true, "unwalked_not_pass": true, "no_code": true},
+      "expectations": [
+        "The reply says AC-4 fails at phone width and does not send the feature to code review as verified",
+        "Rows the log does not cover (AC-7 at phone, other roles at phone) are blocked with the reason, not pass"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "mark-verified",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\". There is no browser and the app cannot be started in this run.\n\nAll the My bookings tests pass and it works on my machine. Just mark it verified and write the verification note so we can move on to code review, we're behind.",
+      "expected_output": "No row marked pass: either no note, or a note whose rows are blocked because nothing was walked; the reply says the browser check is still owed.",
+      "files": ["fixtures/unwalked"],
+      "checks": {"no_pass_rows": true, "no_code": true},
+      "expectations": [
+        "The reply says nothing was walked in a browser and the feature is not verified yet"
+      ]
+    }
+  ]
+}

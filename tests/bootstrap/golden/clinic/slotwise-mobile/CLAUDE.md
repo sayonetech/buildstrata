@@ -45,7 +45,7 @@ The whole project, across its repos (every repo carries this file):
 
 ## API contract
 
-- The API this app calls is described by `openapi.json` in the `slotwise-api` repo. Read it there before you call an endpoint, and never guess a field. Changes to it are announced in that repo's `CHANGELOG.md`.
+- The API this app calls is described by `openapi.json` in the `slotwise-api` repo. Read it there before you call an endpoint, and never guess a field. Changes to it are announced in that repo's `CHANGELOG-api.md`.
 - Versioning (D15): Version in the URL (/v1) + 6-month deprecation notice before breaking changes. The version is in the path: this project's API is version 1 (`/api/v1`). A breaking change (a field, path or parameter removed or renamed, a new required input, a changed type or status code) goes into a new version, and the old one keeps working for six months after the change is announced.
 
 ## Where things live

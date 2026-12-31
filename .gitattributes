@@ -1,0 +1,2 @@
+# Hook scripts run under bash: keep them LF on every checkout (Git for Windows with core.autocrlf=true would add CR).
+hooks/** text eol=lf
