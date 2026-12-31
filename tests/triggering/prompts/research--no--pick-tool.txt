@@ -1,0 +1,1 @@
+should this repo use ruff or black for formatting? write the ADR

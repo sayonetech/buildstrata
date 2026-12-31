@@ -1,0 +1,1 @@
+writing-plans finished docs/superpowers/plans/2026-12-31-my-bookings.md. before we start executing it, make sure it actually covers every acceptance criterion in the spec

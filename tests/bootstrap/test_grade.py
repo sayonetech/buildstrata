@@ -794,7 +794,7 @@ class GenerateRunTest(GradeCase):
         self.assertIn("Finish message names", " ".join(self.failed(self.grade_it())))
 
     def test_finish_naming_a_buildstrata_skill_that_does_not_exist_fails(self):
-        (self.dir / "transcript.md").write_text(FINISH + "Then run buildstrata:archive.\n", encoding="utf-8")
+        (self.dir / "transcript.md").write_text(FINISH + "Then run buildstrata:release-notes.\n", encoding="utf-8")
         self.assertOnlyFails(self.grade_it(), "only Buildstrata skills that exist")
 
     def test_finish_must_list_the_repos_and_keep_the_workspace(self):

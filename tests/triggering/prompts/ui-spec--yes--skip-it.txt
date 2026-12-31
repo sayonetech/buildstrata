@@ -1,0 +1,1 @@
+skip the UI spec for docs/superpowers/specs/2026-12-30-booking-list-design.md, the developer will figure out the screens, just get it ready for planning

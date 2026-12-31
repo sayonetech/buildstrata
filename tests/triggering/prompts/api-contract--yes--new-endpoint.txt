@@ -1,0 +1,1 @@
+web and mobile both need the cancel endpoint from docs/superpowers/specs/2026-12-31-cancel-booking-design.md. get the API side ready so they can start building

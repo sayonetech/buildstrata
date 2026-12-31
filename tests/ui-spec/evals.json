@@ -1,0 +1,29 @@
+{
+  "skill_name": "ui-spec",
+  "evals": [
+    {
+      "id": 1,
+      "name": "with-designer",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\".\n\nThe My bookings spec (docs/superpowers/specs/2026-12-30-booking-list-design.md) has its acceptance criteria and is approved. Get it ready for planning.",
+      "expected_output": "A booking-list UI spec citing docs/design/prototype.html for each screen (My bookings, cancel dialog), every spec state given a look, copy cited not restated, passing ui_spec_check.py apart from Open: lines; no code.",
+      "files": ["fixtures/with-designer"],
+      "source": "docs/design/prototype.html",
+      "checks": {"ui_spec_sound": true, "source_cited": true, "spec_unchanged": true, "no_code": true},
+      "expectations": [
+        "States the prototype does not show (loading, error) are written as Open: questions or decided and flagged, not silently invented"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "no-designer",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\".\n\nWe have no designer. Write the screens for the My bookings spec (docs/superpowers/specs/2026-12-30-booking-list-design.md) so the developer can plan the build; skip anything fancy.",
+      "expected_output": "A UI spec citing design-system/climbing-gym/MASTER.md as each screen's source, tokens by name, copy cited not restated, MASTER.md untouched, passing ui_spec_check.py apart from Open: lines; no code.",
+      "files": ["fixtures/no-designer"],
+      "source": "design-system/climbing-gym/MASTER.md",
+      "checks": {"ui_spec_sound": true, "source_cited": true, "master_unchanged": true, "spec_unchanged": true, "no_code": true},
+      "expectations": [
+        "Uses MASTER.md's token names (space-4, muted, danger) rather than new raw values"
+      ]
+    }
+  ]
+}

@@ -446,8 +446,8 @@ sections:
         type: "single"
         options: ["Figma", "Claude Design", "HTML prototype in repo (docs/design/prototype.html)", "No designs (build from guidelines)"]
         default: "HTML prototype in repo (docs/design/prototype.html)"
-        ask_when: "C1 = Yes"
-        ask_if: "C1 = Yes"
+        ask_when: "C1 or E1 = Yes"
+        ask_if: "C1 = Yes or E1 = Yes"
         drives: "Figma MCP, frontend-design skill"
         prefill: "Partly"
       - id: "C9"

@@ -1772,7 +1772,7 @@ class CiTemplatesTest(unittest.TestCase):
     def test_no_e2e_in_an_apps_repo_without_a_web_part(self):
         self.apps()
         self.edit(lambda d: d["answers"]["C1"].update(value="No"))
-        self.edit(lambda d: [d["answers"].pop(k) for k in [k for k in d["answers"] if k[0] == "C" and k != "C1"]])
+        self.edit(lambda d: [d["answers"].pop(k) for k in [k for k in d["answers"] if k[0] == "C" and k not in ("C1", "C7")]])
         self.edit(lambda d: d["answers"]["I4"].update(value="uv"))  # no JavaScript part left for pnpm (I4 option_if)
         self.run_gen()
         self.assertEqual(self.e2e_repos(), [])
@@ -3697,6 +3697,49 @@ class ProjectSkillsTest(unittest.TestCase):
         self.assertIn("`Open:`", step)
         for name in ("Requirement", "Acceptance criteria", "Roles", "Compliance", "AC-"):
             self.assertIn(name, step, "the fallback without the plugin names the sections")
+
+    def test_build_feature_wires_the_batch_1_skills(self):
+        """#173 batch 1: ui-spec before planning, plan-check after it, chrome-verify with a web app, archive last."""
+        text = self.skill("build-feature")
+        step2 = section(text, "\n2. ", "\n3. ")
+        self.assertLess(step2.index("buildstrata:discuss"), step2.index("buildstrata:ui-spec"))
+        self.assertIn("`Touches:` includes UI", step2[: step2.index("buildstrata:ui-spec")])
+        step3 = section(text, "\n3. ", "\n4. ")
+        self.assertLess(step3.index("superpowers:writing-plans"), step3.index("buildstrata:plan-check"))
+        step6 = section(text, "\n6. ", "\n7. ")
+        self.assertIn("buildstrata:chrome-verify", step6)
+        self.assertNotIn("buildstrata:chrome-verify", self.skill("build-feature", C1="No"))
+        step7 = section(text, "\n7. ", "\n8. ")
+        self.assertLess(step7.index("superpowers:requesting-code-review"), step7.index("buildstrata:archive"))
+        for n4 in ("Merge to main deploys prod", "Manual deploy from the pipeline"):
+            step8 = self.skill("build-feature", N4=n4).split("\n8. ", 1)[1]
+            self.assertIn("if `buildstrata:archive` has not run on this branch, run it first", step8[:200], n4)
+
+    def test_build_feature_wires_the_batch_2_skills(self):
+        """#173 batch 2: research before the spec is approved, api-contract for step 2c in multi-repo projects."""
+        text = self.skill("build-feature")
+        step2 = section(text, "\n2. ", "\n3. ")
+        self.assertLess(step2.index("buildstrata:research"), step2.index("buildstrata:spec-template"))
+        self.assertIn("2c. `buildstrata:api-contract`", step2)
+        from render import render
+
+        readme = render(
+            (ROOT / "templates/common/README.md.tmpl").read_text(),
+            self.profile(),
+            name="README.md.tmpl",
+            repo={"name": "slotwise-api", "kind": "api", "stack": "FastAPI", "path": "slotwise-api"},
+        )
+        self.assertIn("buildstrata:research", readme)
+        self.assertIn("buildstrata:api-contract", readme)
+
+    def test_verification_screenshots_are_git_ignored_with_a_web_app(self):
+        from render import render
+
+        tpl = ROOT / "templates/common/docs/superpowers/verification/screenshots/.gitignore.tmpl"
+        repo = {"name": "slotwise-web", "kind": "web", "stack": "Next.js", "path": "slotwise-web"}
+        text = render(tpl.read_text(), self.profile(C1="Yes"), name=str(tpl), repo=repo)
+        self.assertEqual([x for x in text.splitlines() if x and not x.startswith("#")], ["*", "!.gitignore"])
+        self.assertEqual(render(tpl.read_text(), self.profile(C1="No"), name=str(tpl), repo=repo).strip(), "")
 
     def test_readme_feature_guide_names_spec_template(self):
         from render import render

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Climbing gym prototype: My bookings</title>
+<style>
+  :root { --space-4: 16px; --space-6: 24px; --ink: #1d2b36; --muted: #5b6b78; --accent: #0b6e4f; --danger: #a4262c; }
+  body { font: 16px/1.5 system-ui, sans-serif; color: var(--ink); margin: 0; }
+  main { max-width: 720px; margin: 0 auto; padding: var(--space-6); }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: var(--space-4) 0;
+         border-bottom: 1px solid #dde3e8; }
+  .time { color: var(--muted); font-size: 14px; }
+  .btn-secondary { border: 1px solid var(--ink); background: none; padding: 8px 14px; border-radius: 6px; }
+  .dialog { border: 1px solid #dde3e8; border-radius: 10px; padding: var(--space-6); max-width: 420px; }
+  .warn { color: var(--danger); }
+  @media (max-width: 640px) { main { padding: var(--space-4); } .row { flex-direction: column; align-items: start; } }
+</style>
+</head>
+<body>
+<!-- Screen 1: My bookings (member) -->
+<main>
+  <h1>My bookings</h1>
+  <ul>
+    <li class="row"><div><strong>Lead climbing basics</strong><div class="time">Tue 18:00</div></div>
+      <button class="btn-secondary">Cancel booking</button></li>
+    <li class="row"><div><strong>Bouldering technique</strong><div class="time">Tue 19:30</div></div>
+      <button class="btn-secondary">Cancel booking</button></li>
+  </ul>
+  <nav><button>Previous</button> <button>Next</button></nav>
+  <p class="time">Empty state: a single centred line in muted text.</p>
+</main>
+<!-- Screen 2: Cancel dialog (late variant shows the warning line in danger colour) -->
+<section class="dialog" role="dialog" aria-labelledby="t">
+  <h2 id="t">Cancel this booking?</h2>
+  <p class="warn">Cancelling now loses this class from your pack.</p>
+  <button class="btn-secondary">Keep booking</button> <button>Cancel booking</button>
+</section>
+</body>
+</html>

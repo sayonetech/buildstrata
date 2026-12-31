@@ -1,0 +1,1 @@
+the booking list feature is built, walk through it in the browser as a member and an admin and check each acceptance criterion

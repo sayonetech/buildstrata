@@ -14,15 +14,15 @@ Product-owner plan (2026-12-24): 19 skills of our own remain after `architect`. 
 | 1. Setup | `estimate` | Reads the estimate sheet and warns on overruns; files in ADR 0012 | Built |
 | 1. Setup | issues | Before the trial: security and E2E commands for every pack ([#25](https://github.com/sayonetech/buildstrata/issues/25), ADR 0010, PR #33), base images by digest ([#30](https://github.com/sayonetech/buildstrata/issues/30), ADR 0011, PR #34), official skills per language, project-only, and options filtered by earlier answers ([#11](https://github.com/sayonetech/buildstrata/issues/11), ADR 0014), preview before approval ([#15](https://github.com/sayonetech/buildstrata/issues/15)), demo mode ([#14](https://github.com/sayonetech/buildstrata/issues/14)) | Done (all merged) |
 | 1. Setup | trial | Group 1 end to end on one sample project (invented data); steps in [docs/maintainers/group-1-trial.md](maintainers/group-1-trial.md) | Done: three multi-repo trials, Spring Boot + React ([#102](https://github.com/sayonetech/buildstrata/issues/102)), Django + Angular + Flutter ([#103](https://github.com/sayonetech/buildstrata/issues/103), [#105](https://github.com/sayonetech/buildstrata/issues/105)) and Go + React + Expo ([#106](https://github.com/sayonetech/buildstrata/issues/106)); fixes merged, open decisions in [#108](https://github.com/sayonetech/buildstrata/issues/108) and [#94](https://github.com/sayonetech/buildstrata/issues/94). The single-repo code review trial is still open ([#82](https://github.com/sayonetech/buildstrata/issues/82)) |
-| 2. Feature | `using-buildstrata` | Tells Claude which of our skills to run at each workflow step | To do |
-| 2. Feature | `research` | Research before design | To do |
+| 2. Feature | `using-buildstrata` | Tells Claude which of our skills to run at each workflow step | Built |
+| 2. Feature | `research` | Research before design | Built |
 | 2. Feature | `spec-template` | Our spec format | Built ([#173](https://github.com/sayonetech/buildstrata/issues/173), ADR 0049) |
 | 2. Feature | `discuss` | Settles open questions before planning | Built ([#173](https://github.com/sayonetech/buildstrata/issues/173), ADR 0049) |
-| 2. Feature | `api-contract` | Contract-first API handoff between repos and services (workflow step 2c); tools decided by ADR first | To do |
-| 2. Feature | `ui-spec` | The design contract for screens | To do |
-| 2. Feature | `plan-check` | Checks the plan covers every acceptance criterion | To do |
-| 2. Feature | `chrome-verify` | Tests the feature in a real browser | To do |
-| 2. Feature | `archive` | Updates docs and tickets when a feature is done | To do |
+| 2. Feature | `api-contract` | Contract-first API handoff between repos and services (workflow step 2c); tools decided by ADR first ([ADR 0052](adr/0052-api-contract-tools.md)) | Built |
+| 2. Feature | `ui-spec` | The design contract for screens | Built ([#173](https://github.com/sayonetech/buildstrata/issues/173)) |
+| 2. Feature | `plan-check` | Checks the plan covers every acceptance criterion | Built ([#173](https://github.com/sayonetech/buildstrata/issues/173)) |
+| 2. Feature | `chrome-verify` | Tests the feature in a real browser | Built ([#173](https://github.com/sayonetech/buildstrata/issues/173), ADR 0050) |
+| 2. Feature | `archive` | Updates docs and tickets when a feature is done | Built ([#173](https://github.com/sayonetech/buildstrata/issues/173), ADR 0051) |
 | 3. Tracking | `next` | Suggests the next step | To do |
 | 3. Tracking | `issues` | Works with GitHub Issues, Linear or Jira | To do |
 | 3. Tracking | `report` | On demand: where every phase and feature stands against the estimate, in the chat; progress % weighted by estimated hours ([#28](https://github.com/sayonetech/buildstrata/issues/28)); sends nothing ([#7](https://github.com/sayonetech/buildstrata/issues/7)). Replaces the planned `status` skill; the final name (`report` or `status`) is settled when built | To do |

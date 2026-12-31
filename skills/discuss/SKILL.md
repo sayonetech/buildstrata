@@ -16,7 +16,7 @@ exists belong to `superpowers:brainstorming`.
 
 ## Steps
 
-1. **Read.** The spec (the one the person names; if two fit, ask which), the requirement and its sources, the
+1. **Read.** The spec (the `*-design.md` the person names, not its `-ui-spec.md`; if two fit, ask which), the requirement and its sources, the
    project's ADRs (`docs/adr/`), `CLAUDE.md`, and `../spec-template/references/sections.md` for the criterion forms
    and numbering. A spec without `Acceptance criteria` is not ready: run `buildstrata:spec-template` first.
 2. **Find the gaps.** Walk `references/gray-areas.md` (read it now). Skip an area the spec, requirement, an ADR or

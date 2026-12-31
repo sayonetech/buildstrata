@@ -1,0 +1,1 @@
+write the CHANGELOG entry for the next release from the merged PRs

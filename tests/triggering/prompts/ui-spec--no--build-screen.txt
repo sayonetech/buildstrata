@@ -1,0 +1,1 @@
+build the My bookings React component in web/src/pages/MyBookings.tsx following the existing calendar page

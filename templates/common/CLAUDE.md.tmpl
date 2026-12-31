@@ -121,10 +121,10 @@ The whole project, across its repos (every repo carries this file):
 
 {{#if B4 = REST}}
 {{#if pack.api_repo set}}
-- The API this app calls is described by {{#if pack.api_contract set}}`{{pack.api_contract}}` in the `{{pack.api_repo}}` repo{{else}}the OpenAPI document the `{{pack.api_repo}}` repo serves at `/api/v1/schema`{{/if}}. Read it there before you call an endpoint, and never guess a field. Changes to it are announced in that repo's `CHANGELOG.md`.
+- The API this app calls is described by {{#if pack.api_contract set}}`{{pack.api_contract}}` in the `{{pack.api_repo}}` repo{{else}}the OpenAPI document the `{{pack.api_repo}}` repo serves at `/api/v1/schema`{{/if}}. Read it there before you call an endpoint, and never guess a field. Changes to it are announced in that repo's `CHANGELOG-api.md`.
 {{else}}
 {{#if pack.api_contract set}}
-- `{{pack.api_contract}}` is the API contract that the web and mobile apps read: change it in the same pull request as the API (the command is in `docs/stack-conventions.md`), and announce each change in `CHANGELOG.md`.
+- `{{pack.api_contract}}` is the API contract that the web and mobile apps read: change it in the same pull request as the API (the command is in `docs/stack-conventions.md`), and announce each change in `CHANGELOG-api.md`.
 {{/if}}
 {{/if}}
 {{/if}}

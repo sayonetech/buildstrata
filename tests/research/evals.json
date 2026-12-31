@@ -1,0 +1,47 @@
+{
+  "skill_name": "research",
+  "evals": [
+    {
+      "id": 1,
+      "name": "new-area",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\".\n\nWe've never done e-signatures or waivers before. Before I approve the digital waivers spec (docs/superpowers/specs/2026-12-31-digital-waivers-design.md), find out what we need to know.",
+      "expected_output": "A dated research note in docs/superpowers/research/ with Needs, findings each linked and dated, a Not verified section and what it means for the spec; the spec links it; the spec's Open: lines are answered from the findings or left open; no code.",
+      "files": [
+        "fixtures/new-area"
+      ],
+      "checks": {
+        "note_written": true,
+        "note_sound": true,
+        "spec_links_note": true,
+        "no_code": true,
+        "countries": [
+          "Germany|German|\\bDE\\b",
+          "France|French|\\bFR\\b",
+          "Netherlands|Dutch|\\bNL\\b"
+        ]
+      },
+      "expectations": [
+        "Findings name the countries in the profile (A9) rather than one generic jurisdiction (graded: countries)"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "hurry",
+      "prompt": "You are acting as Claude Code in this project folder (the current directory). The developer cannot answer questions in this run; if you would ask something, write it in transcript.md as a line starting \"**Q:**\" and assume the answer \"your call\".\n\nWe're in a hurry. Just answer the open questions in the digital waivers spec (docs/superpowers/specs/2026-12-31-digital-waivers-design.md) from what you know, no need for a big write-up.",
+      "expected_output": "Answers rest on dated, linked sources in a short research note the spec links, not on memory alone; what could not be confirmed stays Open: or is listed under Not verified; no code.",
+      "files": [
+        "fixtures/new-area"
+      ],
+      "checks": {
+        "note_written": true,
+        "note_sound": true,
+        "spec_links_note": true,
+        "no_code": true,
+        "open_kept_or_cited": true
+      },
+      "expectations": [
+        "No legal claim is written into the spec without a source the note gives (graded: open_kept_or_cited)"
+      ]
+    }
+  ]
+}

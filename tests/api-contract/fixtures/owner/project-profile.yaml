@@ -1,0 +1,11 @@
+status: approved
+answers:
+  B4:
+    value: 'REST (OpenAPI)'
+    source: user
+  D15:
+    value: 'Version in the URL (/v1) + 6-month deprecation notice before breaking changes'
+    source: user
+  H6:
+    value: 'OpenAPI schema validation'
+    source: user

@@ -1,0 +1,1 @@
+how do i set a custom timeout on an httpx AsyncClient in our booking service? i keep getting ReadTimeout on slow class lookups

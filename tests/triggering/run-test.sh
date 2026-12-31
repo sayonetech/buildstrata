@@ -17,6 +17,10 @@ if grep -q 'docs/requirements/prd.md' "$PROMPT_FILE"; then
   mkdir -p "$OUT/project/docs/requirements"
   cp "$PLUGIN_DIR/tests/architect/fixtures/rental-prd.md" "$OUT/project/docs/requirements/prd.md"
 fi
+# A prompt about the my-bookings plan gets the plan-check fixture project (the spec and a plan with gaps).
+if grep -q '2026-12-31-my-bookings.md' "$PROMPT_FILE"; then
+  cp -R "$PLUGIN_DIR/tests/plan-check/fixtures/gaps/." "$OUT/project/"
+fi
 # A prompt about the booking-list spec gets the discuss fixture project (the spec with its criteria, ADRs, PRD).
 if grep -q '2026-12-30-booking-list-design.md' "$PROMPT_FILE"; then
   cp -R "$PLUGIN_DIR/tests/discuss/fixtures/gaps/." "$OUT/project/"
