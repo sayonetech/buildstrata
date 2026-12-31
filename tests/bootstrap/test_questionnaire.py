@@ -757,6 +757,26 @@ class NoDeployWarningTest(unittest.TestCase):
         f11 = next(q for q in REAL if q["id"] == "F11")
         self.assertIn(qn.IMAGE_PER_APP, f11["options"])
 
+    def test_another_ci_platform_names_n1_not_f11(self):
+        # #176: deploy.py generates deploy workflows only for GitHub Actions; F11 is not the reason then.
+        answers = self.answers("AWS", "Dockerfile per app + docker-compose for the full stack")
+        answers["N1"] = {"value": "GitLab CI", "source": "user"}
+        warnings = qn.approval_warnings(answers)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("N1 (GitLab CI)", warnings[0])
+        self.assertNotIn("F11", warnings[0])
+
+    def test_a_mobile_app_still_warns_for_its_backend(self):
+        # PR #182 review: generate.py always makes a backend part, and B4 is skipped for a monolith or an accepted
+        # architecture, so no web app and no B4 still leaves a backend that F11 gives no image.
+        answers = self.answers("AWS", self.SERVICES)
+        answers["C1"] = {"value": "No", "source": "user"}
+        answers["E1"] = {"value": "Yes", "source": "user"}
+        answers["B1"] = {"value": "Monolith (FE + BE together)", "source": "user"}
+        warnings = qn.approval_warnings(answers)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("F11", warnings[0])
+
     def test_the_summary_prints_it(self):
         data = {"repos": [], "unanswered_due": [], "warnings": ["No deploy workflow: x"]}
         self.assertIn("Before you approve:\n  No deploy workflow: x", qn.format_summary(data))
@@ -893,6 +913,23 @@ class QuestionNoteTest(unittest.TestCase):
         note = qn.build_question(a12, {}, {}, {q["id"]: q for q in qs})["note"]
         self.assertIn("Shopify has a starter", note)
         self.assertIn("does not build the app yet", note)
+
+    def test_the_a12_screen_next_returns_carries_its_note(self):
+        """#176: the screen `questionnaire.py next` gives the skill, not only build_question, holds A12's note."""
+        profile = {"answers": {}}
+        for _ in range(60):
+            step = qn.next_step(REAL, profile, REAL_DEFAULTS)
+            self.assertNotIn("done", step, "A12 was never asked")
+            self.assertIn("screen", step, f"not a question screen: {list(step)}")
+            questions = step["screen"]["questions"]
+            a12 = next((q for q in questions if q["id"] == "A12"), None)
+            if a12:
+                self.assertIn("Shopify has a starter", a12["note"])
+                return
+            for q in questions:
+                value = q["recommended"] or (q["options"][0] if q["options"] else "x")
+                profile["answers"][q["id"]] = {"value": value, "source": "user"}
+        self.fail("A12 not reached in 60 screens")
 
     def test_a_question_without_a_note_has_none(self):
         qs = qn.load_questions(ROOT / "data" / "questionnaire.yaml")

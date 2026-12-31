@@ -12,7 +12,8 @@
 #   scripts/deploy/images.sh tagged      the image tagged $TAG (a rollback of another environment)
 #
 # Needs PREFIX (the registry and project: <registry>/{{project.slug}}) and OUT; `recorded` also needs COMMIT,
-# DEFAULT_BRANCH, GITHUB_REPOSITORY and the gh CLI signed in (GH_TOKEN, with actions: read).
+# DEFAULT_BRANCH, GITHUB_REPOSITORY, the gh CLI signed in (GH_TOKEN, with actions: read) and a checkout with the
+# default branch's full history (actions/checkout with fetch-depth: 0).
 set -euo pipefail
 
 action="${1:?usage: scripts/deploy/images.sh built|recorded|tagged}"
@@ -50,12 +51,26 @@ case "$action" in
       echo "::error::Not a full commit SHA: $COMMIT"
       exit 1
     fi
-    # Whether a commit is on the default branch (the compare API: the branch is ahead of it, or is it).
+    # Whether a commit is on the default branch, from its own history: no API call, so every record can be checked,
+    # and no branch or tag name can pass for it. A shallow clone would wrongly say no, so it is refused. Asked once per
+    # commit: many re-runs of one commit make many records of the same commit.
+    branch_ref="refs/remotes/origin/$DEFAULT_BRANCH"
+    if [ "$(git rev-parse --is-shallow-repository 2> /dev/null)" != false ] ||
+      ! git rev-parse --verify --quiet "$branch_ref^{commit}" > /dev/null; then
+      echo "::error title=No history of $DEFAULT_BRANCH::The rollback needs $DEFAULT_BRANCH's full history to check what production may run: check out with fetch-depth: 0."
+      exit 1
+    fi
+    on_branch=" "
+    off_branch=" "
     merged() {
-      case "$(gh api "repos/$GITHUB_REPOSITORY/compare/$1...$DEFAULT_BRANCH" --jq .status 2> /dev/null)" in
-        ahead | identical) return 0 ;;
-        *) return 1 ;;
-      esac
+      case "$on_branch" in *" $1 "*) return 0 ;; esac
+      case "$off_branch" in *" $1 "*) return 1 ;; esac
+      if git merge-base --is-ancestor "$1" "$branch_ref" 2> /dev/null; then
+        on_branch="$on_branch$1 "
+        return 0
+      fi
+      off_branch="$off_branch$1 "
+      return 1
     }
     # Whether a run is a deploy: started by a push, by hand or after CI, from one of the workflows that deploy. A pull
     # request's run executes its merge ref, whatever its head_sha, so it never counts. A run that cannot be read does
@@ -82,23 +97,36 @@ case "$action" in
       name="image-production-$COMMIT-$app"
       # Only a record made by a deploy run of the default branch's own code counts: the run's commit (its workflow and
       # scripts; deploy.yml runs no script of the ref it deploys) must be on the branch. Its head_branch is no proof:
-      # a tag named after the branch has it too, and a release tag's run has the tag's name.
+      # a tag or branch can take any name, and a release tag's run has the tag's name.
       # Every page (another branch's runs may make many artifacts of this name), read in full before any is trusted.
+      # Every record's commit is checked against the history first, which is free, so records that anyone who can
+      # push a branch can make never reach the cap. Of the rest, the newest 50 are asked whether their run is a deploy
+      # (an API call each): a longer history would only run the job into the API rate limit.
       if ! listing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100") ||
-        ! candidates=$(printf '%s' "$listing" | jq -rs '[.[].artifacts[]
+        ! all=$(printf '%s' "$listing" | jq -rs '[.[].artifacts[]
           | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)]
           | sort_by(.created_at) | reverse | .[] | "\(.id):\(.workflow_run.id):\(.workflow_run.head_sha)"'); then
         echo "::error title=Could not read the records::Could not read the artifacts named $name (the job needs actions: read). Nothing was rolled back; run it again."
         exit 1
       fi
       id=""
-      for candidate in $candidates; do
+      checked=0
+      total=0
+      for candidate in $all; do
         run=${candidate#*:}
-        if deploy_run "${run%%:*}" && merged "${run#*:}"; then
+        merged "${run#*:}" || continue
+        total=$((total + 1))
+        [ "$checked" -lt 50 ] || continue
+        checked=$((checked + 1))
+        if deploy_run "${run%%:*}"; then
           id=${candidate%%:*}
           break
         fi
       done
+      if [ -z "$id" ] && [ "$total" -gt 50 ]; then
+        echo "::error title=No production image in the newest 50 records::None of the newest 50 of $total records of $app (artifact $name) made from $DEFAULT_BRANCH's commits came from a production deploy; older ones were not checked. Deploy that commit instead: gh workflow run deploy.yml -f environment=production -f ref=$COMMIT"
+        exit 1
+      fi
       if [ -z "$id" ]; then
         echo "::error title=No production image recorded::No production build of $COMMIT recorded the digest of $app (artifact $name): it never reached production, or its record expired. Deploy that commit instead: gh workflow run deploy.yml -f environment=production -f ref=$COMMIT"
         exit 1

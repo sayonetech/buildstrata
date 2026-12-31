@@ -474,8 +474,16 @@ IMAGE_PER_APP = "Dockerfile per app + docker-compose for the full stack"
 def approval_warnings(confirmed: dict) -> list[str]:
     """What the person should know before approving, that no question says (#152 point 4)."""
     value = lambda qid: str((confirmed.get(qid) or {}).get("value") or "")  # noqa: E731
-    f2, f11 = value("F2"), value("F11")
-    if f11 and not f11.startswith("Dockerfile per app") and f2.startswith(DEPLOY_CLOUDS):
+    f2, f11, n1 = value("F2"), value("F11"), value("N1")
+    if not f2.startswith(DEPLOY_CLOUDS):
+        return []
+    # Every project gets a backend part (generate.py), so there is always something deploy.py would deploy.
+    if n1 and not n1.startswith("GitHub Actions"):
+        return [
+            f"No deploy workflow: N1 ({n1}) is not GitHub Actions, and Buildstrata generates deploy workflows for"
+            f" GitHub Actions only, so nothing deploys the apps to {f2}. Write that pipeline by hand, or change N1."
+        ]
+    if f11 and not f11.startswith("Dockerfile per app"):
         return [
             f"No deploy workflow: F11 ({f11}) builds no image of the apps, so nothing deploys them to {f2}."
             f' "{IMAGE_PER_APP}" gives one; change F11 to get it.'
