@@ -422,6 +422,10 @@ esac
         files = render(BACKEND, **EC2)
         self.assertIn("scripts/deploy/ec2.sh release", files[".github/workflows/rollback.yml"])
         self.assertIn("up -d --no-deps backend", files["docs/runbooks/rollback.md"])
+        # #176: a release file saved before deploy by digest holds `<APP>_TAG` lines the compose file ignores.
+        runbook = files["docs/runbooks/rollback.md"]
+        self.assertIn("_TAG", runbook)
+        self.assertIn("Servers made before deploy by digest", runbook)
 
 
 class Ec2MetadataTest(unittest.TestCase):
@@ -821,6 +825,46 @@ esac
         check = steps_named(wf["jobs"]["config"])["Check the settings"]
         self.assertEqual(check["env"]["WORKFLOW_SHA"], "${{ github.sha }}")
 
+    def run_rollback_check(self, env: str, ref: str, tag: str = "c" * 40):
+        """Runs rollback.yml's check with a fake git: only the commit "b" * 40 is off the default branch (#175)."""
+        wf = yaml.safe_load(render(BACKEND)[".github/workflows/rollback.yml"])
+        run = steps_named(wf["jobs"]["config"])["Check"]["run"]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            git = f"""case "$1" in
+  merge-base) [ "$3" != {"b" * 40} ] ;;
+esac
+"""
+            r = subprocess.run(
+                ["bash", "-c", run],
+                env={
+                    **fakes(Path(tmp) / "bin", git=git),
+                    "GITHUB_OUTPUT": str(out),
+                    "GITHUB_REF": ref,
+                    "ENVIRONMENT": env,
+                    "TAG": tag,
+                    "DEFAULT_BRANCH": "main",
+                    "SETTING": "x",
+                    "SETTING_NAME": "AWS_REGION",
+                },
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            return r, (out.read_text() if out.exists() else "")
+
+    def test_production_rollback_starts_only_from_the_default_branch(self):
+        r, _ = self.run_rollback_check("production", "refs/heads/my-branch")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--ref main", r.stdout)
+        r, _ = self.run_rollback_check("production", "refs/heads/main", tag="b" * 40)
+        self.assertNotEqual(r.returncode, 0, "a commit off the default branch is refused")
+        for env, ref in (("production", "refs/heads/main"), ("staging", "refs/heads/my-branch")):
+            with self.subTest(env=env):
+                r, out = self.run_rollback_check(env, ref)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn("ready=true", out)
+
     def test_every_deploy_takes_the_image_by_digest(self):
         for target, answers in TARGETS.items():
             with self.subTest(target=target):
@@ -871,6 +915,9 @@ esac
                 self.assertIn("scripts/deploy/images.sh recorded", text)
                 self.assertIn("scripts/deploy/images.sh tagged", text)
                 self.assertNotIn(":${{ inputs.image_tag }}", text)
+                # images.sh recorded checks every record against the default branch's history (PR #182 security review).
+                checkout = steps_named(job)["actions/checkout"]["with"]
+                self.assertEqual(checkout.get("fetch-depth"), 0)
 
     def test_ecs_migration_runs_the_image_it_is_given(self):
         script = render(BACKEND)["scripts/deploy/ecs-migrate.sh"]
@@ -883,13 +930,14 @@ class ImagesScriptTest(unittest.TestCase):
 
     PREFIX = "1.dkr.ecr.ap-south-1.amazonaws.com/slotwise"
 
-    def run_images(self, action, tmp: Path, gh: str = "exit 1\n", **env):
+    def run_images(self, action, tmp: Path, gh: str = "exit 1\n", git: str | None = None, **env):
         script = tmp / "images.sh"
         script.write_text(render(BACKEND)["scripts/deploy/images.sh"])
         out = tmp / "out"
+        scripts = {"gh": gh} if git is None else {"gh": gh, "git": git}
         r = subprocess.run(
             ["bash", str(script), action],
-            env={**fakes(tmp / "bin", gh=gh), "PREFIX": self.PREFIX, "OUT": str(out), **env},
+            env={**fakes(tmp / "bin", **scripts), "PREFIX": self.PREFIX, "OUT": str(out), **env},
             capture_output=True,
             text=True,
             timeout=60,
@@ -925,8 +973,10 @@ class ImagesScriptTest(unittest.TestCase):
             r, _ = self.run_images("tagged", Path(tmp), TAG="a b")
             self.assertNotEqual(r.returncode, 0)
 
-    def recorded(self, tmp: Path, artifacts: list, commit="c" * 40, compare="ahead", runs=None, listing_fails=False):
-        """Runs `recorded` with a fake gh serving `artifacts` and, for each id, a zip holding its digest."""
+    def recorded(self, tmp: Path, artifacts: list, commit="c" * 40, compare="ahead", runs=None, listing_fails=False, shallow=False):
+        """Runs `recorded` with a fake gh serving `artifacts` and, for each id, a zip holding its digest. A fake git
+        answers whether a commit is on the default branch: `compare` for COMMIT, `runs` for the others (a status as
+        GitHub's compare API names it: ahead or identical means on the branch)."""
         import zipfile
 
         zips = tmp / "zips"
@@ -941,17 +991,27 @@ class ImagesScriptTest(unittest.TestCase):
 
         listing = tmp / "listing.json"
         listing.write_text(json.dumps({"total_count": len(artifacts), "artifacts": artifacts}))
-        # Each run's commit: whether the compare API puts it on the default branch.
-        extra = "".join(f'  *"compare/{sha}...main"*) echo {status} ;;\n' for sha, status in (runs or {}).items())
-        gh = f"""[ "$1" = api ] || exit 2
+        gh = f"""echo "$*" >> "{tmp}/gh.log"
+[ "$1" = api ] || exit 2
 case "$*" in
   *"actions/artifacts?name=image-production-{commit}-backend"*) {"exit 1" if listing_fails else f"cat {listing}"} ;;
-  *"compare/{commit}...main"*) printf '%s\n' {compare} ;;
-{extra}{run_lines}  */zip*) for a in "$@"; do case "$a" in */zip) id="${{a%/zip}}"; id="${{id##*/}}" ;; esac; done; cat "{zips}/$id.zip" ;;
+{run_lines}  */zip*) for a in "$@"; do case "$a" in */zip) id="${{a%/zip}}"; id="${{id##*/}}" ;; esac; done; cat "{zips}/$id.zip" ;;
   *) echo "unexpected: $*" >&2; exit 2 ;;
 esac
 """
-        return self.run_images("recorded", tmp, gh=gh, COMMIT=commit, DEFAULT_BRANCH="main", GITHUB_REPOSITORY="acme/slotwise-api")
+        statuses = {**(runs or {}), commit: compare}
+        ancestry = "".join(
+            f'  "merge-base --is-ancestor {sha} refs/remotes/origin/main") exit {0 if status in ("ahead", "identical") else 1} ;;\n'
+            for sha, status in statuses.items()
+        )
+        git = f"""echo "$*" >> "{tmp}/git.log"
+case "$*" in
+  "rev-parse --is-shallow-repository") echo {"true" if shallow else "false"} ;;
+  "rev-parse --verify --quiet refs/remotes/origin/main^{{commit}}") echo {"a" * 40} ;;
+{ancestry}  *) exit 1 ;;
+esac
+"""
+        return self.run_images("recorded", tmp, gh=gh, git=git, COMMIT=commit, DEFAULT_BRANCH="main", GITHUB_REPOSITORY="acme/slotwise-api")
 
     @staticmethod
     def artifact(
@@ -980,6 +1040,96 @@ esac
             "_digest": digest,
             "_run": run,
         }
+
+    def test_recorded_checks_each_commit_once(self):
+        # #176: many re-runs of one commit made many records; each was checked again.
+        with tempfile.TemporaryDirectory() as tmp:
+            arts = [self.artifact(20 + i, "sha256:" + "2" * 64, sha="d" * 40, created=f"2026-12-{10 + i}T00:00:00Z") for i in range(5)]
+            r, _ = self.recorded(Path(tmp), arts, runs={"d" * 40: "diverged"})
+            self.assertNotEqual(r.returncode, 0)
+            calls = (Path(tmp) / "git.log").read_text().splitlines()
+            self.assertEqual(sum(f"--is-ancestor {'d' * 40} " in c for c in calls), 1, calls)
+
+    def test_recorded_asks_no_api_whether_a_commit_is_merged(self):
+        # Security review of PR #182: the default branch's own history answers it, for free and for every record.
+        with tempfile.TemporaryDirectory() as tmp:
+            r, _ = self.recorded(Path(tmp), [self.artifact(14, DIGEST)])
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertNotIn("compare/", (Path(tmp) / "gh.log").read_text())
+
+    def test_recorded_refuses_without_the_default_branchs_full_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, out = self.recorded(Path(tmp), [self.artifact(14, DIGEST)], shallow=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("fetch-depth: 0", r.stdout)
+            self.assertFalse((out / "backend").exists())
+
+    def test_a_branch_named_like_a_release_cannot_crowd_out_the_real_record(self):
+        # Security review of PR #182: a branch named v1-evil passed a name check for release tags. Its commits are not
+        # on the default branch, so its records never reach the cap, and no API call is spent on them.
+        good = "sha256:" + "1" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            arts = [
+                self.artifact(
+                    400 + i, "sha256:" + "2" * 64, branch="v1-evil", sha="f" * 40, created=f"2026-12-20T00:{i // 60:02d}:{i % 60:02d}Z"
+                )
+                for i in range(60)
+            ]
+            arts.append(self.artifact(14, good))
+            r, out = self.recorded(Path(tmp), arts, runs={"f" * 40: "diverged"})
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual((out / "backend").read_text(), f"{self.PREFIX}-backend@{good}\n")
+            calls = (Path(tmp) / "gh.log").read_text().splitlines()
+            self.assertEqual(sum("actions/runs/" in c for c in calls), 1, calls)
+
+    def test_recorded_reads_at_most_the_newest_records(self):
+        # #176: the candidates are capped, so a long history cannot run the job into the API rate limit.
+        with tempfile.TemporaryDirectory() as tmp:
+            arts = [
+                self.artifact(
+                    100 + i,
+                    "sha256:" + "2" * 64,
+                    run="pull_request .github/workflows/ci.yml",
+                    created=f"2026-12-01T00:{i // 60:02d}:{i % 60:02d}Z",
+                )
+                for i in range(80)
+            ]
+            r, _ = self.recorded(Path(tmp), arts)
+            self.assertNotEqual(r.returncode, 0)
+            calls = (Path(tmp) / "gh.log").read_text().splitlines()
+            self.assertLessEqual(sum("actions/runs/" in c for c in calls), 50, len(calls))
+
+    def test_branch_records_cannot_push_the_real_one_out_of_the_cap(self):
+        # Security review of PR #182: anyone who pushes a branch can make artifacts of this name. 60 of them, newer
+        # than the real record, must not hide it (the cap counts only runs of the default branch or a release tag).
+        good = "sha256:" + "1" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            arts = [
+                self.artifact(
+                    200 + i, "sha256:" + "2" * 64, branch=f"evil-{i}", sha="f" * 40, created=f"2026-12-20T00:{i // 60:02d}:{i % 60:02d}Z"
+                )
+                for i in range(60)
+            ]
+            arts.append(self.artifact(14, good))
+            r, out = self.recorded(Path(tmp), arts, runs={"f" * 40: "diverged"})
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual((out / "backend").read_text(), f"{self.PREFIX}-backend@{good}\n")
+
+    def test_a_full_cap_says_older_records_were_not_checked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            arts = [
+                self.artifact(
+                    300 + i,
+                    "sha256:" + "2" * 64,
+                    run="pull_request .github/workflows/ci.yml",
+                    created=f"2026-12-01T00:{i // 60:02d}:{i % 60:02d}Z",
+                )
+                for i in range(60)
+            ]
+            r, _ = self.recorded(Path(tmp), arts)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("newest 50", r.stdout)
+            self.assertIn("gh workflow run deploy.yml", r.stdout)
 
     def test_recorded_takes_the_default_branch_record(self):
         good = "sha256:" + "1" * 64

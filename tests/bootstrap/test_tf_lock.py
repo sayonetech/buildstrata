@@ -142,5 +142,19 @@ class TfLockTest(unittest.TestCase):
         self.assertLess(text.index("scripts/tf_lock.py"), text.index('commit -m "chore: bootstrap from buildstrata"'))
 
 
+class TimeoutSettingTest(unittest.TestCase):
+    """#176: a malformed BUILDSTRATA_TF_LOCK_TIMEOUT falls back to the default instead of raising."""
+
+    def test_malformed_or_missing_values_fall_back(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import tf_lock
+
+        for value in ("abc", "", "-5", "0"):
+            with self.subTest(value=value):
+                self.assertEqual(tf_lock.timeout({"BUILDSTRATA_TF_LOCK_TIMEOUT": value}), 1500)
+        self.assertEqual(tf_lock.timeout({}), 1500)
+        self.assertEqual(tf_lock.timeout({"BUILDSTRATA_TF_LOCK_TIMEOUT": "7"}), 7)
+
+
 if __name__ == "__main__":
     unittest.main()
