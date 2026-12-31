@@ -477,10 +477,7 @@ def approval_warnings(confirmed: dict) -> list[str]:
     f2, f11, n1 = value("F2"), value("F11"), value("N1")
     if not f2.startswith(DEPLOY_CLOUDS):
         return []
-    # deploy.py deploys only a web app or an API (a mobile app ships through the stores): with neither, nothing is
-    # missing (#176).
-    if value("C1") == "No" and not value("B4"):
-        return []
+    # Every project gets a backend part (generate.py), so there is always something deploy.py would deploy.
     if n1 and not n1.startswith("GitHub Actions"):
         return [
             f"No deploy workflow: N1 ({n1}) is not GitHub Actions, and Buildstrata generates deploy workflows for"

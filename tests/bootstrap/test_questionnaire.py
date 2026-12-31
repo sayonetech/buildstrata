@@ -766,14 +766,16 @@ class NoDeployWarningTest(unittest.TestCase):
         self.assertIn("N1 (GitLab CI)", warnings[0])
         self.assertNotIn("F11", warnings[0])
 
-    def test_nothing_to_deploy_does_not_warn(self):
-        # #176: a mobile-only app with no API has nothing deploy.py would deploy, whatever F11 says.
+    def test_a_mobile_app_still_warns_for_its_backend(self):
+        # PR #182 review: generate.py always makes a backend part, and B4 is skipped for a monolith or an accepted
+        # architecture, so no web app and no B4 still leaves a backend that F11 gives no image.
         answers = self.answers("AWS", self.SERVICES)
         answers["C1"] = {"value": "No", "source": "user"}
         answers["E1"] = {"value": "Yes", "source": "user"}
-        self.assertEqual(qn.approval_warnings(answers), [])
-        answers["B4"] = {"value": "REST (OpenAPI)", "source": "user"}
-        self.assertEqual(len(qn.approval_warnings(answers)), 1, "an API is still deployed")
+        answers["B1"] = {"value": "Monolith (FE + BE together)", "source": "user"}
+        warnings = qn.approval_warnings(answers)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("F11", warnings[0])
 
     def test_the_summary_prints_it(self):
         data = {"repos": [], "unanswered_due": [], "warnings": ["No deploy workflow: x"]}
@@ -918,6 +920,7 @@ class QuestionNoteTest(unittest.TestCase):
         for _ in range(60):
             step = qn.next_step(REAL, profile, REAL_DEFAULTS)
             self.assertNotIn("done", step, "A12 was never asked")
+            self.assertIn("screen", step, f"not a question screen: {list(step)}")
             questions = step["screen"]["questions"]
             a12 = next((q for q in questions if q["id"] == "A12"), None)
             if a12:

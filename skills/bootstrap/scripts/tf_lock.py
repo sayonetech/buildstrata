@@ -33,11 +33,17 @@ DEFAULT_TIMEOUT = 1500
 
 def timeout(env=os.environ) -> int:
     """BUILDSTRATA_TF_LOCK_TIMEOUT as a positive number of seconds, else the default (a bad value never raises)."""
-    try:
-        value = int(env.get("BUILDSTRATA_TF_LOCK_TIMEOUT", ""))
-    except ValueError:
+    raw = env.get("BUILDSTRATA_TF_LOCK_TIMEOUT")
+    if raw is None:
         return DEFAULT_TIMEOUT
-    return value if value > 0 else DEFAULT_TIMEOUT
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value > 0:
+        return value
+    print(f"tf_lock.py: BUILDSTRATA_TF_LOCK_TIMEOUT={raw!r} is not a positive number; using {DEFAULT_TIMEOUT} s", file=sys.stderr)
+    return DEFAULT_TIMEOUT
 
 
 TIMEOUT = timeout()
