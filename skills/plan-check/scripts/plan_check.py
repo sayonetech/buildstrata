@@ -44,8 +44,10 @@ CRITERIA_LINE = re.compile(
     re.IGNORECASE,
 )
 AC = re.compile(r"\bAC-(\d+)\b")
-RUN = re.compile(r"^[\s>*+-]*(?:\*\*|__)?Run:?(?:\*\*|__)?:?\s*\S", re.IGNORECASE)
-EXPECTED = re.compile(r"^[\s>*+-]*(?:\*\*|__)?Expected:?(?:\*\*|__)?:?\s*(\S.*)$", re.IGNORECASE)
+# A label, not prose: `Run:`, `**Run:**`, `**Run**:` or `Run` followed by a code span; the same for `Expected`
+# (with a colon). "Running ..." or "Expectedly ..." are not verify steps.
+RUN = re.compile(r"^[\s>*+-]*(?:\*\*|__)?Run(?::(?:\*\*|__)?|(?:\*\*|__):|\s+`)\s*\S", re.IGNORECASE)
+EXPECTED = re.compile(r"^[\s>*+-]*(?:\*\*|__)?Expected(?::(?:\*\*|__)?|(?:\*\*|__):)\s*(\S.*)$", re.IGNORECASE)
 SPEC_LINK = re.compile(r"^[\s>*+-]*(?:\*\*|__)?Spec:?(?:\*\*|__)?:?\s*\[[^\]]*\]\(<?([^)>\s]+\.md)>?\)", re.IGNORECASE)
 SPEC_LINE = re.compile(r"^[\s>*+-]*(?:\*\*|__)?Spec:?(?:\*\*|__)?:?\s*`?([^`\s]+\.md)`?", re.IGNORECASE)
 UI_SPEC_LINE = re.compile(r"^[\s>*+-]*(?:\*\*|__)?UI spec:?(?:\*\*|__)?:?\s*(?:\[[^\]]*\]\()?<?`?([^`)>\s]+\.md)", re.IGNORECASE)
@@ -192,7 +194,11 @@ def write_digest(plan_path, plan_text, digest):
         lines[at + 1 : at + 1] = ["", line]
         new = "\n".join(lines)
     if new != plan_text:
-        Path(plan_path).write_text(new, encoding="utf-8")
+        # Keep the file's own byte-order mark and line endings: the plan was read as text, which drops both.
+        raw = Path(plan_path).read_bytes()
+        bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+        eol = "\r\n" if b"\r\n" in raw else "\n"
+        Path(plan_path).write_bytes(bom + new.replace("\r\n", "\n").replace("\n", eol).encode("utf-8"))
 
 
 def main(argv=None):
@@ -219,7 +225,12 @@ def main(argv=None):
         print(json.dumps({"ok": False, "spec": rel, "problems": [f"spec not found: {rel}"]}))
         return 1
     ui = find_ui_spec(rel, found)
-    result = check(plan_text, found.read_text(encoding="utf-8-sig"), rel, accept_change=accept, ui_spec=ui)
+    try:
+        spec_text = found.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"plan_check.py: cannot read {found}: {e}", file=sys.stderr)
+        return 2
+    result = check(plan_text, spec_text, rel, accept_change=accept, ui_spec=ui)
     if result["ok"] and (accept or (write and not result["digest_changed"])):
         write_digest(args[0], plan_text, result["digest"])
     print(json.dumps(result))

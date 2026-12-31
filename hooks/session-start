@@ -24,6 +24,13 @@ while :; do
 done
 [ -n "$found" ] || exit 0
 
+# A draft profile means bootstrap is still running; the routing table is for the generated project.
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in
+    status:*draft*) exit 0 ;;
+  esac
+done < "$found/project-profile.yaml"
+
 case "$0" in
   */*) here="${0%/*}" ;;
   *) here="." ;;

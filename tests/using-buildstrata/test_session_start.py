@@ -145,5 +145,26 @@ class ReviewFindings(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
 
+class PrReview(unittest.TestCase):
+    """PR #181 review findings (2026-12-31)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def test_silent_while_the_profile_is_a_draft(self):
+        repo = self.tmp / "repo"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "project-profile.yaml").write_text("# written by bootstrap\nstatus: draft\nanswers: {}\n")
+        r = run(repo)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "")
+
+    def test_skill_has_no_control_characters_the_hook_does_not_escape(self):
+        text = SKILL.read_text()
+        bad = sorted({hex(ord(c)) for c in text if ord(c) < 0x20 and c not in "\n\r\t"})
+        self.assertEqual(bad, [], "the hook escapes only \\n, \\r and \\t")
+
+
 if __name__ == "__main__":
     unittest.main()

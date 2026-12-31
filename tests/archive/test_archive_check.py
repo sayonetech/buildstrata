@@ -230,5 +230,17 @@ class NoBrowserWalk(ArchiveCheckTest):
         self.assertFalse(self.check(gate_only=True)["gate"]["ok"])
 
 
+class OptionText(unittest.TestCase):
+    """PR #181 review: the H5 options archive_check.py names are copied from data/questionnaire.yaml."""
+
+    def test_walk_options_are_real_h5_options(self):
+        text = (ROOT / "data" / "questionnaire.yaml").read_text()
+        block = text.split('id: "H5"', 1)[1].split("- id:", 1)[0]
+        options_line = next(line for line in block.splitlines() if line.strip().startswith("options:"))
+        for option in archive_check.WALKS_EACH_FEATURE:
+            with self.subTest(option=option):
+                self.assertIn(f'"{option}"', options_line)
+
+
 if __name__ == "__main__":
     unittest.main()

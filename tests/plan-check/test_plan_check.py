@@ -190,6 +190,44 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.run_cli(str(self.plan)).returncode, 0)
 
 
+class PrReview(unittest.TestCase):
+    """PR #181 review findings (2026-12-31)."""
+
+    def test_prose_starting_with_run_and_expected_is_not_a_verify_step(self):
+        prose = "Running the suite is slow here.\nRuntime config is loaded first.\nExpectedly, nothing changes."
+        plan = HEADER + task(1, "AC-1, AC-2") + task(2, "AC-3, AC-4, AC-5", verify=False, body=prose)
+        plan += task(3, "AC-6, AC-7, AC-8")
+        self.assertIn("AC-3", check(plan, SPEC)["no_verify"])
+
+    def test_run_and_expected_labels_still_count(self):
+        for run, expected in (
+            ("Run: `pytest`", "Expected: PASS"),
+            ("**Run:** `pytest`", "**Expected:** PASS"),
+            ("- Run `pytest -v`", "- Expected: 3 passed"),
+        ):
+            with self.subTest(run=run):
+                body = f"{run}\n{expected}"
+                plan = HEADER + task(1, "AC-1, AC-2") + task(2, "AC-3, AC-4, AC-5", verify=False, body=body)
+                plan += task(3, "AC-6, AC-7, AC-8")
+                self.assertEqual(check(plan, SPEC)["no_verify"], [])
+
+
+class PrReviewCli(Cli):
+    def test_an_unreadable_spec_exits_2(self):
+        (self.tmp / SPEC_REL).write_bytes(b"\xff\xfe not utf-8 \xff")
+        p = self.run_cli(str(self.plan))
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("cannot read", p.stderr)
+
+    def test_write_digest_keeps_bom_and_crlf(self):
+        self.plan.write_bytes(b"\xef\xbb\xbf" + COMPLETE.replace("\n", "\r\n").encode())
+        self.run_cli(str(self.plan), "--write-digest")
+        data = self.plan.read_bytes()
+        self.assertTrue(data.startswith(b"\xef\xbb\xbf"))
+        self.assertIn(b"plan-check digest", data)
+        self.assertNotIn(b"\n", data.replace(b"\r\n", b""))
+
+
 class FinalReview(unittest.TestCase):
     """Lines the whole-branch review counted as coverage (2026-12-31)."""
 

@@ -235,8 +235,8 @@ class DesignAndBrowserItemsTest(unittest.TestCase):
                 self.assertFalse(self.on(item_id, C1="Yes", C7="HTML prototype in repo (docs/design/prototype.html)"))
 
     def test_playwright_for_every_web_front_end(self):
-        self.assertTrue(self.on(20, C1="Yes", H3="Unit only"))
-        self.assertTrue(self.on(20, C1="No", H3="Playwright"))
+        self.assertTrue(self.on(20, C1="Yes", H3="No"))
+        self.assertTrue(self.on(20, C1="No", H3="Yes, Playwright"))
 
 
 class C7AskedForMobileTest(unittest.TestCase):
@@ -249,8 +249,10 @@ class C7AskedForMobileTest(unittest.TestCase):
         from conditions import evaluate
 
         data = yaml.safe_load((ROOT / "data" / "questionnaire.yaml").read_text())
-        qs = [q for s in data["sections"] for q in s.get("questions", [])] if "sections" in data else []
-        c7 = next(q for q in qs if q["id"] == "C7")
+        self.assertIn("sections", data)
+        qs = [q for s in data["sections"] for q in s.get("questions", [])]
+        c7 = next((q for q in qs if q["id"] == "C7"), None)
+        self.assertIsNotNone(c7, "C7 is not in data/questionnaire.yaml")
         self.assertTrue(evaluate(c7["ask_if"], {"C1": "No", "E1": "Yes"}))
         self.assertTrue(evaluate(c7["ask_if"], {"C1": "Yes", "E1": "No"}))
         self.assertFalse(evaluate(c7["ask_if"], {"C1": "No", "E1": "No"}))

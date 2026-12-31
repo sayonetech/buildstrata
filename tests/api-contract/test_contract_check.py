@@ -331,6 +331,29 @@ class LockReview(Repos, unittest.TestCase):
             fetch(self.consumer, "abc\n", str(self.owner), "api-v1.3.0")
 
 
+class PrReview(Repos, unittest.TestCase):
+    """PR #181 review findings (2026-12-31)."""
+
+    def test_previous_takes_the_tag_name(self):
+        self.assertTrue(check_owner(SPEC, CONTRACT, CHANGELOG, previous="api-v1.2.0")["ok"])
+        self.assertFalse(check_owner(SPEC, CONTRACT, CHANGELOG, previous="api-v1.3.0")["ok"])
+
+    def test_a_lock_with_a_non_string_commit_raises(self):
+        (self.consumer / "contracts").mkdir()
+        (self.consumer / "contracts" / "lock.json").write_text('{"slotwise-api": {"sha256": "a", "commit": 5}}')
+        with self.assertRaises(ValueError):
+            verify(self.consumer)
+
+    def test_fetch_refuses_a_symlinked_gitattributes(self):
+        (self.consumer / "contracts").mkdir()
+        target = self.tmp / "elsewhere"
+        target.write_text("keep\n")
+        (self.consumer / "contracts" / ".gitattributes").symlink_to(target)
+        with self.assertRaises(ValueError):
+            fetch(self.consumer, "slotwise-api", str(self.owner), "api-v1.3.0")
+        self.assertEqual(target.read_text(), "keep\n")
+
+
 class Cli(unittest.TestCase):
     def run_cli(self, *args, cwd=None):
         return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True, text=True, cwd=cwd)

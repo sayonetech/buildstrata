@@ -146,6 +146,7 @@ def check_owner(spec_text, contract_text, changelog_text, previous=None):
         if not changelog_has(changelog_text, version):
             problems.append(f"the changelog has no entry for {version} (a `## {version}` heading with what changed)")
         if previous is not None:
+            previous = re.sub(r"^(?:api-)?v", "", previous.strip())  # the tag name as `git tag --list` prints it
             before = _semver_key(previous)
             if before is None:
                 problems.append(f"--previous is not semver: {previous}")
@@ -216,6 +217,9 @@ def _load_lock(consumer):
         _check_owner_name(owner)
         if not isinstance(entry, dict) or not isinstance(entry.get("sha256"), str):
             raise ValueError(f"{LOCK.as_posix()}: the entry for {owner} has no sha256")
+        for key in ("repo", "tag", "commit", "path"):
+            if key in entry and not isinstance(entry[key], str):
+                raise ValueError(f"{LOCK.as_posix()}: {key} of {owner} is not a string")
     return lock
 
 
@@ -240,6 +244,7 @@ def fetch(consumer, owner, repo, tag, path="openapi.yaml"):
     rel = Path("contracts") / owner / "openapi.yaml"
     _no_links(consumer, rel)
     _no_links(consumer, LOCK)
+    _no_links(consumer, Path("contracts") / ".gitattributes")
     with tempfile.TemporaryDirectory() as tmp:
         _git("init", "-q", cwd=tmp)
         _git("fetch", "-q", "--depth", "1", "--", source, f"refs/tags/{tag}", cwd=tmp)
