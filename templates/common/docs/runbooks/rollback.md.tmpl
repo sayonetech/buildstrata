@@ -52,7 +52,9 @@ lead decides; when in doubt, roll back first and find the cause after.
    `cat releases/*-<bad release's tag>.env` (`releases/` keeps the last 20), leave the other apps' lines as they are, and
    run `docker compose --env-file release.env up -d --no-deps {{pack.deploy_apps}}`. A release restarts only its own apps
    and removes nothing: a service dropped from `docker-compose.yml` keeps running until
-   `docker compose --env-file release.env up -d --remove-orphans` is run by hand.
+   `docker compose --env-file release.env up -d --remove-orphans` is run by hand. A file saved before deploy by digest
+   holds `<APP>_TAG` lines, which today's `docker-compose.yml` ignores: copy no such line; put back an `<APP>_IMAGE`
+   line, or see "Servers made before deploy by digest" in `docs/deploy.md`.
 {{/if}}
 {{#if pack.deploy_target = ecs}}
 3. If GitHub Actions is down: in the ECS console, update each service to the task definition revision before.

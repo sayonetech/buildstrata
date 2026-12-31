@@ -422,6 +422,10 @@ esac
         files = render(BACKEND, **EC2)
         self.assertIn("scripts/deploy/ec2.sh release", files[".github/workflows/rollback.yml"])
         self.assertIn("up -d --no-deps backend", files["docs/runbooks/rollback.md"])
+        # #176: a release file saved before deploy by digest holds `<APP>_TAG` lines the compose file ignores.
+        runbook = files["docs/runbooks/rollback.md"]
+        self.assertIn("_TAG", runbook)
+        self.assertIn("Servers made before deploy by digest", runbook)
 
 
 class Ec2MetadataTest(unittest.TestCase):
@@ -821,6 +825,46 @@ esac
         check = steps_named(wf["jobs"]["config"])["Check the settings"]
         self.assertEqual(check["env"]["WORKFLOW_SHA"], "${{ github.sha }}")
 
+    def run_rollback_check(self, env: str, ref: str, tag: str = "c" * 40):
+        """Runs rollback.yml's check with a fake git: only the commit "b" * 40 is off the default branch (#175)."""
+        wf = yaml.safe_load(render(BACKEND)[".github/workflows/rollback.yml"])
+        run = steps_named(wf["jobs"]["config"])["Check"]["run"]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            git = f"""case "$1" in
+  merge-base) [ "$3" != {"b" * 40} ] ;;
+esac
+"""
+            r = subprocess.run(
+                ["bash", "-c", run],
+                env={
+                    **fakes(Path(tmp) / "bin", git=git),
+                    "GITHUB_OUTPUT": str(out),
+                    "GITHUB_REF": ref,
+                    "ENVIRONMENT": env,
+                    "TAG": tag,
+                    "DEFAULT_BRANCH": "main",
+                    "SETTING": "x",
+                    "SETTING_NAME": "AWS_REGION",
+                },
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            return r, (out.read_text() if out.exists() else "")
+
+    def test_production_rollback_starts_only_from_the_default_branch(self):
+        r, _ = self.run_rollback_check("production", "refs/heads/my-branch")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--ref main", r.stdout)
+        r, _ = self.run_rollback_check("production", "refs/heads/main", tag="b" * 40)
+        self.assertNotEqual(r.returncode, 0, "a commit off the default branch is refused")
+        for env, ref in (("production", "refs/heads/main"), ("staging", "refs/heads/my-branch")):
+            with self.subTest(env=env):
+                r, out = self.run_rollback_check(env, ref)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn("ready=true", out)
+
     def test_every_deploy_takes_the_image_by_digest(self):
         for target, answers in TARGETS.items():
             with self.subTest(target=target):
@@ -943,7 +987,8 @@ class ImagesScriptTest(unittest.TestCase):
         listing.write_text(json.dumps({"total_count": len(artifacts), "artifacts": artifacts}))
         # Each run's commit: whether the compare API puts it on the default branch.
         extra = "".join(f'  *"compare/{sha}...main"*) echo {status} ;;\n' for sha, status in (runs or {}).items())
-        gh = f"""[ "$1" = api ] || exit 2
+        gh = f"""echo "$*" >> "{tmp}/gh.log"
+[ "$1" = api ] || exit 2
 case "$*" in
   *"actions/artifacts?name=image-production-{commit}-backend"*) {"exit 1" if listing_fails else f"cat {listing}"} ;;
   *"compare/{commit}...main"*) printf '%s\n' {compare} ;;
@@ -980,6 +1025,32 @@ esac
             "_digest": digest,
             "_run": run,
         }
+
+    def test_recorded_asks_the_compare_api_once_per_commit(self):
+        # #176: many re-runs of one commit made many records; each cost a compare call, with no bound.
+        with tempfile.TemporaryDirectory() as tmp:
+            arts = [self.artifact(20 + i, "sha256:" + "2" * 64, sha="d" * 40, created=f"2026-12-{10 + i}T00:00:00Z") for i in range(5)]
+            r, _ = self.recorded(Path(tmp), arts, runs={"d" * 40: "diverged"})
+            self.assertNotEqual(r.returncode, 0)
+            calls = (Path(tmp) / "gh.log").read_text().splitlines()
+            self.assertEqual(sum(f"compare/{'d' * 40}...main" in c for c in calls), 1, calls)
+
+    def test_recorded_reads_at_most_the_newest_records(self):
+        # #176: the candidates are capped, so a long history cannot run the job into the API rate limit.
+        with tempfile.TemporaryDirectory() as tmp:
+            arts = [
+                self.artifact(
+                    100 + i,
+                    "sha256:" + "2" * 64,
+                    run="pull_request .github/workflows/ci.yml",
+                    created=f"2026-12-01T00:{i // 60:02d}:{i % 60:02d}Z",
+                )
+                for i in range(80)
+            ]
+            r, _ = self.recorded(Path(tmp), arts)
+            self.assertNotEqual(r.returncode, 0)
+            calls = (Path(tmp) / "gh.log").read_text().splitlines()
+            self.assertLessEqual(sum("actions/runs/" in c for c in calls), 50, len(calls))
 
     def test_recorded_takes_the_default_branch_record(self):
         good = "sha256:" + "1" * 64

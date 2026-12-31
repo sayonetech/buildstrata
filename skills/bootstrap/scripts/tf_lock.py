@@ -26,8 +26,21 @@ import sys
 from pathlib import Path
 
 LOCK = ".terraform.lock.hcl"
-# seconds: two roots, each init then a lock for three platforms, took 531 s on 2026-12-30 (the variable is for tests)
-TIMEOUT = int(os.environ.get("BUILDSTRATA_TF_LOCK_TIMEOUT", "1500"))
+# Seconds. Two roots, each init then a lock for three platforms, took 531 s on 2026-12-30; generation.md says "about
+# ten minutes". 1500 s leaves room for a slow network (about three times the measured run). The variable is for tests.
+DEFAULT_TIMEOUT = 1500
+
+
+def timeout(env=os.environ) -> int:
+    """BUILDSTRATA_TF_LOCK_TIMEOUT as a positive number of seconds, else the default (a bad value never raises)."""
+    try:
+        value = int(env.get("BUILDSTRATA_TF_LOCK_TIMEOUT", ""))
+    except ValueError:
+        return DEFAULT_TIMEOUT
+    return value if value > 0 else DEFAULT_TIMEOUT
+
+
+TIMEOUT = timeout()
 DEMO = "# Buildstrata demo"  # the first line of the demo workspace's project-profile.yaml (SKILL.md, Demo)
 
 

@@ -56,7 +56,7 @@ jobs:
           # another branch, an edited script would run with the production role. The environment's deployment-branch
           # rule is the real guard (docs/deploy.md); this check stops the mistake early.
           if [ "$ENVIRONMENT" = production ] && [ "$GITHUB_REF" != "refs/heads/${DEFAULT_BRANCH:-main}" ]; then
-            echo "::error title=Not on ${DEFAULT_BRANCH:-main}::Roll production back from ${DEFAULT_BRANCH:-main}, not $GITHUB_REF."
+            echo "::error title=Not on ${DEFAULT_BRANCH:-main}::Roll production back from ${DEFAULT_BRANCH:-main}, not $GITHUB_REF: gh workflow run rollback.yml --ref ${DEFAULT_BRANCH:-main} -f environment=production -f image_tag=<commit>."
             exit 1
           fi
           if ! [[ "$TAG" =~ ^[A-Za-z0-9._-]{1,128}$ ]]; then

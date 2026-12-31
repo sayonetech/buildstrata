@@ -47,11 +47,16 @@ case "$action" in
       echo "::error::Not a full commit SHA: $COMMIT"
       exit 1
     fi
-    # Whether a commit is on the default branch (the compare API: the branch is ahead of it, or is it).
+    # Whether a commit is on the default branch (the compare API: the branch is ahead of it, or is it). Asked once per
+    # commit: many re-runs of one commit make many records of the same commit.
+    on_branch=" "
+    off_branch=" "
     merged() {
+      case "$on_branch" in *" $1 "*) return 0 ;; esac
+      case "$off_branch" in *" $1 "*) return 1 ;; esac
       case "$(gh api "repos/$GITHUB_REPOSITORY/compare/$1...$DEFAULT_BRANCH" --jq .status 2> /dev/null)" in
-        ahead | identical) return 0 ;;
-        *) return 1 ;;
+        ahead | identical) on_branch="$on_branch$1 "; return 0 ;;
+        *) off_branch="$off_branch$1 "; return 1 ;;
       esac
     }
     # Whether a run is a deploy: started by a push, by hand or after CI, from one of the workflows that deploy. A pull
@@ -81,10 +86,12 @@ case "$action" in
       # scripts; deploy.yml runs no script of the ref it deploys) must be on the branch. Its head_branch is no proof:
       # a tag named after the branch has it too, and a release tag's run has the tag's name.
       # Every page (another branch's runs may make many artifacts of this name), read in full before any is trusted.
+      # Then only the newest 50 are checked (each costs an API call): a longer history would only run the job into
+      # the API rate limit, and the record that counts is a recent one.
       if ! listing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100") ||
         ! candidates=$(printf '%s' "$listing" | jq -rs '[.[].artifacts[]
           | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)]
-          | sort_by(.created_at) | reverse | .[] | "\(.id):\(.workflow_run.id):\(.workflow_run.head_sha)"'); then
+          | sort_by(.created_at) | reverse | .[:50][] | "\(.id):\(.workflow_run.id):\(.workflow_run.head_sha)"'); then
         echo "::error title=Could not read the records::Could not read the artifacts named $name (the job needs actions: read). Nothing was rolled back; run it again."
         exit 1
       fi
