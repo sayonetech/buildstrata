@@ -7,7 +7,7 @@ Do these once, in order, when the public repository is created. The files in thi
 - [ ] Move `internal/` to a private repository (or keep it in your drive). It is gitignored here.
 - [ ] Run the `oss-hygiene-auditor` agent and `scripts/check.sh`.
 - [ ] Start the public repository from a **fresh history** (squash the local history into one signed-off initial commit) so nothing removed earlier is still in git.
-- [ ] Trademark check on the name (see roadmap release blockers).
+- [x] Trademark check on the name: cleared, confirmed by the maintainer on 2026-12-31 (see roadmap release blockers).
 
 ## 2. Organization and repository
 

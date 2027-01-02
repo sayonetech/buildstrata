@@ -69,7 +69,7 @@ body:
     id: changes-default
     attributes:
       label: Does this change a house default, a question or a file format?
-      description: If yes, it needs a research note and a decision record (see CONTRIBUTING.md).
+      description: If yes, it needs a research note and a decision record. A maintainer writes them from the facts you give here (see CONTRIBUTING.md).
       options: ["No", "Yes", "Not sure"]
     validations:
       required: true

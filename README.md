@@ -19,11 +19,11 @@ It works with Claude Code today. Support for other coding agents is planned afte
 
 ## Who this is for
 
-Buildstrata is an open source product for teams that start new projects with Claude Code. [SayOne Technologies](https://www.sayonetech.com) builds it and uses it first on its own projects; nothing in it is specific to SayOne.
+Buildstrata is an open source product for teams that start new projects with Claude Code. [SayOne Technologies](https://www.sayonetech.com) builds it and uses it first on its own projects; nothing in it requires SayOne.
 
 - **To use it**, install the plugin and run it. You do not need to fork anything.
 - **For your company's own defaults** (cloud, database, conventions), fork it and edit two files: see [Make it yours](#make-it-yours).
-- **To help build it**, send a pull request. Most changes are ordinary ones; only decisions about defaults and tools go through a decision record, and the maintainers write those. See [CONTRIBUTING.md](CONTRIBUTING.md).
+- **To help build it**, send a pull request. Most changes are ordinary ones; only decisions (defaults, tools, file formats, anything hard to undo) go through a decision record, and the maintainers write those. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Install
 

@@ -12,7 +12,9 @@ Thanks for helping. Buildstrata is mostly Claude Code skills, data files (YAML) 
 A pull request takes one of two routes:
 
 - **Everyday changes**: a stack pack, a fix to a skill or a question's wording, a doc, a bug. Send it as a normal pull request, with tests where it changes code. You do not write a decision record.
-- **Decisions**: a new default, a third-party tool in the install set, a file format, or anything hard to undo. These need a research note and a decision record (ADR). The maintainers write them, usually with the `decide` skill. Open an issue or a discussion with your case and the facts you have, and a maintainer takes it from there.
+- **Decisions**: a new default, a third-party tool in the install set, a file format, or anything hard to undo (see [decisions](docs/contributing/decisions.md)). These need a research note and a decision record (ADR). The maintainers write them, usually with the `decide` skill. Open an issue or a discussion with your case and the facts you have, and a maintainer takes it from there.
+
+Both routes keep the rule above: for anything bigger than a typo, open an issue first.
 
 ## Development setup
 
