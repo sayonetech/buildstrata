@@ -14,6 +14,6 @@ Run `scripts/check.sh` first and include its output. Then check what the script 
 3. **No vendoring.** No third-party skill, plugin or template copied into the repo. Look for large files whose style or headers suggest an upstream origin.
 4. **Contributor files.** README, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG exist and contain no internal process or names.
 5. **Works without us.** No hard-coded org, domain, email or service that only the original team controls (placeholder org names in manifests must be flagged until the real org exists).
-6. **Name.** The trademark screen for the name is an open release blocker until a lawyer has checked it (see docs/roadmap.md).
+6. **Name.** The maintainer confirmed on 2026-12-31 that the name is cleared (docs/roadmap.md, release blockers). Flag it only if the name changes.
 
 Report blockers first (must fix before release), then warnings, each with file:line and the fix. Do not edit files.

@@ -47,7 +47,7 @@ and what changed (e.g. "4 candidate stacks in 3 of 3 runs, before 1 of 3"). Link
 - [ ] `scripts/check.sh`, `tests/run.sh` and `claude plugin validate .` pass
 - [ ] Skill changes: tested with skill-creator evals or pressure scenarios (results above), and `skill-reviewer` was run
 - [ ] I did not reword behaviour-shaping skill text (red-flag tables, rationalisation lists) without evals showing it is better
-- [ ] A changed default, question, format or install-set item has a research note in `docs/research/` and an ADR in `docs/adr/`
+- [ ] A decision (a new default, a new question or option, a file format, an install-set item, or anything hard to undo; see [decisions](../docs/contributing/decisions.md)) has a research note and an ADR, which a maintainer writes, or an issue where one is asked for. Rewording a question or an option is an everyday change
 - [ ] Docs updated (CHANGELOG is generated; do not edit it)
 - [ ] Nothing private: no client or personal names, internal links or secrets
 - [ ] **A person reviewed the complete diff before this PR was opened**
