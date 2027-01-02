@@ -51,7 +51,7 @@ Release, distribution and CI for Buildstrata itself are not covered by the requi
 
 ## Release blockers (carried from planning)
 
-- Trademark check of the name by a lawyer before the first tagged release (closest: other developer tools named "Strata"). The repository is already public.
+- Trademark check of the name before the first tagged release (closest: other developer tools named "Strata"). Done: the maintainer confirmed on 2026-12-31 that the name is cleared. This note records that confirmation; it is not legal advice.
 - Planning material in `internal/` moves to a private repo or stays in shared drive; the public repo starts with a fresh git history after a secret scan.
 - Every third-party licence checked; nothing vendored.
 
