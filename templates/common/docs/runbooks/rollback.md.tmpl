@@ -35,13 +35,17 @@ lead decides; when in doubt, roll back first and find the cause after.
 
    On production it takes only a full 40-character commit SHA on the default branch, as a deploy does: a short SHA
    or a hotfix branch's commit is refused. It then puts back the image digests that commit's own production deploy
-   recorded (the run's artifacts `image-production-<commit SHA>-<app>`), never an image found by its tag. With no
-   record (the commit never reached production, or its record is older than the artifact retention: 90 days, or the
-   repository's setting if lower) it refuses. It also refuses when the registry no longer holds the image: the infra
-   repo keeps the last `image_count` images of each app on AWS and GCP (30 by default, every environment's builds
+   recorded (the run's artifacts `image-production-<commit SHA>-<app>`), never an image found by its tag. A record
+   counts only with production's signature, made with `IMAGE_RECORD_KEY`, a secret of the production environment
+   (`docs/deploy.md`): the rollback needs that key too, and it skips any record without a valid signature, with a
+   warning naming the artifact. With no signed record (the commit never reached production, its record is older than
+   the artifact retention: 90 days, or the repository's setting if lower, the record was made before records were
+   signed, or the key has been changed since) it refuses. It also refuses when the registry no longer holds the
+   image: the infra repo keeps the last `image_count` images of each app on AWS and GCP (30 by default, every environment's builds
    counted; Azure keeps them all for now), so a
-   rollback reaches back only as far as the shorter of the two. Releases from before deploy by digest have no record
-   at all: after upgrading, deploy production once before you need a rollback. When it refuses, deploy that commit
+   rollback reaches back only as far as the shorter of the two. Releases from before deploy by digest, or from
+   before records were signed, have no usable record: after upgrading, set the key and deploy production once before
+   you need a rollback. When it refuses, deploy that commit
    instead, `gh workflow run deploy.yml -f environment=production -f ref=<commit SHA>`,
    which builds and records it again and runs its migration step. Elsewhere it takes an image tag. It checks the
    image is in the registry, puts it back on every app, and runs the smoke check. It runs no

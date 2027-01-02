@@ -134,7 +134,12 @@ case "$action" in
         deploy_run "${run%%:*}" || continue
         # The checks above are a cheap filter; the signature is the proof. A record without it is skipped, loudly.
         zip="$work/$app-${candidate%%:*}.zip"
-        if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${candidate%%:*}/zip" > "$zip" && signed "$app" "$zip"; then
+        if ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${candidate%%:*}/zip" > "$zip"; then
+          rm -f "$zip"
+          echo "::warning title=Record not read::Could not download artifact ${candidate%%:*} of run ${run%%:*} ($name); it was not used."
+          continue
+        fi
+        if signed "$app" "$zip"; then
           id=${candidate%%:*}
           break
         fi

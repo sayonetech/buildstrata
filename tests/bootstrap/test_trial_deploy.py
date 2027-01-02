@@ -995,9 +995,11 @@ class ImagesScriptTest(unittest.TestCase):
         zips = tmp / "zips"
         zips.mkdir()
         run_lines = ""
+        artifacts = [dict(a) for a in artifacts]
         for a in artifacts:
             digest, mac = a.pop("_digest"), a.pop("_mac")
-            with zipfile.ZipFile(zips / f"{a['id']}.zip", "w") as z:
+            # download-fails: no zip, so the fake gh's cat fails to serve it
+            with zipfile.ZipFile(zips / f"{a['id']}.{'zip' if mac != 'download-fails' else 'unserved'}", "w") as z:
                 z.writestr("backend", digest + "\n")
                 if mac == "valid":
                     z.writestr("backend.mac", record_mac(commit, "backend", digest) + "\n")
@@ -1005,6 +1007,8 @@ class ImagesScriptTest(unittest.TestCase):
                     z.writestr("backend.mac", record_mac(commit, "backend", digest, key="f" * 64) + "\n")
                 elif mac == "other-digest":
                     z.writestr("backend.mac", record_mac(commit, "backend", "sha256:" + "9" * 64) + "\n")
+                elif mac == "empty":
+                    z.writestr("backend.mac", "")
             run = a.pop("_run")
             if run is not None:
                 run_lines += f'  *"actions/runs/{a["workflow_run"]["id"]} "*|*"actions/runs/{a["workflow_run"]["id"]}") echo "{run}" ;;\n'
@@ -1070,7 +1074,7 @@ esac
             },
             "_digest": digest,
             "_run": run,
-            "_mac": mac,  # valid, None (no signature), other-key or other-digest
+            "_mac": mac,  # valid, None (no signature), other-key, other-digest, empty or download-fails
         }
 
     def test_recorded_checks_each_commit_once(self):
@@ -1273,7 +1277,7 @@ esac
 
     def test_a_bad_signature_is_skipped_for_an_older_good_record(self):
         good = "sha256:" + "1" * 64
-        for mac in ("other-key", "other-digest", None):
+        for mac in ("other-key", "other-digest", "empty", None):
             with self.subTest(mac=mac), tempfile.TemporaryDirectory() as tmp:
                 arts = [
                     self.artifact(15, "sha256:" + "6" * 64, mac=mac, created="2026-12-20T00:00:00Z"),
@@ -1283,6 +1287,31 @@ esac
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 self.assertEqual((out / "backend").read_text(), f"{self.PREFIX}-backend@{good}\n")
                 self.assertIn("::warning", r.stdout)
+
+    def test_a_failed_download_is_skipped_with_its_own_warning(self):
+        good = "sha256:" + "1" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            arts = [self.artifact(15, DIGEST, mac="download-fails", created="2026-12-20T00:00:00Z"), self.artifact(14, good)]
+            r, out = self.recorded(Path(tmp), arts)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual((out / "backend").read_text(), f"{self.PREFIX}-backend@{good}\n")
+            self.assertIn("Could not download artifact 15", r.stdout)
+            self.assertNotIn("no valid production signature", r.stdout)
+
+    def test_a_flood_of_forged_merged_records_refuses_with_the_redeploy_command(self):
+        # ADR 0053 accepts this: 50 forged records from merged commits fill the window. Each is named, and the
+        # fallback is given.
+        with tempfile.TemporaryDirectory() as tmp:
+            arts = [
+                self.artifact(500 + i, "sha256:" + "6" * 64, mac="other-key", created=f"2026-12-20T00:{i // 60:02d}:{i % 60:02d}Z")
+                for i in range(55)
+            ]
+            arts.append(self.artifact(14, "sha256:" + "1" * 64))
+            r, out = self.recorded(Path(tmp), arts)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertEqual(r.stdout.count("title=Record refused"), 50)
+            self.assertIn("gh workflow run deploy.yml -f environment=production", r.stdout)
+            self.assertFalse((out / "backend").exists())
 
     def test_recorded_needs_the_key_before_any_lookup(self):
         for key in ("", "abc", "g" * 64):
@@ -1306,7 +1335,7 @@ class SignedRecordWorkflowTest(unittest.TestCase):
 
     CALLER_CASES = ({}, {"N4": "Merge to main deploys prod"}, {"N4": "Manual deploy from the pipeline"}, {"N7": "Date-based tags"})
 
-    def run_record(self, environment, key, digest=DIGEST):
+    def run_record(self, environment, key, digest=DIGEST, openssl_fails=False):
         wf = yaml.safe_load(render(BACKEND)[".github/workflows/deploy.yml"])
         step = steps_named(wf["jobs"]["build"])["Record the digest"]
         with tempfile.TemporaryDirectory() as tmp:
@@ -1322,6 +1351,8 @@ class SignedRecordWorkflowTest(unittest.TestCase):
                 "RUNNER_TEMP": tmp,
                 "GITHUB_STEP_SUMMARY": str(Path(tmp) / "summary"),
             }
+            if openssl_fails:
+                env = {**env, **fakes(Path(tmp) / "bin", openssl="exit 1\n")}
             r = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
             mac = Path(tmp) / "image" / "backend.mac"
             return r, (mac.read_text() if mac.exists() else None), step
@@ -1342,6 +1373,12 @@ class SignedRecordWorkflowTest(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0)
                 self.assertIn("IMAGE_RECORD_KEY", r.stdout)
                 self.assertIsNone(mac)
+
+    def test_a_failing_openssl_fails_the_record_step(self):
+        # Review of PR #186: without pipefail, cut hid the failure and wrote an empty signature.
+        r, mac, _ = self.run_record("production", RECORD_KEY, openssl_fails=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIsNone(mac)
 
     def test_other_environments_need_no_key(self):
         r, mac, _ = self.run_record("staging", "")
@@ -1379,8 +1416,16 @@ class SignedRecordWorkflowTest(unittest.TestCase):
                 step = steps_named(wf["jobs"]["rollback"])["The images to put back"]
                 self.assertEqual(step["env"]["IMAGE_RECORD_KEY"], "${{ secrets.IMAGE_RECORD_KEY }}")
 
+    def test_the_rollback_runbook_explains_signed_records(self):
+        runbook = render(BACKEND)["docs/runbooks/rollback.md"]
+        self.assertIn("IMAGE_RECORD_KEY", runbook)
+        self.assertIn("before records were signed", runbook)
+        self.assertIn("key has been changed since", runbook)
+        self.assertIn("set the key and deploy production once", runbook)
+
     def test_the_deploy_doc_sets_the_key_with_the_branch_rule(self):
         doc = render(BACKEND)["docs/deploy.md"]
+        self.assertIn("never as a repository or organization secret", doc)
         self.assertIn("openssl rand -hex 32 | gh secret set IMAGE_RECORD_KEY --env production", doc)
         rule = doc.index("**Production runs only from the default branch**")
         self.assertLess(rule, doc.index("IMAGE_RECORD_KEY"))

@@ -241,8 +241,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/image"
           printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/image/$APP"
           if [ "$ENVIRONMENT" = production ]; then
-            printf 'buildstrata-image-record/1\n%s\nproduction\n%s\n%s\n%s\n' "$GITHUB_REPOSITORY_ID" "$COMMIT" "$APP" "$DIGEST" |
-              openssl dgst -sha256 -mac HMAC -macopt "hexkey:$IMAGE_RECORD_KEY" -r | cut -d' ' -f1 > "$RUNNER_TEMP/image/$APP.mac"
+            set -o pipefail
+            mac=$(printf 'buildstrata-image-record/1\n%s\nproduction\n%s\n%s\n%s\n' "$GITHUB_REPOSITORY_ID" "$COMMIT" "$APP" "$DIGEST" |
+              openssl dgst -sha256 -mac HMAC -macopt "hexkey:$IMAGE_RECORD_KEY" -r | cut -d' ' -f1)
+            if ! [[ "$mac" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error title=Record not signed::openssl gave no signature for $APP; the record was not written."
+              exit 1
+            fi
+            printf '%s\n' "$mac" > "$RUNNER_TEMP/image/$APP.mac"
           fi
           echo "- $APP: \`$DIGEST\` (tag \`$TAG\`)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
