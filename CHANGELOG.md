@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1](https://github.com/sayonetech/buildstrata/compare/v0.2.0...v0.2.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deploy:** sign production rollback records with a production-only key ([#186](https://github.com/sayonetech/buildstrata/issues/186)) ([4d80ccb](https://github.com/sayonetech/buildstrata/commit/4d80ccb2a46f242822411e67bbbc345ada4db75e))
+* test the production rollback guard and finish the [#174](https://github.com/sayonetech/buildstrata/issues/174) review follow-ups ([#182](https://github.com/sayonetech/buildstrata/issues/182)) ([4c912af](https://github.com/sayonetech/buildstrata/commit/4c912afb43863b2834170e2e453f68d0553d99ce))
+
 ## [0.2.0](https://github.com/sayonetech/buildstrata/compare/v0.1.0...v0.2.0) (2026-12-31)
 
 
