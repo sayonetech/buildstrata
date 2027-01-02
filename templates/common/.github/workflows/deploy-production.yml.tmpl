@@ -18,6 +18,10 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    # ADR 0053: the key that signs production's rollback records, by name (never all secrets). The build job sets the
+    # environment, so it gets the production environment's own value.
+    secrets:
+      IMAGE_RECORD_KEY: ${{ secrets.IMAGE_RECORD_KEY }}
     uses: ./.github/workflows/deploy.yml
     with:
       environment: production

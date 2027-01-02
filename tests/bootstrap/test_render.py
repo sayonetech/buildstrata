@@ -1,5 +1,6 @@
 """Tests for render.py: the template renderer used by generation."""
 
+import os
 import sys
 import tempfile
 import unittest
@@ -8,6 +9,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "skills" / "bootstrap" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
+
+# Run from a git hook, git exports GIT_DIR, GIT_INDEX_FILE and more, pointing at this repo; a test's own `git init`
+# would then act on this repo (#42). tests/run.sh clears them too; this covers a test file run on its own.
+# GIT_EXEC_PATH is kept: git needs it to find its own programs.
+for _name in [n for n in os.environ if n.startswith("GIT_") and n != "GIT_EXEC_PATH"]:
+    del os.environ[_name]
 
 import render  # noqa: E402
 
@@ -177,6 +184,29 @@ class CheckTemplatesTest(unittest.TestCase):
             for word in ("stack-packs/demo/files/sub/bad.tmpl", "pack.nope", "ZZ99", "repo.stack", "files/open.tmpl"):
                 self.assertIn(word, found)
             self.assertNotIn("ok.tmpl", found)
+
+    def test_git_ignored_files_in_pack_files_are_not_checked(self):
+        """A build cache a tool leaves in a pack's files (a .gradle folder) is ignored by git and is not a
+        template; the check skips it but still checks the rest."""
+        import subprocess
+
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import check
+
+        with tempfile.TemporaryDirectory() as d:
+            templates, files = Path(d) / "templates", Path(d) / "stack-packs" / "demo" / "files"
+            templates.mkdir()
+            (files / "android" / ".gradle").mkdir(parents=True)
+            subprocess.run(["git", "init", "-q", d], check=True)
+            (files / ".gitignore").write_text(".gradle/\n")
+            (files / "android" / ".gradle" / "cache.lock").write_bytes(b"\x00\xdf\xff{{pack.nope}}")
+            (files / "android" / "bad.tmpl").write_text("{{ZZ99}}")
+            check.errors.clear()
+            self.addCleanup(check.errors.clear)
+            check.check_templates(templates, files.parents[1])
+            found = "\n".join(check.errors)
+            self.assertNotIn(".gradle", found)
+            self.assertIn("ZZ99", found)
 
     def test_ask_if_may_not_use_pack_ids(self):
         sys.path.insert(0, str(ROOT / "scripts"))

@@ -8,6 +8,8 @@ a cloud. With terraform on PATH, the server's boot script is rendered by Terrafo
 SEMGREP=1 and uvx on PATH, the generated infra repo is scanned with the command its CI runs (it fetches the rules).
 """
 
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -751,6 +753,14 @@ TARGETS = {
     "aca": {"F2": "Azure"},
 }
 DIGEST = "sha256:" + "d" * 64
+RECORD_KEY = "0123456789abcdef" * 4  # IMAGE_RECORD_KEY in the tests (ADR 0053)
+REPO_ID = "4242"
+
+
+def record_mac(commit, app, digest, key=RECORD_KEY, repo_id=REPO_ID) -> str:
+    """The signature a production build writes beside a recorded digest (ADR 0053)."""
+    message = f"buildstrata-image-record/1\n{repo_id}\nproduction\n{commit}\n{app}\n{digest}\n"
+    return hmac.new(bytes.fromhex(key), message.encode(), hashlib.sha256).hexdigest()
 
 
 class DigestDeployTest(unittest.TestCase):
@@ -973,18 +983,32 @@ class ImagesScriptTest(unittest.TestCase):
             r, _ = self.run_images("tagged", Path(tmp), TAG="a b")
             self.assertNotEqual(r.returncode, 0)
 
-    def recorded(self, tmp: Path, artifacts: list, commit="c" * 40, compare="ahead", runs=None, listing_fails=False, shallow=False):
-        """Runs `recorded` with a fake gh serving `artifacts` and, for each id, a zip holding its digest. A fake git
-        answers whether a commit is on the default branch: `compare` for COMMIT, `runs` for the others (a status as
-        GitHub's compare API names it: ahead or identical means on the branch)."""
+    def recorded(
+        self, tmp: Path, artifacts: list, commit="c" * 40, compare="ahead", runs=None, listing_fails=False, shallow=False, key=RECORD_KEY
+    ):
+        """Runs `recorded` with a fake gh serving `artifacts` and, for each id, a zip holding its digest and, unless the
+        artifact says otherwise, its signature (ADR 0053). A fake git answers whether a commit is on the default branch:
+        `compare` for COMMIT, `runs` for the others (a status as GitHub's compare API names it: ahead or identical means
+        on the branch). `key` is the IMAGE_RECORD_KEY the rollback is given."""
         import zipfile
 
         zips = tmp / "zips"
         zips.mkdir()
         run_lines = ""
+        artifacts = [dict(a) for a in artifacts]
         for a in artifacts:
-            with zipfile.ZipFile(zips / f"{a['id']}.zip", "w") as z:
-                z.writestr("backend", a.pop("_digest") + "\n")
+            digest, mac = a.pop("_digest"), a.pop("_mac")
+            # download-fails: no zip, so the fake gh's cat fails to serve it
+            with zipfile.ZipFile(zips / f"{a['id']}.{'zip' if mac != 'download-fails' else 'unserved'}", "w") as z:
+                z.writestr("backend", digest + "\n")
+                if mac == "valid":
+                    z.writestr("backend.mac", record_mac(commit, "backend", digest) + "\n")
+                elif mac == "other-key":
+                    z.writestr("backend.mac", record_mac(commit, "backend", digest, key="f" * 64) + "\n")
+                elif mac == "other-digest":
+                    z.writestr("backend.mac", record_mac(commit, "backend", "sha256:" + "9" * 64) + "\n")
+                elif mac == "empty":
+                    z.writestr("backend.mac", "")
             run = a.pop("_run")
             if run is not None:
                 run_lines += f'  *"actions/runs/{a["workflow_run"]["id"]} "*|*"actions/runs/{a["workflow_run"]["id"]}") echo "{run}" ;;\n'
@@ -1011,7 +1035,17 @@ case "$*" in
 {ancestry}  *) exit 1 ;;
 esac
 """
-        return self.run_images("recorded", tmp, gh=gh, git=git, COMMIT=commit, DEFAULT_BRANCH="main", GITHUB_REPOSITORY="acme/slotwise-api")
+        return self.run_images(
+            "recorded",
+            tmp,
+            gh=gh,
+            git=git,
+            COMMIT=commit,
+            DEFAULT_BRANCH="main",
+            GITHUB_REPOSITORY="acme/slotwise-api",
+            GITHUB_REPOSITORY_ID=REPO_ID,
+            IMAGE_RECORD_KEY=key,
+        )
 
     @staticmethod
     def artifact(
@@ -1024,6 +1058,7 @@ esac
         created="2026-12-01T00:00:00Z",
         sha="c" * 40,
         run="push .github/workflows/deploy-production.yml",
+        mac="valid",
     ):
         return {
             "id": id_,
@@ -1039,6 +1074,7 @@ esac
             },
             "_digest": digest,
             "_run": run,
+            "_mac": mac,  # valid, None (no signature), other-key, other-digest, empty or download-fails
         }
 
     def test_recorded_checks_each_commit_once(self):
@@ -1221,6 +1257,70 @@ esac
             r, out = self.recorded(Path(tmp), [self.artifact(11, DIGEST)], compare="identical")
             self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_an_unsigned_record_is_refused(self):
+        # ADR 0053: a record made before signing, or by anything but production's build, says to deploy again.
+        with tempfile.TemporaryDirectory() as tmp:
+            r, out = self.recorded(Path(tmp), [self.artifact(14, DIGEST, mac=None)])
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("gh workflow run deploy.yml", r.stdout)
+            self.assertFalse((out / "backend").exists())
+
+    def test_a_forged_record_that_passes_every_run_check_is_refused(self):
+        # PR #182's second security review: a branch run of a changed workflow, push event, deploy.yml path, its
+        # commit later merged. Everything about the run checks out; only production's key could have signed it.
+        with tempfile.TemporaryDirectory() as tmp:
+            forged = self.artifact(14, "sha256:" + "6" * 64, run="push .github/workflows/deploy.yml", mac="other-key")
+            r, out = self.recorded(Path(tmp), [forged])
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("::warning", r.stdout)
+            self.assertFalse((out / "backend").exists())
+
+    def test_a_bad_signature_is_skipped_for_an_older_good_record(self):
+        good = "sha256:" + "1" * 64
+        for mac in ("other-key", "other-digest", "empty", None):
+            with self.subTest(mac=mac), tempfile.TemporaryDirectory() as tmp:
+                arts = [
+                    self.artifact(15, "sha256:" + "6" * 64, mac=mac, created="2026-12-20T00:00:00Z"),
+                    self.artifact(14, good),
+                ]
+                r, out = self.recorded(Path(tmp), arts)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual((out / "backend").read_text(), f"{self.PREFIX}-backend@{good}\n")
+                self.assertIn("::warning", r.stdout)
+
+    def test_a_failed_download_is_skipped_with_its_own_warning(self):
+        good = "sha256:" + "1" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            arts = [self.artifact(15, DIGEST, mac="download-fails", created="2026-12-20T00:00:00Z"), self.artifact(14, good)]
+            r, out = self.recorded(Path(tmp), arts)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual((out / "backend").read_text(), f"{self.PREFIX}-backend@{good}\n")
+            self.assertIn("Could not download artifact 15", r.stdout)
+            self.assertNotIn("no valid production signature", r.stdout)
+
+    def test_a_flood_of_forged_merged_records_refuses_with_the_redeploy_command(self):
+        # ADR 0053 accepts this: 50 forged records from merged commits fill the window. Each is named, and the
+        # fallback is given.
+        with tempfile.TemporaryDirectory() as tmp:
+            arts = [
+                self.artifact(500 + i, "sha256:" + "6" * 64, mac="other-key", created=f"2026-12-20T00:{i // 60:02d}:{i % 60:02d}Z")
+                for i in range(55)
+            ]
+            arts.append(self.artifact(14, "sha256:" + "1" * 64))
+            r, out = self.recorded(Path(tmp), arts)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertEqual(r.stdout.count("title=Record refused"), 50)
+            self.assertIn("gh workflow run deploy.yml -f environment=production", r.stdout)
+            self.assertFalse((out / "backend").exists())
+
+    def test_recorded_needs_the_key_before_any_lookup(self):
+        for key in ("", "abc", "g" * 64):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as tmp:
+                r, out = self.recorded(Path(tmp), [self.artifact(14, DIGEST)], key=key)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("IMAGE_RECORD_KEY", r.stdout)
+                self.assertFalse((Path(tmp) / "gh.log").exists())
+
     def test_recorded_refuses_a_bad_commit_or_digest(self):
         with tempfile.TemporaryDirectory() as tmp:
             r, _ = self.recorded(Path(tmp), [self.artifact(11, "sha256:nope")])
@@ -1228,6 +1328,107 @@ esac
         with tempfile.TemporaryDirectory() as tmp:
             r, _ = self.recorded(Path(tmp), [], commit="abc")
             self.assertNotEqual(r.returncode, 0)
+
+
+class SignedRecordWorkflowTest(unittest.TestCase):
+    """ADR 0053: production's build signs each record with a key only the production environment holds."""
+
+    CALLER_CASES = ({}, {"N4": "Merge to main deploys prod"}, {"N4": "Manual deploy from the pipeline"}, {"N7": "Date-based tags"})
+
+    def run_record(self, environment, key, digest=DIGEST, openssl_fails=False):
+        wf = yaml.safe_load(render(BACKEND)[".github/workflows/deploy.yml"])
+        step = steps_named(wf["jobs"]["build"])["Record the digest"]
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {
+                **os.environ,
+                "APP": "backend",
+                "TAG": "t",
+                "DIGEST": digest,
+                "ENVIRONMENT": environment,
+                "COMMIT": "c" * 40,
+                "IMAGE_RECORD_KEY": key,
+                "GITHUB_REPOSITORY_ID": REPO_ID,
+                "RUNNER_TEMP": tmp,
+                "GITHUB_STEP_SUMMARY": str(Path(tmp) / "summary"),
+            }
+            if openssl_fails:
+                env = {**env, **fakes(Path(tmp) / "bin", openssl="exit 1\n")}
+            r = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
+            mac = Path(tmp) / "image" / "backend.mac"
+            return r, (mac.read_text() if mac.exists() else None), step
+
+    def test_production_signs_its_record(self):
+        r, mac, step = self.run_record("production", RECORD_KEY)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(mac, record_mac("c" * 40, "backend", DIGEST) + "\n")
+        self.assertEqual(step["env"]["IMAGE_RECORD_KEY"], "${{ secrets.IMAGE_RECORD_KEY }}")
+        self.assertEqual(step["env"]["COMMIT"], "${{ needs.config.outputs.sha }}")
+        self.assertEqual(step["env"]["ENVIRONMENT"], "${{ inputs.environment }}")
+
+    def test_production_without_a_valid_key_fails(self):
+        # A caller that passes nothing gives an empty string, with no error from GitHub.
+        for key in ("", "abc"):
+            with self.subTest(key=key):
+                r, mac, _ = self.run_record("production", key)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("IMAGE_RECORD_KEY", r.stdout)
+                self.assertIsNone(mac)
+
+    def test_a_failing_openssl_fails_the_record_step(self):
+        # Review of PR #186: without pipefail, cut hid the failure and wrote an empty signature.
+        r, mac, _ = self.run_record("production", RECORD_KEY, openssl_fails=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIsNone(mac)
+
+    def test_other_environments_need_no_key(self):
+        r, mac, _ = self.run_record("staging", "")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIsNone(mac)
+
+    def test_the_signature_goes_in_the_same_artifact(self):
+        wf = yaml.safe_load(render(BACKEND)[".github/workflows/deploy.yml"])
+        upload = steps_named(wf["jobs"]["build"])["actions/upload-artifact"]
+        self.assertIn("${{ runner.temp }}/image/${{ matrix.app }}.mac", upload["with"]["path"])
+        self.assertIn("${{ runner.temp }}/image/${{ matrix.app }}\n", upload["with"]["path"] + "\n")
+        secrets = wf[True]["workflow_call"]["secrets"]["IMAGE_RECORD_KEY"]  # YAML 1.1 reads the key `on` as True
+        self.assertFalse(secrets["required"])  # staging-only callers pass none
+
+    def test_callers_pass_the_key_by_name(self):
+        seen = set()
+        for answers in self.CALLER_CASES:
+            files = render(BACKEND, **answers)
+            for name in ("deploy-main.yml", "deploy-production.yml", "release.yml"):
+                rel = f".github/workflows/{name}"
+                if rel not in files:
+                    continue
+                for job_name, job in yaml.safe_load(files[rel])["jobs"].items():
+                    if job.get("uses") != "./.github/workflows/deploy.yml":
+                        continue
+                    seen.add(name)
+                    with self.subTest(workflow=name, job=job_name, **answers):
+                        self.assertEqual(job.get("secrets"), {"IMAGE_RECORD_KEY": "${{ secrets.IMAGE_RECORD_KEY }}"})
+        self.assertEqual(seen, {"deploy-main.yml", "deploy-production.yml", "release.yml"})
+
+    def test_rollback_gives_the_key_to_recorded(self):
+        for target, answers in TARGETS.items():
+            with self.subTest(target=target):
+                wf = yaml.safe_load(render(BACKEND, **answers)[".github/workflows/rollback.yml"])
+                step = steps_named(wf["jobs"]["rollback"])["The images to put back"]
+                self.assertEqual(step["env"]["IMAGE_RECORD_KEY"], "${{ secrets.IMAGE_RECORD_KEY }}")
+
+    def test_the_rollback_runbook_explains_signed_records(self):
+        runbook = render(BACKEND)["docs/runbooks/rollback.md"]
+        self.assertIn("IMAGE_RECORD_KEY", runbook)
+        self.assertIn("before records were signed", runbook)
+        self.assertIn("key has been changed since", runbook)
+        self.assertIn("set the key and deploy production once", runbook)
+
+    def test_the_deploy_doc_sets_the_key_with_the_branch_rule(self):
+        doc = render(BACKEND)["docs/deploy.md"]
+        self.assertIn("never as a repository or organization secret", doc)
+        self.assertIn("openssl rand -hex 32 | gh secret set IMAGE_RECORD_KEY --env production", doc)
+        rule = doc.index("**Production runs only from the default branch**")
+        self.assertLess(rule, doc.index("IMAGE_RECORD_KEY"))
 
 
 class NotCreatedTest(unittest.TestCase):

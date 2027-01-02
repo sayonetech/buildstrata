@@ -325,10 +325,32 @@ def validate(profile, root: Path, draft_ok: bool = False) -> list[str]:
 # ---- templates --------------------------------------------------------------------------------------------
 
 
+def _git_ignored(base: Path, files: list[Path]) -> set[Path]:
+    """The files under `base` that git ignores, such as a .gradle or node_modules cache a tool left in a pack's
+    files. Outside a git work tree (an installed plugin), or without git, nothing counts as ignored."""
+    if not files:
+        return set()
+    rel = {f.relative_to(base).as_posix(): f for f in files}
+    try:
+        out = subprocess.run(
+            ["git", "check-ignore", "-z", "--stdin"],
+            cwd=base,
+            input="\0".join(rel).encode("utf-8", "surrogateescape"),
+            capture_output=True,
+        )
+    except FileNotFoundError:
+        return set()
+    if out.returncode != 0:
+        return set()
+    return {rel[n] for n in out.stdout.decode("utf-8", "surrogateescape").split("\0") if n in rel}
+
+
 def _tree(base: Path, prefix: str):
-    """Yield (destination relpath, template file) for every file under `base`."""
-    for f in sorted(base.rglob("*")):
-        if not f.is_file() or f.name == ".DS_Store":
+    """Yield (destination relpath, template file) for every file under `base`, except the ones git ignores."""
+    found = [f for f in sorted(base.rglob("*")) if f.is_file() and f.name != ".DS_Store"]
+    ignored = _git_ignored(base, found)
+    for f in found:
+        if f in ignored:
             continue
         rel = f.relative_to(base).as_posix()
         if rel.endswith(".tmpl"):

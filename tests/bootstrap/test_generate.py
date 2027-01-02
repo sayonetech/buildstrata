@@ -78,6 +78,19 @@ class GenerateTest(unittest.TestCase):
         return self.repo(name) / "README.md"
 
     # refusals
+    def test_git_ignored_pack_files_are_not_copied(self):
+        """A build cache a tool left in a pack's files (a .gradle folder) is ignored by git; it is not copied into
+        the generated repo, while the pack's real files are."""
+        with tempfile.TemporaryDirectory() as d:
+            files = Path(d) / "files"
+            (files / "android" / ".gradle").mkdir(parents=True)
+            subprocess.run(["git", "init", "-q", d], check=True)
+            (files / ".gitignore").write_text(".gradle/\n")
+            (files / "android" / ".gradle" / "cache.lock").write_bytes(b"\x00\xdf")
+            (files / "android" / "build.gradle.kts.tmpl").write_text("plugins {}\n")
+            got = [rel for rel, _ in generate._tree(files, "")]
+        self.assertEqual(got, [".gitignore", "android/build.gradle.kts"])
+
     def test_refuses_draft_profile(self):
         self.edit(lambda d: d.update(status="draft"))
         with self.assertRaises(generate.GenerateError) as cm:

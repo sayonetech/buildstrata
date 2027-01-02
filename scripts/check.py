@@ -340,6 +340,29 @@ def check_install_set() -> None:
         err("skills/install/install-set.json", "out of date; run scripts/build_install_set.py")
 
 
+def git_ignored(paths: list[Path]) -> set[Path]:
+    """The paths git ignores (a .gradle or node_modules cache a tool left behind). Outside a git work tree,
+    or without git, nothing counts as ignored."""
+    ignored: set[Path] = set()
+    by_dir: dict[Path, list[Path]] = {}
+    for p in paths:
+        by_dir.setdefault(p.parent, []).append(p)
+    for folder, group in by_dir.items():
+        try:
+            out = subprocess.run(
+                ["git", "check-ignore", "-z", "--stdin"],
+                cwd=folder,
+                input=b"\0".join(p.name.encode("utf-8", "surrogateescape") for p in group),
+                capture_output=True,
+            )
+        except FileNotFoundError:
+            return set()
+        if out.returncode == 0:
+            names = {n for n in out.stdout.decode("utf-8", "surrogateescape").split("\0") if n}
+            ignored |= {p for p in group if p.name in names}
+    return ignored
+
+
 def check_templates(templates: Path | None = None, packs_root: Path | None = None) -> None:
     """Every template under templates/ and stack-packs/*/files/ parses, uses only known ids, and has valid
     `{{#if}}` expressions."""
@@ -405,7 +428,9 @@ def check_templates(templates: Path | None = None, packs_root: Path | None = Non
     known |= {"pack.api_contract", "pack.api_repo"}  # generate.api_contract: where the API contract is (#166)
     found = [(templates, p) for p in templates.rglob("*")]
     found += [(packs_root, p) for files in packs_root.glob("*/files") for p in files.rglob("*")]
-    for top, f in sorted((t, p) for t, p in found if p.is_file() and p.name != ".DS_Store"):  # generation skips it too
+    found = [(t, p) for t, p in found if p.is_file() and p.name != ".DS_Store"]  # generation skips it too
+    ignored = git_ignored([p for _, p in found])  # a build cache left by a tool is not a template
+    for top, f in sorted((t, p) for t, p in found if p not in ignored):
         label = f"{top.name}/{f.relative_to(top)}"
         try:
             used = render.placeholders(f.read_text())

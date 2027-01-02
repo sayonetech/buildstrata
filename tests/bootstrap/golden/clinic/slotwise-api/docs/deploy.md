@@ -60,7 +60,14 @@ Tick these off once, in order. Write who did each in `STATE.md`.
 - [ ] **Production runs only from the default branch**: in the `production` environment, set **Deployment branches
   and tags** to the default branch and `v*` tags (Settings, Environments, production). This rule is
   the guard. The branch checks in `deploy.yml` and `rollback.yml` stop mistakes, but whoever pushes a branch can edit
-  them, and the production role trusts the environment, not the workflow file.
+  them, and the production role trusts the environment, not the workflow file. In the same environment, set the key
+  that signs production's rollback records: `openssl rand -hex 32 | gh secret set IMAGE_RECORD_KEY --env production`.
+  Set it only in the production environment, never as a repository or organization secret: those reach every job.
+  Environment secrets and branch rules need a public repository, or a private one on GitHub Pro, Team or Enterprise;
+  on GitHub Free a private repository has neither, so this guard does nothing there.
+  Only a run this rule admits gets the key, so a rollback accepts only a record production's own build made. A
+  production deploy without the key fails. Changing the key makes older records unusable: roll back to such a
+  commit by deploying it again.
 - [ ] **Release PRs**: Settings, Actions, General: allow GitHub Actions to create pull requests (release-please opens
   one). CI does not run on that PR by itself (a `GITHUB_TOKEN` PR starts no workflow); close and reopen it to run CI.
 - [ ] **Variables** (Settings, Secrets and variables, Actions, Variables). None is a secret: there are no cloud keys.
